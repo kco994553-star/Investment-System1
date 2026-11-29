@@ -24,7 +24,8 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from investment_system.providers.sec_collection import MIN_REQUEST_INTERVAL, SEC_USER_AGENT_SLOT
 from investment_system.providers.sec_issuer_sic import (METHOD, BulkSubmissionsClient, IssuerSicStop, build_table,
-                                                        stop_manifest, write_manifest, write_outputs)
+                                                        stop_manifest, stored_observed_at, write_manifest,
+                                                        write_outputs)
 
 PREFIX = 'SEC_ISSUER_SIC'
 LOG_FORMATS = (
@@ -86,6 +87,7 @@ def run(out, work, *, live: bool, environ=None, client_kwargs=None, emit=print) 
         emit(f'{PREFIX} START method={METHOD} requests_planned=1 min_interval_s={MIN_REQUEST_INTERVAL}')
         bundle = work_dir / 'submissions.zip'
         source_sha256, source_bytes, acquired = client.download(bundle)
+        acquired = stored_observed_at(acquired)  # fixed first; written and used for the form cutoff alike
         emit(f'{PREFIX} DOWNLOADED requests={client.requests} bytes={source_bytes} sha256={source_sha256}')
         lines, counts = build_table(bundle, acquired)
         manifest = write_outputs(out_dir, lines, counts, source_sha256=source_sha256, source_bytes=source_bytes,

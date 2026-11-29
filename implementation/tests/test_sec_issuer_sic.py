@@ -183,16 +183,30 @@ def test_sic_raw_keeps_leading_zeros_and_whitespace_exactly():
         assert seen['sic_not_four_digits'] == (1 if raw_value == '\t3571' else 0)
 
 
-def test_a_numeric_sic_is_not_coerced():
-    for raw_value in (3571, 100, 0, 3571.0):
-        seen = counters()
-        row = m.issuer_row('CIK9990000013.json', '9990000013', raw(issuer(9990000013, sic=raw_value)), OBSERVED, seen)
-        assert row['sic_raw'] == raw_value and type(row['sic_raw']) is type(raw_value) and row['sic'] is None
-        assert seen['sic_not_four_digits'] == 1
-    for bad in (True, ['3571'], {'v': '3571'}):
+@pytest.mark.parametrize('number,text,expected', [(100, '100', '0100'), (900, '900', '0900'), (3571, '3571', '3571'),
+                                                  (3571.0, '3571', '3571'), (0, '0000', '0000')])
+def test_a_json_number_sic_stops_while_the_same_digits_as_a_string_are_used(number, text, expected):
+    row = m.issuer_row('CIK9990000013.json', '9990000013', raw(issuer(9990000013, sic=text)), OBSERVED, counters())
+    assert (row['sic_raw'], row['sic']) == (text, expected)
+    with pytest.raises(m.IssuerSicStop) as caught:
+        m.issuer_row('CIK9990000013.json', '9990000013', raw(issuer(9990000013, sic=number)), OBSERVED, counters())
+    assert caught.value.code == 'MEMBER_FIELD_TYPE_INVALID'
+
+
+def test_other_non_string_sic_types_stop():
+    for bad in (True, False, ['3571'], {'v': '3571'}):
         with pytest.raises(m.IssuerSicStop) as caught:
             m.issuer_row('CIK9990000013.json', '9990000013', raw(issuer(9990000013, sic=bad)), OBSERVED, counters())
         assert caught.value.code == 'MEMBER_FIELD_TYPE_INVALID'
+
+
+def test_a_numeric_sic_in_the_bundle_leaves_only_the_incomplete_manifest(tmp_path):
+    members = [('CIK9990000701.json', raw(issuer(9990000701, sic='100'))),
+               ('CIK9990000702.json', raw(issuer(9990000702, sic=100)))]
+    code, lines = run_tool(tmp_path, FakeSec(body=bundle_bytes(members)))
+    assert code == 1
+    assert_stopped(tmp_path, lines, 'MEMBER_FIELD_TYPE_INVALID', 1)
+    assert [p.name for p in (tmp_path / 'out').iterdir()] == ['manifest.json']
 
 
 def test_absent_or_null_sic_gives_null_raw_and_null_sic():
@@ -538,3 +552,48 @@ def test_identify_prints_run_attempt_and_artifact_ids_only():
     assert lines == ['SEC_ISSUER_SIC ARTIFACT run_id=123456 run_attempt=2 artifact_id=7890',
                      'SEC_ISSUER_SIC ARTIFACT run_id=none run_attempt=none artifact_id=none']
     assert all(any(p.fullmatch(line) for p in tool.LOG_FORMATS) for line in lines)
+
+
+# ---------------------------------------------------------------- observation time and the form cutoff
+
+
+def _boundary_bundle():
+    # the 10-Q is accepted at .500 s of the same second the bundle is acquired (.750 s); an older 10-K exists
+    with_older = issuer(9990000801)
+    with_older['filings']['recent'] = {'form': ['10-Q', '10-K'], 'accessionNumber': [A2, A1],
+                                       'acceptanceDateTime': ['2026-11-29T09:00:00.500Z', '2026-02-01T12:00:00.000Z']}
+    only_boundary = issuer(9990000802)
+    only_boundary['filings']['recent'] = {'form': ['8-K'], 'accessionNumber': [A3],
+                                          'acceptanceDateTime': ['2026-11-29T09:00:00.500Z']}
+    return {'CIK9990000801.json': with_older, 'CIK9990000802.json': only_boundary}
+
+
+def test_the_form_choice_is_recomputed_identically_from_the_recorded_observed_at(tmp_path):
+    payloads = _boundary_bundle()
+    acquired = datetime(2026, 11, 29, 9, 0, 0, 750000, tzinfo=timezone.utc)
+    lines = []
+    code = tool.run(tmp_path / 'out', tmp_path / 'work', live=True, environ={'SEC_USER_AGENT': UA},
+                    client_kwargs={'handlers': [FakeSec(body=bundle_bytes([(k, raw(v)) for k, v in payloads.items()]))],
+                                   'now': lambda: acquired}, emit=lines.append)
+    assert code == 0
+    rows = {r['source_member']: r for r in map(json.loads, (tmp_path / 'out' / 'issuers.ndjson').read_text().splitlines())}
+    manifest = json.loads((tmp_path / 'out' / 'manifest.json').read_text())
+    assert manifest['collected_at'] == '2026-11-29T09:00:00Z'
+    for member, row in rows.items():
+        assert row['observed_at'] == manifest['collected_at']
+        recorded = datetime.fromisoformat(row['observed_at'].replace('Z', '+00:00'))
+        assert m.recent_reporting_form(payloads[member], recorded)[0] == row['recent_reporting_form']
+    # the boundary filing is after the recorded second's start, so neither the first choice nor the recomputation uses it
+    assert rows['CIK9990000801.json']['recent_reporting_form'] == '10-K'
+    assert rows['CIK9990000802.json']['recent_reporting_form'] is None
+
+
+def test_the_stored_time_is_truncated_never_rounded_up():
+    for micro in (0, 1, 499999, 500000, 999999):
+        moment = datetime(2026, 11, 29, 9, 0, 0, micro, tzinfo=timezone.utc)
+        stored = m.stored_observed_at(moment)
+        assert stored == datetime(2026, 11, 29, 9, 0, 0, tzinfo=timezone.utc) and stored <= moment
+        assert m.rfc3339(stored) == m.rfc3339(moment) == '2026-11-29T09:00:00Z'
+    row = m.issuer_row('CIK9990000802.json', '9990000802', raw(_boundary_bundle()['CIK9990000802.json']),
+                       datetime(2026, 11, 29, 9, 0, 0, 750000, tzinfo=timezone.utc), counters())
+    assert row['recent_reporting_form'] is None and row['observed_at'] == '2026-11-29T09:00:00Z'

@@ -12,12 +12,15 @@ Contract v2 at public commit 96248eda (owner decision 2026-11-29):
   character. Every other filer, individuals included, is excluded; only their count is kept
   (collection.excluded_no_ticker_count). Output counts are over the written rows, so no_listing_count is 0 in a
   complete file.
-- SIC: sic_raw copies SEC's value exactly (whitespace and leading zeros kept; absent or null gives null; a JSON number
-  stays a number, never coerced). sic keeps an exact 4 ASCII digit string; only the five 3-digit raw values in
+- SIC: sic_raw copies SEC's string exactly (whitespace and leading zeros kept; absent or null gives null). Any other
+  JSON type (number, boolean, list, object) stops the run with MEMBER_FIELD_TYPE_INVALID. sic keeps an exact 4 ASCII digit string; only the five 3-digit raw values in
   SIC_THREE_DIGIT get one leading zero; anything else gives sic=null and counts as sic_not_four_digits (an empty or
   whitespace-only raw value is missing, not malformed, and is not counted).
 - manifest.json carries country_dictionary_version (COUNTRY_DICTIONARY_VERSION). The collector applies no code table:
   both geography codes are copied raw; the consumer looks them up in that pinned dictionary.
+- Observation time: the acquisition time is first fixed to the whole UTC second it falls in (stored_observed_at),
+  and that stored value is both written (rows' observed_at, manifest collected_at) and used for the recent-form
+  cutoff, so recomputing the choice from the recorded observed_at always gives the same form.
 
 Rules kept from the existing SEC clients (sec_collection.py, sec_13f_managers.py): the declared User-Agent comes from
 the caller (SEC_USER_AGENT slot) and is validated by SecCollectionClient; requests are paced at no more than one per
@@ -90,6 +93,15 @@ class IssuerSicStop(Exception):
     @property
     def code(self) -> str:
         return self.args[0]
+
+
+def stored_observed_at(moment: datetime) -> datetime:
+    """The observation time as it is recorded: UTC, truncated to the whole second (the RFC 3339 field's precision).
+
+    The recent-form cutoff uses this same value, so the choice is reproducible from the recorded observed_at. Truncation
+    never moves the cutoff after the real acquisition.
+    """
+    return moment.astimezone(timezone.utc).replace(microsecond=0)
 
 
 def rfc3339(moment: datetime) -> str:
@@ -293,14 +305,12 @@ def listings(payload: dict, counters: dict) -> list[dict]:
 
 
 def sic_fields(payload: dict) -> tuple:
-    """(sic_raw, sic) under contract v2. sic_raw is SEC's value unchanged (string or JSON number) or None."""
+    """(sic_raw, sic) under contract v2. sic_raw is SEC's string unchanged or None; any other JSON type stops."""
     raw = payload.get('sic')
     if raw is None:
         return None, None
-    if isinstance(raw, bool) or not isinstance(raw, (str, int, float)):
-        raise IssuerSicStop('MEMBER_FIELD_TYPE_INVALID')
     if not isinstance(raw, str):
-        return raw, None
+        raise IssuerSicStop('MEMBER_FIELD_TYPE_INVALID')
     if SIC.fullmatch(raw):
         return raw, raw
     return raw, SIC_THREE_DIGIT.get(raw)
@@ -314,6 +324,7 @@ def issuer_row(member: str, cik: str, body: bytes, observed_at: datetime, counte
     well-formed JSON with well-typed tickers/exchanges (bundle integrity), but none of its other fields is read and
     it adds nothing to the exception counters.
     """
+    observed_at = stored_observed_at(observed_at)
     try:
         payload = _strict_json(body)
     except UnicodeError:
@@ -364,6 +375,7 @@ def _line(row: dict) -> bytes:
 
 def build_table(bundle: Path, observed_at: datetime) -> tuple[list[bytes], dict]:
     """Rows sorted by CIK ascending (one per primary member) and the counts. Any anomaly in the bundle stops."""
+    observed_at = stored_observed_at(observed_at)
     counters = dict.fromkeys(EXCEPTION_COUNTERS, 0)
     counts = {'source_member_count': 0, 'skipped_page_member_count': 0, 'skipped_other_member_count': 0}
     rows: list[tuple[str, bytes]] = []
