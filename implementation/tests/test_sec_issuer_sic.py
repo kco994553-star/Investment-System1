@@ -27,7 +27,8 @@ _SPEC = importlib.util.spec_from_file_location('sec_issuer_sic_tool', ROOT / 'to
 tool = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(tool)
 
-UA = 'Synthetic Test Collector synthetic-contact@example.com'
+# Built from parts, as tests/test_sec_disclosures.py does, so no address-shaped literal is in the file.
+UA = 'Synthetic Test Collector ' + 'synthetic-contact' + chr(64) + 'example.com'
 OBSERVED = datetime(2026, 11, 29, 9, 0, 0, tzinfo=timezone.utc)
 CANARY = 'CANARYVALUE-7f3a'
 
@@ -271,15 +272,37 @@ def test_table_is_one_row_per_primary_member_sorted_by_cik_and_skips_overflow_pa
     assert counts['skipped_page_member_count'] == 1 and counts['skipped_other_member_count'] == 1
 
 
-def test_rows_are_kept_without_sic_or_listings(tmp_path):
-    members = [('CIK9990000401.json', raw(issuer(9990000401, sic='', tickers=[], exchanges=[]))),
-               ('CIK9990000402.json', raw({'cik': '9990000402', 'name': 'SYNTHETIC PERSON (TEST FIXTURE)'}))]
+def test_rows_without_sic_are_kept_and_filers_without_a_ticker_are_only_counted(tmp_path):
+    members = [('CIK9990000401.json', raw(issuer(9990000401, sic=''))),
+               ('CIK9990000402.json', raw(issuer(9990000402, tickers=[], exchanges=[]))),
+               ('CIK9990000403.json', raw({'cik': '9990000403', 'name': 'SYNTHETIC PERSON (TEST FIXTURE)'})),
+               ('CIK9990000404.json', raw(issuer(9990000404, tickers=[' ', ''], exchanges=['NYSE', None]))),
+               ('CIK9990000405.json', raw(issuer(9990000405, tickers=None, stateOfIncorporation=7, name=None)))]
     lines, counts = m.build_table(write_bundle(tmp_path, members), OBSERVED)
     rows = [json.loads(line) for line in lines]
-    assert [r['listings'] for r in rows] == [[], []] and [r['sic'] for r in rows] == [None, None]
-    assert rows[1]['recent_reporting_form'] is None and rows[1]['business_address_code'] is None
-    assert counts['missing_sic_count'] == 2 and counts['no_listing_count'] == 2
-    assert counts['exception_counts']['recent_form_no_eligible'] == 1
+    assert [r['cik'] for r in rows] == ['9990000401'] and rows[0]['sic'] is None and rows[0]['listings']
+    assert counts['issuer_count'] == 1 and counts['excluded_no_ticker_count'] == 4
+    assert counts['source_member_count'] == 5 and counts['no_listing_count'] == 0 and counts['missing_sic_count'] == 1
+    # an excluded filer adds nothing to the exception counters (its blank tickers are not counted)
+    assert counts['exception_counts'] == dict.fromkeys(m.EXCEPTION_COUNTERS, 0)
+
+
+def test_excluded_filers_are_still_checked_for_bundle_integrity(tmp_path):
+    for index, (body, code) in enumerate(((raw({'cik': '9990000499', 'name': 'SYNTHETIC PERSON'}), 'MEMBER_CIK_MISMATCH'),
+                                          (b'{"cik": "9990000498",', 'MEMBER_JSON_INVALID'),
+                                          (raw({'cik': '9990000498', 'tickers': 'SYN'}), 'MEMBER_FIELD_TYPE_INVALID'))):
+        path = tmp_path / f'{index}.zip'
+        path.write_bytes(bundle_bytes([('CIK9990000401.json', raw(issuer(9990000401))), ('CIK9990000498.json', body)]))
+        with pytest.raises(m.IssuerSicStop) as caught:
+            m.build_table(path, OBSERVED)
+        assert caught.value.code == code
+
+
+def test_a_bundle_without_any_ticker_issuer_stops(tmp_path):
+    path = write_bundle(tmp_path, [('CIK9990000403.json', raw({'cik': '9990000403', 'name': 'SYNTHETIC PERSON'}))])
+    with pytest.raises(m.IssuerSicStop) as caught:
+        m.build_table(path, OBSERVED)
+    assert caught.value.code == 'BUNDLE_NO_ISSUERS'
 
 
 def test_duplicate_members_and_bad_bundles_stop(tmp_path):
@@ -306,6 +329,7 @@ def test_duplicate_members_and_bad_bundles_stop(tmp_path):
 def good_bundle():
     members = [(f'CIK{cik:010d}.json', raw(issuer(cik))) for cik in (9990000020, 9990000010)]
     members.append(('CIK9990000010-submissions-001.json', raw({'accessionNumber': []})))
+    members.append(('CIK9990000015.json', raw({'cik': 9990000015, 'name': 'SYNTHETIC PERSON (TEST FIXTURE)'})))
     return members, bundle_bytes(members)
 
 
@@ -334,6 +358,8 @@ def test_run_writes_exactly_the_table_and_manifest_with_hashes_and_counts(tmp_pa
     assert manifest['source_sha256'] == hashlib.sha256(data).hexdigest()
     assert (manifest['issuer_count'], manifest['listing_count'], manifest['missing_sic_count'],
             manifest['no_listing_count']) == (2, 4, 0, 0)
+    assert manifest['excluded_no_ticker_count'] == 1 and manifest['collection']['source_member_count'] == 3
+    assert '9990000015' not in table.decode()
     assert manifest['collection']['request_count'] == 1 and manifest['collection']['skipped_page_member_count'] == 1
     assert manifest['collection']['collector_commit'] == 'a' * 40
     assert manifest['snapshot_id'].startswith('sec-issuer-sic-') and manifest['snapshot_id'].endswith(

@@ -7,6 +7,10 @@ caller-owned private work file and hashed; they are never published. The table i
 ``CIK##########.json`` (the same JSON as data.sec.gov/submissions/CIK##########.json); the overflow members
 ``CIK##########-submissions-###.json`` are not read, because the contract uses filings.recent only.
 
+Scope (owner decision 2026-11-29): a row is written only for an issuer whose submissions JSON lists at least one
+non-blank ticker. Every other filer, individuals included, is excluded; the manifest carries only their count
+(excluded_no_ticker_count). no_listing_count therefore stays 0 in a complete run.
+
 Rules kept from the existing SEC clients (sec_collection.py, sec_13f_managers.py): the declared User-Agent comes from
 the caller (SEC_USER_AGENT slot) and is validated by SecCollectionClient; requests are paced at no more than one per
 MIN_REQUEST_INTERVAL (0.2 s, at most 5 per second, below SEC's 10 per second); redirects are refused (_RejectRedirects);
@@ -276,8 +280,14 @@ def listings(payload: dict, counters: dict) -> list[dict]:
     return out
 
 
-def issuer_row(member: str, cik: str, body: bytes, observed_at: datetime, counters: dict) -> dict:
-    """One NDJSON object (FIELDS order) from one primary member's original bytes."""
+def issuer_row(member: str, cik: str, body: bytes, observed_at: datetime, counters: dict) -> dict | None:
+    """One NDJSON object (FIELDS order) from one primary member's original bytes, or None for a filer without ticker.
+
+    Owner decision (2026-11-29): only issuers with at least one non-blank ticker are kept; every other filer,
+    individuals included, is excluded and only counted. An excluded member is still bound to its CIK and must be
+    well-formed JSON with well-typed tickers/exchanges (bundle integrity), but none of its other fields is read and
+    it adds nothing to the exception counters.
+    """
     try:
         payload = _strict_json(body)
     except UnicodeError:
@@ -288,6 +298,12 @@ def issuer_row(member: str, cik: str, body: bytes, observed_at: datetime, counte
         raise IssuerSicStop('MEMBER_JSON_INVALID')
     if not _bound_cik(payload.get('cik'), cik):
         raise IssuerSicStop('MEMBER_CIK_MISMATCH')
+    scratch = dict.fromkeys(EXCEPTION_COUNTERS, 0)
+    pairs = listings(payload, scratch)
+    if not pairs:
+        return None
+    for key, value in scratch.items():
+        counters[key] += value
     name = payload.get('name')
     if not isinstance(name, str):
         raise IssuerSicStop('MEMBER_FIELD_TYPE_INVALID')
@@ -307,7 +323,7 @@ def issuer_row(member: str, cik: str, body: bytes, observed_at: datetime, counte
     elif reason == 'UNDETERMINED':
         counters['recent_form_undetermined'] += 1
     return {'cik': cik, 'issuer_name': name, 'sic': sic, 'sic_description': _text(payload.get('sicDescription')),
-            'listings': listings(payload, counters),
+            'listings': pairs,
             'incorporation_code': _text(payload.get('stateOfIncorporation')),
             'business_address_code': _text((business or {}).get('stateOrCountry')),
             'recent_reporting_form': form, 'observed_at': rfc3339(observed_at), 'source_url': BUNDLE_URL,
@@ -327,7 +343,7 @@ def build_table(bundle: Path, observed_at: datetime) -> tuple[list[bytes], dict]
     counts = {'source_member_count': 0, 'skipped_page_member_count': 0, 'skipped_other_member_count': 0}
     rows: list[tuple[str, bytes]] = []
     seen: set[str] = set()
-    issuers = listings_total = missing_sic = no_listing = 0
+    issuers = listings_total = missing_sic = no_listing = excluded = 0
     try:
         with zipfile.ZipFile(bundle) as archive:
             infos = archive.infolist()
@@ -354,6 +370,9 @@ def build_table(bundle: Path, observed_at: datetime) -> tuple[list[bytes], dict]
                 if len(body) > MAX_MEMBER_BYTES:
                     raise IssuerSicStop('BUNDLE_MEMBER_TOO_LARGE')
                 row = issuer_row(info.filename, cik, body, observed_at, counters)
+                if row is None:
+                    excluded += 1
+                    continue
                 rows.append((cik, _line(row)))
                 issuers += 1
                 listings_total += len(row['listings'])
@@ -366,8 +385,8 @@ def build_table(bundle: Path, observed_at: datetime) -> tuple[list[bytes], dict]
     if not rows:
         raise IssuerSicStop('BUNDLE_NO_ISSUERS')
     rows.sort(key=lambda item: item[0])
-    counts['source_member_count'] = issuers
-    counts.update({'issuer_count': issuers, 'listing_count': listings_total, 'missing_sic_count': missing_sic,
+    counts['source_member_count'] = issuers + excluded
+    counts.update({'excluded_no_ticker_count': excluded, 'issuer_count': issuers, 'listing_count': listings_total, 'missing_sic_count': missing_sic,
                    'no_listing_count': no_listing, 'exception_counts': counters})
     return [line for _, line in rows], counts
 
@@ -389,7 +408,7 @@ def write_outputs(out_dir: Path, lines: list[bytes], counts: dict, *, source_sha
         'collected_at': rfc3339(collected_at), 'issuers_sha256': digest.hexdigest(),
         'issuer_count': counts['issuer_count'], 'listing_count': counts['listing_count'],
         'missing_sic_count': counts['missing_sic_count'], 'no_listing_count': counts['no_listing_count'],
-        'source_url': BUNDLE_URL, 'source_sha256': source_sha256, 'complete': True,
+        'excluded_no_ticker_count': counts['excluded_no_ticker_count'], 'source_url': BUNDLE_URL, 'source_sha256': source_sha256, 'complete': True,
         'collection': {'method': METHOD, 'request_count': requests, 'min_request_interval_s': MIN_REQUEST_INTERVAL,
                        'source_bytes': source_bytes, 'source_member_count': counts['source_member_count'],
                        'skipped_page_member_count': counts['skipped_page_member_count'],
@@ -412,7 +431,7 @@ def stop_manifest(code: str, requests: int, collector_commit: str | None) -> dic
     """Contract: an incomplete run is recorded complete=false and carries no table."""
     return {'schema_version': SCHEMA_VERSION, 'snapshot_id': None, 'collected_at': None, 'issuers_sha256': None,
             'issuer_count': None, 'listing_count': None, 'missing_sic_count': None, 'no_listing_count': None,
-            'source_url': BUNDLE_URL, 'source_sha256': None, 'complete': False,
+            'excluded_no_ticker_count': None, 'source_url': BUNDLE_URL, 'source_sha256': None, 'complete': False,
             'collection': {'method': METHOD, 'request_count': requests, 'stop_code': code,
                            'collector_commit': collector_commit}}
 

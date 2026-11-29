@@ -3,6 +3,7 @@ name: SEC issuer SIC table (bulk submissions, manual)
 # skips the job. ONE SEC request: the nightly bulk https://www.sec.gov/Archives/edgar/daily-index/bulkdata/submissions.zip
 # (no redirect followed, no retry, declared User-Agent from the SEC_USER_AGENT Secret, which only the collect step holds).
 # The bundle stays in RUNNER_TEMP and is removed by the collector; it is never uploaded, committed or published.
+# Rows: issuers with at least one ticker only (owner 2026-11-29); other filers are counted, not written.
 # Output: one short-lived workflow artifact with issuers.ndjson and manifest.json (on a stop: manifest.json only, with
 # complete=false and the stop code). Nothing goes to Pages, a release or the repository. Log lines are the collector's
 # fixed SEC_ISSUER_SIC formats (counts, hashes and fixed codes only).

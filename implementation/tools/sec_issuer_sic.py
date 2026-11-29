@@ -1,5 +1,8 @@
 """Actions-side SEC issuer SIC collection (contract sec-issuer-sic/2, public PR #631). Manual runs only.
 
+Scope (owner decision 2026-11-29): only issuers with at least one ticker get a row; every other filer, individuals
+included, is excluded and only counted (manifest excluded_no_ticker_count).
+
 One request: SEC's nightly bulk submissions.zip, streamed into --work (a private temporary directory that is removed at
 the end, success or failure). --out receives exactly two files, issuers.ndjson and manifest.json; on a stop it receives
 manifest.json only, with complete=false and the fixed stop code, and no table. The SEC bytes are never copied to --out.
@@ -27,7 +30,7 @@ LOG_FORMATS = (
     re.compile(r'SEC_ISSUER_SIC START method=SEC_BULK_SUBMISSIONS_ZIP requests_planned=1 min_interval_s=0\.2'),
     re.compile(r'SEC_ISSUER_SIC DOWNLOADED requests=1 bytes=[0-9]+ sha256=[0-9a-f]{64}'),
     re.compile(r'SEC_ISSUER_SIC TABLE issuers=[0-9]+ listings=[0-9]+ missing_sic=[0-9]+ no_listing=[0-9]+ '
-               r'members=[0-9]+ skipped_pages=[0-9]+ skipped_other=[0-9]+'),
+               r'excluded_no_ticker=[0-9]+ members=[0-9]+ skipped_pages=[0-9]+ skipped_other=[0-9]+'),
     re.compile(r'SEC_ISSUER_SIC EXCEPTIONS sic_not_four_digits=[0-9]+ listing_ticker_blank=[0-9]+ '
                r'listings_unpaired_issuers=[0-9]+ recent_form_no_eligible=[0-9]+ recent_form_undetermined=[0-9]+'),
     re.compile(r'SEC_ISSUER_SIC DONE complete=true requests=1 issuers_sha256=[0-9a-f]{64}'),
@@ -79,6 +82,7 @@ def run(out, work, *, live: bool, environ=None, client_kwargs=None, emit=print) 
         exceptions = counts['exception_counts']
         emit(f"{PREFIX} TABLE issuers={counts['issuer_count']} listings={counts['listing_count']} "
              f"missing_sic={counts['missing_sic_count']} no_listing={counts['no_listing_count']} "
+             f"excluded_no_ticker={counts['excluded_no_ticker_count']} "
              f"members={counts['source_member_count']} skipped_pages={counts['skipped_page_member_count']} "
              f"skipped_other={counts['skipped_other_member_count']}")
         emit(f'{PREFIX} EXCEPTIONS ' + ' '.join(f'{key}={exceptions[key]}' for key in exceptions))
