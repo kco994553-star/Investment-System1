@@ -36,6 +36,7 @@ jobs:
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
         run: python implementation/tools/sec_issuer_sic.py --live --work "$RUNNER_TEMP/sec-issuer-sic-work" --out "$RUNNER_TEMP/sec-issuer-sic-out"
       - name: Keep the table and manifest as a short-lived workflow artifact
+        id: upload
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -45,3 +46,11 @@ jobs:
             ${{ runner.temp }}/sec-issuer-sic-out/manifest.json
           if-no-files-found: ignore
           retention-days: 7
+      # Names the hand-over for the private intake (contract v2): run id, attempt and artifact id only, no data.
+      - name: Record the run and artifact identifiers
+        if: always()
+        env:
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+        run: python implementation/tools/sec_issuer_sic.py identify

@@ -130,7 +130,7 @@ def test_issuer_row_has_the_contract_fields_in_order_and_copies_values_verbatim(
     row = m.issuer_row('CIK9990000001.json', '9990000001', body, OBSERVED, counters())
     assert tuple(row) == m.FIELDS
     assert row == {
-        'cik': '9990000001', 'issuer_name': '  Synthetic  Mixed Case Inc. ', 'sic': '3571',
+        'cik': '9990000001', 'issuer_name': '  Synthetic  Mixed Case Inc. ', 'sic': '3571', 'sic_raw': '3571',
         'sic_description': 'Synthetic Description',
         'listings': [{'ticker': 'SYNA', 'exchange': 'Nasdaq'}, {'ticker': 'SYNB', 'exchange': 'NYSE'}],
         'incorporation_code': 'DE', 'business_address_code': 'CA', 'recent_reporting_form': '10-Q',
@@ -157,17 +157,52 @@ def test_codes_keep_case_and_spelling():
     assert row['incorporation_code'] == 'x0' and row['business_address_code'] == ' A0 '
 
 
-def test_sic_is_four_ascii_digits_or_null_and_odd_values_are_counted():
+@pytest.mark.parametrize('raw_value,expected', [('100', '0100'), ('200', '0200'), ('700', '0700'), ('800', '0800'),
+                                                ('900', '0900')])
+def test_only_the_five_listed_three_digit_codes_get_one_leading_zero(raw_value, expected):
     seen = counters()
-    for cik, value, expected in ((9990000011, '', None), (9990000012, None, None), (9990000013, '100', None),
-                                 (9990000014, '0100', '0100'), (9990000015, '６７７０', None)):
-        row = m.issuer_row(f'CIK{cik}.json', str(cik), raw(issuer(cik, sic=value)), OBSERVED, seen)
-        assert row['sic'] == expected
-    assert seen['sic_not_four_digits'] == 2
+    row = m.issuer_row('CIK9990000010.json', '9990000010', raw(issuer(9990000010, sic=raw_value)), OBSERVED, seen)
+    assert (row['sic_raw'], row['sic']) == (raw_value, expected)
+    assert seen['sic_not_four_digits'] == 0  # the five normalized codes are not format errors
+
+
+@pytest.mark.parametrize('raw_value', ['300', '110', '010', '99', '1', '12345', ' 100', '100 ', '0100 ', '６７７０', '35A1'])
+def test_other_values_give_null_sic_keep_the_raw_string_and_are_counted(raw_value):
+    seen = counters()
+    row = m.issuer_row('CIK9990000011.json', '9990000011', raw(issuer(9990000011, sic=raw_value)), OBSERVED, seen)
+    assert (row['sic_raw'], row['sic']) == (raw_value, None)
+    assert seen['sic_not_four_digits'] == 1
+
+
+def test_sic_raw_keeps_leading_zeros_and_whitespace_exactly():
+    for raw_value, sic in (('0100', '0100'), ('0900', '0900'), ('  ', None), ('', None), ('\t3571', None)):
+        seen = counters()
+        row = m.issuer_row('CIK9990000012.json', '9990000012', raw(issuer(9990000012, sic=raw_value)), OBSERVED, seen)
+        assert (row['sic_raw'], row['sic']) == (raw_value, sic)
+        # an empty or whitespace-only raw value is missing, not malformed
+        assert seen['sic_not_four_digits'] == (1 if raw_value == '\t3571' else 0)
+
+
+def test_a_numeric_sic_is_not_coerced():
+    for raw_value in (3571, 100, 0, 3571.0):
+        seen = counters()
+        row = m.issuer_row('CIK9990000013.json', '9990000013', raw(issuer(9990000013, sic=raw_value)), OBSERVED, seen)
+        assert row['sic_raw'] == raw_value and type(row['sic_raw']) is type(raw_value) and row['sic'] is None
+        assert seen['sic_not_four_digits'] == 1
+    for bad in (True, ['3571'], {'v': '3571'}):
+        with pytest.raises(m.IssuerSicStop) as caught:
+            m.issuer_row('CIK9990000013.json', '9990000013', raw(issuer(9990000013, sic=bad)), OBSERVED, counters())
+        assert caught.value.code == 'MEMBER_FIELD_TYPE_INVALID'
+
+
+def test_absent_or_null_sic_gives_null_raw_and_null_sic():
     payload = issuer(9990000016)
     del payload['sic'], payload['sicDescription']
-    row = m.issuer_row('CIK9990000016.json', '9990000016', raw(payload), OBSERVED, counters())
-    assert row['sic'] is None and row['sic_description'] is None
+    for body in (raw(payload), raw(issuer(9990000016, sic=None))):
+        seen = counters()
+        row = m.issuer_row('CIK9990000016.json', '9990000016', body, OBSERVED, seen)
+        assert (row['sic_raw'], row['sic']) == (None, None) and seen['sic_not_four_digits'] == 0
+    assert m.issuer_row('CIK9990000016.json', '9990000016', raw(payload), OBSERVED, counters())['sic_description'] is None
 
 
 def recent(forms, times, accessions):
@@ -358,7 +393,17 @@ def test_run_writes_exactly_the_table_and_manifest_with_hashes_and_counts(tmp_pa
     assert manifest['source_sha256'] == hashlib.sha256(data).hexdigest()
     assert (manifest['issuer_count'], manifest['listing_count'], manifest['missing_sic_count'],
             manifest['no_listing_count']) == (2, 4, 0, 0)
-    assert manifest['excluded_no_ticker_count'] == 1 and manifest['collection']['source_member_count'] == 3
+    assert manifest['collection']['excluded_no_ticker_count'] == 1 and manifest['collection']['source_member_count'] == 3
+    assert 'excluded_no_ticker_count' not in manifest and manifest['no_listing_count'] == 0
+    assert manifest['country_dictionary_version'] == 'edgar-countries/2'
+    assert set(manifest['collection']) == {
+        'method', 'request_count', 'min_request_interval_s', 'source_bytes', 'source_member_count',
+        'skipped_page_member_count', 'skipped_other_member_count', 'exception_counts', 'collector_commit',
+        'excluded_no_ticker_count'}
+    assert manifest['collection']['method'] == 'SEC_BULK_SUBMISSIONS_ZIP'
+    assert manifest['collection']['min_request_interval_s'] == 0.2
+    assert manifest['collection']['source_bytes'] == len(data)
+    assert set(manifest['collection']['exception_counts']) == set(m.EXCEPTION_COUNTERS)
     assert '9990000015' not in table.decode()
     assert manifest['collection']['request_count'] == 1 and manifest['collection']['skipped_page_member_count'] == 1
     assert manifest['collection']['collector_commit'] == 'a' * 40
@@ -378,6 +423,10 @@ def assert_stopped(tmp_path, lines, code, requests):
         manifest = json.loads((out / 'manifest.json').read_text())
         assert manifest['complete'] is False and manifest['issuers_sha256'] is None
         assert manifest['collection']['stop_code'] == code and manifest['collection']['request_count'] == requests
+        assert set(manifest['collection']) == {'method', 'request_count', 'stop_code', 'collector_commit'}
+        assert manifest['collection']['method'] == 'SEC_BULK_SUBMISSIONS_ZIP'
+        assert manifest['country_dictionary_version'] == 'edgar-countries/2'
+        assert 'excluded_no_ticker_count' not in manifest
     assert not (tmp_path / 'work').exists()
 
 
@@ -471,3 +520,21 @@ def test_unexpected_errors_print_the_type_name_only(tmp_path, monkeypatch):
 def test_the_one_address_is_the_documented_official_bundle():
     assert m.BUNDLE_URL == 'https://www.sec.gov/Archives/edgar/daily-index/bulkdata/submissions.zip'
     assert m.MIN_REQUEST_INTERVAL >= 0.2  # at most 5 requests per second, below SEC's 10
+
+
+def test_abort_manifest_carries_the_collector_commit(tmp_path):
+    handler = FakeSec(status=503)
+    code, lines = run_tool(tmp_path, handler)
+    manifest = json.loads((tmp_path / 'out' / 'manifest.json').read_text())
+    assert code == 1 and manifest['complete'] is False
+    assert manifest['collection'] == {'method': 'SEC_BULK_SUBMISSIONS_ZIP', 'request_count': 1,
+                                      'stop_code': 'SEC_HTTP_503', 'collector_commit': 'a' * 40}
+
+
+def test_identify_prints_run_attempt_and_artifact_ids_only():
+    lines = []
+    tool.identify({'RUN_ID': '123456', 'RUN_ATTEMPT': '2', 'ARTIFACT_ID': '7890'}, emit=lines.append)
+    tool.identify({'RUN_ID': CANARY, 'RUN_ATTEMPT': '', 'ARTIFACT_ID': '0'}, emit=lines.append)
+    assert lines == ['SEC_ISSUER_SIC ARTIFACT run_id=123456 run_attempt=2 artifact_id=7890',
+                     'SEC_ISSUER_SIC ARTIFACT run_id=none run_attempt=none artifact_id=none']
+    assert all(any(p.fullmatch(line) for p in tool.LOG_FORMATS) for line in lines)

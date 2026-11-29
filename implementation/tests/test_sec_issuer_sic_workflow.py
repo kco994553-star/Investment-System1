@@ -89,3 +89,14 @@ def test_collector_prints_only_fixed_lines():
     # the stop line carries the fixed code and, for an unexpected error, only the exception type name
     assert "exception={type(error).__name__}'" in TOOL and 'str(error)' not in TOOL and '{error}' not in TOOL
     assert 'environ.get(SEC_USER_AGENT_SLOT' in TOOL and 'del agent' in TOOL
+
+
+def test_the_hand_over_is_named_by_run_attempt_and_artifact_id_only():
+    upload = step_named('Keep the table and manifest as a short-lived workflow artifact')
+    assert 'id: upload' in upload
+    ident = step_named('Record the run and artifact identifiers')
+    assert 'if: always()' in ident and 'secrets.' not in ident
+    assert 'RUN_ID: ${{ github.run_id }}' in ident and 'RUN_ATTEMPT: ${{ github.run_attempt }}' in ident
+    assert 'ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}' in ident
+    assert ident.rstrip().endswith('run: python implementation/tools/sec_issuer_sic.py identify')
+    assert steps()[-1] is ident or steps()[-1] == ident

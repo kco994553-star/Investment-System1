@@ -7,9 +7,17 @@ caller-owned private work file and hashed; they are never published. The table i
 ``CIK##########.json`` (the same JSON as data.sec.gov/submissions/CIK##########.json); the overflow members
 ``CIK##########-submissions-###.json`` are not read, because the contract uses filings.recent only.
 
-Scope (owner decision 2026-11-29): a row is written only for an issuer whose submissions JSON lists at least one
-non-blank ticker. Every other filer, individuals included, is excluded; the manifest carries only their count
-(excluded_no_ticker_count). no_listing_count therefore stays 0 in a complete run.
+Contract v2 at public commit 96248eda (owner decision 2026-11-29):
+- Scope: a row is written only for an issuer whose submissions JSON lists at least one ticker with a non-whitespace
+  character. Every other filer, individuals included, is excluded; only their count is kept
+  (collection.excluded_no_ticker_count). Output counts are over the written rows, so no_listing_count is 0 in a
+  complete file.
+- SIC: sic_raw copies SEC's value exactly (whitespace and leading zeros kept; absent or null gives null; a JSON number
+  stays a number, never coerced). sic keeps an exact 4 ASCII digit string; only the five 3-digit raw values in
+  SIC_THREE_DIGIT get one leading zero; anything else gives sic=null and counts as sic_not_four_digits (an empty or
+  whitespace-only raw value is missing, not malformed, and is not counted).
+- manifest.json carries country_dictionary_version (COUNTRY_DICTIONARY_VERSION). The collector applies no code table:
+  both geography codes are copied raw; the consumer looks them up in that pinned dictionary.
 
 Rules kept from the existing SEC clients (sec_collection.py, sec_13f_managers.py): the declared User-Agent comes from
 the caller (SEC_USER_AGENT slot) and is validated by SecCollectionClient; requests are paced at no more than one per
@@ -55,7 +63,11 @@ PAGE_MEMBER = re.compile(r'CIK[0-9]{10}-submissions-[0-9]{1,6}\.json')
 ACCESSION = re.compile(r'[0-9]{10}-[0-9]{2}-[0-9]{6}')
 ACCEPTANCE = re.compile(r'([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.([0-9]{1,6}))?Z')
 SIC = re.compile(r'[0-9]{4}')
-FIELDS = ('cik', 'issuer_name', 'sic', 'sic_description', 'listings', 'incorporation_code', 'business_address_code',
+# SEC's official SIC list prints these five codes with three digits; contract v2 maps each to one leading zero.
+SIC_THREE_DIGIT = {'100': '0100', '200': '0200', '700': '0700', '800': '0800', '900': '0900'}
+# Pinned dictionary: public commit 9ac196e8, research/common_classification/edgar_countries_v2.csv (contract v2).
+COUNTRY_DICTIONARY_VERSION = 'edgar-countries/2'
+FIELDS = ('cik', 'issuer_name', 'sic', 'sic_raw', 'sic_description', 'listings', 'incorporation_code', 'business_address_code',
           'recent_reporting_form', 'observed_at', 'source_url', 'source_member', 'source_sha256')
 EXCEPTION_COUNTERS = ('sic_not_four_digits', 'listing_ticker_blank', 'listings_unpaired_issuers',
                       'recent_form_no_eligible', 'recent_form_undetermined')
@@ -280,6 +292,20 @@ def listings(payload: dict, counters: dict) -> list[dict]:
     return out
 
 
+def sic_fields(payload: dict) -> tuple:
+    """(sic_raw, sic) under contract v2. sic_raw is SEC's value unchanged (string or JSON number) or None."""
+    raw = payload.get('sic')
+    if raw is None:
+        return None, None
+    if isinstance(raw, bool) or not isinstance(raw, (str, int, float)):
+        raise IssuerSicStop('MEMBER_FIELD_TYPE_INVALID')
+    if not isinstance(raw, str):
+        return raw, None
+    if SIC.fullmatch(raw):
+        return raw, raw
+    return raw, SIC_THREE_DIGIT.get(raw)
+
+
 def issuer_row(member: str, cik: str, body: bytes, observed_at: datetime, counters: dict) -> dict | None:
     """One NDJSON object (FIELDS order) from one primary member's original bytes, or None for a filer without ticker.
 
@@ -307,10 +333,9 @@ def issuer_row(member: str, cik: str, body: bytes, observed_at: datetime, counte
     name = payload.get('name')
     if not isinstance(name, str):
         raise IssuerSicStop('MEMBER_FIELD_TYPE_INVALID')
-    sic = _text(payload.get('sic'))
-    if sic is not None and SIC.fullmatch(sic) is None:
+    sic_raw, sic = sic_fields(payload)
+    if sic is None and sic_raw is not None and not (isinstance(sic_raw, str) and not sic_raw.strip()):
         counters['sic_not_four_digits'] += 1
-        sic = None
     addresses = payload.get('addresses')
     if addresses is not None and not isinstance(addresses, dict):
         raise IssuerSicStop('MEMBER_FIELD_TYPE_INVALID')
@@ -322,7 +347,7 @@ def issuer_row(member: str, cik: str, body: bytes, observed_at: datetime, counte
         counters['recent_form_no_eligible'] += 1
     elif reason == 'UNDETERMINED':
         counters['recent_form_undetermined'] += 1
-    return {'cik': cik, 'issuer_name': name, 'sic': sic, 'sic_description': _text(payload.get('sicDescription')),
+    return {'cik': cik, 'issuer_name': name, 'sic': sic, 'sic_raw': sic_raw, 'sic_description': _text(payload.get('sicDescription')),
             'listings': pairs,
             'incorporation_code': _text(payload.get('stateOfIncorporation')),
             'business_address_code': _text((business or {}).get('stateOrCountry')),
@@ -385,9 +410,11 @@ def build_table(bundle: Path, observed_at: datetime) -> tuple[list[bytes], dict]
     if not rows:
         raise IssuerSicStop('BUNDLE_NO_ISSUERS')
     rows.sort(key=lambda item: item[0])
+    if no_listing:
+        raise IssuerSicStop('INTERNAL_ERROR')  # every written row has a listing by construction
     counts['source_member_count'] = issuers + excluded
-    counts.update({'excluded_no_ticker_count': excluded, 'issuer_count': issuers, 'listing_count': listings_total, 'missing_sic_count': missing_sic,
-                   'no_listing_count': no_listing, 'exception_counts': counters})
+    counts.update({'excluded_no_ticker_count': excluded, 'issuer_count': issuers, 'listing_count': listings_total,
+                   'missing_sic_count': missing_sic, 'no_listing_count': no_listing, 'exception_counts': counters})
     return [line for _, line in rows], counts
 
 
@@ -408,12 +435,14 @@ def write_outputs(out_dir: Path, lines: list[bytes], counts: dict, *, source_sha
         'collected_at': rfc3339(collected_at), 'issuers_sha256': digest.hexdigest(),
         'issuer_count': counts['issuer_count'], 'listing_count': counts['listing_count'],
         'missing_sic_count': counts['missing_sic_count'], 'no_listing_count': counts['no_listing_count'],
-        'excluded_no_ticker_count': counts['excluded_no_ticker_count'], 'source_url': BUNDLE_URL, 'source_sha256': source_sha256, 'complete': True,
+        'source_url': BUNDLE_URL, 'source_sha256': source_sha256, 'complete': True,
+        'country_dictionary_version': COUNTRY_DICTIONARY_VERSION,
         'collection': {'method': METHOD, 'request_count': requests, 'min_request_interval_s': MIN_REQUEST_INTERVAL,
                        'source_bytes': source_bytes, 'source_member_count': counts['source_member_count'],
                        'skipped_page_member_count': counts['skipped_page_member_count'],
                        'skipped_other_member_count': counts['skipped_other_member_count'],
-                       'exception_counts': counts['exception_counts'], 'collector_commit': collector_commit},
+                       'exception_counts': counts['exception_counts'], 'collector_commit': collector_commit,
+                       'excluded_no_ticker_count': counts['excluded_no_ticker_count']},
     }
     write_manifest(out_dir, manifest)
     return manifest
@@ -431,7 +460,8 @@ def stop_manifest(code: str, requests: int, collector_commit: str | None) -> dic
     """Contract: an incomplete run is recorded complete=false and carries no table."""
     return {'schema_version': SCHEMA_VERSION, 'snapshot_id': None, 'collected_at': None, 'issuers_sha256': None,
             'issuer_count': None, 'listing_count': None, 'missing_sic_count': None, 'no_listing_count': None,
-            'excluded_no_ticker_count': None, 'source_url': BUNDLE_URL, 'source_sha256': None, 'complete': False,
+            'source_url': BUNDLE_URL, 'source_sha256': None, 'complete': False,
+            'country_dictionary_version': COUNTRY_DICTIONARY_VERSION,
             'collection': {'method': METHOD, 'request_count': requests, 'stop_code': code,
                            'collector_commit': collector_commit}}
 
