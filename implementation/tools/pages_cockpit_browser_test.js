@@ -19,12 +19,31 @@ const keyGuidance = {
 };
 let requestProblems = 0, responseProblems = 0, pageErrors = 0, networkDataEvents = 0;
 function verify(value, label) { if (!value) { const error = new Error(label); error.safeReason = label; throw error; } }
+// The notice's place on screen, read after two animation frames (the layout of that moment has been painted).
+const placeOf = (notice) => notice.evaluate(node => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => {
+  const box = node.getBoundingClientRect();
+  done([box.top, box.bottom, box.left, box.right, scrollX, scrollY, innerWidth, innerHeight].join(","));
+}))));
+// Scroll the notice into view and let the page settle before it is judged (CI 2026-11-28, #636: the first judgement after a
+// navigation and a locale switch failed once on a loaded runner): the web fonts ready (at most 5 s), then the same place on three
+// reads in a row, scrolled into view again whenever it moved (at most 5 s more). Bounded: after at most 10 s in all, plus the
+// last read, the judgement below runs on whatever is on screen. The judgement itself is unchanged.
+async function settledInView(page, notice) {
+  await page.evaluate(() => Promise.race([document.fonts ? document.fonts.ready.then(() => true) : true, new Promise(done => setTimeout(done, 5000))]));
+  await notice.scrollIntoViewIfNeeded();
+  let last = await placeOf(notice), same = 0;
+  for (const until = Date.now() + 5000; same < 2 && Date.now() < until;) {
+    const now = await placeOf(notice);
+    if (now === last) same += 1;
+    else { same = 0; await notice.scrollIntoViewIfNeeded(); last = await placeOf(notice); }
+  }
+}
 async function personalNotices(page, locale) {
   verify(await page.locator("[data-personal-reference]").count() === 2, "both personal notices are required");
   for (const position of ["top", "bottom"]) {
     const notice = page.locator('[data-personal-reference="' + position + '"]');
     verify(await notice.textContent() === notices[locale], "personal notice locale or exact text failed");
-    await notice.scrollIntoViewIfNeeded();
+    await settledInView(page, notice);
     verify(await notice.isVisible(), "personal notice is hidden");
     verify(await notice.evaluate(node => {
       const box = node.getBoundingClientRect(), nav = document.querySelector("nav").getBoundingClientRect();
