@@ -201,7 +201,7 @@ APPROVED_SHA256 = {
     "loader.js": "ecd20ba2cc660d3f7300c6d0df943bfe2a7d6a6b1b6e4b128a9e958ca7f4419a",
     "parts.js": "a694af6901b87c7688ed2ecaff3987a1c1fa3d3ec63d44e5200de7260b241254",
     "preview-banner.css": "c56a62e02c54b684efd456d8b7bf7f1f0d250127705d2d8b7e3954ece5e36e17",
-    "prices.js": "53abff41fda61f68a811bfc3315c6114e5bac4bdc016507bfe38166378a4c1a4",
+    "prices.js": "62bca0e075eda8ada730a5f29fb823d0cd7d8aab7a82ee60f6badc5dee6273f5",
     "private-expand-live.js": "dc08ae6be5d53582adeb82d327271632019c444c6964f508bc4640c9d6476c87",
     "private.js": "e37ffe513a4e90db9e5688c8ddcaab2cf4794d2aa0bb81f804142cdf6bbd9c92",
     "qgv.js": "527fee2b8395b721f9d2d8d348fea98a6976ee6f0d66274d6d1a5900c7dec091",

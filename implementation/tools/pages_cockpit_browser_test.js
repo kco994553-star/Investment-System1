@@ -26,8 +26,8 @@ const placeOf = (notice) => notice.evaluate(node => new Promise(done => requestA
 }))));
 // Scroll the notice into view and let the page settle before it is judged (CI 2026-11-28, #636: the first judgement after a
 // navigation and a locale switch failed once on a loaded runner): the web fonts ready (at most 5 s), then the same place on three
-// reads in a row, scrolled into view again whenever it moved. Bounded: after 5 s the judgement below runs on whatever is on
-// screen. The judgement itself is unchanged.
+// reads in a row, scrolled into view again whenever it moved (at most 5 s more). Bounded: after at most 10 s in all, plus the
+// last read, the judgement below runs on whatever is on screen. The judgement itself is unchanged.
 async function settledInView(page, notice) {
   await page.evaluate(() => Promise.race([document.fonts ? document.fonts.ready.then(() => true) : true, new Promise(done => setTimeout(done, 5000))]));
   await notice.scrollIntoViewIfNeeded();

@@ -7,7 +7,9 @@
 //    lease 15 s + 1 s = 23 s); its result is final.
 //  - At most two sends per read in every case: lost → lost / 429 / 503 page, 429 → lost / 503 page / 429 (the layer's one
 //    spaced resend on 429 is unchanged and never shows the countdown); 403 and a coded 503 are never resent.
-//  - A waiting retry is dropped, never sent: after 연결 끊기 and a new sign-in (a new session), and after leaving the screen.
+//  - A waiting retry, and the waiting resend after a 429, is dropped, never sent: after 연결 끊기 and a new sign-in (a new
+//    session; nothing goes out with the new token), and after leaving the screen. Each of these clicks sends exactly once.
+//  KIS_RETRY_CASES=served,final,coded,cancel,429-leave,429-relogin (comma list) runs only those groups; all run by default.
 //  Every read carries the Bearer header only. Synthetic values only.
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
@@ -30,6 +32,9 @@ const GIS_STUB = 'window.__gisN=0;window.google={accounts:{oauth2:{initTokenClie
   + 'scope:"openid https://www.googleapis.com/auth/userinfo.email"});}};},revoke:function(t,done){if(done)done({});}}}};';
 const FIXTURES = { 'sec-qgv2.json': { json: F.strictPayload() }, 'company-classification.json': { json: CLASS }, 'qgv-official.json': { body: PUB_TEXT, type: 'application/json' } };
 const RECOVERY_MS = 5000 + 2000 + 15000 + 1000;   // prices.js KIS_RECOVERY_MS
+const SPACING_MS = 5200;                           // prices.js KIS_SPACING_MS
+const ONLY = process.env.KIS_RETRY_CASES ? new Set(process.env.KIS_RETRY_CASES.split(',')) : null;
+const want = (group) => !ONLY || ONLY.has(group);
 const CORS = { 'access-control-allow-origin': '*', 'cache-control': 'no-store' };
 
 // The one-file stock view the panel reads (the stock route's answer), from Codex #556's synthetic 'available' output.
@@ -97,6 +102,7 @@ let phase = 'START';
   try {
     s = await site.start({ fixtures: FIXTURES });
 
+    if (want('served')) {
     for (const [label, script] of [['a lost read (request failed)', ['lost', 'ok']], ['a 503 page without the Worker\'s code', ['html503', 'ok']]]) {
       phase = label + ', then served';
       const { ctx, page, seen, w, note, expand, notes } = await open(script);
@@ -122,6 +128,8 @@ let phase = 'START';
       common(w, seen, phase); await ctx.close();
     }
 
+    }
+    if (want('final')) {
     for (const [second, line] of [['lost', '비공개 자료 서버 응답 없음'], ['limited', '요청이 많아 잠시 뒤 다시'], ['html503', '비공개 자료 서버 응답 없음']]) {
       phase = 'lost, then ' + second + ': the retry\'s answer is final';
       const { ctx, page, seen, w, note, expand } = await open(['lost', second, 'ok']);
@@ -133,6 +141,8 @@ let phase = 'START';
       common(w, seen, phase); await ctx.close();
     }
 
+    }
+    if (want('coded')) {
     for (const [label, script, endState, line, reads] of [
       ['403 (the Worker refused the owner)', ['forbidden', 'ok'], 'LOGIN_REQUIRED', /오너 확인을 거부/, ['forbidden']],
       ['a coded 503 (the Worker\'s own UPSTREAM_UNAVAILABLE)', ['coded503', 'ok'], 'ERROR', /^비공개 자료 서버 응답 없음$/, ['coded503']],
@@ -150,6 +160,8 @@ let phase = 'START';
       assert.ok(!(await notes()).some(([t, r]) => /다시 시도하는 중/.test(t) || r !== null), phase + ': the countdown never shows');
       common(w, seen, phase); await ctx.close();
     }
+    }
+    if (want('cancel')) {
     // A waiting retry belongs to its click and its session.
     phase = 'lost, then 연결 끊기 and a new sign-in while counting down: the old retry is never sent';
     { const { ctx, page, seen, w, note, expand } = await open(['lost', 'ok', 'ok']);
@@ -179,7 +191,38 @@ let phase = 'START';
       // The public #/qgv screen asks for public files this test site does not serve (404): not part of this check.
       common(w, seen, phase, undefined, /status of 404/); await ctx.close(); }
 
-    console.log('web_app_kis_private_retry_browser_test: PASS (development build, technical 1440: lost read → countdown 다시 시도하는 중 · N초 → one retry after 23 s → READY; 503 page without a code → the same; lost → lost / 429 / 503 page final, no third send; 429 → 429 / lost / 503 page final; 403 / coded 503 never resent; at most two sends per read; a waiting retry dropped after 연결 끊기 + a new sign-in and after leaving the screen)');
+    }
+    // The resend after a 429 belongs to its click and its session too (Codex review of 35de75a6).
+    const sentOnce = async (page, w) => { for (let i = 0; i < 100 && w.reads.length < 1; i++) await page.waitForTimeout(100); assert.equal(w.reads.length, 1, phase + ': the first send'); };
+    if (want('429-leave')) {
+    phase = '429, then leaving the screen before the resend: the resend is never sent';
+    { const { ctx, page, seen, w } = await open(['limited', 'ok']);
+      await page.locator('[data-private-expand=technical]').click();
+      await sentOnce(page, w);
+      await page.evaluate(() => { location.hash = '#/qgv'; }); await page.locator('main[data-route=qgv]').waitFor({ timeout: 20000 });
+      assert.ok(Date.now() - w.reads[0].at < SPACING_MS, phase + ': left before the resend was due');
+      await page.waitForTimeout(Math.max(0, w.reads[0].at + SPACING_MS + 4000 - Date.now()));
+      assert.deepEqual(w.reads.map((r) => r.kind), ['limited'], phase + ': exactly one send for the click');
+      // The public #/qgv screen asks for public files this test site does not serve (404): not part of this check.
+      common(w, seen, phase, undefined, /status of 404/); await ctx.close(); }
+    }
+
+    if (want('429-relogin')) {
+    phase = '429, then 연결 끊기 and a new sign-in before the resend: the resend is never sent, nothing with the new token';
+    { const { ctx, page, seen, w, expand } = await open(['limited', 'ok', 'ok']);
+      await expand(); await sentOnce(page, w);
+      await page.locator('[data-private-disconnect=technical]').click();
+      await page.waitForFunction(() => /연결을 끊었습니다/.test(document.querySelector('[data-private-note=technical]').textContent));
+      await expand(); await page.waitForFunction(() => /^로그인됨/.test(document.querySelector('[data-private-note=technical]').textContent));
+      assert.equal(await page.evaluate(() => window.__gisN), 2, phase + ': a second sign-in, a new token');
+      assert.ok(Date.now() - w.reads[0].at < SPACING_MS, phase + ': signed in again before the resend was due');
+      await page.waitForTimeout(Math.max(0, w.reads[0].at + SPACING_MS + 4000 - Date.now()));
+      assert.deepEqual(w.reads.map((r) => r.kind), ['limited'], phase + ': exactly one send for the click');
+      assert.ok(!w.reads.some((r) => r.auth === 'Bearer ' + TOKEN + '-2'), phase + ': nothing sent with the new session\'s token');
+      common(w, seen, phase); await ctx.close(); }
+    }
+
+    console.log('web_app_kis_private_retry_browser_test: PASS (development build, technical 1440: lost read → countdown 다시 시도하는 중 · N초 → one retry after 23 s → READY; 503 page without a code → the same; lost → lost / 429 / 503 page final, no third send; 429 → 429 / lost / 503 page final; 403 / coded 503 never resent; at most two sends per read; a waiting retry or 429 resend dropped after 연결 끊기 + a new sign-in and after leaving the screen, one send each)');
   } catch (e) {
     console.error('web_app_kis_private_retry_browser_test failed at ' + phase + ':', e && e.stack || e);
     process.exitCode = 1;

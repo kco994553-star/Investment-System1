@@ -290,16 +290,21 @@ function create({win,action,data}){
  const KIS_SPACING_MS=5200;let kisQueue=Promise.resolve(),kisLastAt=null;
  // A monotonic clock for the gap (a wall-clock change, or a page whose Date is pinned, never shortens or stretches it).
  const kisNow=()=>win.performance&&typeof win.performance.now==='function'?win.performance.now():Date.now();
- function kisPause(signal){const wait=kisLastAt===null?0:kisLastAt+KIS_SPACING_MS-kisNow();
-  return new Promise((resolve,reject)=>{if(signal&&signal.aborted){reject(Error('CANCELED'));return;}
+ // cancel (optional): the caller's cancel of a second send (kisOne); it ends the gap early, nothing sent.
+ function kisPause(signal,cancel){const wait=kisLastAt===null?0:kisLastAt+KIS_SPACING_MS-kisNow();
+  return new Promise((resolve,reject)=>{if((signal&&signal.aborted)||(cancel&&cancel.aborted)){reject(Error('CANCELED'));return;}
   if(wait<=0){resolve();return;}
-  const t=win.setTimeout(()=>{if(signal)signal.removeEventListener('abort',stop);resolve();},wait);
-  const stop=()=>{win.clearTimeout(t);reject(Error('CANCELED'));};if(signal)signal.addEventListener('abort',stop,{once:true});});}
- async function kisSend(route,symbol,signal,sent,again){await kisPause(signal);
+  const off=()=>{if(signal)signal.removeEventListener('abort',stop);if(cancel)cancel.removeEventListener('abort',stop);};
+  const t=win.setTimeout(()=>{off();resolve();},wait);
+  const stop=()=>{win.clearTimeout(t);off();reject(Error('CANCELED'));};
+  if(signal)signal.addEventListener('abort',stop,{once:true});if(cancel)cancel.addEventListener('abort',stop,{once:true});});}
+ async function kisSend(route,symbol,signal,sent,again){await kisPause(signal,again&&again.cancel);
   if(again&&((again.cancel&&again.cancel.aborted)||kisC().session()!==again.session))throw Error('CANCELED');
   kisLastAt=kisNow();if(sent)sent.at=kisLastAt;
   try{return await kisC().get(route,symbol,signal,again?{session:again.session}:undefined);}finally{kisLastAt=kisNow();}}
- // At most two sends per read (owner 2026-11-28). A read refused RATE_LIMITED is sent once more after the gap (unchanged).
+ // At most two sends per read (owner 2026-11-28). A read refused RATE_LIMITED is sent once more after the gap (unchanged), and,
+ // like the retry below, that second send belongs to its click and session: dropped (CANCELED, nothing sent) when the caller
+ // cancels (panel closed or left) or the session changes (sign-out, new sign-in, expiry) before it goes out.
  // A read whose answer never came (kis-private.js marks it unreachable: the request failed, as when the runtime stops the
  // Worker at its CPU limit (error 1102) before it releases its lease, or a 5xx without the Worker's error code) is sent once
  // more after the Worker's worst case for that lost request has passed, counted from its send: the token check (5 s) and the
@@ -323,7 +328,7 @@ function create({win,action,data}){
    tick();});}
  async function kisOne(route,symbol,signal,notice,cancel){const sent={at:null},session=kisC().session();
   try{return await kisSend(route,symbol,signal,sent);}
-  catch(e){if(e&&e.message==='RATE_LIMITED')return kisSend(route,symbol,signal);
+  catch(e){if(e&&e.message==='RATE_LIMITED')return kisSend(route,symbol,signal,null,{session,cancel});
    if(!e||e.unreachable!==true||sent.at===null)throw e;
    await kisWait(Math.max(kisLastAt+KIS_SPACING_MS,sent.at+KIS_RECOVERY_MS),signal,cancel,session,notice);
    if(notice){try{notice(0);}catch(_){}}
