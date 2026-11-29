@@ -1,8 +1,12 @@
-"""Actions-side SEC issuer SIC collection (contract sec-issuer-sic/2, public PR #631). Manual runs only.
+"""SEC issuer SIC collection CLI (contract sec-issuer-sic/2, public PR #631 at 41c433bf). Manual runs only.
+
+Collection runs only in the private raw repository (contract 41c433bf): its manual workflow checks out this public
+code at the owner-approved full SHA and passes that SHA as --collector-commit, which the manifest records as
+collection.collector_commit. A missing or malformed value stops the run before any request. The public repository has
+no collection workflow and no artifact path.
 
 Scope (owner decision 2026-11-29): only issuers with at least one ticker get a row; every other filer, individuals
-included, is excluded and only counted (manifest collection.excluded_no_ticker_count). Contract: public commit
-96248eda SEC_ISSUER_SIC_V2.md.
+included, is excluded and only counted (manifest collection.excluded_no_ticker_count).
 
 One request: SEC's nightly bulk submissions.zip, streamed into --work (a private temporary directory that is removed at
 the end, success or failure). --out receives exactly two files, issuers.ndjson and manifest.json; on a stop it receives
@@ -37,22 +41,13 @@ LOG_FORMATS = (
                r'listings_unpaired_issuers=[0-9]+ recent_form_no_eligible=[0-9]+ recent_form_undetermined=[0-9]+'),
     re.compile(r'SEC_ISSUER_SIC DONE complete=true requests=1 issuers_sha256=[0-9a-f]{64}'),
     re.compile(r'SEC_ISSUER_SIC STOP code=[A-Z0-9_]+ requests=[01]( exception=[A-Za-z_][A-Za-z0-9_]*)?'),
-    re.compile(r'SEC_ISSUER_SIC ARTIFACT run_id=([0-9]+|none) run_attempt=([0-9]+|none) artifact_id=([0-9]+|none)'),
 )
+COLLECTOR_COMMIT = re.compile(r'[0-9a-f]{40}')
 
 
-def identify(environ=None, emit=print) -> int:
-    """One fixed line naming the hand-over (run id, attempt, artifact id); digits only, never data."""
-    environ = os.environ if environ is None else environ
-    values = [environ.get(key, '') for key in ('RUN_ID', 'RUN_ATTEMPT', 'ARTIFACT_ID')]
-    run_id, attempt, artifact = (v if re.fullmatch(r'[1-9][0-9]{0,19}', v) else 'none' for v in values)
-    emit(f'{PREFIX} ARTIFACT run_id={run_id} run_attempt={attempt} artifact_id={artifact}')
-    return 0
-
-
-def _commit(environ) -> str | None:
-    value = environ.get('GITHUB_SHA', '')
-    return value if re.fullmatch(r'[0-9a-f]{40}', value) else None
+def _commit(value) -> str | None:
+    """The public collector code SHA actually used, passed explicitly (never read from GITHUB_SHA)."""
+    return value if isinstance(value, str) and COLLECTOR_COMMIT.fullmatch(value) else None
 
 
 def _empty_dir(path: Path, code: str) -> Path:
@@ -65,9 +60,9 @@ def _empty_dir(path: Path, code: str) -> Path:
     return path
 
 
-def run(out, work, *, live: bool, environ=None, client_kwargs=None, emit=print) -> int:
+def run(out, work, *, live: bool, collector_commit=None, environ=None, client_kwargs=None, emit=print) -> int:
     environ = os.environ if environ is None else environ
-    commit = _commit(environ)
+    commit = _commit(collector_commit)
     client = None
     out_dir = None
     work_dir = None
@@ -79,6 +74,8 @@ def run(out, work, *, live: bool, environ=None, client_kwargs=None, emit=print) 
             raise IssuerSicStop('WORK_DIR_INVALID')
         out_dir = _empty_dir(Path(out), 'OUT_DIR_INVALID')
         work_dir = _empty_dir(Path(work), 'WORK_DIR_INVALID')
+        if commit is None:
+            raise IssuerSicStop('COLLECTOR_COMMIT_INVALID')
         agent = environ.get(SEC_USER_AGENT_SLOT, '')
         if not agent:
             raise IssuerSicStop('SEC_USER_AGENT_MISSING')
@@ -127,15 +124,14 @@ def run(out, work, *, live: bool, environ=None, client_kwargs=None, emit=print) 
 
 
 def main(argv=None) -> int:
-    argv = sys.argv[1:] if argv is None else argv
-    if argv == ['identify']:
-        return identify()
     parser = argparse.ArgumentParser(description='SEC issuer SIC table from the bulk submissions.zip (one request).')
     parser.add_argument('--live', action='store_true', help='required: make the one SEC request')
     parser.add_argument('--out', required=True, help='empty directory for issuers.ndjson and manifest.json')
     parser.add_argument('--work', required=True, help='empty private directory for the bundle; removed at the end')
+    parser.add_argument('--collector-commit', default='',
+                        help='required: full 40-hex SHA of the public collector code actually checked out')
     args = parser.parse_args(argv)
-    return run(args.out, args.work, live=args.live)
+    return run(args.out, args.work, live=args.live, collector_commit=args.collector_commit)
 
 
 if __name__ == '__main__':

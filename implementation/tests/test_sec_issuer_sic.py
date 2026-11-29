@@ -10,6 +10,7 @@ import hashlib
 import io
 import importlib.util
 import json
+import re
 from pathlib import Path
 import sys
 import zipfile
@@ -31,6 +32,9 @@ _SPEC.loader.exec_module(tool)
 UA = 'Synthetic Test Collector ' + 'synthetic-contact' + chr(64) + 'example.com'
 OBSERVED = datetime(2026, 11, 29, 9, 0, 0, tzinfo=timezone.utc)
 CANARY = 'CANARYVALUE-7f3a'
+# Synthetic SHAs: the public collector code used, and a different workflow commit of the private run.
+COLLECTOR = 'a' * 40
+WORKFLOW_SHA = 'b' * 40
 
 
 def issuer(number, **over):
@@ -108,8 +112,8 @@ class FakeSec(HTTPSHandler):
 
 def run_tool(tmp_path, handler, *, environ=None, live=True):
     lines = []
-    env = {'SEC_USER_AGENT': UA, 'GITHUB_SHA': 'a' * 40} if environ is None else environ
-    code = tool.run(tmp_path / 'out', tmp_path / 'work', live=live, environ=env,
+    env = {'SEC_USER_AGENT': UA, 'GITHUB_SHA': WORKFLOW_SHA} if environ is None else environ
+    code = tool.run(tmp_path / 'out', tmp_path / 'work', live=live, collector_commit=COLLECTOR, environ=env,
                     client_kwargs={'handlers': [handler]}, emit=lines.append)
     return code, lines
 
@@ -420,7 +424,7 @@ def test_run_writes_exactly_the_table_and_manifest_with_hashes_and_counts(tmp_pa
     assert set(manifest['collection']['exception_counts']) == set(m.EXCEPTION_COUNTERS)
     assert '9990000015' not in table.decode()
     assert manifest['collection']['request_count'] == 1 and manifest['collection']['skipped_page_member_count'] == 1
-    assert manifest['collection']['collector_commit'] == 'a' * 40
+    assert manifest['collection']['collector_commit'] == COLLECTOR != WORKFLOW_SHA
     assert manifest['snapshot_id'].startswith('sec-issuer-sic-') and manifest['snapshot_id'].endswith(
         manifest['source_sha256'][:12])
     assert rows[0]['observed_at'] == manifest['collected_at']
@@ -478,7 +482,7 @@ def test_short_body_wrong_final_url_and_oversize_stop(tmp_path):
     for index, (handler, expected, extra) in enumerate(cases):
         case_dir = tmp_path / str(index)
         lines = []
-        code = tool.run(case_dir / 'out', case_dir / 'work', live=True, environ={'SEC_USER_AGENT': UA},
+        code = tool.run(case_dir / 'out', case_dir / 'work', live=True, collector_commit=COLLECTOR, environ={'SEC_USER_AGENT': UA},
                         client_kwargs={'handlers': [handler], **extra}, emit=lines.append)
         assert code == 1 and len(handler.calls) == 1, expected
         assert_stopped(case_dir, lines, expected, 1)
@@ -501,7 +505,7 @@ def test_no_request_without_live_flag_or_a_valid_user_agent(tmp_path):
         handler = FakeSec(body=b'x')
         case_dir = tmp_path / str(index)
         lines = []
-        code = tool.run(case_dir / 'out', case_dir / 'work', live=live, environ=env,
+        code = tool.run(case_dir / 'out', case_dir / 'work', live=live, collector_commit=COLLECTOR, environ=env,
                         client_kwargs={'handlers': [handler]}, emit=lines.append)
         assert code == 1 and handler.calls == []
         assert_stopped(case_dir, lines, expected, 0)
@@ -516,7 +520,7 @@ def test_existing_output_is_never_touched(tmp_path):
     assert code == 1 and handler.calls == [] and (out / 'keep.txt').read_text() == 'keep'
     assert sorted(p.name for p in out.iterdir()) == ['keep.txt']
     assert lines == ['SEC_ISSUER_SIC STOP code=OUT_DIR_INVALID requests=0']
-    nested = tool.run(tmp_path / 'o2', tmp_path / 'o2' / 'w', live=True, environ={'SEC_USER_AGENT': UA},
+    nested = tool.run(tmp_path / 'o2', tmp_path / 'o2' / 'w', live=True, collector_commit=COLLECTOR, environ={'SEC_USER_AGENT': UA},
                       client_kwargs={'handlers': [handler]}, emit=lines.append)
     assert nested == 1 and lines[-1] == 'SEC_ISSUER_SIC STOP code=WORK_DIR_INVALID requests=0'
 
@@ -542,16 +546,41 @@ def test_abort_manifest_carries_the_collector_commit(tmp_path):
     manifest = json.loads((tmp_path / 'out' / 'manifest.json').read_text())
     assert code == 1 and manifest['complete'] is False
     assert manifest['collection'] == {'method': 'SEC_BULK_SUBMISSIONS_ZIP', 'request_count': 1,
-                                      'stop_code': 'SEC_HTTP_503', 'collector_commit': 'a' * 40}
+                                      'stop_code': 'SEC_HTTP_503', 'collector_commit': COLLECTOR}
 
 
-def test_identify_prints_run_attempt_and_artifact_ids_only():
+def test_the_manifest_records_the_collector_sha_not_the_workflow_sha(tmp_path):
+    _, data = good_bundle()
     lines = []
-    tool.identify({'RUN_ID': '123456', 'RUN_ATTEMPT': '2', 'ARTIFACT_ID': '7890'}, emit=lines.append)
-    tool.identify({'RUN_ID': CANARY, 'RUN_ATTEMPT': '', 'ARTIFACT_ID': '0'}, emit=lines.append)
-    assert lines == ['SEC_ISSUER_SIC ARTIFACT run_id=123456 run_attempt=2 artifact_id=7890',
-                     'SEC_ISSUER_SIC ARTIFACT run_id=none run_attempt=none artifact_id=none']
-    assert all(any(p.fullmatch(line) for p in tool.LOG_FORMATS) for line in lines)
+    code = tool.run(tmp_path / 'out', tmp_path / 'work', live=True, collector_commit='c' * 40,
+                    environ={'SEC_USER_AGENT': UA, 'GITHUB_SHA': WORKFLOW_SHA},
+                    client_kwargs={'handlers': [FakeSec(body=data)]}, emit=lines.append)
+    assert code == 0
+    manifest = json.loads((tmp_path / 'out' / 'manifest.json').read_text())
+    assert manifest['collection']['collector_commit'] == 'c' * 40
+    assert WORKFLOW_SHA not in (tmp_path / 'out' / 'manifest.json').read_text()
+
+
+@pytest.mark.parametrize('value', [None, '', 'c' * 39, 'c' * 41, 'C' * 40, 'g' * 40, ' ' + 'c' * 40, 'main'])
+def test_a_missing_or_malformed_collector_sha_stops_before_any_request(tmp_path, value):
+    handler = FakeSec(body=b'x')
+    lines = []
+    code = tool.run(tmp_path / 'out', tmp_path / 'work', live=True, collector_commit=value,
+                    environ={'SEC_USER_AGENT': UA, 'GITHUB_SHA': WORKFLOW_SHA},
+                    client_kwargs={'handlers': [handler]}, emit=lines.append)
+    assert code == 1 and handler.calls == []
+    assert_stopped(tmp_path, lines, 'COLLECTOR_COMMIT_INVALID', 0)
+    manifest = json.loads((tmp_path / 'out' / 'manifest.json').read_text())
+    assert manifest['collection']['collector_commit'] is None
+
+
+def test_the_cli_takes_the_collector_sha_as_an_argument(monkeypatch, tmp_path):
+    seen = {}
+    monkeypatch.setattr(tool, 'run', lambda out, work, **kw: seen.update(kw) or 0)
+    assert tool.main(['--live', '--out', 'o', '--work', 'w', '--collector-commit', 'd' * 40]) == 0
+    assert seen['collector_commit'] == 'd' * 40 and seen['live'] is True
+    assert tool.main(['--live', '--out', 'o', '--work', 'w']) == 0 and seen['collector_commit'] == ''
+
 
 
 # ---------------------------------------------------------------- observation time and the form cutoff
@@ -572,7 +601,7 @@ def test_the_form_choice_is_recomputed_identically_from_the_recorded_observed_at
     payloads = _boundary_bundle()
     acquired = datetime(2026, 11, 29, 9, 0, 0, 750000, tzinfo=timezone.utc)
     lines = []
-    code = tool.run(tmp_path / 'out', tmp_path / 'work', live=True, environ={'SEC_USER_AGENT': UA},
+    code = tool.run(tmp_path / 'out', tmp_path / 'work', live=True, collector_commit=COLLECTOR, environ={'SEC_USER_AGENT': UA},
                     client_kwargs={'handlers': [FakeSec(body=bundle_bytes([(k, raw(v)) for k, v in payloads.items()]))],
                                    'now': lambda: acquired}, emit=lines.append)
     assert code == 0
@@ -597,3 +626,35 @@ def test_the_stored_time_is_truncated_never_rounded_up():
     row = m.issuer_row('CIK9990000802.json', '9990000802', raw(_boundary_bundle()['CIK9990000802.json']),
                        datetime(2026, 11, 29, 9, 0, 0, 750000, tzinfo=timezone.utc), counters())
     assert row['recent_reporting_form'] is None and row['observed_at'] == '2026-11-29T09:00:00Z'
+
+
+
+# ---------------------------------------------------------------- static checks of the collector itself
+
+TOOL_SOURCE = (ROOT / 'tools/sec_issuer_sic.py').read_text()
+PROVIDER_SOURCE = (ROOT / 'src/investment_system/providers/sec_issuer_sic.py').read_text()
+
+
+def test_the_collector_refuses_redirects_and_has_one_address_and_no_retry():
+    assert 'build_opener(_RejectRedirects(), *self._handlers)' in PROVIDER_SOURCE
+    for word in ('urlopen(', 'requests.', 'subprocess', 'HTTPRedirectHandler'):
+        assert word not in PROVIDER_SOURCE and word not in TOOL_SOURCE, word
+    assert re.findall(r"https://[A-Za-z0-9./_-]+", PROVIDER_SOURCE) == [m.BUNDLE_URL]
+    assert 'MAX_ATTEMPTS' not in PROVIDER_SOURCE
+
+
+def test_the_collector_prints_only_fixed_lines_and_never_reads_github_sha():
+    emits = re.findall(r'\bemit\((.*)', TOOL_SOURCE)
+    assert emits and all(e.startswith(("f'{PREFIX} ", 'f"{PREFIX} ', 'line)')) for e in emits), emits
+    assert 'print(' not in TOOL_SOURCE.replace('emit=print', '')
+    assert 'print(' not in PROVIDER_SOURCE and 'logging' not in PROVIDER_SOURCE
+    assert "exception={type(error).__name__}'" in TOOL_SOURCE and 'str(error)' not in TOOL_SOURCE
+    assert "environ.get('GITHUB_SHA'" not in TOOL_SOURCE and 'ARTIFACT' not in TOOL_SOURCE
+    assert 'environ.get(SEC_USER_AGENT_SLOT' in TOOL_SOURCE and 'del agent' in TOOL_SOURCE
+
+
+def test_the_public_repository_has_no_collection_workflow():
+    workflows = ROOT.parent / '.github' / 'workflows'
+    assert not (workflows / 'sec-issuer-sic.yml').exists()
+    for path in workflows.glob('*.yml'):
+        assert 'sec_issuer_sic' not in path.read_text(), path.name
