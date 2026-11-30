@@ -1,0 +1,184 @@
+/* Stage-0 scope screen (SCREEN_SPEC_20261129.md v4, 0단계 미리보기 · 예시 자료): the pure rules, no DOM.
+   - scope membership (§2: market, sector, sub-industry, 「그 밖 (분류 전)」 at market or sector level);
+   - group statistics (§5.2, Codex screen-scope-stats/1): valid values only, before any filter; median = middle value or the
+     mean of the two middle values; deciles only at 10 or more valid values, ascending value, ties by the fixed ASCII company
+     id, q = floor(N/10) per bucket and the remainder to D1 first; D10 is the largest values; 「그 밖」 gets no statistics;
+   - the official tie rule for every rank column (owner 11/30; Codex official-ticker-key/1): own valid total descending, then
+     the official symbol, then the row key, ascending; the issuer's representative row only; ranks 1, 2, 3 … with no gaps;
+   - the filter verdict (§5.2): conditions joined by AND; one false = unmet, all true = met, otherwise undetermined; the list
+     only narrows, ranks and statistics stay those of the whole scope;
+   - the QGV settings preview (§5.3): axis weights that always sum to 100, the preview total and the before/after summary.
+   Values are exact decimal strings (the contract's form) and are compared as exact decimals, never as floats or text.
+   NA (null) is never 0. Node-requirable for tools/web_app_scope_aggregate_node_test.js; in the page it is IS2Scope.aggregate. */
+(function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else{const S=root.IS2Scope=root.IS2Scope||{};S.aggregate=api;}})(typeof globalThis==='object'?globalThis:this,function(){
+'use strict';
+
+/* ---------- exact decimals: {n: BigInt, s: scale} = n / 10^s ---------- */
+const DEC=/^-?\d+(?:\.\d+)?$/;
+function isDec(v){return typeof v==='string'&&DEC.test(v);}
+function dec(v){
+ if(!isDec(v))throw Error('DECIMAL_INVALID');
+ const neg=v[0]==='-',t=neg?v.slice(1):v,[i,f='']=t.split('.'),n=BigInt(i+f);
+ return{n:neg?-n:n,s:f.length};
+}
+function scaleTo(a,s){return a.n*10n**BigInt(s-a.s);}
+function cmp(a,b){const s=Math.max(a.s,b.s),x=scaleTo(a,s),y=scaleTo(b,s);return x<y?-1:x>y?1:0;}
+function add(a,b){const s=Math.max(a.s,b.s);return{n:scaleTo(a,s)+scaleTo(b,s),s};}
+function half(a){return a.n%2n===0n?{n:a.n/2n,s:a.s}:{n:a.n*5n,s:a.s+1};}
+function str(a){
+ const neg=a.n<0n;let d=(neg?-a.n:a.n).toString();
+ if(a.s>0){d=d.padStart(a.s+1,'0');d=d.slice(0,d.length-a.s)+'.'+d.slice(d.length-a.s);d=d.replace(/\.?0+$/,'');}
+ return(neg&&d!=='0'?'-':'')+d;
+}
+// Normalised spelling of a decimal string ("55.0" -> "55"): how two exact values are compared as text.
+function norm(v){return v===null||v===undefined?null:str(dec(v));}
+
+/* ---------- scopes ---------- */
+// scope: {kind:'market'} | {kind:'sector',sector} | {kind:'industry',sector,industry} | {kind:'other',sector:null|id}
+function inScope(row,scope){
+ switch(scope.kind){
+  case'market':return true;
+  case'sector':return row.sector_id===scope.sector;
+  case'industry':return row.industry_id===scope.industry;
+  case'other':return scope.sector===null||scope.sector===undefined
+   ?row.classification_status==='unclassified':row.sector_id===scope.sector&&row.classification_status==='sector_only';
+  default:throw Error('SCOPE_INVALID');
+ }
+}
+function members(rows,scope){return rows.filter(r=>inScope(r,scope));}
+// 「그 밖 (분류 전)」: no group statistics, no median line or decile conditions, no new in-group rank (owner 11/30).
+function statsAllowed(scope){return scope.kind!=='other';}
+
+/* ---------- statistics (screen-scope-stats/1) ---------- */
+function asc(a,b){return a<b?-1:a>b?1:0;}
+// Valid values of one metric, ascending, ties by the fixed ASCII company id: [{id, d}].
+function ordered(rows,metric){
+ return rows.filter(r=>r[metric]!==null&&r[metric]!==undefined).map(r=>({id:r.company_id,d:dec(r[metric])}))
+  .sort((a,b)=>cmp(a.d,b.d)||asc(a.id,b.id));
+}
+function medianOf(list){
+ const n=list.length;if(!n)return null;
+ return n%2?list[(n-1)/2].d:half(add(list[n/2-1].d,list[n/2].d));
+}
+function bucketSizes(n){if(n<10)return null;const q=Math.floor(n/10),r=n%10;return Array.from({length:10},(_,i)=>q+(i<r?1:0));}
+function decileBuckets(list){
+ const sizes=bucketSizes(list.length);if(!sizes)return null;
+ const out=[];let at=0;for(const k of sizes){out.push(list.slice(at,at+k).map(x=>x.id));at+=k;}return out;
+}
+/* stats(rows, metric) for rows already narrowed to one scope: {members, valid, sum, median, mean, buckets}. sum and median are
+   exact decimal strings (null when nothing is valid); mean is a number for display only (sum / valid); buckets are ten lists of
+   company ids or null under 10 valid values. */
+function stats(rows,metric){
+ const list=ordered(rows,metric),valid=list.length;
+ const sum=valid?list.reduce((acc,x)=>add(acc,x.d),{n:0n,s:0}):null,med=medianOf(list);
+ return{members:rows.length,valid,sum:sum?str(sum):null,median:med?str(med):null,mean:sum?Number(str(sum))/valid:null,buckets:decileBuckets(list)};
+}
+// company id -> decile number 1..10 (only with 10 or more valid values).
+function decileIndex(rows,metric){
+ const b=decileBuckets(ordered(rows,metric)),out=new Map();if(!b)return null;
+ b.forEach((ids,i)=>ids.forEach(id=>out.set(id,i+1)));return out;
+}
+
+/* ---------- ranks: the official tie rule ---------- */
+/* officialRanks(rows, scoreOf) -> Map rank_key -> rank. Eligible: the representative row (rank_key === representative_key) with a
+   valid score. Order: score descending, rank_symbol ascending, rank_key ascending (input order never matters). Other rows (share
+   classes pointing at another representative, missing scores) have no rank: null, never a guess. */
+function officialRanks(rows,scoreOf=r=>r.total){
+ const eligible=[];
+ for(const r of rows){if(r.rank_key===r.representative_key){const s=scoreOf(r);if(s!==null&&s!==undefined)eligible.push({r,d:dec(s)});}}
+ eligible.sort((a,b)=>-cmp(a.d,b.d)||asc(a.r.rank_symbol,b.r.rank_symbol)||asc(a.r.rank_key,b.r.rank_key));
+ const out=new Map();eligible.forEach((x,i)=>out.set(x.r.rank_key,i+1));return out;
+}
+
+/* ---------- filter (§5.2) ---------- */
+/* A condition is one of
+   {kind:'median', metric, side:'ge'|'le'}      median line of the current scope (ties included)
+   {kind:'decile', metric, deciles:[1..10]}     decile buckets of the current scope
+   {kind:'range', metric, min, max}             value range, both ends included (decimal strings or null)
+   {kind:'sector', ids:[…]} / {kind:'industry', ids:[…]}
+   {kind:'country', basis:'headquarters'|'incorporation', codes:[code|'']}   '' = 미상 (no value)
+   {kind:'form', groups:['domestic'|'foreign'|'']}
+   {kind:'v_available'} / {kind:'inc_ne_hq'}
+   verdict(row) is true, false or null (undetermined). */
+const FORMS={'10-K':'domestic','10-K/A':'domestic','20-F':'foreign','20-F/A':'foreign','40-F':'foreign','40-F/A':'foreign'};
+function formGroup(form){return form===null||form===undefined?'':Object.hasOwn(FORMS,form)?FORMS[form]:'';}
+function usable(cond,scope,scopeRows){
+ if(cond.kind!=='median'&&cond.kind!=='decile')return{ok:true};
+ if(!statsAllowed(scope))return{ok:false,reason:'OTHER_SCOPE'};
+ const st=stats(scopeRows,cond.metric);
+ if(cond.kind==='median'&&st.median===null)return{ok:false,reason:'NO_VALID'};
+ if(cond.kind==='decile'&&!st.buckets)return{ok:false,reason:'UNDER_TEN'};
+ return{ok:true,stats:st};
+}
+function judge(cond,scope,scopeRows){
+ const u=usable(cond,scope,scopeRows);
+ if(!u.ok)return()=>null;
+ const val=r=>r[cond.metric]===null||r[cond.metric]===undefined?null:dec(r[cond.metric]);
+ switch(cond.kind){
+  case'median':{const m=dec(u.stats.median);return r=>{const v=val(r);return v===null?null:cond.side==='ge'?cmp(v,m)>=0:cmp(v,m)<=0;};}
+  case'decile':{const idx=decileIndex(scopeRows,cond.metric),want=new Set(cond.deciles);return r=>idx.has(r.company_id)?want.has(idx.get(r.company_id)):null;}
+  case'range':{const lo=cond.min===null||cond.min===undefined||cond.min===''?null:dec(cond.min),hi=cond.max===null||cond.max===undefined||cond.max===''?null:dec(cond.max);
+   return r=>{const v=val(r);if(v===null)return null;return(lo===null||cmp(v,lo)>=0)&&(hi===null||cmp(v,hi)<=0);};}
+  case'sector':{const s=new Set(cond.ids);return r=>s.has(r.sector_id);}
+  case'industry':{const s=new Set(cond.ids);return r=>s.has(r.industry_id);}
+  case'country':{const s=new Set(cond.codes),k=cond.basis==='incorporation'?'incorporation_code':'headquarters_code';return r=>s.has(r[k]===null||r[k]===undefined?'':r[k]);}
+  case'form':{const s=new Set(cond.groups);return r=>s.has(formGroup(r.reporting_form));}
+  case'v_available':return r=>r.v!==null&&r.v!==undefined;
+  case'inc_ne_hq':return r=>r.incorporation_code===null||r.incorporation_code===undefined||r.headquarters_code===null||r.headquarters_code===undefined?null:r.incorporation_code!==r.headquarters_code;
+  default:throw Error('CONDITION_INVALID');
+ }
+}
+/* applyFilter(scopeRows, scope, conditions) -> {verdict: Map id -> true|false|null, met:[ids], counts:{met, evaluable, members}}.
+   evaluable = met + unmet; members = every row of the scope. No condition: every row is met. */
+function applyFilter(scopeRows,scope,conditions){
+ const tests=conditions.map(c=>judge(c,scope,scopeRows)),verdict=new Map(),met=[];let unmet=0;
+ for(const r of scopeRows){
+  let v=true;
+  for(const t of tests){const x=t(r);if(x===false){v=false;break;}if(x===null)v=null;}
+  verdict.set(r.company_id,v);if(v===true)met.push(r.company_id);else if(v===false)unmet++;
+ }
+ return{verdict,met,counts:{met:met.length,evaluable:met.length+unmet,members:scopeRows.length}};
+}
+
+/* ---------- QGV settings preview (§5.3) ---------- */
+const AXES=['Q','G','V'],AXIS_FIELD={Q:'q',G:'g',V:'v'};
+function sum3(w){return AXES.reduce((t,a)=>t+w[a],0);}
+function validAxisWeights(w){return!!w&&AXES.every(a=>Number.isInteger(w[a])&&w[a]>=0&&w[a]<=100)&&sum3(w)===100;}
+/* rebalance(weights, axis, value, locked): set one axis (an integer 0..100), keep the locked axis (or none), and let the other
+   axis or axes absorb the rest in proportion to their current values (equally when they are all 0), so the sum stays 100. */
+function rebalance(w,axis,value,locked=null){
+ if(!validAxisWeights(w)||!AXES.includes(axis)||axis===locked)throw Error('WEIGHTS_INVALID');
+ const fixed=locked&&AXES.includes(locked)?w[locked]:0,free=AXES.filter(a=>a!==axis&&a!==locked);
+ const v=Math.max(0,Math.min(100-fixed,Math.round(Number(value))));
+ const rest=100-fixed-v,out={...w,[axis]:v};
+ const base=free.reduce((t,a)=>t+w[a],0);
+ let given=0;
+ free.forEach((a,i)=>{const share=i===free.length-1?rest-given:base?Math.floor(rest*w[a]/base):Math.floor(rest/free.length);out[a]=share;given+=share;});
+ if(!validAxisWeights(out))throw Error('WEIGHTS_INVALID');
+ return out;
+}
+// Preview total = (wQ×Q + wG×G + wV×V) / 100, exact; null when any axis is NA (never 0 for a missing axis).
+function previewTotal(row,w){
+ let acc={n:0n,s:0};
+ for(const a of AXES){const x=row[AXIS_FIELD[a]];if(x===null||x===undefined)return null;const d=dec(x);acc=add(acc,{n:d.n*BigInt(w[a]),s:d.s});}
+ return str({n:acc.n,s:acc.s+2});
+}
+/* compare(scopeRows, w) -> the before/after summary for one scope: official and preview medians and valid counts, how many
+   ranked companies move, and the one that moves most (ties: the better official rank first). Ranks use the official rule. */
+function compare(scopeRows,w){
+ const before=officialRanks(scopeRows,r=>r.total),after=officialRanks(scopeRows,r=>previewTotal(r,w));
+ const pre=scopeRows.map(r=>({...r,preview:previewTotal(r,w)}));
+ const a=stats(scopeRows,'total'),b=stats(pre,'preview');
+ let changed=0,top=null;
+ for(const r of scopeRows){
+  const x=before.has(r.rank_key)?before.get(r.rank_key):null,y=after.has(r.rank_key)?after.get(r.rank_key):null;
+  if(x===y)continue;changed++;
+  const move=x!==null&&y!==null?Math.abs(x-y):Infinity;
+  if(!top||move>top.move||(move===top.move&&(x??Infinity)<(top.from??Infinity)))top={id:r.company_id,from:x,to:y,move};
+ }
+ return{official:{median:a.median,valid:a.valid},preview:{median:b.median,valid:b.valid},members:scopeRows.length,changed,top,ranks:after};
+}
+
+return Object.freeze({isDec,norm,inScope,members,statsAllowed,ordered,stats,bucketSizes,decileIndex,officialRanks,formGroup,usable,applyFilter,
+ AXES,validAxisWeights,rebalance,previewTotal,compare});
+});

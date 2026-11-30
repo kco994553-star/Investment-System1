@@ -1028,5 +1028,112 @@ def random_bytes(size, seed):
     return random.Random(seed).randbytes(size)
 
 
+class ExamplePreviewGuardTests(unittest.TestCase):
+    """example_preview_boundary (owner 11/30): the stage-0 scope preview's three root files, pinned in EXAMPLE_PREVIEW_SHA256
+    (optional while publishing is off). Mutations are re-pinned on a guard copy so each rule is seen on its own."""
+    NAMES = ("app-scope.html", "app-scope.js", "app-scope.css")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.temp.cleanup)
+        cls.site = Path(cls.temp.name) / "site"
+        spec = importlib.util.spec_from_file_location("public_cockpit_builder_scope", GUARD_PATH.with_name("build_pages_cockpit.py"))
+        builder = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(builder)
+        builder.build_public_cockpit(cls.site, scope_preview=True)
+
+    def guard(self):
+        spec = importlib.util.spec_from_file_location("pages_artifact_guard", GUARD_PATH)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def check(self, name, payload, repin=True):
+        guard = self.guard()
+        if repin:
+            guard.EXAMPLE_PREVIEW_SHA256[name] = hashlib.sha256(payload).hexdigest()
+        violations = Counter()
+        guard._check_payload(name, payload, violations)
+        return violations
+
+    def mutated(self, name, old, new, count=1):
+        text = (self.site / name).read_text(encoding="utf-8")
+        self.assertEqual(text.count(old), count, (name, old))
+        return text.replace(old, new).encode("utf-8")
+
+    def test_published_preview_passes_and_is_pinned_but_optional(self):
+        guard = self.guard()
+        receipt = guard.scan_artifact(self.site)
+        self.assertEqual(receipt, {"pages_artifact_guard": "PASS", "files_scanned": 182, "violations": {}})
+        self.assertEqual(set(guard.EXAMPLE_PREVIEW_SHA256), set(self.NAMES))
+        self.assertEqual(guard.EXAMPLE_PREVIEW_FILES, frozenset(self.NAMES))
+        for name in self.NAMES:
+            self.assertEqual(guard.EXAMPLE_PREVIEW_SHA256[name], hashlib.sha256((self.site / name).read_bytes()).hexdigest())
+            self.assertIn(name, guard.ALLOWED_NAMES)
+            self.assertNotIn(name, guard.APPROVED_SHA256)          # optional while publishing is off (PR-C moves the pins)
+            self.assertNotIn(name, guard.PAGES_PRIVATE_EXCEPTIONS)  # no private exception
+            self.assertEqual(self.check(name, (self.site / name).read_bytes(), repin=False), Counter())
+        self.assertEqual(guard.MAX_ENTRIES, 192)
+        # Absent (the deploy today): still PASS, the three are not missing_files.
+        for name in self.NAMES:
+            (self.site / name).rename(Path(self.temp.name) / name)
+        try:
+            self.assertEqual(guard.scan_artifact(self.site)["pages_artifact_guard"], "PASS")
+        finally:
+            for name in self.NAMES:
+                (Path(self.temp.name) / name).rename(self.site / name)
+
+    def test_changed_bytes_without_a_new_pin_are_unapproved(self):
+        payload = (self.site / "app-scope.js").read_bytes() + b"\n"
+        self.assertEqual(self.check("app-scope.js", payload, repin=False), Counter({"unapproved_content": 1}))
+
+    def test_marker_is_required_in_page_and_bundle(self):
+        for name in ("app-scope.html", "app-scope.js"):
+            text = (self.site / name).read_text(encoding="utf-8").replace("예시 자료", "예시")
+            self.assertEqual(self.check(name, text.encode("utf-8"))["example_preview_boundary"], 1, name)
+
+    def test_page_needs_the_fixed_csp_noindex_and_no_inline_script(self):
+        guard = self.guard()
+        csp = guard.EXAMPLE_PREVIEW_CSP
+        self.assertIn("connect-src 'none'", csp)
+        cases = {
+            "weaker csp": self.mutated("app-scope.html", "connect-src 'none'", "connect-src 'self'"),
+            "no csp": self.mutated("app-scope.html", f'<meta http-equiv="Content-Security-Policy" content="{csp}" />', ""),
+            "two csp": self.mutated("app-scope.html", '<meta name="robots"', f'<meta http-equiv="Content-Security-Policy" content="{csp}" />\n<meta name="robots"'),
+            "no noindex": self.mutated("app-scope.html", '<meta name="robots" content="noindex, nofollow" />', ""),
+            "index allowed": self.mutated("app-scope.html", "noindex, nofollow", "index, follow"),
+            "inline script": self.mutated("app-scope.html", "</body>", "<script>1</script></body>"),
+        }
+        for label, payload in cases.items():
+            self.assertGreaterEqual(self.check("app-scope.html", payload)["example_preview_boundary"], 1, label)
+
+    def test_data_names_exchange_codes_worker_host_and_private_columns_are_refused(self):
+        host = "example." + "workers" + ".dev"
+        for name in self.NAMES:
+            for extra in ("sec-qgv2.json", "qgv-official" + ".json", "NY" + "SE:ABC", "nasdaq" + ": x", host,
+                          "private" + "_rank_market", "momentum" + "_6m", "daily" + "_return_pct", "group" + "_index"):
+                text = (self.site / name).read_text(encoding="utf-8") + "\n/* " + extra + " */\n"
+                self.assertGreaterEqual(self.check(name, text.encode("utf-8"))["example_preview_boundary"], 1, (name, extra))
+
+    def test_every_existing_rule_still_runs_on_the_three_files(self):
+        base = (self.site / "app-scope.js").read_text(encoding="utf-8")
+        cases = {
+            "kis_markers": "korea" + "investment.com",
+            "private_area_paths": "'/" + "kis/status'",
+            "private_area_schema": "'" + "kis-" + "qgv/2'",
+            "secret_patterns": "owner" + "@" + "example.com",
+        }
+        for rule, extra in cases.items():
+            violations = self.check("app-scope.js", (base + "\nconst z=" + extra + ";\n").encode("utf-8"))
+            self.assertGreaterEqual(violations[rule], 1, rule)
+        # A file of the same name inside a folder is an unexpected entry, as for every other name.
+        nested = Path(self.temp.name) / "nested"
+        shutil.copytree(self.site, nested)
+        (nested / "sub").mkdir()
+        shutil.copyfile(self.site / "app-scope.js", nested / "sub" / "app-scope.js")
+        self.assertIn("unexpected_entries", self.guard().scan_artifact(nested)["violations"])
+
+
 if __name__ == "__main__":
     unittest.main()
