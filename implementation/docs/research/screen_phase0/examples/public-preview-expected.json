@@ -7,8 +7,37 @@
     {"scope": ["industry", "risk_insurance"], "metric": "total", "members": 9, "valid": 9, "median": "29", "buckets": null},
     {"scope": ["industry", "network_access"], "metric": "v", "members": 3, "valid": 0, "median": null, "buckets": null}
   ],
-  "tied_market_ranks": [["example-001", 115], ["example-002", 116], ["example-003", 117], ["example-004", 102], ["example-005", 100], ["example-006", 101]],
-  "classified": 116,
+  "tied_market_ranks": [
+    ["example-001", 115],
+    ["example-002", 116],
+    ["example-003", 117],
+    ["example-004", 102],
+    ["example-005", 100],
+    ["example-006", 101]
+  ],
+  "classified": 114,
   "sector_only": 2,
-  "unclassified": 2
+  "unclassified": 2,
+  "conflict": 1,
+  "outside": 1,
+  "pending": [
+    {"scope": ["pending_sector", "*"], "rows": [["example-001", 115, null], ["example-119", 56, null], ["example-120", 57, null]], "reasons": {"미분류": 2, "분류 충돌": 1}},
+    {"scope": ["pending_industry", "INFORMATION_TECHNOLOGY"], "rows": [["example-117", 70, 29], ["example-118", 55, 25]], "reasons": {"하위 산업 미확정": 2}}
+  ],
+  "pending_policy": {"mean": null, "median": null, "buckets": null, "index": null, "baseline_enabled": false, "deciles_enabled": false, "value_range_enabled": true, "classification_enabled": true},
+  "valid_by_axis": {"total": 117, "q": 120, "g": 120, "v": 117},
+  "filtered": {
+    "scope": ["industry", "chips_components"],
+    "metric": "q",
+    "minimum": "40",
+    "maximum": "60",
+    "rows": [
+      ["example-088", 78, 8],
+      ["example-089", 76, 6],
+      ["example-090", 77, 7],
+      ["example-091", 62, 4],
+      ["example-092", 63, 5]
+    ]
+  },
+  "custom_tie": {"members": ["example-004", "example-005", "example-006"], "custom_totals": ["42", "42", "42"], "expected_order": ["example-005", "example-006", "example-004"]}
 }

@@ -20,25 +20,43 @@
     ]
   },
   "companies": {
-    "columns": ["company_id", "display_name", "is_operating", "sector_id", "industry_id", "classification_status", "incorporation_code", "headquarters_code", "reporting_form", "total", "q", "g", "v", "private_rank_market", "private_rank_sector", "private_rank_industry", "sector_model_rank", "momentum_6m", "volatility_6m", "momentum_3m", "momentum_12m", "dollar_volume_6m", "daily_return_pct", "q_profitability", "rank_symbol", "rank_key", "representative_key"],
+    "columns": ["company_id", "display_name", "is_operating", "sector_id", "industry_id", "classification_status", "incorporation_code", "headquarters_code", "reporting_form", "total", "q", "g", "v", "private_rank_market", "private_rank_sector", "private_rank_industry", "sector_model_rank", "momentum_6m", "volatility_6m", "momentum_3m", "momentum_12m", "dollar_volume_6m", "daily_return_pct", "q_profitability", "rank_symbol", "rank_key", "representative_key", "country_tags_available"],
     "rows": [
-      ["EX-01", "예시기업 가", true, "A", "A1", "assigned", null, null, null, "10", "10", "10", "10", 9, 6, 6, null, "10", null, null, null, null, "1", null, "EX-S01", "EX-A:EX-S01", "EX-A:EX-S01"],
-      ["EX-02", "예시기업 나", true, "A", "A1", "assigned", "EX-X", "EX-Y", null, "20", "20", "20", "20", 8, 5, 5, null, "20", null, null, null, null, "1", null, "EX-TIE", "EX-Z:EX-TIE", "EX-Z:EX-TIE"],
-      ["EX-03", "예시기업 다", true, "A", "A1", "assigned", "EX-X", null, null, "20", "20", "20", "20", 7, 4, 4, null, "20", null, null, null, null, "1", null, "EX-TIE", "EX-A:EX-TIE", "EX-A:EX-TIE"],
-      ["EX-04", "예시기업 라", true, "A", "A1", "assigned", null, "EX-Y", null, "40", "40", "40", "40", 6, 3, 3, null, "40", null, null, null, null, "1", null, "EX-S04", "EX-A:EX-S04", "EX-A:EX-S04"],
-      ["EX-05", "예시기업 마", true, "A", "A1", "assigned", "EX-X", null, null, "50", "50", "50", "50", 5, 2, 2, null, "50", null, null, null, null, "1", null, "EX-S05", "EX-A:EX-S05", "EX-A:EX-S05"],
-      ["EX-06", "예시기업 바", true, "A", "A1", "assigned", "EX-X", "EX-Y", null, "60", "60", "60", "60", 4, 1, 1, null, "60", null, null, null, null, "1", null, "EX-S06", "EX-A:EX-S06", "EX-A:EX-S06"],
-      ["EX-07", "예시기업 사", true, "B", "B1", "assigned", null, null, null, "70", "70", "70", "70", 3, 3, 2, null, "70", null, null, null, null, "1", null, "EX-S07", "EX-A:EX-S07", "EX-A:EX-S07"],
-      ["EX-08", "예시기업 아", true, "B", "B1", "assigned", "EX-X", "EX-Y", null, "80", "80", "80", "80", 2, 2, 1, null, "80", null, null, null, null, "1", null, "EX-S08", "EX-A:EX-S08", "EX-A:EX-S08"],
-      ["EX-09", "예시기업 자", true, "B", null, "sector_only", "EX-X", null, null, "90", "90", "90", "90", 1, 1, null, null, "90", null, null, null, null, "1", null, "EX-S09", "EX-A:EX-S09", "EX-A:EX-S09"],
-      ["EX-10", "예시기업 차", true, null, null, "unclassified", null, "EX-Y", null, null, null, null, null, null, null, null, null, null, null, null, null, null, "1", null, "EX-S10", "EX-A:EX-S10", "EX-A:EX-S10"]
+      ["EX-01", "예시기업 가", true, "A", "A1", "assigned", null, null, null, "10", "10", "10", "10", 9, 6, 6, null, "10", null, null, null, null, "1", null, "EX-S01", "EX-A:EX-S01", "EX-A:EX-S01", true],
+      ["EX-02", "예시기업 나", true, "A", "A1", "assigned", "EX-X", "EX-Y", null, "20", "20", "20", "20", 8, 5, 5, null, "20", null, null, null, null, "1", null, "EX-TIE", "EX-Z:EX-TIE", "EX-Z:EX-TIE", true],
+      ["EX-03", "예시기업 다", true, "A", "A1", "assigned", "EX-X", null, null, "20", "20", "20", "20", 7, 4, 4, null, "20", null, null, null, null, "1", null, "EX-TIE", "EX-A:EX-TIE", "EX-A:EX-TIE", true],
+      ["EX-04", "예시기업 라", true, "A", "A1", "assigned", null, "EX-Y", null, "40", "40", "40", "40", 6, 3, 3, null, "40", null, null, null, null, "1", null, "EX-S04", "EX-A:EX-S04", "EX-A:EX-S04", true],
+      ["EX-05", "예시기업 마", true, "A", "A1", "assigned", "EX-X", null, null, "50", "50", "50", "50", 5, 2, 2, null, "50", null, null, null, null, "1", null, "EX-S05", "EX-A:EX-S05", "EX-A:EX-S05", true],
+      ["EX-06", "예시기업 바", true, "A", "A1", "assigned", "EX-X", "EX-Y", null, "60", "60", "60", "60", 4, 1, 1, null, "60", null, null, null, null, "1", null, "EX-S06", "EX-A:EX-S06", "EX-A:EX-S06", true],
+      ["EX-07", "예시기업 사", true, "B", "B1", "assigned", null, null, null, "70", "70", "70", "70", 3, 3, 2, null, "70", null, null, null, null, "1", null, "EX-S07", "EX-A:EX-S07", "EX-A:EX-S07", true],
+      ["EX-08", "예시기업 아", true, "B", "B1", "assigned", "EX-X", "EX-Y", null, "80", "80", "80", "80", 2, 2, 1, null, "80", null, null, null, null, "1", null, "EX-S08", "EX-A:EX-S08", "EX-A:EX-S08", true],
+      ["EX-09", "예시기업 자", true, "B", null, "sector_only", "EX-X", null, null, "90", "90", "90", "90", 1, 1, null, null, "90", null, null, null, null, "1", null, "EX-S09", "EX-A:EX-S09", "EX-A:EX-S09", true],
+      ["EX-10", "예시기업 차", true, null, null, "conflict", null, "EX-Y", null, null, null, null, null, null, null, null, null, null, null, null, null, null, "1", null, "EX-S10", "EX-A:EX-S10", "EX-A:EX-S10", true]
     ]
   },
   "group_index": {
     "columns": ["scope", "scope_id", "base_day", "day", "level", "daily_return_pct", "up_count", "evaluable_count", "member_count", "ma5", "ma20"],
     "rows": [
-      ["market", "*", "2099-01-08", "2099-01-08", "100", null, null, null, 10, null, null],
-      ["market", "*", "2099-01-08", "2099-01-09", "101", "1", 10, 10, 10, null, null],
+      ["market", "*", "2098-12-15", "2098-12-15", "100", null, null, null, 10, null, null],
+      ["market", "*", "2098-12-15", "2098-12-16", "101", "1.000000", 10, 10, 10, null, null],
+      ["market", "*", "2098-12-15", "2098-12-17", "102", "0.990099", 10, 10, 10, null, null],
+      ["market", "*", "2098-12-15", "2098-12-18", "103", "0.980392", 10, 10, 10, null, null],
+      ["market", "*", "2098-12-15", "2098-12-19", "104", "0.970874", 10, 10, 10, "102", null],
+      ["market", "*", "2098-12-15", "2098-12-22", "105", "0.961538", 10, 10, 10, "103", null],
+      ["market", "*", "2098-12-15", "2098-12-23", "106", "0.952381", 10, 10, 10, "104", null],
+      ["market", "*", "2098-12-15", "2098-12-24", "107", "0.943396", 10, 10, 10, "105", null],
+      ["market", "*", "2098-12-15", "2098-12-25", "108", "0.934579", 10, 10, 10, "106", null],
+      ["market", "*", "2098-12-15", "2098-12-26", "109", "0.925926", 10, 10, 10, "107", null],
+      ["market", "*", "2098-12-15", "2098-12-29", "110", "0.917431", 10, 10, 10, "108", null],
+      ["market", "*", "2098-12-15", "2098-12-30", "111", "0.909091", 10, 10, 10, "109", null],
+      ["market", "*", "2098-12-15", "2098-12-31", "112", "0.900901", 10, 10, 10, "110", null],
+      ["market", "*", "2098-12-15", "2099-01-01", "113", "0.892857", 10, 10, 10, "111", null],
+      ["market", "*", "2098-12-15", "2099-01-02", "114", "0.884956", 10, 10, 10, "112", null],
+      ["market", "*", "2098-12-15", "2099-01-05", "115", "0.877193", 10, 10, 10, "113", null],
+      ["market", "*", "2098-12-15", "2099-01-06", "116", "0.869565", 10, 10, 10, "114", null],
+      ["market", "*", "2098-12-15", "2099-01-07", "117", "0.862069", 10, 10, 10, "115", null],
+      ["market", "*", "2098-12-15", "2099-01-08", "118", "0.854701", 10, 10, 10, "116", null],
+      ["market", "*", "2098-12-15", "2099-01-09", "119", "0.847458", 10, 10, 10, "117", "109.5"],
       ["sector", "A", "2099-01-08", "2099-01-08", "100", null, null, null, 6, null, null],
       ["sector", "A", "2099-01-08", "2099-01-09", "101", "1", 6, 6, 6, null, null],
       ["industry", "A1", "2099-01-08", "2099-01-08", "100", null, null, null, 6, null, null],
@@ -47,6 +65,12 @@
       ["sector", "B", "2099-01-08", "2099-01-09", "101", "1", 3, 3, 3, null, null],
       ["industry", "B1", "2099-01-08", "2099-01-08", "100", null, null, null, 2, null, null],
       ["industry", "B1", "2099-01-08", "2099-01-09", "101", "1", 2, 2, 2, null, null]
+    ]
+  },
+  "rank_aliases": {
+    "columns": ["listing_key", "representative_key"],
+    "rows": [
+      ["EX-ALIAS", "EX-A:EX-S01"]
     ]
   }
 }
