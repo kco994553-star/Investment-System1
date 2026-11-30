@@ -52,6 +52,17 @@ def deciles(values):
     return groups
 
 
+def reference_ranks(rows):
+    """The producer supplies the official representative and resolved symbol for each row."""
+    eligible = []
+    for row in rows:
+        if row["rank_key"] == row["representative_key"] and row["total"] is not None:
+            assert all(row[axis] is not None for axis in ("q", "g", "v"))
+            eligible.append(row)
+    eligible.sort(key=lambda r: (-Decimal(r["total"]), r["rank_symbol"], r["rank_key"]))
+    return {row["rank_key"]: index for index, row in enumerate(eligible, 1)}
+
+
 def check_pack(name):
     pack = read(name)
     assert pack["schema"] == "screen-population-pack/1" and pack["data_kind"] == "SYNTHETIC"
@@ -60,26 +71,21 @@ def check_pack(name):
     ids = {row["company_id"] for row in rows}
     assert len(rows) == len(ids)
     assert all(row["company_id"].startswith("EX-") and row["display_name"].startswith("예시기업 ") for row in rows)
+    assert pack["rank_policy"] == "official-ticker-key/1"
+    assert len({row["rank_key"] for row in rows}) == len(rows)
     for kind in ("market", "sector", "industry"):
-        for row in rows:
-            key = "*" if kind == "market" else row[kind + "_id"]
-            rank = row["private_rank_" + kind]
-            if key is None or row["total"] is None:
-                assert rank is None
-            else:
-                assert all(row[axis] is not None for axis in ("q", "g", "v"))
-                peers = ordered(scoped(rows, [kind, key]), "total")
-                assert rank == 1 + sum(val > Decimal(row["total"]) for val, _ in peers)
+        groups = {"*"} if kind == "market" else {row[kind + "_id"] for row in rows}
+        for key in groups:
+            peers = scoped(rows, [kind, key])
+            ranks = reference_ranks(peers) if key is not None else {}
+            for row in peers:
+                assert row["private_rank_" + kind] == ranks.get(row["rank_key"])
     series = records(pack["group_index"])
     assert len(series) == len({(p["scope"], p["scope_id"], p["day"]) for p in series})
     for point in series:
         assert point["base_day"] <= point["day"] <= pack["evaluation_day"]
-        if point["scope"] == "pending_sector":
-            members = [r for r in rows if r["classification_status"] == "unclassified"]
-        elif point["scope"] == "pending_industry":
-            members = [r for r in rows if r["sector_id"] == point["scope_id"] and r["industry_id"] is None]
-        else:
-            members = scoped(rows, [point["scope"], point["scope_id"]])
+        assert point["scope"] in {"market", "sector", "industry"}
+        members = scoped(rows, [point["scope"], point["scope_id"]])
         assert point["member_count"] == len(members)
         if point["day"] == point["base_day"]:
             assert point["level"] == "100" and point["daily_return_pct"] is None
@@ -122,6 +128,12 @@ def main():
             assert all(row[a] == maps["operating"][key][a] for a in ("total", "q", "g", "v"))
     tie = expected["rank_tie"]
     assert [maps[tie["pack"]][key]["private_rank_market"] for key in tie["ids"]] == tie["market_ranks"]
+
+    order_case = expected["official_order"]
+    samples = records(order_case["input"])
+    for sample_order in (samples, samples[::-1]):
+        ranks = reference_ranks(sample_order)
+        assert {r["rank_key"]: ranks.get(r["rank_key"]) for r in samples} == order_case["expected_by_key"]
 
     public = read("public-classification")
     assert set(public) == {"schema", "data_kind", "population_id", "evaluation_day", "classification_version",
