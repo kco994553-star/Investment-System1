@@ -35,13 +35,15 @@ function norm(v){return v===null||v===undefined?null:str(dec(v));}
 
 /* ---------- scopes ---------- */
 // scope: {kind:'market'} | {kind:'sector',sector} | {kind:'industry',sector,industry} | {kind:'other',sector:null|id}
+// 「그 밖」 of the market = unclassified + conflict; of a sector = its sector_only. outside is in the market list only (#642).
 function inScope(row,scope){
  switch(scope.kind){
   case'market':return true;
   case'sector':return row.sector_id===scope.sector;
   case'industry':return row.industry_id===scope.industry;
   case'other':return scope.sector===null||scope.sector===undefined
-   ?row.classification_status==='unclassified':row.sector_id===scope.sector&&row.classification_status==='sector_only';
+   ?row.classification_status==='unclassified'||row.classification_status==='conflict'
+   :row.sector_id===scope.sector&&row.classification_status==='sector_only';
   default:throw Error('SCOPE_INVALID');
  }
 }
@@ -96,12 +98,15 @@ function officialRanks(rows,scoreOf=r=>r.total){
    {kind:'decile', metric, deciles:[1..10]}     decile buckets of the current scope
    {kind:'range', metric, min, max}             value range, both ends included (decimal strings or null)
    {kind:'sector', ids:[…]} / {kind:'industry', ids:[…]}
-   {kind:'country', basis:'headquarters'|'incorporation', codes:[code|'']}   '' = 미상 (no value)
-   {kind:'form', groups:['domestic'|'foreign'|'']}
+   {kind:'country', basis:'headquarters'|'incorporation', codes:[code|''|'*']}   '' = 미상 (no value), '*' = 자료 없음 (not collected)
+   {kind:'form', groups:['domestic'|'foreign'|'other'|''|'*']}
    {kind:'v_available'} / {kind:'inc_ne_hq'}
    verdict(row) is true, false or null (undetermined). */
-const FORMS={'10-K':'domestic','10-K/A':'domestic','20-F':'foreign','20-F/A':'foreign','40-F':'foreign','40-F/A':'foreign'};
-function formGroup(form){return form===null||form===undefined?'':Object.hasOwn(FORMS,form)?FORMS[form]:'';}
+const FORMS={'10-K':'domestic','20-F':'foreign','40-F':'foreign','OTHER':'other'};
+const collected=(r)=>r.country_tags_available!==false;
+// Reporting-form group of a row: '*' not collected, '' 미상 (no value or a form the dictionary does not know).
+function formGroup(r){if(!collected(r))return'*';const f=r.reporting_form;return f===null||f===undefined?'':Object.hasOwn(FORMS,f)?FORMS[f]:'';}
+function countryKey(r,basis){if(!collected(r))return'*';const v=r[basis==='incorporation'?'incorporation_code':'headquarters_code'];return v===null||v===undefined?'':v;}
 function usable(cond,scope,scopeRows){
  if(cond.kind!=='median'&&cond.kind!=='decile')return{ok:true};
  if(!statsAllowed(scope))return{ok:false,reason:'OTHER_SCOPE'};
@@ -121,10 +126,10 @@ function judge(cond,scope,scopeRows){
    return r=>{const v=val(r);if(v===null)return null;return(lo===null||cmp(v,lo)>=0)&&(hi===null||cmp(v,hi)<=0);};}
   case'sector':{const s=new Set(cond.ids);return r=>s.has(r.sector_id);}
   case'industry':{const s=new Set(cond.ids);return r=>s.has(r.industry_id);}
-  case'country':{const s=new Set(cond.codes),k=cond.basis==='incorporation'?'incorporation_code':'headquarters_code';return r=>s.has(r[k]===null||r[k]===undefined?'':r[k]);}
-  case'form':{const s=new Set(cond.groups);return r=>s.has(formGroup(r.reporting_form));}
+  case'country':{const s=new Set(cond.codes);return r=>s.has(countryKey(r,cond.basis));}
+  case'form':{const s=new Set(cond.groups);return r=>s.has(formGroup(r));}
   case'v_available':return r=>r.v!==null&&r.v!==undefined;
-  case'inc_ne_hq':return r=>r.incorporation_code===null||r.incorporation_code===undefined||r.headquarters_code===null||r.headquarters_code===undefined?null:r.incorporation_code!==r.headquarters_code;
+  case'inc_ne_hq':return r=>!collected(r)||r.incorporation_code===null||r.incorporation_code===undefined||r.headquarters_code===null||r.headquarters_code===undefined?null:r.incorporation_code!==r.headquarters_code;
   default:throw Error('CONDITION_INVALID');
  }
 }
@@ -163,18 +168,17 @@ function previewTotal(row,w){
  for(const a of AXES){const x=row[AXIS_FIELD[a]];if(x===null||x===undefined)return null;const d=dec(x);acc=add(acc,{n:d.n*BigInt(w[a]),s:d.s});}
  return str({n:acc.n,s:acc.s+2});
 }
-/* previewRanks(scopeRows, w) -> Map company_id -> rank of the preview total, for the 내 설정 column. The order is the preview
-   total descending; equal preview totals fall back to the official market rank (the publication's own order, which already
-   holds the official tie rule), then the company id. The public file ships no tie keys (official symbol, row key), so this
-   is the closest the screen can come to the official tie rule without them. TODO(#642): use the contract's tie keys or ranks
-   for the preview once it gives them. Companies with an NA axis have no preview rank. */
-function previewRanks(scopeRows,w){
+/* rankBy(rows, scoreOf) -> Map company_id -> rank by the official tie rule of the public file (#642 official_tie_order: the
+   official symbol and row key order packed into one number): own valid score descending, then official_tie_order ascending.
+   A row without a valid score has no rank (null, never 0). */
+function rankBy(rows,scoreOf){
  const list=[];
- for(const r of scopeRows){const s=previewTotal(r,w);if(s!==null)list.push({r,d:dec(s)});}
- const m=(r)=>r.rank_market===null||r.rank_market===undefined?Infinity:r.rank_market;
- list.sort((a,b)=>-cmp(a.d,b.d)||m(a.r)-m(b.r)||asc(a.r.company_id,b.r.company_id));
+ for(const r of rows){const s=scoreOf(r);if(s!==null&&s!==undefined)list.push({r,d:dec(s)});}
+ list.sort((a,b)=>-cmp(a.d,b.d)||a.r.official_tie_order-b.r.official_tie_order);
  const out=new Map();list.forEach((x,i)=>out.set(x.r.company_id,i+1));return out;
 }
+// The 내 설정 column: the preview total, ranked by the same official tie rule as the published ranks.
+function previewRanks(scopeRows,w){return rankBy(scopeRows,r=>previewTotal(r,w));}
 /* compare(scopeRows, w, rankColumn) -> the before/after summary for one scope: official and preview medians and valid counts,
    how many companies change rank (official in-scope rank from the file vs the preview rank), and the one that moves most
    (ties: the better official rank first). */
@@ -193,5 +197,5 @@ function compare(scopeRows,w,rankColumn='rank_market'){
 }
 
 return Object.freeze({isDec,norm,inScope,members,statsAllowed,ordered,stats,bucketSizes,decileIndex,officialRanks,formGroup,usable,applyFilter,
- AXES,validAxisWeights,rebalance,previewTotal,previewRanks,compare});
+ AXES,validAxisWeights,rebalance,previewTotal,rankBy,previewRanks,compare,countryKey});
 });

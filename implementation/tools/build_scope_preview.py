@@ -7,10 +7,10 @@ Two jobs, both offline and deterministic:
    No company is made up here: every row, name, score, classification, dictionary label and rank comes from that file, and
    the file is read with its own contract rules (exact columns, unique ids, parents, status, names 예시). It holds public
    synthetic values only (no KIS value, price-derived value or group index); the ranks are the file's precomputed public ranks,
-   checked here for consistency with the total order (the file ships no tie keys, so they are read, never recomputed).
+   checked here against the total order and the file's official_tie_order (read, never recomputed).
    `--check` fails when the committed file differs from a fresh build.
-   TODO(#642): the contract is still under review (Main's 6 blocking items on 4cda74df); rerun `data` on each new head and
-   update SOURCE_COMMIT.
+   The contract is a draft under review (#642, pinned at SOURCE_COMMIT): on a new head, vendor its files byte-identical,
+   update SOURCE_COMMIT, rerun `data` and re-pin the guard.
 2. `emit --out DIR`: adds the three files to a finished Pages build (tools/build_pages_cockpit.py output). The page reuses
    the current site's core.js, parts.js, app.css and qgv-v2.js by name; they must be there byte-identical to their source.
    A name the build already holds fails instead of being replaced. app.html and index.html are never touched.
@@ -55,18 +55,26 @@ ROBOTS = 'noindex, nofollow'
 MARKER = '예시 자료'
 
 SOURCE_PR = 642
-SOURCE_COMMIT = 'ffac1b5313b86cacf9d0ac06104cddf78a672a3d'
+SOURCE_COMMIT = '909f48c4b57262218f541d35dcbff9b33fc1e773'
 SOURCE_FILE = 'public-preview'
 PREVIEW_SCHEMA = 'screen-public-preview/1'
 PREVIEW_KEYS = {'schema', 'data_kind', 'data_label', 'population_id', 'population_name', 'evaluation_day',
-                'classification_version', 'rank_policy', 'sectors', 'industries', 'companies'}
+                'classification_version', 'rank_policy', 'sectors', 'industries', 'companies', 'pending_reason_counts'}
+# The 15 QGV detail factors (calc 23.1 factor ids, the same as QgvV2.FACTORS), in the file's column order.
+FACTORS = ('q_profitability', 'q_moat_proxy', 'q_earnings_quality', 'q_financial_safety', 'q_capital_allocation',
+           'g_revenue_growth', 'g_per_share_growth', 'g_growth_efficiency', 'g_consistency', 'g_recent_acceleration',
+           'v_earnings_yield', 'v_fcf_yield', 'v_vs_industry', 'v_vs_own_history', 'v_expectation_check')
 PREVIEW_COLUMNS = ('company_id', 'display_name', 'sector_id', 'industry_id', 'classification_status', 'incorporation_code',
                    'headquarters_code', 'reporting_form', 'q', 'g', 'v', 'total', 'official_rank_market', 'official_rank_sector',
-                   'official_rank_industry')
-STATUSES = ('assigned', 'sector_only', 'unclassified')
+                   'official_rank_industry', 'country_tags_available', 'official_tie_order') + FACTORS + (
+                   'qg_reference_total', 'qg_reference_order')
+# conflict: listed in the whole-market 「그 밖 (분류 전)」; outside: outside the official classification, market list only.
+STATUSES = ('assigned', 'sector_only', 'unclassified', 'conflict', 'outside')
+PENDING_REASONS = {'market': ('unclassified', 'conflict'), 'sector': ('sector_only',)}
 # The bundle's columns, in this order (the file's official_rank_* become rank_*).
-COLUMNS = ('company_id', 'display_name', 'sector_id', 'industry_id', 'classification_status', 'incorporation_code',
-           'headquarters_code', 'reporting_form', 'total', 'q', 'g', 'v', 'rank_market', 'rank_sector', 'rank_industry')
+COLUMNS = ('company_id', 'display_name', 'sector_id', 'industry_id', 'classification_status', 'country_tags_available',
+           'incorporation_code', 'headquarters_code', 'reporting_form', 'total', 'q', 'g', 'v', 'rank_market', 'rank_sector',
+           'rank_industry', 'official_tie_order', 'qg_reference_order') + FACTORS
 RANKS = (('rank_market', 'official_rank_market', None), ('rank_sector', 'official_rank_sector', 'sector_id'),
          ('rank_industry', 'official_rank_industry', 'industry_id'))
 
@@ -89,8 +97,8 @@ def _records(table: dict) -> list[dict]:
 
 
 def _check_ranks(rows: list[dict]) -> None:
-    """The file's public ranks, per scope: 1..k without gaps for exactly the rows with a total (and a known scope), and never
-    a better rank for a lower total (the official order is total descending; ties are the publication's, kept as given)."""
+    """The file's public ranks, per scope: 1..k without gaps for exactly the rows with a total (and a known scope), in the
+    official tie rule's order (total descending, then official_tie_order ascending)."""
     for column, source, field in RANKS:
         keys = {None} if field is None else {r[field] for r in rows if r[field] is not None}
         for key in keys:
@@ -100,8 +108,9 @@ def _check_ranks(rows: list[dict]) -> None:
                 raise ValueError(f'{source}: ranks are not 1..n in {key}')
             if {r['company_id'] for r in ranked} != {r['company_id'] for r in peers if r['total'] is not None}:
                 raise ValueError(f'{source}: a rank without a total, or a total without a rank, in {key}')
-            if any(Decimal(a['total']) < Decimal(b['total']) for a, b in zip(ranked, ranked[1:])):
-                raise ValueError(f'{source}: the ranks do not follow the total order in {key}')
+            rule = sorted((r for r in peers if r['total'] is not None), key=lambda r: (-Decimal(r['total']), r['official_tie_order']))
+            if [r['company_id'] for r in ranked] != [r['company_id'] for r in rule]:
+                raise ValueError(f'{source}: the ranks do not follow the official tie rule in {key}')
         if field is not None and any(r[source] is not None for r in rows if r[field] is None):
             raise ValueError(f'{source}: a rank for a company outside any {field}')
 
@@ -129,18 +138,38 @@ def example_data() -> dict:
     for r in rows:
         if not isinstance(r['display_name'], str) or not r['display_name'].startswith('예시'):
             raise ValueError('every example name starts with 예시')
-        if r['classification_status'] not in STATUSES:  # TODO(#642): outside / conflict once the contract shows them
-            raise ValueError(f'classification status not handled in stage 0: {r["classification_status"]}')
+        if r['classification_status'] not in STATUSES:
+            raise ValueError(f'classification status not in the contract: {r["classification_status"]}')
         sector, industry = r['sector_id'], r['industry_id']
-        status = 'assigned' if industry else 'sector_only' if sector else 'unclassified'
+        status = 'assigned' if industry else 'sector_only' if sector else None
         if (sector is not None and sector not in sector_ids) or (industry is not None and parents.get(industry) != sector) \
-                or r['classification_status'] != status:
+                or (r['classification_status'] != status if status else r['classification_status'] not in ('unclassified', 'conflict', 'outside')):
             raise ValueError(f'classification does not match the dictionary: {r["company_id"]}')
-        if not all(_decimal(r[k]) for k in ('q', 'g', 'v', 'total')):
+        if type(r['country_tags_available']) is not bool or (not r['country_tags_available'] and any(
+                r[k] is not None for k in ('incorporation_code', 'headquarters_code', 'reporting_form'))):
+            raise ValueError(f'country tags must be absent when not collected: {r["company_id"]}')
+        if not all(_decimal(r[k]) for k in ('q', 'g', 'v', 'total', 'qg_reference_total') + FACTORS):
             raise ValueError(f'a score is not a decimal string or null: {r["company_id"]}')
         if r['total'] is not None and any(r[k] is None for k in ('q', 'g', 'v')):
             raise ValueError(f'a total without all three axes: {r["company_id"]}')
+    orders = [r['official_tie_order'] for r in rows]
+    if any(type(o) is not int for o in orders) or sorted(orders) != list(range(1, len(rows) + 1)):
+        raise ValueError('official_tie_order must number every row 1..n once')
     _check_ranks(rows)
+    qg = sorted((r for r in rows if r['qg_reference_order'] is not None), key=lambda r: r['qg_reference_order'])
+    if [r['qg_reference_order'] for r in qg] != list(range(1, len(qg) + 1)) or any(r['total'] is not None for r in qg):
+        raise ValueError('qg_reference_order is 1..n and only for companies without a total')
+    reasons = pack['pending_reason_counts']
+    if set(reasons) != {'market', 'sectors'}:
+        raise ValueError('pending_reason_counts must hold market and sectors')
+    want = {'market': sum(r['classification_status'] in PENDING_REASONS['market'] for r in rows)}
+    got = {'market': sum(reasons['market'].values())}
+    for s in sector_ids:
+        n = sum(r['classification_status'] in PENDING_REASONS['sector'] and r['sector_id'] == s for r in rows)
+        if n or s in reasons['sectors']:
+            want[s], got[s] = n, sum(reasons['sectors'].get(s, {}).values())
+    if want != got or not set(reasons['sectors']) <= set(sector_ids):
+        raise ValueError('pending_reason_counts do not add up to the 그 밖 lists')
     countries = sorted({r[c] for r in rows for c in ('incorporation_code', 'headquarters_code') if r[c] is not None})
     out_rows = []
     for r in rows:
@@ -159,8 +188,8 @@ def example_data() -> dict:
                      'industries': [{'id': i['industry_id'], 'name': i['name']} for i in industries if i['sector_id'] == s['sector_id']]}
                     for s in sectors],
         'countries': [{'code': code, 'name': '예시 나라 ' + code.removeprefix('EX-')} for code in countries],
-        # TODO(#642): reason counts for 「그 밖 (분류 전)」 are not in the contract examples; shown as NA until they are.
-        'other_reasons': None,
+        'other_reasons': {'market': reasons['market'], 'sectors': reasons['sectors']},
+        'factors': list(FACTORS),
         'columns': list(COLUMNS),
         'rows': out_rows,
     }

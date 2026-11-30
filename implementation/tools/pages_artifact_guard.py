@@ -237,9 +237,9 @@ APPROVED_SHA256 = {
 # every other rule, which runs on them unchanged (KIS markers, private schema names and paths, secret patterns, size, the entry
 # cap). They are not PAGES_PRIVATE_EXCEPTIONS. PR-C moves the three pins into APPROVED_SHA256 (required) when it publishes.
 EXAMPLE_PREVIEW_SHA256 = {
-    "app-scope.css": "9eef9d4c9bc5a116cc02a7b92da532fb12f99a100fdef44a5199a211259f9585",
+    "app-scope.css": "6d09bc1e4e8afa3b5e5c8a9dd485e8191ca0f993aca0f0efbe3d1d03c19a3359",
     "app-scope.html": "d48944e69410ca327446dd5db6a39b5ae7bb74addf5e7ed4119aaa05fd5daa93",
-    "app-scope.js": "4d07d415cd841a75bb16322c0d6a597f81887a3e3070161a53b9ba10defd1999",
+    "app-scope.js": "476644b54bd2a9ff8f49a140e3b944d4b9e416264e955b5bfb33aa8a731ee021",
 }
 EXAMPLE_PREVIEW_FILES = frozenset(EXAMPLE_PREVIEW_SHA256)
 # example_preview_boundary, for these three names only (added checks; nothing else changes):

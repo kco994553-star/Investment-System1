@@ -171,13 +171,24 @@ class ScopePreviewTest(unittest.TestCase):
             finally:
                 self.tool.EXAMPLES = original
 
+        def swap_tie(i, j):
+            def mutate(p):
+                rows, k = p['companies']['rows'], at['official_tie_order']
+                rows[i][k], rows[j][k] = rows[j][k], rows[i][k]
+            return mutate
+
         def cell(row, column, value):
             return lambda p: p['companies']['rows'][row].__setitem__(at[column], value)
         cases = {
             'not screen-public-preview/1': lambda p: p.__setitem__('data_kind', 'REAL'),
             'other columns than the contract': lambda p: p['companies']['columns'].append('price'),
             'every example name starts with': cell(0, 'display_name', 'Company 001'),
-            'not handled in stage 0': cell(0, 'classification_status', 'outside'),
+            'not in the contract': cell(5, 'classification_status', 'merged'),
+            'country tags must be absent': cell(12, 'headquarters_code', 'US'),
+            'official_tie_order must number': cell(0, 'official_tie_order', 1),
+            'qg_reference_order is 1..n': cell(0, 'qg_reference_order', 9),
+            'do not add up': lambda p: p['pending_reason_counts']['market'].__setitem__('미분류', 5),
+            'do not follow the official tie rule': swap_tie(3, 4),
             'does not match the dictionary': cell(0, 'industry_id', 'fuel_chain'),
             'not a decimal string': cell(0, 'total', 12),
             'ranks are not 1..n': cell(0, 'official_rank_market', 999),
@@ -197,10 +208,8 @@ class ScopePreviewTest(unittest.TestCase):
                 spec[m.group(1)] = [x.strip() for x in m.group(2).split(' / ')]
         ours = {s['name']: [i['name'] for i in s['industries']] for s in data['sectors']}
         self.assertEqual(sum(map(len, ours.values())), 25)
-        # The sub-industry card names equal spec appendix A. Open question for #642: the file names TELECOMMUNICATIONS
-        # 「통신」, the spec and the common dictionary 「통신서비스」; the screen shows the file's name.
-        self.assertEqual({k.replace('통신서비스', '통신'): v for k, v in spec.items()}, ours)
-        self.assertEqual([s['name'] for s in data['sectors'] if s['id'] == 'TELECOMMUNICATIONS'], ['통신'])
+        # Sector and sub-industry card names (from the file) equal spec appendix A, 통신서비스 included.
+        self.assertEqual(spec, ours)
         self.assertEqual([s['id'] for s in data['sectors'] if len(s['industries']) == 1], ['ENERGY', 'TELECOMMUNICATIONS', 'UTILITIES'])
 
 if __name__ == '__main__':

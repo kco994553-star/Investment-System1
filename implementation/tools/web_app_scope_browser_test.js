@@ -132,7 +132,8 @@ async function walk(browser, server, width, height) {
   const market = await tableRows(page);
   same(market.length, 120, '더 보기: all 120 example companies');
   ok(market.every((r) => r[1].startsWith('예시')), 'names start with 예시');
-  same(market.slice(-3).map((r) => r.slice(0, 3)), [['NA', '예시 기업 111', 'NA'], ['NA', '예시 기업 112', 'NA'], ['NA', '예시 기업 113', 'NA']], 'no total: NA rank, NA total (never 0), last');
+  same(market.slice(-3).map((r) => r.slice(0, 3)), [['NA · QG 참고 1', '예시 기업 113', 'NA'], ['NA · QG 참고 2', '예시 기업 112', 'NA'], ['NA · QG 참고 3', '예시 기업 111', 'NA']],
+    'no V: NA rank and NA total (never 0), last, in the official QG reference order');
   same(await page.$eval('[data-k=crit-sector]', (b) => [b.disabled, b.textContent]), [true, '섹터별 기준 · 준비 중'], '섹터별 기준 준비 중');
   await invariants(page, L('market'));
 
@@ -225,15 +226,16 @@ async function walk(browser, server, width, height) {
   await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 1);
   await enterSmall(page, '그 밖 (분류 전)', pc);
   await page.locator('[data-card=big].sc-other').waitFor();
-  same(await page.$eval('[data-card=big] .sc-count', (e) => e.textContent), '기업 2개', '그 밖: count only');
+  same(await page.$eval('[data-card=big] .sc-count', (e) => e.textContent), '기업 3개', '그 밖: count only');
+  same(await page.$$eval('[data-card=big] [data-reasons] li', (l) => l.map((x) => x.textContent)), ['미분류 2', '분류 충돌 1'], '그 밖: reason counts of the card');
   same(await page.$$eval('[data-card=big] [data-stats]', (x) => x.length), 0, '그 밖: no group statistics');
   same(await page.$eval('[data-cond=median]', (c) => c.textContent.includes('이 범위에서 쓸 수 없음')), true, 'median condition unusable here');
   // A carried median condition cannot be judged here: undetermined for every row (never dropped silently, never met).
-  same(await counts(page), '충족 0 / 평가 가능 0 / 전체 2', 'carried median condition: undetermined');
+  same(await counts(page), '충족 0 / 평가 가능 0 / 전체 3', 'carried median condition: undetermined');
   same(await page.$$eval('[data-empty]', (x) => x.length), 1, 'empty state with the way out');
   await page.click('[data-cond=median] .sc-x');
   same((await heads(page)).slice(0, 2), ['전체 순위', '기업'], 'market 그 밖: whole-market rank only');
-  same((await tableRows(page)).map((r) => r.slice(0, 2)), [['56', '예시 기업 119'], ['57', '예시 기업 120']], 'whole-market ranks of the official rows');
+  same((await tableRows(page)).map((r) => r.slice(0, 2)), [['56', '예시 기업 119'], ['57', '예시 기업 120'], ['115', '예시 기업 001분류 충돌']], 'whole-market ranks of the official rows; the conflict company is here');
   const p2 = await openFilter(page, pc);
   await p2.locator('[data-k=f-mode-median]').click();
   same(await p2.locator('[data-unusable=median]').count(), 1, '그 밖: median line unusable');
@@ -298,13 +300,39 @@ async function walk(browser, server, width, height) {
   await invariants(page, L('company'));
 
   phase = L('NA');
-  // 유무선 통신 (통신, one sub-industry): no V and no total anywhere -> grey NA in the group scores, never 0.
+  // 유무선 통신 (통신서비스, one sub-industry): no V and no total anywhere -> grey NA in the group scores, never 0.
   await page.locator('[data-crumb="0"]').click();
   await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 1);
-  await enterSmall(page, '통신', pc);
+  await enterSmall(page, '통신서비스', pc);
   await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 2);
   same(await page.$eval('[data-stat=v]', (r) => [...r.cells].map((c) => c.textContent.trim())), ['V', 'NA', 'NA', '0 / 3'], 'all-NA scope');
   await invariants(page, L('telecom NA'));
+
+  phase = L('statuses and tags');
+  // Outside the official classification: 전체 시장 › 기업, no peer table. Not-collected country tags: 자료 없음 (not 미상).
+  await page.evaluate(() => { location.hash = '#/leaderboard/c/example-002'; });
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 2 && document.querySelector('[data-card=company]'));
+  same(await crumbs(page), ['전체 시장', '예시 기업 002'], 'outside: market path only');
+  same([await page.$$eval('[data-no-peers]', (x) => x.length), await page.$$eval('[data-rank-table]', (x) => x.length)], [1, 0], 'outside: no peer table');
+  same(await page.$eval('[data-tags]', (p) => p.textContent.includes('분류 대상 밖')), true, 'outside tag');
+  await invariants(page, L('outside company'));
+  await page.evaluate(() => { location.hash = '#/leaderboard/c/example-013'; });
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 4);
+  same(await page.$$eval('[data-tags] .pill', (p) => p.map((x) => x.textContent)), ['본사 소재지 자료 없음', '설립지 자료 없음', '보고 유형 자료 없음'], 'not collected: 자료 없음');
+  // A detail-factor condition (calc 23.1 factor ids) in 반도체·전자부품.
+  await page.evaluate(() => { location.hash = '#/leaderboard/s/INFORMATION_TECHNOLOGY/i/chips_components'; });
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 3 && document.querySelector('[data-rank-table], [data-empty]'));
+  same(await page.$$eval('[data-cond]', (x) => x.length), 0, 'no condition left from earlier steps');
+  const p5 = await openFilter(page, pc);
+  same(await p5.locator('[data-k=f-metric] option').count(), 19, '4 axes + 15 detail factors');
+  await p5.locator('[data-k=f-metric]').selectOption('q_profitability');
+  await p5.locator('[data-k=f-mode-median]').click();
+  await p5.locator('[data-k=f-ge]').click();
+  await p5.locator('[data-k=f-add]').click();
+  same(await counts(page, pc ? '[data-filter=side] [data-counts]' : '[data-sheet-counts]'), '충족 7 / 평가 가능 14 / 전체 14', 'factor condition (median 54.5)');
+  await p5.locator('[data-cond=median] .sc-x').click();
+  if (!pc) { await page.click('[data-k=sheet-close]'); await page.waitForFunction(() => !document.querySelector('[data-sheet]')); }
+  await invariants(page, L('factor filter'));
 
   phase = L('keyboard');
   await page.focus('[data-crumb="0"]');

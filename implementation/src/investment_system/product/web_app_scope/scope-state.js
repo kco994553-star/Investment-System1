@@ -39,7 +39,8 @@ function normal(m,p){
 function companyPath(m,r){
  const sector=r.sector_id!==null&&m.sectors.has(r.sector_id)?r.sector_id:null;
  const industry=sector!==null&&!single(m,sector)&&r.industry_id!==null&&m.industries.has(r.industry_id)?r.industry_id:null;
- const other=sector===null||(r.classification_status==='sector_only'&&!single(m,sector));
+ // outside the official classification: the market list only, so its path is 전체 시장 › 기업 (no 「그 밖」 step).
+ const other=r.classification_status!=='outside'&&(sector===null||(r.classification_status==='sector_only'&&!single(m,sector)));
  return Object.freeze({sector,industry:other?null:industry,other,company:r.company_id});
 }
 /* The aggregate scope of a path. A company's own table is its sub-industry, else its sector (sub-industry not decided, or a
@@ -47,6 +48,7 @@ function companyPath(m,r){
 function scopeOf(m,p){
  if(p.company!==null){
   const r=m.byId.get(p.company);
+  if(r.classification_status==='outside')return{kind:'market'};
   if(r.sector_id===null||!m.sectors.has(r.sector_id))return{kind:'other',sector:null};
   if(r.industry_id!==null&&!single(m,r.sector_id)&&r.classification_status!=='sector_only')return{kind:'industry',sector:r.sector_id,industry:r.industry_id};
   return{kind:'sector',sector:r.sector_id};
@@ -64,7 +66,7 @@ function children(m,p){
  const out=[];
  if(p.sector===null){
   for(const s of m.sectors.values())out.push({path:normal(m,{sector:s.id}),name:s.name,scope:{kind:'sector',sector:s.id},single:single(m,s.id)?s.industries[0].name:null});
-  if(m.rows.some(r=>r.classification_status==='unclassified'))out.push({path:normal(m,{other:true}),name:OTHER_NAME,scope:{kind:'other',sector:null},other:true});
+  if(m.rows.some(r=>r.classification_status==='unclassified'||r.classification_status==='conflict'))out.push({path:normal(m,{other:true}),name:OTHER_NAME,scope:{kind:'other',sector:null},other:true});
  }else if(!single(m,p.sector)){
   for(const i of m.sectors.get(p.sector).industries)out.push({path:normal(m,{sector:p.sector,industry:i.id}),name:i.name,scope:{kind:'industry',sector:p.sector,industry:i.id}});
   if(m.rows.some(r=>r.sector_id===p.sector&&r.classification_status==='sector_only'))out.push({path:normal(m,{sector:p.sector,other:true}),name:OTHER_NAME,scope:{kind:'other',sector:p.sector},other:true});

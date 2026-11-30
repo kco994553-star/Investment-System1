@@ -1,6 +1,6 @@
 'use strict';
 // Stage-0 scope screen rules (web_app_scope/scope-aggregate.js, scope-state.js) against Codex's contract examples and expected
-// values (#642 ffac1b53, implementation/docs/research/screen_phase0/examples). Every expected number below is read from Codex's
+// values (#642 909f48c4, implementation/docs/research/screen_phase0/examples). Every expected number below is read from Codex's
 // expected files and compared exactly (as exact decimals, never floats): the population-pack vectors (expected) and the
 // 120-company public preview (public-preview-expected) that the screen's bundled 예시 자료 (scope-example-data.js) is built from.
 const assert = require('node:assert/strict');
@@ -19,6 +19,7 @@ const packs = { operating: records(read('operating').companies), candidate: reco
 const expected = read('expected');
 let checks = 0;
 const eq = (a, b, m) => { assert.deepEqual(a, b, m); checks++; };
+const ok = (v, m) => { assert.ok(v, m); checks++; };
 
 function scopeOf([kind, key]) {
   if (kind === 'market') { assert.equal(key, '*'); return { kind: 'market' }; }
@@ -41,7 +42,7 @@ for (const c of expected.cases) {
 // 2. Filter keeps ranks: matches, evaluable, members and the scope median, before any filter; ranks are the pack's, not renumbered.
 {
   const c = expected.filtered, sc = scopeOf(c.scope), rows = A.members(packs[c.pack], sc);
-  const f = A.applyFilter(rows, sc, [{ kind: 'range', metric: c.metric, min: c.minimum, max: null }]);
+  const f = A.applyFilter(rows, sc, [{ kind: 'range', metric: c.metric, min: c.minimum, max: c.maximum ?? null }]);
   const byId = new Map(rows.map((r) => [r.company_id, r]));
   const got = f.met.map((id) => [id, byId.get(id).private_rank_market]).sort((a, b) => a[1] - b[1]);
   eq(got, c.rows, 'filtered rows keep their ranks');
@@ -50,6 +51,14 @@ for (const c of expected.cases) {
   // A median condition uses that same number (§5.2: card median = filter line).
   const m = A.applyFilter(rows, sc, [{ kind: 'median', metric: c.metric, side: 'ge' }]);
   eq(m.met.every((id) => Number(byId.get(id)[c.metric]) >= Number(c.median)) && m.met.length > 0, true, 'median line');
+  // Codex's other pack expectations: a population that is not available gives no result; the pack's own MA tail.
+  const u = expected.candidate_unavailable, avail = Object.fromEntries(u.available.map((n) => [n, packs[n]]));
+  eq(avail[u.selected] === undefined ? null : avail[u.selected], u.result, 'unavailable population: no result');
+  for (const name of ['operating', 'candidate']) {
+    const pts = records(read(name).group_index).filter((r) => r.scope === expected.group_ma.scope[0] && r.scope_id === expected.group_ma.scope[1]);
+    const last = pts.reduce((a, b) => (a.day > b.day ? a : b));
+    eq([last.ma5, last.ma20], expected.group_ma.tail, name + ' group MA tail (read from the pack, never recomputed)');
+  }
 }
 
 // 3. The official tie rule for every rank column: Codex's official-order input, in both input orders.
@@ -142,20 +151,53 @@ const m = ST.model(DATA);
   }
   const rk = new Map(m.rows.map((r) => [r.company_id, r.rank_market]));
   eq(PX.tied_market_ranks.map(([id]) => [id, rk.get(id)]), PX.tied_market_ranks, 'tied market ranks');
-  const n = (s) => m.rows.filter((r) => r.classification_status === s).length;
-  eq([n('assigned'), n('sector_only'), n('unclassified')], [PX.classified, PX.sector_only, PX.unclassified], 'classification counts');
-  // The file's ranks follow Codex's official-order model (README: total descending, then the pair ((120 - n) // 4, n)
-  // standing in for the official symbol and row key). Test-only: the bundle ships no tie key.
-  const key = (r) => { const k = Number(r.company_id.slice(-3)); return [Math.floor((120 - k) / 4), k]; };
+  // The file's ranks follow the official tie rule with official_tie_order (total descending, then the order number).
   for (const [col, field] of [['rank_market', null], ['rank_sector', 'sector_id'], ['rank_industry', 'industry_id']]) {
     const groups = field ? [...new Set(m.rows.map((r) => r[field]).filter((x) => x !== null))] : ['*'];
     for (const g of groups) {
-      const peers = field ? m.rows.filter((r) => r[field] === g) : m.rows;
-      const order = peers.filter((r) => r.total !== null).sort((a, b) => Number(b.total) - Number(a.total) || key(a)[0] - key(b)[0] || key(a)[1] - key(b)[1]);
-      const want = new Map(order.map((r, i) => [r.company_id, i + 1]));
+      const peers = field ? m.rows.filter((r) => r[field] === g) : m.rows, want = A.rankBy(peers, (r) => r.total);
       for (const r of peers) eq(r[col], want.has(r.company_id) ? want.get(r.company_id) : null, `${col} ${g} ${r.company_id}`);
     }
   }
+  // 내 설정 ties (custom_tie): own score descending, then official_tie_order.
+  const ct = PX.custom_tie, custom = new Map(ct.members.map((id, i) => [id, ct.custom_totals[i]]));
+  const cr = A.rankBy(ct.members.map((id) => m.byId.get(id)), (r) => custom.get(r.company_id));
+  eq([...cr.entries()].sort((x, y) => x[1] - y[1]).map(([id]) => id), ct.expected_order, 'custom tie order');
+  // Statuses: conflict in the market 그 밖, outside in the market list only; both without sector and sub-industry ranks.
+  const n = (s) => m.rows.filter((r) => r.classification_status === s).length;
+  eq([n('assigned'), n('sector_only'), n('unclassified'), n('conflict'), n('outside')], [PX.classified, PX.sector_only, PX.unclassified, PX.conflict, PX.outside], 'status counts');
+  for (const r of m.rows.filter((x) => x.classification_status === 'conflict' || x.classification_status === 'outside'))
+    eq([r.sector_id, r.industry_id, r.rank_sector, r.rank_industry], [null, null, null, null], r.company_id + ' ' + r.classification_status);
+  // The two 「그 밖」 lists: ids, original market / sector ranks, reason totals, no statistics, which filters work.
+  for (const c of PX.pending) {
+    const [kind, key] = c.scope, sc = kind === 'pending_sector' ? { kind: 'other', sector: null } : { kind: 'other', sector: key };
+    const rows = A.members(m.rows, sc);
+    eq(rows.map((r) => [r.company_id, r.rank_market, r.rank_sector]), c.rows, kind + ' rows');
+    eq(kind === 'pending_sector' ? DATA.other_reasons.market : DATA.other_reasons.sectors[key], c.reasons, kind + ' reasons');
+    const pol = PX.pending_policy, st = A.statsAllowed(sc);
+    eq({ mean: st ? A.stats(rows, 'total').mean : null, median: st ? A.stats(rows, 'total').median : null, buckets: st ? A.stats(rows, 'total').buckets : null, index: null,
+      baseline_enabled: A.usable({ kind: 'median', metric: 'total' }, sc, rows).ok, deciles_enabled: A.usable({ kind: 'decile', metric: 'total' }, sc, rows).ok,
+      value_range_enabled: A.usable({ kind: 'range', metric: 'total' }, sc, rows).ok, classification_enabled: A.usable({ kind: 'form', groups: [''] }, sc, rows).ok }, pol, kind + ' policy');
+  }
+  const outside = m.rows.find((r) => r.classification_status === 'outside');
+  ok(A.members(m.rows, { kind: 'market' }).includes(outside), 'outside: in the market list');
+  ok(![null, ...m.sectors.keys()].some((s) => A.members(m.rows, { kind: 'other', sector: s }).includes(outside)) && [...m.sectors.keys()].every((s) => !A.members(m.rows, { kind: 'sector', sector: s }).includes(outside)), 'outside: in no 그 밖 and no sector');
+  // Valid counts per axis, and the filter-then-rank case on the public pack (Q range in 반도체·전자부품, ranks kept).
+  for (const [k, v] of Object.entries(PX.valid_by_axis)) eq(A.stats(m.rows, k).valid, v, 'valid ' + k);
+  const pf = PX.filtered, psc = scopeOfCase(pf.scope), prow = A.members(m.rows, psc);
+  const pres = A.applyFilter(prow, psc, [{ kind: 'range', metric: pf.metric, min: pf.minimum, max: pf.maximum }]);
+  eq(pres.met.map((id) => [id, m.byId.get(id).rank_market, m.byId.get(id).rank_industry]), pf.rows, 'public filter keeps market and sub-industry ranks');
+  // Country tags: not collected -> 자료 없음 ('*'), collected but empty -> 미상 (''); forms 10-K / 20-F / 40-F / 그 밖 / 미상.
+  for (const r of m.rows) {
+    if (r.country_tags_available === false) eq([A.countryKey(r, 'headquarters'), A.formGroup(r)], ['*', '*'], r.company_id + ' 자료 없음');
+    else if (r.headquarters_code === null) eq(A.countryKey(r, 'headquarters'), '', r.company_id + ' 미상');
+  }
+  eq([...new Set(m.rows.map((r) => A.formGroup(r)))].sort(), ['', '*', 'domestic', 'foreign', 'other'], 'form groups');
+  eq(DATA.factors, ['q_profitability', 'q_moat_proxy', 'q_earnings_quality', 'q_financial_safety', 'q_capital_allocation', 'g_revenue_growth', 'g_per_share_growth',
+    'g_growth_efficiency', 'g_consistency', 'g_recent_acceleration', 'v_earnings_yield', 'v_fcf_yield', 'v_vs_industry', 'v_vs_own_history', 'v_expectation_check'], '15 factor ids');
+  eq(DATA.sectors.find((s) => s.id === 'TELECOMMUNICATIONS').name, '통신서비스', '통신서비스');
+  const qg = m.rows.filter((r) => r.qg_reference_order !== null).sort((x, y) => x.qg_reference_order - y.qg_reference_order);
+  eq([qg.map((r) => r.qg_reference_order), qg.every((r) => r.total === null && r.rank_market === null)], [[1, 2, 3], true], 'QG reference order only without a total');
   for (const r of m.rows.filter((x) => x.total === null)) eq([r.total, r.rank_market], [null, null], 'NA stays null, never 0');
   for (const banned of ['private_rank_market', 'momentum_6m', 'volatility_6m', 'daily_return_pct', 'dollar_volume_6m', 'rank_symbol', 'rank_key'])
     { assert.ok(!DATA.columns.includes(banned), banned); checks++; }
@@ -174,7 +216,7 @@ const m = ST.model(DATA);
   eq(ST.crumbs(m, ST.normal(m, { sector: 'ENERGY', industry: 'fuel_chain' })).map((c) => c.name), ['전체 시장', '에너지'], 'single skip');
   eq(ST.children(m, ST.normal(m, { sector: 'ENERGY' })), [], 'no sub-industry cards');
   eq(ST.parseHash(m, ST.toHash('qgv', p)), { tab: 'qgv', path: p }, 'address round trip');
-  eq(A.members(m.rows, { kind: 'other', sector: null }).map((r) => r.company_id), ['example-119', 'example-120'], 'market 그 밖');
+  eq(A.members(m.rows, { kind: 'other', sector: null }).map((r) => r.company_id), ['example-001', 'example-119', 'example-120'], 'market 그 밖 (unclassified + conflict)');
   eq(A.members(m.rows, { kind: 'other', sector: it.id }).map((r) => r.company_id), ['example-117', 'example-118'], 'IT 그 밖');
   const pending = m.byId.get('example-117');
   eq(ST.scopeOf(m, ST.companyPath(m, pending)), { kind: 'sector', sector: it.id }, 'company without sub-industry: sector table');
