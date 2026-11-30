@@ -1,0 +1,60 @@
+{
+  "schema": "screen-population-pack/1",
+  "data_kind": "SYNTHETIC",
+  "generation_id": "example-generation-a",
+  "evaluation_day": "2099-01-09",
+  "score_reference_id": "example-model-peers-a",
+  "rank_policy": "private-total-competition/1",
+  "country_dictionary_version": "example-countries-a",
+  "rank_source": "kis-qgv/2",
+  "rank_label": "비공개 · KIS 기준 · 공식 아님",
+  "classification_version": "example-dictionary-a",
+  "group_index_version": "equal-weight/1",
+  "population_id": "candidate",
+  "population_name": "예시 전체 시장 후보",
+  "sector_dictionary": {
+    "columns": ["sector_id", "industry_ids"],
+    "rows": [
+      ["A", ["A1"]],
+      ["B", ["B1", "B2"]]
+    ]
+  },
+  "companies": {
+    "columns": ["company_id", "display_name", "is_operating", "sector_id", "industry_id", "classification_status", "incorporation_code", "headquarters_code", "reporting_form", "total", "q", "g", "v", "private_rank_market", "private_rank_sector", "private_rank_industry", "sector_model_rank", "momentum_6m", "volatility_6m", "momentum_3m", "momentum_12m", "dollar_volume_6m", "daily_return_pct", "q_profitability"],
+    "rows": [
+      ["EX-01", "예시기업 가", true, "A", "A1", "assigned", null, null, null, "10", "10", "10", "10", 11, 6, 6, null, "10", null, null, null, null, "1", null],
+      ["EX-02", "예시기업 나", true, "A", "A1", "assigned", "EX-X", "EX-Y", null, "20", "20", "20", "20", 8, 4, 4, null, "20", null, null, null, null, "1", null],
+      ["EX-03", "예시기업 다", true, "A", "A1", "assigned", "EX-X", null, null, "20", "20", "20", "20", 8, 4, 4, null, "20", null, null, null, null, "1", null],
+      ["EX-04", "예시기업 라", true, "A", "A1", "assigned", null, "EX-Y", null, "40", "40", "40", "40", 7, 3, 3, null, "40", null, null, null, null, "1", null],
+      ["EX-05", "예시기업 마", true, "A", "A1", "assigned", "EX-X", null, null, "50", "50", "50", "50", 6, 2, 2, null, "50", null, null, null, null, "1", null],
+      ["EX-06", "예시기업 바", true, "A", "A1", "assigned", "EX-X", "EX-Y", null, "60", "60", "60", "60", 5, 1, 1, null, "60", null, null, null, null, "1", null],
+      ["EX-07", "예시기업 사", true, "B", "B1", "assigned", null, null, null, "70", "70", "70", "70", 4, 4, 2, null, "70", null, null, null, null, "1", null],
+      ["EX-08", "예시기업 아", true, "B", "B1", "assigned", "EX-X", "EX-Y", null, "80", "80", "80", "80", 3, 3, 1, null, "80", null, null, null, null, "1", null],
+      ["EX-09", "예시기업 자", true, "B", null, "sector_only", "EX-X", null, null, "90", "90", "90", "90", 2, 2, null, null, "90", null, null, null, null, "1", null],
+      ["EX-10", "예시기업 차", true, null, null, "unclassified", null, "EX-Y", null, null, null, null, null, null, null, null, null, null, null, null, null, null, "1", null],
+      ["EX-11", "예시기업 카", false, "B", "B2", "assigned", null, "EX-Y", null, "95", "95", "95", "95", 1, 1, 1, null, "95", null, null, null, null, "1", null],
+      ["EX-12", "예시기업 타", false, null, null, "unclassified", null, "EX-Y", null, "15", "15", "15", "15", 10, null, null, null, null, null, null, null, null, "1", null]
+    ]
+  },
+  "group_index": {
+    "columns": ["scope", "scope_id", "base_day", "day", "level", "daily_return_pct", "up_count", "evaluable_count", "member_count", "ma5", "ma20"],
+    "rows": [
+      ["market", "*", "2099-01-08", "2099-01-08", "100", null, null, null, 12, null, null],
+      ["market", "*", "2099-01-08", "2099-01-09", "101", "1", 12, 12, 12, null, null],
+      ["sector", "A", "2099-01-08", "2099-01-08", "100", null, null, null, 6, null, null],
+      ["sector", "A", "2099-01-08", "2099-01-09", "101", "1", 6, 6, 6, null, null],
+      ["industry", "A1", "2099-01-08", "2099-01-08", "100", null, null, null, 6, null, null],
+      ["industry", "A1", "2099-01-08", "2099-01-09", "101", "1", 6, 6, 6, null, null],
+      ["sector", "B", "2099-01-08", "2099-01-08", "100", null, null, null, 4, null, null],
+      ["sector", "B", "2099-01-08", "2099-01-09", "101", "1", 4, 4, 4, null, null],
+      ["industry", "B1", "2099-01-08", "2099-01-08", "100", null, null, null, 2, null, null],
+      ["industry", "B1", "2099-01-08", "2099-01-09", "101", "1", 2, 2, 2, null, null],
+      ["industry", "B2", "2099-01-08", "2099-01-08", "100", null, null, null, 1, null, null],
+      ["industry", "B2", "2099-01-08", "2099-01-09", "101", "1", 1, 1, 1, null, null],
+      ["pending_sector", "*", "2099-01-08", "2099-01-08", "100", null, null, null, 2, null, null],
+      ["pending_sector", "*", "2099-01-08", "2099-01-09", "101", "1", 2, 2, 2, null, null],
+      ["pending_industry", "B", "2099-01-08", "2099-01-08", "100", null, null, null, 1, null, null],
+      ["pending_industry", "B", "2099-01-08", "2099-01-09", "101", "1", 1, 1, 1, null, null]
+    ]
+  }
+}

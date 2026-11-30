@@ -1,0 +1,23 @@
+{
+  "schema": "screen-public-classification/1",
+  "data_kind": "SYNTHETIC",
+  "population_id": "operating",
+  "evaluation_day": "2099-01-09",
+  "classification_version": "example-dictionary-a",
+  "country_dictionary_version": "example-countries-a",
+  "companies": {
+    "columns": ["company_id", "sector_id", "industry_id", "classification_status", "incorporation_code", "headquarters_code", "reporting_form"],
+    "rows": [
+      ["EX-01", "A", "A1", "assigned", null, null, null],
+      ["EX-02", "A", "A1", "assigned", "EX-X", "EX-Y", null],
+      ["EX-03", "A", "A1", "assigned", "EX-X", null, null],
+      ["EX-04", "A", "A1", "assigned", null, "EX-Y", null],
+      ["EX-05", "A", "A1", "assigned", "EX-X", null, null],
+      ["EX-06", "A", "A1", "assigned", "EX-X", "EX-Y", null],
+      ["EX-07", "B", "B1", "assigned", null, null, null],
+      ["EX-08", "B", "B1", "assigned", "EX-X", "EX-Y", null],
+      ["EX-09", "B", null, "sector_only", "EX-X", null, null],
+      ["EX-10", null, null, "unclassified", null, "EX-Y", null]
+    ]
+  }
+}

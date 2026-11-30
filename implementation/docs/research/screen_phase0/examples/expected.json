@@ -1,0 +1,15 @@
+{
+  "rule": "screen-scope-stats/1",
+  "cases": [
+    {"case":"nine-valid", "pack":"operating", "scope":["market","*"], "metric":"total", "members":10, "valid":9, "sum":"440", "median":"50", "buckets":null},
+    {"case":"ten-with-tie", "pack":"candidate", "scope":["market","*"], "metric":"momentum_6m", "members":12, "valid":10, "sum":"535", "median":"55", "buckets":[["EX-01"],["EX-02"],["EX-03"],["EX-04"],["EX-05"],["EX-06"],["EX-07"],["EX-08"],["EX-09"],["EX-11"]]},
+    {"case":"all-missing", "pack":"operating", "scope":["market","*"], "metric":"volatility_6m", "members":10, "valid":0, "sum":null, "median":null, "buckets":null},
+    {"case":"scope-changed", "pack":"candidate", "scope":["sector","B"], "metric":"total", "members":4, "valid":4, "sum":"335", "median":"85", "buckets":null},
+    {"case":"single-industry", "pack":"operating", "scope":["industry","A1"], "metric":"total", "members":6, "valid":6, "sum":"200", "median":"30", "buckets":null},
+    {"case":"population-changed", "pack":"candidate", "scope":["market","*"], "metric":"total", "members":12, "valid":11, "sum":"550", "median":"50", "buckets":[["EX-01","EX-12"],["EX-02"],["EX-03"],["EX-04"],["EX-05"],["EX-06"],["EX-07"],["EX-08"],["EX-09"],["EX-11"]]}
+  ],
+  "filtered": {"case":"keep-ranks", "pack":"candidate", "scope":["market","*"], "metric":"total", "minimum":"80", "rows":[["EX-11",1],["EX-09",2],["EX-08",3]], "matches":3, "evaluable":11, "members":12, "median":"50"},
+  "switch": {"company_id":"EX-09", "operating":{"total":"90","rank":1}, "candidate":{"total":"90","rank":2}},
+  "rank_tie": {"pack":"operating","ids":["EX-02","EX-03","EX-01"],"market_ranks":[7,7,9]},
+  "missing_membership": {"market_pending":"EX-10","sector_pending":"EX-09","single_sector":"A","single_industry":"A1"}
+}
