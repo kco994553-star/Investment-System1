@@ -1,6 +1,7 @@
 """Verify the synthetic screen contract vectors. Uses the standard library only."""
 import gzip
 import json
+from collections import Counter
 from decimal import Decimal
 from pathlib import Path
 from statistics import median
@@ -94,7 +95,68 @@ def check_pack(name):
     return pack, rows
 
 
+def check_public_preview():
+    pack = read("public-preview")
+    expected = read("public-preview-expected")
+    assert set(pack) == {"schema", "data_kind", "data_label", "population_id", "population_name",
+                         "evaluation_day", "classification_version", "rank_policy", "sectors",
+                         "industries", "companies"}
+    assert (pack["schema"], pack["data_kind"], pack["data_label"], pack["rank_policy"]) == (
+        "screen-public-preview/1", "SYNTHETIC", "예시 자료", "official-ticker-key/1")
+    assert pack["companies"]["columns"] == (
+        "company_id display_name sector_id industry_id classification_status incorporation_code "
+        "headquarters_code reporting_form q g v total official_rank_market official_rank_sector "
+        "official_rank_industry").split()
+    sectors = {r["sector_id"] for r in records(pack["sectors"])}
+    parents = {r["industry_id"]: r["sector_id"] for r in records(pack["industries"])}
+    assert len(sectors) == 10 and len(parents) == 25 and sectors == set(parents.values())
+    assert 1 in Counter(parents.values()).values()
+    rows = records(pack["companies"])
+    ids = {row["company_id"] for row in rows}
+    assert len(rows) == len(ids) == 120 and ids == {f"example-{n:03}" for n in range(1, 121)}
+    assert len({row["display_name"] for row in rows}) == 120
+    for row in rows:
+        sector, industry = row["sector_id"], row["industry_id"]
+        assert row["display_name"].startswith("예시")
+        assert sector is None or sector in sectors
+        assert industry is None or (industry in parents and parents[industry] == sector)
+        status = "assigned" if industry else "sector_only" if sector else "unclassified"
+        assert row["classification_status"] == status
+    assert Counter(r["classification_status"] for r in rows) == {
+        "assigned": expected["classified"], "sector_only": expected["sector_only"],
+        "unclassified": expected["unclassified"]}
+    group_sizes = Counter(r["industry_id"] for r in rows if r["industry_id"] is not None)
+    assert min(group_sizes.values()) < 10 and max(group_sizes.values()) >= 12
+
+    # The public example exposes only the published ranks. These ordinal pairs model
+    # the lexical order of symbol and original key, without shipping either code.
+    def official_order(row):
+        n = int(row["company_id"][-3:])
+        return -Decimal(row["total"]), (120 - n) // 4, n
+
+    for kind in ("market", "sector", "industry"):
+        keys = {"*"} if kind == "market" else {r[kind + "_id"] for r in rows}
+        for key in keys:
+            peers = scoped(rows, (kind, key))
+            eligible = [r for r in reversed(peers) if r["total"] is not None and key is not None]
+            ranks = {r["company_id"]: n for n, r in enumerate(sorted(eligible, key=official_order), 1)}
+            for r in peers:
+                assert r["official_rank_" + kind] == ranks.get(r["company_id"])
+
+    by_id = {r["company_id"]: r for r in rows}
+    for cid, rank in expected["tied_market_ranks"]:
+        assert by_id[cid]["official_rank_market"] == rank
+    for case in expected["stats"]:
+        members = scoped(rows, case["scope"])
+        values = ordered(members, case["metric"])
+        assert (len(members), len(values)) == (case["members"], case["valid"])
+        assert (median(v for v, _ in values) if values else None) == (
+            Decimal(case["median"]) if case["median"] is not None else None)
+        assert deciles(values) == case["buckets"]
+
+
 def main():
+    check_public_preview()
     expected = read("expected")
     packs = {name: check_pack(name) for name in ("operating", "candidate")}
     for case in expected["cases"]:
@@ -149,7 +211,7 @@ def main():
     assert row["sector_id"] and row["industry_id"] is None
     dictionary = records(packs["operating"][0]["sector_dictionary"])
     assert next(r["industry_ids"] for r in dictionary if r["sector_id"] == examples["single_sector"]) == [examples["single_industry"]]
-    print("PASS: two population packs, public projection and all reference vectors")
+    print("PASS: 120 public preview companies, two population packs, public projection and all reference vectors")
 
 
 if __name__ == "__main__":
