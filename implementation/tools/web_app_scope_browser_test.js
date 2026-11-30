@@ -126,11 +126,13 @@ async function walk(browser, server, width, height) {
   same(await page.$eval('[data-k=zone-public]', (b) => b.getAttribute('aria-pressed')), 'true', 'opens public');
   same(await page.$eval('[role=tab][aria-selected=true]', (b) => b.dataset.tab), 'leaderboard', 'opens on 리더보드');
   same((await crumbs(page))[0], '전체 시장', 'path starts at 전체 시장');
-  same(await page.$eval('[data-stat=total]', (r) => [...r.cells].map((c) => c.textContent.trim())), ['종합', '48.9', '50', '9 / 10'], 'group score: Codex nine-valid median 50, 9 of 10');
+  same(await page.$eval('[data-stat=total]', (r) => [...r.cells].map((c) => c.textContent.trim())), ['종합', '48.6', '48', '117 / 120'], 'group score: Codex median 48, 117 of 120');
+  same((await tableRows(page)).length, 20, 'the first 20 rows');
+  await page.click('[data-k=more]');
   const market = await tableRows(page);
-  same(market.length, 10, '10 example companies');
+  same(market.length, 120, '더 보기: all 120 example companies');
   ok(market.every((r) => r[1].startsWith('예시')), 'names start with 예시');
-  same(market[9].slice(0, 3), ['NA', '예시기업 차', 'NA'], 'no total: NA rank, NA total (never 0)');
+  same(market.slice(-3).map((r) => r.slice(0, 3)), [['NA', '예시 기업 111', 'NA'], ['NA', '예시 기업 112', 'NA'], ['NA', '예시 기업 113', 'NA']], 'no total: NA rank, NA total (never 0), last');
   same(await page.$eval('[data-k=crit-sector]', (b) => [b.disabled, b.textContent]), [true, '섹터별 기준 · 준비 중'], '섹터별 기준 준비 중');
   await invariants(page, L('market'));
 
@@ -138,7 +140,7 @@ async function walk(browser, server, width, height) {
   await enterSmall(page, '정보기술', pc);
   await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 2);
   same(await crumbs(page), ['전체 시장', '정보기술'], 'path 2');
-  same(await page.$$eval('[data-small]', (c) => c.map((x) => x.dataset.small)), ['반도체·전자부품', '컴퓨팅·통신장비', '그 밖 (분류 전)'], 'sub-industry cards + 그 밖 last');
+  same(await page.$$eval('[data-small]', (c) => c.map((x) => x.dataset.small)), ['컴퓨팅·통신장비', '반도체·전자부품', '소프트웨어·정보서비스', '그 밖 (분류 전)'], 'sub-industry cards + 그 밖 last');
   await invariants(page, L('sector'));
 
   phase = L('반도체·전자부품');
@@ -146,28 +148,36 @@ async function walk(browser, server, width, height) {
   await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 3);
   same(await crumbs(page), ['전체 시장', '정보기술', '반도체·전자부품'], 'path 3');
   same((await heads(page))[0], '하위 산업 안 순위', 'in-scope rank');
-  same((await tableRows(page)).map((r) => r.slice(0, 2)), [['1', '예시기업 아'], ['2', '예시기업 사']], 'industry table');
+  same((await tableRows(page)).length, 14, 'industry table');
+  same((await tableRows(page)).slice(0, 2).map((r) => r.slice(0, 2)), [['1', '예시 기업 081'], ['2', '예시 기업 079']], 'in-scope ranks from the file');
   await invariants(page, L('industry'));
 
   phase = L('QGV filter');
   const panel = await openFilter(page, pc);
+  const sideCounts = pc ? '[data-filter=side] [data-counts]' : '[data-sheet-counts]';
+  // Deciles (14 valid values): 상위 30% = D8~D10 = Codex's buckets example-079, 080, 081.
+  await panel.locator('[data-k=f-mode-decile]').click();
+  await panel.locator('[data-k=f-top30]').click();
+  await panel.locator('[data-k=f-add]').click();
+  same(await counts(page, sideCounts), '충족 3 / 평가 가능 14 / 전체 14', 'decile condition');
+  await panel.locator('[data-cond=decile] .sc-x').click();
   await panel.locator('[data-k=f-mode-median]').click();
   await panel.locator('[data-k=f-le]').click();
   same(await panel.locator('[data-k=f-add]').isDisabled(), false, 'condition can be added');
   await panel.locator('[data-k=f-add]').click();
-  same(await counts(page, pc ? '[data-filter=side] [data-counts]' : '[data-sheet-counts]'), '충족 1 / 평가 가능 2 / 전체 2', 'met / evaluable / all');
+  same(await counts(page, sideCounts), '충족 9 / 평가 가능 14 / 전체 14', 'met / evaluable / all');
   if (!pc) {
     await invariants(page, L('sheet open'));
     await page.click('[data-k=sheet-show]');
     await page.waitForFunction(() => !document.querySelector('[data-sheet]'));
   }
-  same((await tableRows(page)).map((r) => r.slice(0, 2)), [['2', '예시기업 사']], 'filter narrows the list, the rank stays 2');
-  same(await counts(page), '충족 1 / 평가 가능 2 / 전체 2', 'table counts');
+  same((await tableRows(page)).slice(0, 2).map((r) => r.slice(0, 3)), [['6', '예시 기업 089', '40'], ['7', '예시 기업 090', '40']], 'filter narrows the list, ranks stay (6, 7 …)');
+  same(await counts(page), '충족 9 / 평가 가능 14 / 전체 14', 'table counts');
   await invariants(page, L('filtered'));
-  // Moving scope keeps the filter; the median is the new scope's (sector: 70, 80, 90 -> 80).
+  // Moving scope keeps the filter; the median is the new scope's (정보기술: 59).
   await page.locator('[data-crumb="1"]').click();
   await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 2);
-  same(await counts(page), '충족 2 / 평가 가능 3 / 전체 3', 'filter kept, judged with the sector median');
+  same(await counts(page), '충족 21 / 평가 가능 38 / 전체 38', 'filter kept, judged with the sector median');
   await enterSmall(page, '반도체·전자부품', pc);
   await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 3);
 
@@ -181,8 +191,9 @@ async function walk(browser, server, width, height) {
   await page.locator('[data-k=w-Q]').fill('40');
   same(await page.$eval('[data-weight-sum]', (b) => b.textContent), '100%', 'sum stays 100');
   same(await page.$eval('[data-k=w-Q]', (i) => i.value), '40', 'slider moved');
-  same(await page.$eval('[data-compare] caption', (c) => c.textContent), '적용 전후 비교 · 이 범위 기업 2개', 'before/after in this scope');
-  same(await page.$eval('[data-changed]', (c) => c.textContent), '0개', 'ranks that move');
+  same(await page.$eval('[data-compare] caption', (c) => c.textContent), '적용 전후 비교 · 이 범위 기업 14개', 'before/after in this scope');
+  same(await page.$eval('[data-changed]', (c) => c.textContent), '9개', 'ranks that move');
+  same(await page.$eval('[data-mover]', (c) => c.textContent), '예시 기업 081 · 1 → 3', 'the one that moves most');
   await invariants(page, L('qgv settings'));
   await page.click('[data-k=my-apply]');
   const mine = await page.$eval('[data-my-applied]', (e) => { const s = getComputedStyle(e); return [s.borderTopStyle, s.borderTopColor]; });
@@ -190,7 +201,8 @@ async function walk(browser, server, width, height) {
   await page.click('[data-k=tab-leaderboard]');
   await page.locator('[data-rank-table]').waitFor();
   same((await heads(page)).slice(-1), ['내 설정'], 'last column only');
-  same((await tableRows(page)).map((r) => [r[0], r[1], r[2], r[6]]), [['2', '예시기업 사', '70', '2']], 'official rank and score unchanged, 내 설정 rank in the last column');
+  same((await tableRows(page)).slice(0, 3).map((r) => [r[0], r[1], r[2], r[6]]), [['6', '예시 기업 089', '40', '7'], ['7', '예시 기업 090', '40', '8'], ['8', '예시 기업 088', '40', '6']],
+    'official rank and score unchanged, 내 설정 rank (Q 40 · G 42 · V 18) in the last column');
   await invariants(page, L('my settings applied'));
 
   phase = L('private');
@@ -206,29 +218,29 @@ async function walk(browser, server, width, height) {
   await invariants(page, L('private'));
   await page.click('[data-k=zone-public]');
   await page.locator('[data-rank-table]').waitFor();
-  same(await counts(page), '충족 1 / 평가 가능 2 / 전체 2', 'back in 공개: same place, filter kept');
+  same(await counts(page), '충족 9 / 평가 가능 14 / 전체 14', 'back in 공개: same place, filter kept');
 
   phase = L('그 밖');
   await page.locator('[data-crumb="0"]').click();
   await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 1);
   await enterSmall(page, '그 밖 (분류 전)', pc);
   await page.locator('[data-card=big].sc-other').waitFor();
-  same(await page.$eval('[data-card=big] .sc-count', (e) => e.textContent), '기업 1개', '그 밖: count only');
+  same(await page.$eval('[data-card=big] .sc-count', (e) => e.textContent), '기업 2개', '그 밖: count only');
   same(await page.$$eval('[data-card=big] [data-stats]', (x) => x.length), 0, '그 밖: no group statistics');
   same(await page.$eval('[data-cond=median]', (c) => c.textContent.includes('이 범위에서 쓸 수 없음')), true, 'median condition unusable here');
   // A carried median condition cannot be judged here: undetermined for every row (never dropped silently, never met).
-  same(await counts(page), '충족 0 / 평가 가능 0 / 전체 1', 'carried median condition: undetermined');
+  same(await counts(page), '충족 0 / 평가 가능 0 / 전체 2', 'carried median condition: undetermined');
   same(await page.$$eval('[data-empty]', (x) => x.length), 1, 'empty state with the way out');
   await page.click('[data-cond=median] .sc-x');
   same((await heads(page)).slice(0, 2), ['전체 순위', '기업'], 'market 그 밖: whole-market rank only');
-  same((await tableRows(page)).map((r) => r.slice(0, 2)), [['NA', '예시기업 차']], 'no total: NA rank');
+  same((await tableRows(page)).map((r) => r.slice(0, 2)), [['56', '예시 기업 119'], ['57', '예시 기업 120']], 'whole-market ranks of the official rows');
   const p2 = await openFilter(page, pc);
   await p2.locator('[data-k=f-mode-median]').click();
   same(await p2.locator('[data-unusable=median]').count(), 1, '그 밖: median line unusable');
   await p2.locator('[data-k=f-mode-decile]').click();
   same(await p2.locator('[data-unusable=decile]').count(), 1, '그 밖: deciles unusable');
   await p2.locator('[data-k=f-mode-range]').click();
-  same(await p2.locator('[data-unusable=range]').count(), 1, 'no valid total in this 그 밖 group');
+  same([await p2.locator('[data-unusable=range]').count(), await p2.locator('[data-k=f-min]').count()], [0, 1], '그 밖: value range usable');
   if (!pc) { await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('[data-sheet]')); }
   await invariants(page, L('market 그 밖'));
   // Sector 그 밖: whole-market rank and in-sector rank; value range usable.
@@ -239,12 +251,12 @@ async function walk(browser, server, width, height) {
   await enterSmall(page, '그 밖 (분류 전)', pc);
   await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 3);
   same((await heads(page)).slice(0, 3), ['전체 순위', '섹터 안 순위', '기업'], 'sector 그 밖: market rank + in-sector rank');
-  same((await tableRows(page)).map((r) => r.slice(0, 3)), [['1', '1', '예시기업 자']], 'ranks of the official rows, no new in-group rank');
+  same((await tableRows(page)).map((r) => r.slice(0, 3)), [['55', '25', '예시 기업 118'], ['70', '29', '예시 기업 117']], 'ranks of the official rows, no new in-group rank');
   const p3 = await openFilter(page, pc);
   await p3.locator('[data-k=f-mode-range]').click();
-  await p3.locator('[data-k=f-min]').fill('85');
+  await p3.locator('[data-k=f-min]').fill('45');
   await p3.locator('[data-k=f-add]').click();
-  same(await counts(page, pc ? '[data-filter=side] [data-counts]' : '[data-sheet-counts]'), '충족 1 / 평가 가능 1 / 전체 1', '그 밖: value range usable');
+  same(await counts(page, pc ? '[data-filter=side] [data-counts]' : '[data-sheet-counts]'), '충족 1 / 평가 가능 2 / 전체 2', '그 밖: value range filter');
   await p3.locator('[data-cond=range] .sc-x').click();
   if (!pc) { await page.click('[data-k=sheet-close]'); await page.waitForFunction(() => !document.querySelector('[data-sheet]')); }
   await invariants(page, L('sector 그 밖'));
@@ -258,32 +270,41 @@ async function walk(browser, server, width, height) {
   same(await page.$eval('[data-single-tag]', (t) => t.textContent), '석유·가스', 'sub-industry as a tag beside the title');
   same(await page.$$eval('.sc-center [data-small]', (x) => x.length), 0, 'no sub-industry cards');
   same((await heads(page))[0], '섹터 안 순위', 'the table comes at once');
-  same((await tableRows(page)).length, 6, 'six companies');
-  // Deciles need 10 valid values: unusable in every example scope (6 here).
+  same((await tableRows(page)).map((r) => r.slice(0, 2)), [['1', '예시 기업 021'], ['2', '예시 기업 019'], ['3', '예시 기업 020']], 'three companies, file ranks');
+  // Deciles need 10 valid values (3 here).
   const p4 = await openFilter(page, pc);
   await p4.locator('[data-k=f-mode-decile]').click();
-  same(await p4.locator('[data-unusable=decile]').textContent(), '유효 기업이 10개 미만이라 쓸 수 없습니다 (유효 6개)', 'decile reason');
+  same(await p4.locator('[data-unusable=decile]').textContent(), '유효 기업이 10개 미만이라 쓸 수 없습니다 (유효 3개)', 'decile reason');
   await p4.locator('[data-k=f-mode-median]').click();
   if (!pc) { await page.click('[data-k=sheet-close]'); await page.waitForFunction(() => !document.querySelector('[data-sheet]')); }
   await invariants(page, L('energy'));
 
   phase = L('row');
-  await page.click('[data-k="row-EX-06"]');
+  await page.click('[data-k="row-example-021"]');
   if (pc) {
     await page.locator('[data-card=preview]').waitFor();
     same(await crumbs(page), ['전체 시장', '에너지'], 'PC first click: preview only');
-    same(await page.$eval('[data-card=preview] .sc-title', (t) => t.textContent), '예시기업 바', 'preview on the right');
-    const picked = await page.$eval('tr[data-row="EX-06"] td', (td) => { const s = getComputedStyle(td); return [s.fontWeight, s.borderTopWidth, s.borderTopColor, s.backgroundColor]; });
+    same(await page.$eval('[data-card=preview] .sc-title', (t) => t.textContent), '예시 기업 021', 'preview on the right');
+    const picked = await page.$eval('tr[data-row="example-021"] td', (td) => { const s = getComputedStyle(td); return [s.fontWeight, s.borderTopWidth, s.borderTopColor, s.backgroundColor]; });
     same(picked, ['700', '3px', 'rgb(22, 22, 22)', 'rgba(0, 0, 0, 0)'], 'picked row: bold ink border and bold text, no fill');
     await invariants(page, L('preview'));
-    await page.click('[data-k="row-EX-06"]');
+    await page.click('[data-k="row-example-021"]');
   }
   await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 3);
-  same(await crumbs(page), ['전체 시장', '에너지', '예시기업 바'], pc ? 'PC second click opens the company' : 'phone: one tap opens the company');
-  same(await page.$eval('[data-card=company] .sc-title', (t) => t.textContent), '예시기업 바', 'company summary');
+  same(await crumbs(page), ['전체 시장', '에너지', '예시 기업 021'], pc ? 'PC second click opens the company' : 'phone: one tap opens the company');
+  same(await page.$eval('[data-card=company] .sc-title', (t) => t.textContent), '예시 기업 021', 'company summary');
   const focus = await page.$eval('tr.sc-focus td', (td) => { const s = getComputedStyle(td); return [td.parentElement.dataset.row, s.fontWeight, s.borderTopWidth, s.backgroundColor]; });
-  same(focus, ['EX-06', '700', '3px', 'rgba(0, 0, 0, 0)'], 'same-industry table highlights the company');
+  same(focus, ['example-021', '700', '3px', 'rgba(0, 0, 0, 0)'], 'same-industry table highlights the company');
   await invariants(page, L('company'));
+
+  phase = L('NA');
+  // 유무선 통신 (통신, one sub-industry): no V and no total anywhere -> grey NA in the group scores, never 0.
+  await page.locator('[data-crumb="0"]').click();
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 1);
+  await enterSmall(page, '통신', pc);
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 2);
+  same(await page.$eval('[data-stat=v]', (r) => [...r.cells].map((c) => c.textContent.trim())), ['V', 'NA', 'NA', '0 / 3'], 'all-NA scope');
+  await invariants(page, L('telecom NA'));
 
   phase = L('keyboard');
   await page.focus('[data-crumb="0"]');

@@ -163,15 +163,28 @@ function previewTotal(row,w){
  for(const a of AXES){const x=row[AXIS_FIELD[a]];if(x===null||x===undefined)return null;const d=dec(x);acc=add(acc,{n:d.n*BigInt(w[a]),s:d.s});}
  return str({n:acc.n,s:acc.s+2});
 }
-/* compare(scopeRows, w) -> the before/after summary for one scope: official and preview medians and valid counts, how many
-   ranked companies move, and the one that moves most (ties: the better official rank first). Ranks use the official rule. */
-function compare(scopeRows,w){
- const before=officialRanks(scopeRows,r=>r.total),after=officialRanks(scopeRows,r=>previewTotal(r,w));
+/* previewRanks(scopeRows, w) -> Map company_id -> rank of the preview total, for the 내 설정 column. The order is the preview
+   total descending; equal preview totals fall back to the official market rank (the publication's own order, which already
+   holds the official tie rule), then the company id. The public file ships no tie keys (official symbol, row key), so this
+   is the closest the screen can come to the official tie rule without them. TODO(#642): use the contract's tie keys or ranks
+   for the preview once it gives them. Companies with an NA axis have no preview rank. */
+function previewRanks(scopeRows,w){
+ const list=[];
+ for(const r of scopeRows){const s=previewTotal(r,w);if(s!==null)list.push({r,d:dec(s)});}
+ const m=(r)=>r.rank_market===null||r.rank_market===undefined?Infinity:r.rank_market;
+ list.sort((a,b)=>-cmp(a.d,b.d)||m(a.r)-m(b.r)||asc(a.r.company_id,b.r.company_id));
+ const out=new Map();list.forEach((x,i)=>out.set(x.r.company_id,i+1));return out;
+}
+/* compare(scopeRows, w, rankColumn) -> the before/after summary for one scope: official and preview medians and valid counts,
+   how many companies change rank (official in-scope rank from the file vs the preview rank), and the one that moves most
+   (ties: the better official rank first). */
+function compare(scopeRows,w,rankColumn='rank_market'){
+ const after=previewRanks(scopeRows,w);
  const pre=scopeRows.map(r=>({...r,preview:previewTotal(r,w)}));
  const a=stats(scopeRows,'total'),b=stats(pre,'preview');
  let changed=0,top=null;
  for(const r of scopeRows){
-  const x=before.has(r.rank_key)?before.get(r.rank_key):null,y=after.has(r.rank_key)?after.get(r.rank_key):null;
+  const x=r[rankColumn]===undefined?null:r[rankColumn],y=after.has(r.company_id)?after.get(r.company_id):null;
   if(x===y)continue;changed++;
   const move=x!==null&&y!==null?Math.abs(x-y):Infinity;
   if(!top||move>top.move||(move===top.move&&(x??Infinity)<(top.from??Infinity)))top={id:r.company_id,from:x,to:y,move};
@@ -180,5 +193,5 @@ function compare(scopeRows,w){
 }
 
 return Object.freeze({isDec,norm,inScope,members,statsAllowed,ordered,stats,bucketSizes,decileIndex,officialRanks,formGroup,usable,applyFilter,
- AXES,validAxisWeights,rebalance,previewTotal,compare});
+ AXES,validAxisWeights,rebalance,previewTotal,previewRanks,compare});
 });

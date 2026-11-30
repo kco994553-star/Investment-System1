@@ -123,84 +123,85 @@ class ScopePreviewTest(unittest.TestCase):
         self.assertFalse((site / 'app-scope.html').exists())
 
     # ---- example data from #642 ----
-    def test_example_data_is_fresh_and_built_from_the_642_examples(self):
+    def test_example_data_is_fresh_and_built_from_the_642_public_preview(self):
         result = subprocess.run([sys.executable, str(TOOLS / 'build_scope_preview.py'), 'data', '--check'], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         data = self.tool.example_data()
+        source = IMPL / 'docs/research/screen_phase0/examples/public-preview.json'
+        pack = json.loads(source.read_text(encoding='utf-8'))
         self.assertIs(data['example'], True)
-        self.assertEqual(data['source']['pr'], 642)
-        examples = IMPL / 'docs/research/screen_phase0/examples'
-        pack = json.loads((examples / 'operating.json').read_text(encoding='utf-8'))
-        self.assertEqual([r[0] for r in data['rows']], [r[0] for r in pack['companies']['rows']])
-        self.assertTrue(all(r[1].startswith('예시') for r in data['rows']))
+        self.assertEqual(data['source'], {'pr': 642, 'commit': self.tool.SOURCE_COMMIT, 'file': 'public-preview',
+                                          'schema': 'screen-public-preview/1', 'data_kind': 'SYNTHETIC',
+                                          'sha256': hashlib.sha256(source.read_bytes()).hexdigest()})
+        self.assertEqual(data['marker'], pack['data_label'])
+        cols = pack['companies']['columns']
+        src = [dict(zip(cols, r)) for r in pack['companies']['rows']]
+        got = [dict(zip(data['columns'], r)) for r in data['rows']]
+        self.assertEqual(len(got), 120)
+        for a, b in zip(got, src):
+            for k in ('company_id', 'display_name', 'sector_id', 'industry_id', 'classification_status', 'total', 'q', 'g', 'v'):
+                self.assertEqual(a[k], b[k], (a['company_id'], k))
+            for k in ('market', 'sector', 'industry'):
+                self.assertEqual(a['rank_' + k], b['official_rank_' + k], (a['company_id'], k))
+            self.assertTrue(a['display_name'].startswith('예시'))
         self.assertTrue(data['population']['name'].startswith('예시'))
-        for banned in ('private_rank_market', 'momentum_6m', 'volatility_6m', 'daily_return_pct', 'dollar_volume_6m'):
+        for banned in ('private_rank_market', 'momentum_6m', 'volatility_6m', 'daily_return_pct', 'dollar_volume_6m', 'rank_symbol'):
             self.assertNotIn(banned, data['columns'])
         self.assertNotIn('group_index', data)
-        # NA stays null (never 0): the company without scores keeps null scores and null ranks.
-        row = dict(zip(data['columns'], data['rows'][-1]))
-        self.assertEqual([row[k] for k in ('total', 'q', 'g', 'v', 'rank_market')], [None] * 5)
+        # NA stays null (never 0).
+        missing = [r for r in got if r['total'] is None]
+        self.assertEqual(len(missing), 3)
+        self.assertTrue(all(r['rank_market'] is None and r['v'] is None for r in missing))
 
     def test_the_generator_refuses_what_the_contract_does_not_give(self):
         examples = Path(self.tmp.name) / 'examples'
         original = self.tool.EXAMPLES
+        cols = json.loads((original / 'public-preview.json').read_text(encoding='utf-8'))['companies']['columns']
+        at = {c: i for i, c in enumerate(cols)}
 
         def run(mutate):
             shutil.rmtree(examples, ignore_errors=True)
             shutil.copytree(original, examples)
-            pack = json.loads((examples / 'operating.json').read_text(encoding='utf-8'))
-            public = json.loads((examples / 'public-classification.json').read_text(encoding='utf-8'))
-            mutate(pack, public)
-            (examples / 'operating.json').write_text(json.dumps(pack, ensure_ascii=False), encoding='utf-8')
-            (examples / 'public-classification.json').write_text(json.dumps(public, ensure_ascii=False), encoding='utf-8')
+            pack = json.loads((examples / 'public-preview.json').read_text(encoding='utf-8'))
+            mutate(pack)
+            (examples / 'public-preview.json').write_text(json.dumps(pack, ensure_ascii=False), encoding='utf-8')
             self.tool.EXAMPLES = examples
             try:
                 self.tool.example_data()
             finally:
                 self.tool.EXAMPLES = original
 
-        cols = json.loads((original / 'operating.json').read_text(encoding='utf-8'))['companies']['columns']
-        at = {c: i for i, c in enumerate(cols)}
-
-        public_at = {c: i for i, c in enumerate(self.tool.CLASS_COLUMNS)}
-
-        def setcell(company, column, value):
-            def mutate(p, q):
-                for row in p['companies']['rows']:
-                    if row[0] == company:
-                        row[at[column]] = value
-                for row in q['companies']['rows']:
-                    if row[0] == company and column in public_at:
-                        row[public_at[column]] = value
-            return mutate
+        def cell(row, column, value):
+            return lambda p: p['companies']['rows'][row].__setitem__(at[column], value)
         cases = {
-            'unknown example sector id': lambda p, q: p['sector_dictionary']['rows'].append(['C', ['C1']]),
-            'every example name starts with': setcell('EX-01', 'display_name', 'Company'),
-            'not handled in stage 0': setcell('EX-01', 'classification_status', 'outside'),
-            'disagrees with the contract rank': setcell('EX-01', 'private_rank_market', 1),
-            'SYNTHETIC': lambda p, q: p.__setitem__('data_kind', 'REAL'),
-            'differs from the pack': lambda p, q: q['companies']['rows'][0].__setitem__(1, 'B'),
+            'not screen-public-preview/1': lambda p: p.__setitem__('data_kind', 'REAL'),
+            'other columns than the contract': lambda p: p['companies']['columns'].append('price'),
+            'every example name starts with': cell(0, 'display_name', 'Company 001'),
+            'not handled in stage 0': cell(0, 'classification_status', 'outside'),
+            'does not match the dictionary': cell(0, 'industry_id', 'fuel_chain'),
+            'not a decimal string': cell(0, 'total', 12),
+            'ranks are not 1..n': cell(0, 'official_rank_market', 999),
+            'list each company once': lambda p: p['companies']['rows'].append(list(p['companies']['rows'][0])),
         }
         for message, mutate in cases.items():
             with self.assertRaisesRegex(ValueError, message):
                 run(mutate)
 
-    def test_labels_are_the_spec_names_and_the_common_sectors(self):
+    def test_labels_come_from_the_file_and_match_the_spec(self):
+        data = self.tool.example_data()
         table = SPEC.read_text(encoding='utf-8').split('## 부록 A', 1)[1]
-        names = self.tool.sector_names()
         spec = {}
         for line in table.splitlines():
             m = re.fullmatch(r'\| (\S+) \| (.+) \|', line.strip())
             if m and m.group(1) not in ('섹터', '---'):
                 spec[m.group(1)] = [x.strip() for x in m.group(2).split(' / ')]
-        ours = {}
-        for sector, _, name in self.tool.SUBINDUSTRIES:
-            ours.setdefault(names[sector], []).append(name)
-        self.assertEqual(ours, spec)
-        self.assertEqual(len(self.tool.SUBINDUSTRIES), 25)
-        # TODO(#642): the interim labels go away once the contract examples carry the common ids.
-        self.assertEqual(set(self.tool.INTERIM_EXAMPLE_IDS), {'A', 'B'})
-
+        ours = {s['name']: [i['name'] for i in s['industries']] for s in data['sectors']}
+        self.assertEqual(sum(map(len, ours.values())), 25)
+        # The sub-industry card names equal spec appendix A. Open question for #642: the file names TELECOMMUNICATIONS
+        # 「통신」, the spec and the common dictionary 「통신서비스」; the screen shows the file's name.
+        self.assertEqual({k.replace('통신서비스', '통신'): v for k, v in spec.items()}, ours)
+        self.assertEqual([s['name'] for s in data['sectors'] if s['id'] == 'TELECOMMUNICATIONS'], ['통신'])
+        self.assertEqual([s['id'] for s in data['sectors'] if len(s['industries']) == 1], ['ENERGY', 'TELECOMMUNICATIONS', 'UTILITIES'])
 
 if __name__ == '__main__':
     unittest.main()

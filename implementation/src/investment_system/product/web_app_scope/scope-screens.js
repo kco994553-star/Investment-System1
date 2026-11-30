@@ -14,7 +14,8 @@ const root=document.getElementById('scope-app');
 if(!root)return;
 if(!S.exampleData||S.exampleData.example!==true||!QV||!QV.PRESETS){root.replaceChildren(h('p',{class:'pending',role:'alert'},'예시 자료 화면을 그릴 수 없습니다'));return;}
 const M=ST.model(S.exampleData),PC=W.matchMedia('(min-width: 1024px)'),PAGE=20,TOP=5;
-const METRICS=Object.freeze([{id:'total',ko:'종합'},{id:'q',ko:'Q',ax:'q'},{id:'g',ko:'G',ax:'g'},{id:'v',ko:'V',ax:'v'},{id:'q_profitability',ko:'수익성 (Q 상세)',ax:'q'}]);
+// The contract's public example has the four axis scores only (no factor column yet; TODO(#642) for 상세 요소).
+const METRICS=Object.freeze([{id:'total',ko:'종합'},{id:'q',ko:'Q',ax:'q'},{id:'g',ko:'G',ax:'g'},{id:'v',ko:'V',ax:'v'}]);
 const METRIC=new Map(METRICS.map(x=>[x.id,x]));
 const AXIS_KO={Q:'Q',G:'G',V:'V'};
 const official=()=>({...QV.PRESETS[QV.DEFAULT_PRESET].weights});
@@ -254,10 +255,10 @@ function sheet(){
 }
 
 /* ---------- company table ---------- */
-function myRanks(rows){return V.my.applied?A.compare(rows,V.my.applied).ranks:null;}
+function myRanks(rows){return V.my.applied?A.previewRanks(rows,V.my.applied):null;}
 function sortRows(rows,col,my){
  const key=V.sort.key,dir=V.sort.dir;
- const get=(r)=>key==='rank'?r[col]:key==='my'?(my&&my.has(r.rank_key)?my.get(r.rank_key):null):key==='name'?r.display_name:r[key]===null?null:Number(r[key]);
+ const get=(r)=>key==='rank'?r[col]:key==='my'?(my&&my.has(r.company_id)?my.get(r.company_id):null):key==='name'?r.display_name:r[key]===null?null:Number(r[key]);
  return[...rows].sort((a,b)=>{const x=get(a),y=get(b);if(x===null&&y===null)return a.company_id<b.company_id?-1:1;if(x===null)return 1;if(y===null)return-1;
   const c=typeof x==='string'?x.localeCompare(y,'ko'):x-y;return(c||(a.company_id<b.company_id?-1:1))*(key==='rank'||key==='my'||key==='name'?dir:-dir);});
 }
@@ -273,7 +274,7 @@ function rankTable({rows,sc,focus=null,title=null}){
   ...(other?[h('td',null,val(r.rank_market,'순위 없음')),sc.sector?h('td',null,val(r.rank_sector,'순위 없음')):null]:[h('td',null,val(r[col],'순위 없음'))]),
   h('td',null,h('button',{type:'button',class:'sc-name',dataset:{k:'row-'+r.company_id},onclick:click(r.company_id)},r.display_name)),
   h('td',null,val(r.total)),h('td',{class:'ax-q'},val(r.q)),h('td',{class:'ax-g'},val(r.g)),h('td',{class:'ax-v'},val(r.v)),
-  my?h('td',{class:'sc-my',dataset:{my:''}},my.has(r.rank_key)?String(my.get(r.rank_key)):na('내 설정으로 종합을 계산할 수 없음')):null);
+  my?h('td',{class:'sc-my',dataset:{my:''}},my.has(r.company_id)?String(my.get(r.company_id)):na('내 설정으로 종합을 계산할 수 없음')):null);
  const caption=[title||(M.population.name+' · 예시 기준일 '+M.population.evaluation_day+' · '+ST.title(M,V.path)+(other?' · 묶음 안 새 순위 없음':''))];
  const empty=!shown.length?h('div',{class:'sc-empty',dataset:{empty:''}},P.mascot('plain'),h('p',null,h('b',null,'조건을 충족하는 기업이 없습니다'),' · 칩의 ×로 조건을 하나씩 풀 수 있습니다')):null;
  return card('table',{label:'기업 순위표'},h('div',{class:'sc-card-head'},h('h2',{class:'sc-title'},title?'같은 산업 순위표':'기업 순위표'),ex()),
@@ -319,7 +320,7 @@ function qgvCard(){
   h('label',{class:'sc-field'},h('b',{class:a.toLowerCase()+'-text'},AXIS_KO[a]+' 비중 '),h('output',{dataset:{weight:a}},w[a]+'%'),
    h('input',{type:'range',min:'0',max:'100',step:'1',value:String(w[a]),disabled:!mine||V.my.locked===a,dataset:{k:'w-'+a},'aria-label':AXIS_KO[a]+' 비중',onchange:e=>setWeights(a,e.target.value)})),
   h('label',{class:'sc-check'},h('input',{type:'checkbox',checked:V.my.locked===a,disabled:!mine,dataset:{k:'lock-'+a},onchange:e=>{V.my.locked=e.target.checked?a:null;render();}}),'고정'));
- const cmp=mine?A.compare(rows,w):null,topName=cmp&&cmp.top?M.byId.get(cmp.top.id).display_name:null;
+ const cmp=mine?A.compare(rows,w,ST.rankColumn(sc)||'rank_market'):null,topName=cmp&&cmp.top?M.byId.get(cmp.top.id).display_name:null;
  return card('qgv',{label:'QGV 설정'},head('QGV 설정 · '+ST.title(M,V.path)),
   V.my.applied?h('p',{class:'mine sc-mine-on',dataset:{myApplied:''}},'내 설정 적용 중 · Q '+V.my.applied.Q+' · G '+V.my.applied.G+' · V '+V.my.applied.V+' · 이 방문에만'):null,
   h('div',{class:'sc-row',role:'group','aria-label':'설정 출처'},chip('src-official','공식 기본값',!mine,()=>{V.my.source='official';render();}),chip('src-mine','내 설정',mine,()=>{V.my.source='mine';render();})),

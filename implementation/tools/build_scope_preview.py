@@ -3,14 +3,14 @@
 Two jobs, both offline and deterministic:
 
 1. `data`: builds web_app_scope/scope-example-data.js, the screen's bundled example data (예시 자료), FROM Codex's public
-   contract examples (#642, implementation/docs/research/screen_phase0/examples/). No company is made up here: every row,
-   name, score and classification comes from those files. Only public columns are copied (identity, classification, country
-   tags, the official-publication stand-in scores Q·G·V and total, and the official tie keys). The KIS-private ranks, every
-   price-derived value and the group index stay out (the public zone shows 「로그인 필요」 only, owner 11/30). The example
-   ranks are derived here with the official tie rule and must equal the contract's own rank columns (a consistency check).
+   preview example (#642 `screen-public-preview/1`, implementation/docs/research/screen_phase0/examples/public-preview).
+   No company is made up here: every row, name, score, classification, dictionary label and rank comes from that file, and
+   the file is read with its own contract rules (exact columns, unique ids, parents, status, names 예시). It holds public
+   synthetic values only (no KIS value, price-derived value or group index); the ranks are the file's precomputed public ranks,
+   checked here for consistency with the total order (the file ships no tie keys, so they are read, never recomputed).
    `--check` fails when the committed file differs from a fresh build.
-   TODO(#642): Codex adds 120 synthetic companies with expected values; rerun `data` on that file. Until then the current
-   examples (10 operating companies, sectors A and B) are used, with the interim label map INTERIM_EXAMPLE_IDS below.
+   TODO(#642): the contract is still under review (Main's 6 blocking items on 4cda74df); rerun `data` on each new head and
+   update SOURCE_COMMIT.
 2. `emit --out DIR`: adds the three files to a finished Pages build (tools/build_pages_cockpit.py output). The page reuses
    the current site's core.js, parts.js, app.css and qgv-v2.js by name; they must be there byte-identical to their source.
    A name the build already holds fails instead of being replaced. app.html and index.html are never touched.
@@ -55,62 +55,20 @@ ROBOTS = 'noindex, nofollow'
 MARKER = '예시 자료'
 
 SOURCE_PR = 642
-SOURCE_COMMIT = '4cda74dfc6f4d0a0fedf83d8865f29f0834a9f84'
-PACK_SCHEMA, CLASSIFICATION_SCHEMA = 'screen-population-pack/1', 'screen-public-classification/1'
+SOURCE_COMMIT = 'ffac1b5313b86cacf9d0ac06104cddf78a672a3d'
+SOURCE_FILE = 'public-preview'
+PREVIEW_SCHEMA = 'screen-public-preview/1'
+PREVIEW_KEYS = {'schema', 'data_kind', 'data_label', 'population_id', 'population_name', 'evaluation_day',
+                'classification_version', 'rank_policy', 'sectors', 'industries', 'companies'}
+PREVIEW_COLUMNS = ('company_id', 'display_name', 'sector_id', 'industry_id', 'classification_status', 'incorporation_code',
+                   'headquarters_code', 'reporting_form', 'q', 'g', 'v', 'total', 'official_rank_market', 'official_rank_sector',
+                   'official_rank_industry')
 STATUSES = ('assigned', 'sector_only', 'unclassified')
-# Public columns of the pack that the bundle keeps, in this order (the rank columns are added after them).
-PUBLIC_COLUMNS = ('company_id', 'display_name', 'sector_id', 'industry_id', 'classification_status', 'incorporation_code',
-                  'headquarters_code', 'reporting_form', 'total', 'q', 'g', 'v', 'q_profitability', 'rank_symbol', 'rank_key',
-                  'representative_key')
-RANK_COLUMNS = ('rank_market', 'rank_sector', 'rank_industry')
-CLASS_COLUMNS = ('company_id', 'sector_id', 'industry_id', 'classification_status', 'incorporation_code', 'headquarters_code',
-                 'reporting_form')
-
-# The 25 sub-industry card names (spec appendix A) with their dictionary ids (common-subindustry/3, Codex #632 9ac196e8).
-SUBINDUSTRIES = (
-    ('CONSUMER_DISCRETIONARY', 'consumer_products', '자동차·내구재·의류'),
-    ('CONSUMER_DISCRETIONARY', 'consumer_distribution', '선택소비 유통'),
-    ('CONSUMER_DISCRETIONARY', 'dining_leisure', '외식·숙박·여가'),
-    ('CONSUMER_DISCRETIONARY', 'media_content', '미디어·콘텐츠'),
-    ('CONSUMER_STAPLES', 'staple_manufacturing', '식품·생활용품 제조'),
-    ('CONSUMER_STAPLES', 'staple_supply', '필수품 유통'),
-    ('ENERGY', 'fuel_chain', '석유·가스'),
-    ('FINANCIALS', 'bank_credit', '은행·대출'),
-    ('FINANCIALS', 'risk_insurance', '보험'),
-    ('FINANCIALS', 'financial_transactions', '결제·투자서비스'),
-    ('FINANCIALS', 'property_income', '부동산 투자·임대'),
-    ('HEALTH_CARE', 'therapeutics', '의약품·바이오'),
-    ('HEALTH_CARE', 'clinical_equipment', '의료·진단장비'),
-    ('HEALTH_CARE', 'care_delivery', '의료서비스·유통'),
-    ('INDUSTRIALS', 'production_equipment', '산업기계·부품'),
-    ('INDUSTRIALS', 'transport_equipment', '항공·방산·운송장비'),
-    ('INDUSTRIALS', 'freight_mobility', '운송·물류'),
-    ('INDUSTRIALS', 'business_operations', '건설·사업지원'),
-    ('INFORMATION_TECHNOLOGY', 'it_hardware', '컴퓨팅·통신장비'),
-    ('INFORMATION_TECHNOLOGY', 'chips_components', '반도체·전자부품'),
-    ('INFORMATION_TECHNOLOGY', 'software_information', '소프트웨어·정보서비스'),
-    ('MATERIALS', 'chemical_inputs', '화학·농업 원료'),
-    ('MATERIALS', 'physical_materials', '금속·건설·포장재'),
-    ('TELECOMMUNICATIONS', 'network_access', '유무선 통신'),
-    ('UTILITIES', 'utility_supply', '전력·가스·수도'),
-)
-# TODO(#642): the current contract examples use the placeholder ids A / A1 and B / B1 / B2. Until Codex's 120-company file
-# carries the common ids, they are shown under these labels, chosen so the §11 walkthrough (전체 시장 → 정보기술 →
-# 반도체·전자부품) and the single-sub-industry skip (A has one sub-industry, like 에너지) can be exercised. Only the label
-# changes: membership, counts and scores are the contract's. An id found neither here nor in the dictionaries fails the build.
-INTERIM_EXAMPLE_IDS = {
-    'A': ('ENERGY', {'A1': 'fuel_chain'}),
-    'B': ('INFORMATION_TECHNOLOGY', {'B1': 'chips_components', 'B2': 'it_hardware'}),
-}
-
-
-def sector_names() -> dict[str, str]:
-    """The common 10-sector names, read from the published reader web_app/common-taxonomy.js (its DATA literal)."""
-    text = (WEB_APP / 'common-taxonomy.js').read_text(encoding='utf-8')
-    found = re.findall(r'^const DATA=(\{.*\});$', text, re.M)
-    if len(found) != 1:
-        raise ValueError('common-taxonomy.js must hold one DATA literal')
-    return {s['id']: s['name'] for s in json.loads(found[0])['sectors']}
+# The bundle's columns, in this order (the file's official_rank_* become rank_*).
+COLUMNS = ('company_id', 'display_name', 'sector_id', 'industry_id', 'classification_status', 'incorporation_code',
+           'headquarters_code', 'reporting_form', 'total', 'q', 'g', 'v', 'rank_market', 'rank_sector', 'rank_industry')
+RANKS = (('rank_market', 'official_rank_market', None), ('rank_sector', 'official_rank_sector', 'sector_id'),
+         ('rank_industry', 'official_rank_industry', 'industry_id'))
 
 
 def _read(name: str) -> tuple[dict, str]:
@@ -130,94 +88,80 @@ def _records(table: dict) -> list[dict]:
     return rows
 
 
-def official_ranks(rows: list[dict]) -> dict[str, int]:
-    """The official tie rule (Codex official-ticker-key/1): representative rows with a total, total descending, then the
-    official symbol, then the row key; 1, 2, 3 …"""
-    eligible = [r for r in rows if r['rank_key'] == r['representative_key'] and r['total'] is not None]
-    eligible.sort(key=lambda r: (-Decimal(r['total']), r['rank_symbol'], r['rank_key']))
-    return {r['rank_key']: i for i, r in enumerate(eligible, 1)}
+def _check_ranks(rows: list[dict]) -> None:
+    """The file's public ranks, per scope: 1..k without gaps for exactly the rows with a total (and a known scope), and never
+    a better rank for a lower total (the official order is total descending; ties are the publication's, kept as given)."""
+    for column, source, field in RANKS:
+        keys = {None} if field is None else {r[field] for r in rows if r[field] is not None}
+        for key in keys:
+            peers = rows if field is None else [r for r in rows if r[field] == key]
+            ranked = sorted((r for r in peers if r[source] is not None), key=lambda r: r[source])
+            if [r[source] for r in ranked] != list(range(1, len(ranked) + 1)):
+                raise ValueError(f'{source}: ranks are not 1..n in {key}')
+            if {r['company_id'] for r in ranked} != {r['company_id'] for r in peers if r['total'] is not None}:
+                raise ValueError(f'{source}: a rank without a total, or a total without a rank, in {key}')
+            if any(Decimal(a['total']) < Decimal(b['total']) for a, b in zip(ranked, ranked[1:])):
+                raise ValueError(f'{source}: the ranks do not follow the total order in {key}')
+        if field is not None and any(r[source] is not None for r in rows if r[field] is None):
+            raise ValueError(f'{source}: a rank for a company outside any {field}')
 
 
-def _label_maps(dictionary: list[dict]) -> tuple[dict, dict]:
-    names = sector_names()
-    known_industries = {i: s for s, i, _ in SUBINDUSTRIES}
-    sector_map, industry_map = {}, {}
-    for entry in dictionary:
-        source = entry['sector_id']
-        if source in names:
-            target, sub = source, {}
-        elif source in INTERIM_EXAMPLE_IDS:
-            target, sub = INTERIM_EXAMPLE_IDS[source]
-        else:
-            raise ValueError(f'unknown example sector id: {source}')
-        sector_map[source] = target
-        for industry in entry['industry_ids']:
-            mapped = industry if industry in known_industries else sub.get(industry)
-            if mapped is None or known_industries.get(mapped) != target:
-                raise ValueError(f'unknown example sub-industry id: {industry}')
-            industry_map[industry] = mapped
-    if len(set(sector_map.values())) != len(sector_map) or len(set(industry_map.values())) != len(industry_map):
-        raise ValueError('two example ids map to one label')
-    return sector_map, industry_map
+def _decimal(value) -> bool:
+    return value is None or (isinstance(value, str) and re.fullmatch(r'-?\d+(?:\.\d+)?', value) is not None)
 
 
 def example_data() -> dict:
-    pack, pack_sha = _read('operating')
-    public, public_sha = _read('public-classification')
-    if pack.get('schema') != PACK_SCHEMA or pack.get('data_kind') != 'SYNTHETIC' or pack.get('population_id') != 'operating':
-        raise ValueError('the operating example pack is not the screen-population-pack/1 SYNTHETIC operating pack')
-    if public.get('schema') != CLASSIFICATION_SCHEMA or public.get('data_kind') != 'SYNTHETIC':
-        raise ValueError('the public classification example is not screen-public-classification/1 SYNTHETIC')
-    for field in ('population_id', 'evaluation_day', 'classification_version', 'country_dictionary_version'):
-        if public[field] != pack[field]:
-            raise ValueError(f'the two examples disagree on {field}')
+    pack, sha = _read(SOURCE_FILE)
+    if set(pack) != PREVIEW_KEYS or pack['schema'] != PREVIEW_SCHEMA or pack['data_kind'] != 'SYNTHETIC' \
+            or pack['data_label'] != MARKER or pack['rank_policy'] != 'official-ticker-key/1':
+        raise ValueError('the public preview example is not screen-public-preview/1 SYNTHETIC 예시 자료')
+    if tuple(pack['companies']['columns']) != PREVIEW_COLUMNS:
+        raise ValueError('the public preview example has other columns than the contract')
+    sectors = _records(pack['sectors'])
+    industries = _records(pack['industries'])
+    sector_ids = [s['sector_id'] for s in sectors]
+    parents = {i['industry_id']: i['sector_id'] for i in industries}
+    if len(set(sector_ids)) != len(sector_ids) or len(parents) != len(industries) or not set(parents.values()) <= set(sector_ids):
+        raise ValueError('the public preview dictionary has duplicate ids or an unknown parent')
     rows = _records(pack['companies'])
-    classified = {r['company_id']: r for r in _records(public['companies'])}
-    if [r['company_id'] for r in rows] != list(classified) or len({r['company_id'] for r in rows}) != len(rows):
-        raise ValueError('the examples do not list the same companies once each')
+    if len({r['company_id'] for r in rows}) != len(rows) or len({r['display_name'] for r in rows}) != len(rows):
+        raise ValueError('the examples do not list each company once')
     for r in rows:
-        if any(r[c] != classified[r['company_id']][c] for c in CLASS_COLUMNS):
-            raise ValueError('the public classification differs from the pack')
-        if not str(r['display_name']).startswith('예시'):
+        if not isinstance(r['display_name'], str) or not r['display_name'].startswith('예시'):
             raise ValueError('every example name starts with 예시')
         if r['classification_status'] not in STATUSES:  # TODO(#642): outside / conflict once the contract shows them
             raise ValueError(f'classification status not handled in stage 0: {r["classification_status"]}')
-    dictionary = _records(pack['sector_dictionary'])
-    sector_map, industry_map = _label_maps(dictionary)
-    sectors_by_id, sub_names = sector_names(), {i: n for _, i, n in SUBINDUSTRIES}
-    # Example ranks by the official tie rule; they must equal the contract's own rank columns (same rule, same rows).
-    ranks = {'rank_market': official_ranks(rows)}
-    for kind, field in (('rank_sector', 'sector_id'), ('rank_industry', 'industry_id')):
-        ranks[kind] = {}
-        for key in {r[field] for r in rows if r[field] is not None}:
-            ranks[kind].update(official_ranks([r for r in rows if r[field] == key]))
-    contract = {'rank_market': 'private_rank_market', 'rank_sector': 'private_rank_sector', 'rank_industry': 'private_rank_industry'}
+        sector, industry = r['sector_id'], r['industry_id']
+        status = 'assigned' if industry else 'sector_only' if sector else 'unclassified'
+        if (sector is not None and sector not in sector_ids) or (industry is not None and parents.get(industry) != sector) \
+                or r['classification_status'] != status:
+            raise ValueError(f'classification does not match the dictionary: {r["company_id"]}')
+        if not all(_decimal(r[k]) for k in ('q', 'g', 'v', 'total')):
+            raise ValueError(f'a score is not a decimal string or null: {r["company_id"]}')
+        if r['total'] is not None and any(r[k] is None for k in ('q', 'g', 'v')):
+            raise ValueError(f'a total without all three axes: {r["company_id"]}')
+    _check_ranks(rows)
+    countries = sorted({r[c] for r in rows for c in ('incorporation_code', 'headquarters_code') if r[c] is not None})
     out_rows = []
     for r in rows:
-        row = {c: r[c] for c in PUBLIC_COLUMNS}
-        row['sector_id'] = sector_map[r['sector_id']] if r['sector_id'] is not None else None
-        row['industry_id'] = industry_map[r['industry_id']] if r['industry_id'] is not None else None
-        for kind in RANK_COLUMNS:
-            row[kind] = ranks[kind].get(r['rank_key'])
-            if row[kind] != r[contract[kind]]:
-                raise ValueError(f'the official tie rule disagrees with the contract rank: {r["company_id"]} {kind}')
-        out_rows.append([row[c] for c in PUBLIC_COLUMNS + RANK_COLUMNS])
-    countries = sorted({r[c] for r in rows for c in ('incorporation_code', 'headquarters_code') if r[c] is not None})
+        row = dict(r)
+        for column, source, _ in RANKS:
+            row[column] = r[source]
+        out_rows.append([row[c] for c in COLUMNS])
     return {
         'example': True,
         'marker': MARKER,
-        'source': {'pr': SOURCE_PR, 'commit': SOURCE_COMMIT, 'pack_schema': PACK_SCHEMA, 'classification_schema': CLASSIFICATION_SCHEMA,
-                   'data_kind': 'SYNTHETIC', 'sha256': {'operating': pack_sha, 'public-classification': public_sha},
-                   'interim_labels': sorted(k for k in sector_map if k not in sectors_by_id)},
+        'source': {'pr': SOURCE_PR, 'commit': SOURCE_COMMIT, 'file': SOURCE_FILE, 'schema': PREVIEW_SCHEMA,
+                   'data_kind': 'SYNTHETIC', 'sha256': sha},
         'population': {'id': pack['population_id'], 'name': pack['population_name'], 'evaluation_day': pack['evaluation_day'],
-                       'generation_id': pack['generation_id'], 'classification_version': pack['classification_version']},
-        'sectors': [{'id': sector_map[e['sector_id']], 'name': sectors_by_id[sector_map[e['sector_id']]],
-                     'industries': [{'id': industry_map[i], 'name': sub_names[industry_map[i]]} for i in e['industry_ids']]}
-                    for e in dictionary],
+                       'classification_version': pack['classification_version']},
+        'sectors': [{'id': s['sector_id'], 'name': s['name'],
+                     'industries': [{'id': i['industry_id'], 'name': i['name']} for i in industries if i['sector_id'] == s['sector_id']]}
+                    for s in sectors],
         'countries': [{'code': code, 'name': '예시 나라 ' + code.removeprefix('EX-')} for code in countries],
         # TODO(#642): reason counts for 「그 밖 (분류 전)」 are not in the contract examples; shown as NA until they are.
         'other_reasons': None,
-        'columns': list(PUBLIC_COLUMNS + RANK_COLUMNS),
+        'columns': list(COLUMNS),
         'rows': out_rows,
     }
 
@@ -226,8 +170,8 @@ def data_js(data: dict | None = None) -> str:
     payload = json.dumps(example_data() if data is None else data, ensure_ascii=False, separators=(',', ':'))
     return (
         "/* GENERATED by implementation/tools/build_scope_preview.py data. Do not edit by hand: the --check run compares.\n"
-        "   예시 자료 of the stage-0 scope screen, from Codex's public contract examples (#642, examples operating and\n"
-        "   public-classification). Public columns only; no KIS-private value, price-derived value or group index. */\n"
+        "   예시 자료 of the stage-0 scope screen, from Codex's public preview example (#642 screen-public-preview/1).\n"
+        "   Public synthetic values only; no KIS-private value, price-derived value or group index. */\n"
         "(function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;"
         "else{const S=root.IS2Scope=root.IS2Scope||{};S.exampleData=api;}})(typeof globalThis==='object'?globalThis:this,function(){\n"
         "'use strict';\n"
@@ -326,7 +270,7 @@ def emit(out: Path) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n', 1)[0])
     sub = parser.add_subparsers(dest='command', required=True)
-    data = sub.add_parser('data', help='write web_app_scope/scope-example-data.js from the #642 examples')
+    data = sub.add_parser('data', help='write web_app_scope/scope-example-data.js from the #642 public preview example')
     data.add_argument('--check', action='store_true', help='fail when the committed file differs from a fresh build')
     em = sub.add_parser('emit', help='add the three preview files to a finished Pages build (tests; publishing is off)')
     em.add_argument('--out', required=True)

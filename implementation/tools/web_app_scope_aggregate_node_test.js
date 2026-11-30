@@ -1,9 +1,8 @@
 'use strict';
 // Stage-0 scope screen rules (web_app_scope/scope-aggregate.js, scope-state.js) against Codex's contract examples and expected
-// values (#642 4cda74df, implementation/docs/research/screen_phase0/examples). Every expected number below is read from Codex's
-// expected file and compared exactly (as exact decimals, never floats); nothing is re-derived here. Also checks the bundled
-// example data (scope-example-data.js): built from the same examples, public columns only, every name 예시, NA kept as null.
-// TODO(#642): when Codex adds the 120-company file with its expected values, the same cases run on it unchanged.
+// values (#642 ffac1b53, implementation/docs/research/screen_phase0/examples). Every expected number below is read from Codex's
+// expected files and compared exactly (as exact decimals, never floats): the population-pack vectors (expected) and the
+// 120-company public preview (public-preview-expected) that the screen's bundled 예시 자료 (scope-example-data.js) is built from.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -115,7 +114,73 @@ eq(A.bucketSizes(23), [3, 3, 3, 2, 2, 2, 2, 2, 2, 2], 'N=23');
   eq(A.stats(rows, 'q_profitability'), { members: 10, valid: 0, sum: null, median: null, mean: null, buckets: null }, 'all NA');
 }
 
-// 7. QGV settings preview: QgvV2.PRESETS axis weights, sums stay 100, exact preview totals, NA axis -> NA total.
+// 7. The bundled example data = Codex's public preview file (pinned hash), and its expected aggregates and ranks, exactly.
+const PREVIEW = read('public-preview'), PX = read('public-preview-expected');
+const m = ST.model(DATA);
+{
+  const crypto = require('node:crypto');
+  const sha = crypto.createHash('sha256').update(fs.readFileSync(path.join(EXAMPLES, 'public-preview.json'))).digest('hex');
+  eq(DATA.example, true, 'example flag'); eq(DATA.marker, '예시 자료', 'marker'); eq(PREVIEW.data_label, DATA.marker, 'the file\'s label');
+  eq([DATA.source.pr, DATA.source.file, DATA.source.sha256], [642, 'public-preview', sha], 'built from this file');
+  const src = records(PREVIEW.companies), by = new Map(src.map((r) => [r.company_id, r]));
+  eq(m.rows.map((r) => r.company_id), src.map((r) => r.company_id), 'every row of the file, in order, no other');
+  for (const r of m.rows) {
+    const s = by.get(r.company_id);
+    eq([r.display_name, r.sector_id, r.industry_id, r.classification_status, r.total, r.q, r.g, r.v, r.rank_market, r.rank_sector, r.rank_industry],
+      [s.display_name, s.sector_id, s.industry_id, s.classification_status, s.total, s.q, s.g, s.v, s.official_rank_market, s.official_rank_sector, s.official_rank_industry], r.company_id);
+    assert.ok(r.display_name.startsWith('예시')); checks++;
+  }
+  eq(DATA.sectors.map((s) => [s.id, s.name]), PREVIEW.sectors.rows, 'sector labels from the file');
+  eq(DATA.sectors.flatMap((s) => s.industries.map((i) => [i.id, s.id, i.name])), PREVIEW.industries.rows, 'sub-industry labels from the file');
+  const scopeOfCase = ([kind, key]) => kind === 'market' ? { kind: 'market' } : kind === 'sector' ? { kind: 'sector', sector: key } : { kind: 'industry', industry: key };
+  for (const c of PX.stats) {
+    const rows = A.members(m.rows, scopeOfCase(c.scope));
+    for (const order of [rows, [...rows].reverse()]) {
+      const s = A.stats(order, c.metric);
+      eq([s.members, s.valid, A.norm(s.median), s.buckets], [c.members, c.valid, A.norm(c.median), c.buckets], c.scope.join(' ') + ' ' + c.metric);
+    }
+  }
+  const rk = new Map(m.rows.map((r) => [r.company_id, r.rank_market]));
+  eq(PX.tied_market_ranks.map(([id]) => [id, rk.get(id)]), PX.tied_market_ranks, 'tied market ranks');
+  const n = (s) => m.rows.filter((r) => r.classification_status === s).length;
+  eq([n('assigned'), n('sector_only'), n('unclassified')], [PX.classified, PX.sector_only, PX.unclassified], 'classification counts');
+  // The file's ranks follow Codex's official-order model (README: total descending, then the pair ((120 - n) // 4, n)
+  // standing in for the official symbol and row key). Test-only: the bundle ships no tie key.
+  const key = (r) => { const k = Number(r.company_id.slice(-3)); return [Math.floor((120 - k) / 4), k]; };
+  for (const [col, field] of [['rank_market', null], ['rank_sector', 'sector_id'], ['rank_industry', 'industry_id']]) {
+    const groups = field ? [...new Set(m.rows.map((r) => r[field]).filter((x) => x !== null))] : ['*'];
+    for (const g of groups) {
+      const peers = field ? m.rows.filter((r) => r[field] === g) : m.rows;
+      const order = peers.filter((r) => r.total !== null).sort((a, b) => Number(b.total) - Number(a.total) || key(a)[0] - key(b)[0] || key(a)[1] - key(b)[1]);
+      const want = new Map(order.map((r, i) => [r.company_id, i + 1]));
+      for (const r of peers) eq(r[col], want.has(r.company_id) ? want.get(r.company_id) : null, `${col} ${g} ${r.company_id}`);
+    }
+  }
+  for (const r of m.rows.filter((x) => x.total === null)) eq([r.total, r.rank_market], [null, null], 'NA stays null, never 0');
+  for (const banned of ['private_rank_market', 'momentum_6m', 'volatility_6m', 'daily_return_pct', 'dollar_volume_6m', 'rank_symbol', 'rank_key'])
+    { assert.ok(!DATA.columns.includes(banned), banned); checks++; }
+  const text = fs.readFileSync(path.join(SCOPE, 'scope-example-data.js'), 'utf8');
+  assert.doesNotMatch(text, /(?<![A-Za-z0-9_.-])[A-Z]{2,8}:[A-Z0-9]/, 'no exchange-code shape'); checks++;
+  eq(Object.isFrozen(DATA) && Object.isFrozen(DATA.rows[0]), true, 'frozen');
+}
+
+// 8. State on the bundled data: the §11 path, the single-sub-industry skip from the dictionary, 그 밖 placement.
+{
+  const it = m.sectors.get('INFORMATION_TECHNOLOGY'), p = ST.normal(m, { sector: it.id, industry: 'chips_components' });
+  eq(ST.crumbs(m, p).map((c) => c.name), ['전체 시장', '정보기술', '반도체·전자부품'], 'path');
+  eq(ST.children(m, ST.normal(m, { sector: it.id })).map((c) => c.name), ['컴퓨팅·통신장비', '반도체·전자부품', '소프트웨어·정보서비스', '그 밖 (분류 전)'], 'IT cards, 그 밖 last');
+  const singles = [...m.sectors.values()].filter((s) => s.industries.length === 1).map((s) => s.id);
+  eq(singles, ['ENERGY', 'TELECOMMUNICATIONS', 'UTILITIES'], 'single-sub-industry sectors read from the dictionary');
+  eq(ST.crumbs(m, ST.normal(m, { sector: 'ENERGY', industry: 'fuel_chain' })).map((c) => c.name), ['전체 시장', '에너지'], 'single skip');
+  eq(ST.children(m, ST.normal(m, { sector: 'ENERGY' })), [], 'no sub-industry cards');
+  eq(ST.parseHash(m, ST.toHash('qgv', p)), { tab: 'qgv', path: p }, 'address round trip');
+  eq(A.members(m.rows, { kind: 'other', sector: null }).map((r) => r.company_id), ['example-119', 'example-120'], 'market 그 밖');
+  eq(A.members(m.rows, { kind: 'other', sector: it.id }).map((r) => r.company_id), ['example-117', 'example-118'], 'IT 그 밖');
+  const pending = m.byId.get('example-117');
+  eq(ST.scopeOf(m, ST.companyPath(m, pending)), { kind: 'sector', sector: it.id }, 'company without sub-industry: sector table');
+}
+
+// 9. QGV settings preview: QgvV2.PRESETS axis weights, sums stay 100, exact preview totals, NA axis -> NA total.
 {
   const QV = require(path.join(ROOT, 'src/investment_system/product/web_assets/qgv-v2.js'));
   eq(Object.keys(QV.PRESETS), ['balanced', 'quality', 'growth', 'value'], 'presets');
@@ -123,47 +188,15 @@ eq(A.bucketSizes(23), [3, 3, 3, 2, 2, 2, 2, 2, 2, 2], 'N=23');
   let w = { ...QV.PRESETS.balanced.weights };
   w = A.rebalance(w, 'Q', 60); eq([w.Q, w.Q + w.G + w.V], [60, 100], 'rebalance');
   w = A.rebalance(w, 'G', 90, 'Q'); eq([w.Q, w.G, w.V], [60, 40, 0], 'locked axis stays');
-  const op = packs.operating;
-  eq(A.previewTotal(op[1], { Q: 30, G: 50, V: 20 }), '20', 'preview total exact');
-  eq(A.previewTotal(op[9], { Q: 30, G: 50, V: 20 }), null, 'NA axis -> NA');
-  const c = A.compare(op, QV.PRESETS.growth.weights);
-  eq([A.norm(c.official.median), c.official.valid, c.preview.valid], [A.norm(expected.cases[0].median), 9, 9], 'compare uses the official median');
-  eq(c.changed, 0, 'equal axes in the examples: no rank moves');
-}
-
-// 8. The bundled example data: from #642 (pinned source hashes), public columns only, names 예시, ranks = the official rule.
-{
-  const crypto = require('node:crypto');
-  const sha = (n) => crypto.createHash('sha256').update(fs.readFileSync(path.join(EXAMPLES, n + '.json'))).digest('hex');
-  eq(DATA.example, true, 'example flag'); eq(DATA.marker, '예시 자료', 'marker');
-  eq(DATA.source.pr, 642, 'source PR');
-  eq(DATA.source.sha256, { operating: sha('operating'), 'public-classification': sha('public-classification') }, 'built from these files');
-  const m = ST.model(DATA);
-  eq(m.rows.length, packs.operating.length, 'every operating example row, no other');
-  const src = new Map(packs.operating.map((r) => [r.company_id, r]));
-  for (const r of m.rows) {
-    const s = src.get(r.company_id);
-    eq([r.display_name, r.total, r.q, r.g, r.v, r.classification_status], [s.display_name, s.total, s.q, s.g, s.v, s.classification_status], r.company_id);
-    eq([r.rank_market, r.rank_sector, r.rank_industry], [s.private_rank_market, s.private_rank_sector, s.private_rank_industry], r.company_id + ' ranks');
-    assert.ok(r.display_name.startsWith('예시'), 'name starts with 예시'); checks++;
-  }
-  for (const banned of ['private_rank_market', 'momentum_6m', 'volatility_6m', 'daily_return_pct', 'dollar_volume_6m', 'momentum_3m', 'momentum_12m'])
-    { assert.ok(!DATA.columns.includes(banned), banned); checks++; }
-  assert.equal(DATA.group_index, undefined); checks++;
-  const text = fs.readFileSync(path.join(SCOPE, 'scope-example-data.js'), 'utf8');
-  assert.doesNotMatch(text, /(?<![A-Za-z0-9_.-])[A-Z]{2,8}:[A-Z0-9]/, 'no exchange-code shape'); checks++;
-  eq(m.rows.find((r) => r.company_id === 'EX-10').total, null, 'NA stays null');
-  eq(Object.isFrozen(DATA) && Object.isFrozen(DATA.rows[0]), true, 'frozen');
-  // State: the §11 path and the single-sub-industry skip read from the dictionary.
-  const it = [...m.sectors.values()].find((s) => s.name === '정보기술'), chips = it.industries.find((i) => i.name === '반도체·전자부품');
-  const p = ST.normal(m, { sector: it.id, industry: chips.id });
-  eq(ST.crumbs(m, p).map((c) => c.name), ['전체 시장', '정보기술', '반도체·전자부품'], 'path');
-  const energy = [...m.sectors.values()].find((s) => s.industries.length === 1);
-  eq(ST.crumbs(m, ST.normal(m, { sector: energy.id, industry: energy.industries[0].id })).map((c) => c.name), ['전체 시장', energy.name], 'single skip');
-  eq(ST.children(m, ST.normal(m, { sector: energy.id })), [], 'no sub-industry cards');
-  eq(ST.parseHash(m, ST.toHash('qgv', p)), { tab: 'qgv', path: p }, 'address round trip');
-  const pending = m.rows.find((r) => r.classification_status === 'sector_only');
-  eq(ST.scopeOf(m, ST.companyPath(m, pending)), { kind: 'sector', sector: pending.sector_id }, 'company without sub-industry: sector table');
+  const r = m.byId.get('example-117');
+  eq(A.previewTotal(r, { Q: 30, G: 50, V: 20 }), String((44 * 30 + 40 * 50 + 42 * 20) / 100), 'preview total exact');
+  const na = m.rows.find((x) => x.v === null);
+  eq(A.previewTotal(na, { Q: 30, G: 50, V: 20 }), null, 'NA axis -> NA');
+  const chips = A.members(m.rows, { kind: 'industry', industry: 'chips_components' });
+  const same = A.compare(chips, QV.PRESETS.balanced.weights, 'rank_industry');
+  eq([A.norm(same.official.median), same.official.valid, same.members], [A.norm(PX.stats[2].median), 14, 14], 'compare: official median of the scope');
+  const ranks = A.previewRanks(chips, QV.PRESETS.growth.weights);
+  eq([...ranks.values()].sort((a, b) => a - b), Array.from({ length: 14 }, (_, i) => i + 1), 'preview ranks 1..n');
 }
 
 console.log(`web_app_scope_aggregate_node_test: ${checks} checks passed`);
