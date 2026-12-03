@@ -187,7 +187,13 @@ class ScopePreviewTest(unittest.TestCase):
             'country tags must be absent': cell(12, 'headquarters_code', 'US'),
             'official_tie_order must number': cell(0, 'official_tie_order', 1),
             'qg_reference_order is 1..n': cell(0, 'qg_reference_order', 9),
-            'do not add up': lambda p: p['pending_reason_counts']['market'].__setitem__('미분류', 5),
+            r'\(market\) do not match the rows': lambda p: p['pending_reason_counts']['market'].__setitem__('미분류', 5),
+            # #643 review 5: the same total with the reasons moved between keys is refused.
+            r'\(market\) do not match': lambda p: p['pending_reason_counts'].__setitem__('market', {'미분류': 0, '분류 충돌': 3}),
+            r'\(INFORMATION_TECHNOLOGY\) do not match': lambda p: p['pending_reason_counts']['sectors'].__setitem__(
+                'INFORMATION_TECHNOLOGY', {'미분류': 2}),
+            'whole counts only': lambda p: p['pending_reason_counts']['market'].__setitem__('기타', 0),
+            'unknown sector': lambda p: p['pending_reason_counts']['sectors'].__setitem__('NOPE', {}),
             'do not follow the official tie rule': swap_tie(3, 4),
             'does not match the dictionary': cell(0, 'industry_id', 'fuel_chain'),
             'not a decimal string': cell(0, 'total', 12),

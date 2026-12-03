@@ -134,6 +134,29 @@ async function walk(browser, server, width, height) {
   ok(market.every((r) => r[1].startsWith('예시')), 'names start with 예시');
   same(market.slice(-3).map((r) => r.slice(0, 3)), [['NA · QG 참고 1', '예시 기업 113', 'NA'], ['NA · QG 참고 2', '예시 기업 112', 'NA'], ['NA · QG 참고 3', '예시 기업 111', 'NA']],
     'no V: NA rank and NA total (never 0), last, in the official QG reference order');
+  // #643 review 1: the reversed official rank reverses only the 117 ranked rows; the 3 NA stay last in QG order 1, 2, 3.
+  await page.click('[data-k=sort-rank]');
+  const reversed = await tableRows(page);
+  same(await page.$eval('[data-k=sort-rank]', (b) => b.closest('th').getAttribute('aria-sort')), 'descending', 'rank reversed: aria-sort descending');
+  same(reversed.slice(0, 117).map((r) => r[0]), market.slice(0, 117).map((r) => r[0]).reverse(), 'rank reversed: the 117 ranked rows only');
+  same(reversed.slice(-3).map((r) => r.slice(0, 2)), market.slice(-3).map((r) => r.slice(0, 2)), 'rank reversed: NA last, QG 참고 1, 2, 3');
+  // #643 advisory: a score column sorts high to low first and aria-sort says so.
+  await page.click('[data-k=sort-q]');
+  const q = (await tableRows(page)).map((r) => r[3]);
+  same([await page.$eval('[data-k=sort-q]', (b) => b.closest('th').getAttribute('aria-sort')), q.slice(0, 2)], ['descending', ['81', '80']], 'Q first sort: 81 → 80, aria-sort descending');
+  await page.click('[data-k=sort-q]');
+  const qUp = (await tableRows(page)).map((r) => r[3]), qNum = qUp.filter((x) => x !== 'NA').map(Number);
+  same([await page.$eval('[data-k=sort-q]', (b) => b.closest('th').getAttribute('aria-sort')), qNum.every((x, i) => i === 0 || qNum[i - 1] <= x), qUp.indexOf('NA') === -1 || qUp.slice(qUp.indexOf('NA')).every((x) => x === 'NA')],
+    ['ascending', true, true], 'Q second sort: low to high, aria-sort ascending, any NA last');
+  await page.click('[data-k=sort-rank]');
+  same(await tableRows(page), market, 'rank sort restores the official order');
+  // #643 review 4: tapping or pressing NA shows its reason on the screen (not only a hover title), and does not open the row.
+  const naBtn = page.locator('tr[data-row] td:first-child [data-na]').last();
+  await naBtn.click();
+  same([await naBtn.getAttribute('aria-expanded'), await page.$$eval('[data-na-why]', (w) => w.map((x) => x.textContent))], ['true', ['순위 없음']], 'NA tap: reason shown');
+  same([(await crumbs(page)).length, await page.locator('[data-card=preview]').count()], [1, 0], 'NA tap: the row is not selected');
+  await naBtn.focus(); await page.keyboard.press('Enter');
+  same([await naBtn.getAttribute('aria-expanded'), await page.locator('[data-na-why]').count()], ['false', 0], 'NA by keyboard: reason closes');
   same(await page.$eval('[data-k=crit-sector]', (b) => [b.disabled, b.textContent]), [true, '섹터별 기준 · 준비 중'], '섹터별 기준 준비 중');
   await invariants(page, L('market'));
 
@@ -243,7 +266,18 @@ async function walk(browser, server, width, height) {
   same(await p2.locator('[data-unusable=decile]').count(), 1, '그 밖: deciles unusable');
   await p2.locator('[data-k=f-mode-range]').click();
   same([await p2.locator('[data-unusable=range]').count(), await p2.locator('[data-k=f-min]').count()], [0, 1], '그 밖: value range usable');
-  if (!pc) { await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('[data-sheet]')); }
+  if (!pc) {
+    // #643 review 3: while the sheet is open Tab and Shift+Tab stay inside it; Escape closes it and returns to the opener.
+    const inSheet = () => page.evaluate(() => !!document.activeElement.closest('[data-sheet]'));
+    await page.focus('[data-k=sheet-close]');
+    await page.keyboard.press('Shift+Tab');
+    ok(await inSheet(), 'Shift+Tab from 닫기 stays in the sheet');
+    for (let i = 0; i < 40; i++) { await page.keyboard.press('Tab'); if (!(await inSheet())) break; }
+    ok(await inSheet(), 'Tab cycles inside the sheet');
+    same(await page.evaluate(() => [...document.querySelectorAll('body > * > *, body > *')].some((e) => e.inert && e.contains(document.querySelector('[data-k=fab]')))), true, 'behind the sheet is inert');
+    await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('[data-sheet]'));
+    same(await page.evaluate(() => document.activeElement.dataset.k), 'fab', 'Escape closes and focus returns to 필터 열기');
+  }
   await invariants(page, L('market 그 밖'));
   // Sector 그 밖: whole-market rank and in-sector rank; value range usable.
   await page.locator('[data-crumb="0"]').click();
@@ -282,7 +316,8 @@ async function walk(browser, server, width, height) {
   await invariants(page, L('energy'));
 
   phase = L('row');
-  await page.click('[data-k="row-example-021"]');
+  // #643 review 2: any cell of the row selects it (here the total score next to the name), not only the name.
+  await page.click('tr[data-row="example-021"] td:nth-child(3)');
   if (pc) {
     await page.locator('[data-card=preview]').waitFor();
     same(await crumbs(page), ['전체 시장', '에너지'], 'PC first click: preview only');

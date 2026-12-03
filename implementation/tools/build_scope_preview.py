@@ -71,6 +71,8 @@ PREVIEW_COLUMNS = ('company_id', 'display_name', 'sector_id', 'industry_id', 'cl
 # conflict: listed in the whole-market 「그 밖 (분류 전)」; outside: outside the official classification, market list only.
 STATUSES = ('assigned', 'sector_only', 'unclassified', 'conflict', 'outside')
 PENDING_REASONS = {'market': ('unclassified', 'conflict'), 'sector': ('sector_only',)}
+# The reason names the contract uses as keys of pending_reason_counts (#642 README), per classification status.
+REASON_LABEL = {'unclassified': '미분류', 'conflict': '분류 충돌', 'sector_only': '하위 산업 미확정'}
 # The bundle's columns, in this order (the file's official_rank_* become rank_*).
 COLUMNS = ('company_id', 'display_name', 'sector_id', 'industry_id', 'classification_status', 'country_tags_available',
            'incorporation_code', 'headquarters_code', 'reporting_form', 'total', 'q', 'g', 'v', 'rank_market', 'rank_sector',
@@ -160,16 +162,32 @@ def example_data() -> dict:
     if [r['qg_reference_order'] for r in qg] != list(range(1, len(qg) + 1)) or any(r['total'] is not None for r in qg):
         raise ValueError('qg_reference_order is 1..n and only for companies without a total')
     reasons = pack['pending_reason_counts']
-    if set(reasons) != {'market', 'sectors'}:
+    if set(reasons) != {'market', 'sectors'} or not isinstance(reasons['market'], dict) \
+            or not isinstance(reasons['sectors'], dict):
         raise ValueError('pending_reason_counts must hold market and sectors')
-    want = {'market': sum(r['classification_status'] in PENDING_REASONS['market'] for r in rows)}
-    got = {'market': sum(reasons['market'].values())}
+    # Each reason's count is read from the rows and must equal the input exactly (#643 review 5): a summary whose reasons
+    # moved between keys (same total) is refused, as is a key the contract does not name or a count that is not a count.
+    def counted(statuses, keep):
+        out = {}
+        for status in statuses:
+            n = sum(r['classification_status'] == status and keep(r) for r in rows)
+            if n:
+                out[REASON_LABEL[status]] = n
+        return out
+
+    def given(summary):
+        if not isinstance(summary, dict) or any(k not in REASON_LABEL.values() or type(v) is not int or v < 0
+                                                for k, v in summary.items()):
+            raise ValueError('pending_reason_counts hold reason names with whole counts only')
+        return {k: v for k, v in summary.items() if v}
+
+    if given(reasons['market']) != counted(PENDING_REASONS['market'], lambda r: True):
+        raise ValueError('pending_reason_counts (market) do not match the rows')
+    if not set(reasons['sectors']) <= set(sector_ids):
+        raise ValueError('pending_reason_counts name an unknown sector')
     for s in sector_ids:
-        n = sum(r['classification_status'] in PENDING_REASONS['sector'] and r['sector_id'] == s for r in rows)
-        if n or s in reasons['sectors']:
-            want[s], got[s] = n, sum(reasons['sectors'].get(s, {}).values())
-    if want != got or not set(reasons['sectors']) <= set(sector_ids):
-        raise ValueError('pending_reason_counts do not add up to the 그 밖 lists')
+        if given(reasons['sectors'].get(s, {})) != counted(PENDING_REASONS['sector'], lambda r, s=s: r['sector_id'] == s):
+            raise ValueError(f'pending_reason_counts ({s}) do not match the rows')
     countries = sorted({r[c] for r in rows for c in ('incorporation_code', 'headquarters_code') if r[c] is not None})
     out_rows = []
     for r in rows:

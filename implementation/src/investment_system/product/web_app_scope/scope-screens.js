@@ -31,7 +31,15 @@ const V={zone:'public',tab:'leaderboard',path:ST.EMPTY,conditions:[],
 
 /* ---------- small parts ---------- */
 const ex=()=>h('span',{class:'sc-ex',dataset:{exampleChip:''}},'예시 자료');
-const na=(why)=>h('span',{class:'na',dataset:{na:''},title:why||'값 없음'},'NA');
+/* NA (spec §7): grey 「NA」, never 0, and its reason readable by touch and keyboard, not only by a hover title. The button
+   opens the reason next to it in place; it never triggers the row (#643 review 4). */
+function na(why){
+ const reason=why||'값 없음',text=h('span',{class:'sc-na-why',dataset:{naWhy:''},role:'note'},reason);
+ const b=h('button',{type:'button',class:'na sc-na',dataset:{na:''},title:reason,'aria-expanded':'false','aria-label':'NA · 이유 보기',
+  onclick:e=>{e.stopPropagation();const open=b.getAttribute('aria-expanded')!=='true';b.setAttribute('aria-expanded',String(open));
+   if(open)b.after(text);else text.remove();}},'NA');
+ return h('span',{class:'sc-na-wrap'},b);
+}
 function num(s){if(s===null||s===undefined)return null;const n=Number(s);return Number.isInteger(n)?String(n):n.toFixed(1);}
 const val=(s,why)=>s===null||s===undefined?na(why):num(s);
 const mean=(x)=>x===null?na('산출 가능 0'):Number.isInteger(x)?String(x):x.toFixed(1);
@@ -259,10 +267,10 @@ function filterPanel(inSheet){
 }
 function sheet(){
  if(!V.sheet||PC.matches)return null;
- const{f}=result(),close=()=>{V.sheet=false;render();focusKey('fab');};
+ const{f}=result(),close=closeSheet;
  const node=h('div',{class:'sc-sheet-wrap',dataset:{sheetWrap:''}},
   h('div',{class:'sc-backdrop',onclick:close}),
-  h('div',{class:'sc-sheet',role:'dialog','aria-modal':'true','aria-label':'필터',dataset:{sheet:''},onkeydown:e=>{if(e.key==='Escape'){e.preventDefault();close();}}},
+  h('div',{class:'sc-sheet',role:'dialog','aria-modal':'true','aria-label':'필터',dataset:{sheet:''}},
    h('div',{class:'sc-sheet-head'},h('h2',{class:'sc-title'},'필터'),btn('sheet-close','닫기',close)),
    h('div',{class:'sc-sheet-body'},filterPanel(true)),
    h('div',{class:'sc-sheet-foot'},h('span',{dataset:{sheetCounts:''}},counts(f)),
@@ -272,24 +280,34 @@ function sheet(){
 
 /* ---------- company table ---------- */
 function myRanks(rows){return V.my.applied?A.previewRanks(rows,V.my.applied):null;}
+// Ranks, 내 설정 and names start ascending; scores start descending (largest first). dir 1 is the first click.
+const ASCENDING_FIRST=new Set(['rank','my','name']);
+function ascending(key,dir){return ASCENDING_FIRST.has(key)?dir===1:dir===-1;}
 function sortRows(rows,col,my){
- const key=V.sort.key,dir=V.sort.dir;
- // NA ranks go last; companies without V keep the official QG reference order among them (spec §5.1: current behaviour).
- const get=(r)=>key==='rank'?(r[col]===null&&r.qg_reference_order!==null?1e6+r.qg_reference_order:r[col]):key==='my'?(my&&my.has(r.company_id)?my.get(r.company_id):null):key==='name'?r.display_name:r[key]===null?null:Number(r[key]);
- return[...rows].sort((a,b)=>{const x=get(a),y=get(b);if(x===null&&y===null)return a.company_id<b.company_id?-1:1;if(x===null)return 1;if(y===null)return-1;
-  const c=typeof x==='string'?x.localeCompare(y,'ko'):x-y;return(c||(a.company_id<b.company_id?-1:1))*(key==='rank'||key==='my'||key==='name'?dir:-dir);});
+ const key=V.sort.key,up=ascending(key,V.sort.dir);
+ const get=(r)=>key==='rank'?r[col]:key==='my'?(my&&my.has(r.company_id)?my.get(r.company_id):null):key==='name'?r.display_name:r[key]===null?null:Number(r[key]);
+ const byId=(a,b)=>a.company_id<b.company_id?-1:1;
+ // NA goes last in both directions (#643 review 1). Among NA ranks the companies without V keep the official QG reference
+ // order 1, 2, 3 (spec §5.1: current behaviour), whichever way the ranked rows are sorted.
+ const naOrder=(a,b)=>{const x=a.qg_reference_order,y=b.qg_reference_order;if(x!==null&&y!==null&&x!==y)return x-y;if(x!==null&&y===null)return-1;if(x===null&&y!==null)return 1;return byId(a,b);};
+ return[...rows].sort((a,b)=>{const x=get(a),y=get(b);
+  if(x===null&&y===null)return key==='rank'?naOrder(a,b):byId(a,b);if(x===null)return 1;if(y===null)return-1;
+  const c=typeof x==='string'?x.localeCompare(y,'ko'):x-y;return c?(up?c:-c):byId(a,b);});
 }
 function rankTable({rows,sc,focus=null,title=null}){
  const other=sc.kind==='other',col=ST.rankColumn(sc)||'rank_market',my=other?null:myRanks(rows);
  const f=focus?null:A.applyFilter(rows,sc,V.conditions),shown=focus||!V.conditions.length?rows:rows.filter(r=>f.verdict.get(r.company_id)===true);
  const sorted=sortRows(shown,col,my),visible=focus?sorted:sorted.slice(0,V.more);
- const th=(key,label,cls)=>h('th',{scope:'col',class:cls||null,'aria-sort':V.sort.key===key?(V.sort.dir===1?'ascending':'descending'):null},
+ const th=(key,label,cls)=>h('th',{scope:'col',class:cls||null,'aria-sort':V.sort.key===key?(ascending(key,V.sort.dir)?'ascending':'descending'):null},
   focus?label:h('button',{type:'button',class:'sc-sort',dataset:{k:'sort-'+key},onclick:()=>{V.sort=V.sort.key===key?{key,dir:-V.sort.dir}:{key,dir:1};render();}},label));
  const rankHeads=other?[th('rank','전체 순위'),sc.sector?h('th',{scope:'col'},'섹터 안 순위'):null]:[th('rank',sc.kind==='market'?'순위':sc.kind==='sector'?'섹터 안 순위':'하위 산업 안 순위')];
  const click=(id)=>()=>{if(focus===null&&PC.matches&&V.preview!==id){V.preview=id;render();}else openCompany(id);};
- const tr=(r)=>h('tr',{dataset:{row:r.company_id},class:(focus===r.company_id?'sc-focus':'')+(V.preview===r.company_id?' sc-picked':'')||null,'aria-current':focus===r.company_id?'true':null},
+ // Any cell of a row selects it (spec §3.3, #643 review 2): PC previews on the first click and opens on the second, a phone
+ // opens on one tap. The name button is the row's keyboard target; another control in a cell (NA reason) keeps its action.
+ const pick=(id)=>(e)=>{const c=e.target.closest('button, a, input, select, label');if(c&&!c.classList.contains('sc-name'))return;click(id)();};
+ const tr=(r)=>h('tr',{dataset:{row:r.company_id},onclick:pick(r.company_id),class:(focus===r.company_id?'sc-focus':'')+(V.preview===r.company_id?' sc-picked':'')||null,'aria-current':focus===r.company_id?'true':null},
   ...(other?[h('td',null,val(r.rank_market,'순위 없음')),sc.sector?h('td',null,val(r.rank_sector,'순위 없음')):null]:[h('td',null,val(r[col],'순위 없음'),qgRef(r))]),
-  h('td',null,h('button',{type:'button',class:'sc-name',dataset:{k:'row-'+r.company_id},onclick:click(r.company_id)},r.display_name),STATUS_TAG[r.classification_status]?h('span',{class:'pill sc-status',dataset:{status:r.classification_status}},STATUS_TAG[r.classification_status]):null),
+  h('td',null,h('button',{type:'button',class:'sc-name',dataset:{k:'row-'+r.company_id}},r.display_name),STATUS_TAG[r.classification_status]?h('span',{class:'pill sc-status',dataset:{status:r.classification_status}},STATUS_TAG[r.classification_status]):null),
   h('td',null,val(r.total)),h('td',{class:'ax-q'},val(r.q)),h('td',{class:'ax-g'},val(r.g)),h('td',{class:'ax-v'},val(r.v)),
   my?h('td',{class:'sc-my',dataset:{my:''}},my.has(r.company_id)?String(my.get(r.company_id)):na('내 설정으로 종합을 계산할 수 없음')):null);
  const caption=[title||(M.population.name+' · 예시 기준일 '+M.population.evaluation_day+' · '+ST.title(M,V.path)+(other?' · 묶음 안 새 순위 없음':''))];
@@ -406,6 +424,22 @@ function fab(){
  return h('button',{type:'button',class:'btn solid sc-fab',dataset:{k:'fab'},'aria-haspopup':'dialog',onclick:()=>{V.sheet=true;render();focusSheet();}},'필터'+(V.conditions.length?' · '+V.conditions.length:''));
 }
 
+/* The open filter sheet is modal (#643 review 3): Tab and Shift+Tab cycle inside it, Escape closes it and returns the focus
+   to the 필터 button, and the rest of the page is inert while it is open. */
+function closeSheet(){V.sheet=false;render();focusKey('fab');}
+function sheetKeys(e){
+ if(!V.sheet||PC.matches)return;
+ const sheetEl=root.querySelector('[data-sheet]');if(!sheetEl)return;
+ if(e.key==='Escape'){e.preventDefault();closeSheet();return;}
+ if(e.key!=='Tab')return;
+ const items=[...sheetEl.querySelectorAll('button, input, select, textarea, a[href], [tabindex]:not([tabindex="-1"])')].filter(x=>!x.disabled&&!x.hidden&&x.getClientRects().length);
+ if(!items.length)return;
+ const first=items[0],last=items[items.length-1],at=document.activeElement,inside=sheetEl.contains(at);
+ if(e.shiftKey&&(!inside||at===first)){e.preventDefault();last.focus();}
+ else if(!e.shiftKey&&(!inside||at===last)){e.preventDefault();first.focus();}
+}
+document.addEventListener('keydown',sheetKeys,true);
+
 /* ---------- render ---------- */
 function focusKey(k){const el=root.querySelector('[data-k="'+k+'"]');if(el)el.focus({preventScroll:true});}
 function focusSheet(){const el=root.querySelector('[data-sheet] button, [data-sheet] input, [data-sheet] select');if(el)el.focus({preventScroll:true});}
@@ -415,6 +449,8 @@ function render(){
  root.replaceChildren(...[band(),top(),h('main',{class:'sc-main',id:'scope-main',dataset:{zone:V.zone,tab:V.tab,scope:scope().kind}},crumbs(),V.notice?h('p',{class:'reason',role:'status'},V.notice):null,screen()),fab(),V.zone==='public'?sheet():null].filter(Boolean));
  const body=root.querySelector('.sc-sheet-body');if(body)body.scrollTop=sheetTop;
  const s=root.querySelector('[data-sheet]');if(s)W.requestAnimationFrame(()=>s.classList.add('sc-sheet-up'));
+ // While the sheet is open, everything else in the app is inert (no focus, no click), so the dialog is the only target.
+ for(const child of root.children)if(!child.matches('[data-sheet-wrap]'))child.inert=!!s;
  if(Math.abs(W.scrollY-y)>1)W.scrollTo(0,y);
  if(active)focusKey(active);
 }

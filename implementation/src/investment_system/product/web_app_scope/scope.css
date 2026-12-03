@@ -124,3 +124,8 @@ th.sc-my{color:var(--ink)}
  .sc-layout.sc-pc{display:grid;grid-template-columns:minmax(220px,1fr) minmax(0,2.4fr) minmax(300px,1.3fr);align-items:start;gap:18px}
  .sc-fab{display:none}
 }
+/* #643 review: a whole row selects; NA is a button that shows its reason in place (touch and keyboard). */
+.sc-tbl tbody tr{cursor:pointer}
+.sc-na{min-height:44px;min-width:44px;padding:0 6px;border:1px dashed var(--dash);border-radius:6px;background:none;color:var(--muted);font:inherit;cursor:pointer}
+.sc-na[aria-expanded="true"]{border-style:solid}
+.sc-na-why{display:block;max-width:16em;font-size:13px;color:var(--muted);word-break:keep-all}
