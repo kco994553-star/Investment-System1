@@ -234,8 +234,8 @@
     "official_statistic": true,
     "publication": "PUBLIC",
     "source": "U.S. Treasury daily par yield curve (10 Yr, 3 Mo) · 월평균은 이 시스템 계산",
-    "terms_checked_on": "2026-10-10",
-    "terms_note": "재무부 금리곡선 재사용 문구 원문 검증 대기. 같은 계열은 경고등 v1으로 이미 공개 중",
+    "terms_checked_on": "2026-12-04",
+    "terms_note": "data.gov의 미 재무부 Office of Debt Management 금리곡선 자료는 공개이며 CC0 1.0이다. 미 연방정부 저작물에는 17 U.S.C. §105가 적용된다. 출처는 미 재무부이며 월평균 차이는 이 시스템이 계산한다.",
     "url": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve"
    },
    "state": "LIVE",

@@ -191,6 +191,11 @@ def test_baseline_records_nothing_and_rebuilds_replay_only():
     payload = fx.runs()[0]
     assert payload['continuity'] == 'BASELINE' and payload['releases'] == [] and payload['events'] == []
     assert payload['replay_events'] and all(set(e) == {'indicator', 'series', 'rule', 'direction', 'period'} for e in payload['replay_events'])
+    curve = next(ind for ind in payload['indicators'] if ind['id'] == 'E09')
+    assert curve['state'] == 'LIVE'
+    source = curve['source']
+    assert (source['agency'], source['publication'], source['collection']) == ('TREASURY', 'PUBLIC', 'REUSED_MACRO_V1_CURVE')
+    assert source['terms_checked_on'] == '2026-12-04' and 'CC0 1.0' in source['terms_note']
     dol = payload['series']['DOL:ETA539:INITIAL_CLAIMS_SA']
     assert dol['state'] == 'LIVE' and dol['reason'] is None and dol['obs'] and dol['history'] == {}  # baseline: no vintages yet
     assert {i['id']: i['reason'] for i in payload['indicators'] if i['state'] != 'LIVE'} == {
