@@ -192,3 +192,56 @@ def test_full_market_held_financial_statements_yield_factors_without_prices():
     assert r["template_status"] == "CONFIRMED"
     assert "roa_improvement_3y" in r["valid_factors"]
     assert r["factor_status"]["ep_ttm_diluted"] == "MISSING_INPUT"
+
+
+@pytest.mark.parametrize("pool_size,bucket", [(19, "both"), (20, "display_only")])
+def test_missing_display_factor_checks_peer_size_independently(pool_size, bucket):
+    data, cohort = fixture(n=3)
+    for row in data["rows"]:
+        row["observations"].pop("common_bp")
+    cohort.update(snapshot_hash=digest(data), display_members_sha256=digest(sorted(data["members"])),
+                  display_financial_count=2)
+    ref, _ = fixture(n=pool_size)
+    for row in ref["rows"]:
+        row["template_status"] = "CONFIRMED"
+    ref["universe_id"] = "verified-market"
+    pin = {k: ref[k] for k in ("universe_id", "universe_version", "valuation_date", "as_of")}
+    expanded = financial_cohort(data, cohort, "expanded", expected_count=2, reference=ref,
+                                reference_contract=dict(pin, sha256=digest(ref)))
+    base = financial_cohort(data, cohort, "base", expected_count=2)
+    for result, expected_bucket in [(expanded, bucket), (base, "both")]:
+        for axis in ("V", "total"):
+            counts = result["coverage"][axis]
+            assert counts["missing_factor_coverage"][expected_bucket] == 2
+            assert sum(counts["missing_factor_coverage"].values()) == counts["missing"] == 2
+            assert counts["primary_reasons"]["MISSING_INPUT"] == 2
+    assert expanded["coverage"]["Q"]["missing_factor_coverage"]["peers_only"] == (2 if pool_size < 20 else 0)
+
+
+def test_missing_factor_counts_separate_type_gate_and_valid_zero():
+    data, cohort = fixture(n=21)
+    cohort["rows"][0].update(accounting_template=None, reason="TYPE_UNCONFIRMED")
+    data["rows"][1]["gate"] = None
+    data["rows"][1]["observations"]["common_bp"]["value"] = 0
+    cohort["snapshot_hash"] = digest(data)
+    receipt = financial_cohort(data, cohort, "test", expected_count=2)
+    for axis in ("Q", "G", "V", "total"):
+        coverage = receipt["coverage"][axis]
+        assert coverage["missing_factor_coverage"]["unclassified"] == 1
+        assert sum(coverage["missing_factor_coverage"].values()) + coverage["valid"] == 2
+    assert receipt["coverage"]["V"]["valid"] == 1
+    assert receipt["coverage"]["total"]["missing_factor_coverage"]["neither"] == 1
+    assert receipt["coverage"]["total"]["primary_reasons"]["GATE_UNKNOWN"] == 1
+
+
+def test_different_factors_can_create_one_overlap():
+    data, cohort = fixture(n=21)
+    data["rows"][0]["observations"].pop("ep_ttm_diluted")
+    for row in data["rows"][-2:]:
+        row["observations"].pop("common_bp")
+    cohort["snapshot_hash"] = digest(data)
+    result = financial_cohort(data, cohort, "test", expected_count=2)
+    coverage = result["coverage"]["V"]
+    assert coverage["missing_factor_coverage"] == {
+        "unclassified": 0, "display_only": 0, "peers_only": 1, "both": 1, "neither": 0}
+    assert coverage["primary_reasons"] == {"MISSING_INPUT": 1, "PEER_SAMPLE_SMALL": 1}

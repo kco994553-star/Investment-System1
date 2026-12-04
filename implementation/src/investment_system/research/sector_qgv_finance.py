@@ -68,6 +68,30 @@ def _against_market(row, record, pools, config, valuation_date):
                      "GATE_UNKNOWN" if row["gate_status"] == "UNKNOWN" else "STRICT_INCOMPLETE")
 
 
+def _missing_factor_coverage(results, axis):
+    """Partition missing display rows by two independent factor-readiness checks."""
+    counts = dict.fromkeys(("unclassified", "display_only", "peers_only", "both", "neither"), 0)
+    for row in results:
+        if axis not in row["primary_reason"]:
+            continue
+        if not row["factors"]:
+            counts["unclassified"] += 1
+            continue
+        required = [obs for factor, obs in row["factors"].items()
+                    if axis == "total" or CATALOG[factor]["axis"] == axis]
+        display_gap = any(obs["raw_value"] is None for obs in required)
+        peer_gap = any(obs["valid_n"] < MIN_SAMPLE for obs in required)
+        if display_gap and peer_gap:
+            counts["both"] += 1
+        elif display_gap:
+            counts["display_only"] += 1
+        elif peer_gap:
+            counts["peers_only"] += 1
+        else:
+            counts["neither"] += 1
+    return counts
+
+
 def financial_cohort(snapshot, cohort, request_id, *, expected_count, reference=None, reference_contract=None):
     """Bind a dated list of listings to an entire snapshot before selecting rows.
 
@@ -148,7 +172,8 @@ def financial_cohort(snapshot, cohort, request_id, *, expected_count, reference=
         diagnostics = Counter(cause for r in results for cause in r["diagnostics"].get(axis, ()))
         missing = sum(primary.values())
         coverage[axis] = {"valid": len(results) - missing, "missing": missing,
-                          "primary_reasons": dict(primary), "diagnostics": dict(diagnostics)}
+                          "primary_reasons": dict(primary), "diagnostics": dict(diagnostics),
+                          "missing_factor_coverage": _missing_factor_coverage(results, axis)}
     return {"display_members_sha256": digest(sorted(snapshot["members"])),
             "schema_version": "sector-qgv-finance/1" if reference is None else "sector-qgv-finance/2",
             "model_version": preview["model_version"] if reference is None else EXPANDED_MODEL,
