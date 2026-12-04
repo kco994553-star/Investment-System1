@@ -61,21 +61,26 @@ def ranked_reference(packet, financial, classification, *, packet_sha256, classi
                for key, row in ranking.items()}
     # Filtering an already ordered representative population preserves every official tie break.
     ordered = sorted((row['rank'], key) for key, row in ranking.items() if row['rank'] is not None)
+    # EVALUATED assignments are valid for their evaluation day only. Other dates
+    # can still use the market rank, which does not depend on classification.
+    same_evaluation = classification['valuation_date'] == packet['price_basis_date']
     sector_counts, industry_counts = Counter(), Counter()
-    for _, key in ordered:
-        group = by_listing.get(official.listing_code(key))
-        if group is None or group['issuer_id'] != records[key]['cik']:
-            raise ValueError('PRIVATE_RANK_REPRESENTATIVE_CLASSIFICATION')
-        sector, industry = group['sector_id'], group['industry_id']
-        if sector is not None:
-            sector_counts[sector] += 1
-            results[key]['private_rank_sector'] = sector_counts[sector]
-        if industry is not None:
-            industry_counts[sector, industry] += 1
-            results[key]['private_rank_industry'] = industry_counts[sector, industry]
+    if same_evaluation:
+        for _, key in ordered:
+            group = by_listing.get(official.listing_code(key))
+            if group is None or group['issuer_id'] != records[key]['cik']:
+                raise ValueError('PRIVATE_RANK_REPRESENTATIVE_CLASSIFICATION')
+            sector, industry = group['sector_id'], group['industry_id']
+            if sector is not None:
+                sector_counts[sector] += 1
+                results[key]['private_rank_sector'] = sector_counts[sector]
+            if industry is not None:
+                industry_counts[sector, industry] += 1
+                results[key]['private_rank_industry'] = industry_counts[sector, industry]
 
     return dict(packet, schema='kis-qgv/2', rank_policy='official-ticker-key/1',
                 rank_reason=None, rank_source_sha256=packet_sha256,
+                scope_rank_reason=None if same_evaluation else 'EVALUATION_ONLY_DATE_MISMATCH',
                 rank_classification={k: classification[k] for k in ('version', 'grade', 'valuation_date', 'reviewed_on')}
                 | {'sha256': classification_sha256},
                 rows={key: row | results[key] for key, row in packet['rows'].items()})

@@ -31,8 +31,8 @@ def inputs():
         row.update(total=total, total_reason=None)
         for axis in ('Q', 'G', 'V'):
             row['axes'][axis]['score'] = total
-    classification = dict(version='common-subindustry/3', valuation_date='2026-10-01',
-                          reviewed_on='2026-10-02', grade='EVALUATED', groups={'i': 'example'}, rows=[])
+    classification = dict(version='common-subindustry/3', valuation_date='2026-10-23',
+                          reviewed_on='2026-10-23', grade='EVALUATED', groups={'i': 'example'}, rows=[])
     for key, record in financial['records'].items():
         unknown = key == 'NASDAQ:AEP'
         classification['rows'].append(dict(company_id=key, issuer_id=record['cik'],
@@ -72,3 +72,16 @@ def test_private_ranks_reject_bad_pins_partial_scores_and_duplicate_bindings(inp
     duplicate = dict(classification, rows=classification['rows'] + classification['rows'][:1])
     with pytest.raises(ValueError, match='CLASSIFICATION_POPULATION'):
         build(packet, financial, duplicate)
+
+
+def test_previous_evaluation_can_only_supply_market_ranks(inputs):
+    packet, financial, classification = inputs
+    current = build(*inputs)
+    older = dict(classification, valuation_date='2026-10-01', reviewed_on='2026-10-02')
+    result = build(packet, financial, older)
+    assert result['scope_rank_reason'] == 'EVALUATION_ONLY_DATE_MISMATCH'
+    assert current['scope_rank_reason'] is None
+    for key, row in result['rows'].items():
+        assert row['private_rank_market'] == current['rows'][key]['private_rank_market']
+        assert row['representative_key'] == current['rows'][key]['representative_key']
+        assert row['private_rank_sector'] is None and row['private_rank_industry'] is None
