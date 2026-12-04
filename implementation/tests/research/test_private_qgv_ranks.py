@@ -100,5 +100,6 @@ def test_operating_history_scopes_only_eligible_representatives(inputs):
     history = public_history(decisions, ['i'])
     rows = build(packet, financial, history)['rows']
     assert rows['NASDAQ:ABNB']['private_rank_industry'] == 1
+    assert rows['NASDAQ:ADBE']['scope_rank_reason'] == 'BEFORE_CONFIRM'
     assert rows['NASDAQ:ADBE']['private_rank_industry'] is None
     assert rows['NASDAQ:ADBE']['private_rank_market'] == 3

@@ -2,7 +2,14 @@ from copy import deepcopy
 
 import pytest
 
-from investment_system.research.common_classification.intervals import as_of, public_history
+from investment_system.research.common_classification.intervals import as_of, public_history as produce, resolve
+
+
+CLOCK = "2027-01-01T23:59:00Z"
+
+
+def public_history(decisions, groups):
+    return produce(decisions, groups, now=CLOCK)
 
 
 def review(when, *, issuer="one", industry="one-group", **kwargs):
@@ -13,7 +20,7 @@ def review(when, *, issuer="one", industry="one-group", **kwargs):
 
 
 def get(file, date, issuer="one", asof=None):
-    return as_of(file, {"listing": issuer}, date, asof or date + "T23:00:00Z")["listing"]
+    return as_of(file, {"listing": issuer}, date, asof or date + "T23:00:00Z", now=CLOCK)["listing"]
 
 
 def test_public_contract_half_open_no_backfill_and_no_private_evidence():
@@ -31,7 +38,7 @@ def test_public_contract_half_open_no_backfill_and_no_private_evidence():
 
 
 def test_new_filing_pending_and_listing_reuse_leave_real_gaps():
-    first = review("2026-12-04", valid_to="2026-12-06")
+    first = review("2026-12-04", valid_to="2026-12-06", end_known_at="2026-12-06T05:00:00Z")
     pending = review("2026-12-08") | dict(status="PENDING_REVIEW", sector_id=None, industry_id=None)
     new = review("2026-12-10", issuer="two")
     h = public_history([first, pending, new], ["one-group"])
@@ -50,4 +57,19 @@ def test_legacy_grade_future_evidence_overlap_and_same_day_ambiguity_rejected():
     with pytest.raises(ValueError):
         public_history([row, deepcopy(row)], ["one-group"])
     with pytest.raises(ValueError, match="OVERLAP"):
-        public_history([row | {"valid_to": "2026-12-14"}, review("2026-12-10")], ["one-group"])
+        public_history([row | {"valid_to": "2026-12-14", "end_known_at": "2026-12-14T00:00:00Z"}, review("2026-12-10")], ["one-group"])
+
+
+def test_resolution_reasons_and_clock_are_explicit():
+    h = public_history([review("2026-12-04", valid_to="2026-12-06", end_known_at="2026-12-06T12:00:00Z")], ["one-group"])
+    for listing, issuer, date, hour, expected in [
+        ("none", "one", "2026-12-05", "10", "NO_RECORD"), ("listing", "one", "2026-12-03", "10", "BEFORE_CONFIRM"),
+        ("listing", "two", "2026-12-05", "10", "ISSUER_CHANGED"), ("listing", "one", "2026-12-04", "10", "NOT_YET_KNOWN"),
+        ("listing", "one", "2026-12-06", "18", "GAP"), ("listing", "one", "2026-12-06", "08", None),
+    ]:
+        _, reasons = resolve(h, {listing: issuer}, date, date+"T"+hour+":00:00Z", now=CLOCK)
+        assert reasons.get(listing) == expected
+    with pytest.raises(ValueError, match="FUTURE_CUTOFF"):
+        as_of(h, {}, "2030-01-01", "2030-01-01T12:00:00Z", now=CLOCK)
+    with pytest.raises(ValueError, match="FUTURE_CONFIRMATION"):
+        public_history([review("2030-01-01")], ["one-group"])

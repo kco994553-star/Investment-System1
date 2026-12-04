@@ -30,7 +30,7 @@ def ranked_reference(packet, financial, classification, *, packet_sha256, classi
         raise ValueError('PRIVATE_RANK_POPULATION_MISMATCH')
     if classification['version'] == intervals.VERSION:
         issuers = {key: financial['records'][key]['cik'] for key in population}
-        by_listing = intervals.as_of(classification, issuers, packet['price_basis_date'], packet['calculated_at'])
+        by_listing, missing_class = intervals.resolve(classification, issuers, packet['price_basis_date'], packet['calculated_at'])
         use_assignments = True
         classification_ref = {'version': intervals.VERSION, 'valuation_date': packet['price_basis_date']}
     else:
@@ -68,6 +68,9 @@ def ranked_reference(packet, financial, classification, *, packet_sha256, classi
     results = {key: dict(private_rank_market=row['rank'], private_rank_sector=None, private_rank_industry=None,
                          rank_key=key, rank_symbol=official._symbol(key), representative_key=row['rank_row'])
                for key, row in ranking.items()}
+    if classification['version'] == intervals.VERSION:
+        for key, row in results.items():
+            row['scope_rank_reason'] = missing_class.get(official.listing_code(key))
     # Filtering an already ordered representative population preserves every official tie break.
     ordered = sorted((row['rank'], key) for key, row in ranking.items() if row['rank'] is not None)
     # EVALUATED assignments are valid for their evaluation day only. Other dates
