@@ -359,6 +359,13 @@ let phase = 'START', pass = 0;
       assert.equal(await page.locator('[data-macro-lights]').getAttribute('data-macro-lights-state'), 'WARNING', phase + ': the lights stay');
       assert.match(await text(page, '[data-facts]'), /근거 지표 · 파일을 읽지 못해 표시 안 함/);
       await boundaries(page, seen, phase + ' evidence 404');
+      // SOURCE_TEMPORARILY_UNAVAILABLE (#645: a DOL response that is not XML) has its own words in the catalog.
+      const temporary = M.evidence(), e21 = temporary.indicators.find((x) => x.id === 'E21');
+      e21.reason = 'SOURCE_TEMPORARILY_UNAVAILABLE'; temporary.series[e21.series[0]].reason = 'SOURCE_TEMPORARILY_UNAVAILABLE';
+      set({ ...FULL, 'macro-evidence.json': { json: temporary } });
+      await page.reload(); await drawn(page);
+      assert.match(await page.locator('[data-catalog-row=E21]').textContent(), /자료 없음 · SOURCE_TEMPORARILY_UNAVAILABLE \(일시적으로 받을 수 없음\)/);
+      await boundaries(page, seen, phase + ' evidence temporary');
       set({ ...FULL, 'sec-qgv2.json': { body: '{', type: 'application/json' } });
       await page.reload(); await drawn(page);
       assert.match(await text(page, '[data-block="4.3"] [data-na=READ_FAILED]'), /업종 그룹\(sec-qgv2\.json\) 파일을 읽지 못했습니다 · 읽기 실패/);
