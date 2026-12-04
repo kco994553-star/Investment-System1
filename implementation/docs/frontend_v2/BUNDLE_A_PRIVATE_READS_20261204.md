@@ -113,10 +113,11 @@ default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'none'; img
 - 제안 값:
 
 ```
-default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; connect-src 'self' https://private-investment-history.kco994553.workers.dev; img-src 'self' data:; frame-src https://accounts.google.com; object-src 'none'; base-uri 'none'; form-action 'none'
+default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; connect-src 'self' https://oauth2.googleapis.com https://private-investment-history.kco994553.workers.dev; img-src 'self' data:; frame-src https://accounts.google.com; object-src 'none'; base-uri 'none'; form-action 'none'
 ```
 
-  - `connect-src`: `'self'`(공개 JSON) + Worker 주소 하나(`app.html`과 같은 주소). `app.html`에는 `https://oauth2.googleapis.com`도 있는데, 이것은 GIS 토큰 회수(`revoke`, 옛 시트 세션)용이고 `kis-private.js`의 연결 끊기는 메모리만 지운다. 화면 시험에서 GIS가 그 주소로 요청해 CSP에 막히면 그때 `https://oauth2.googleapis.com`을 더한 값으로 바꾼다(6절 Q7). [가정]
+  - `connect-src`: `'self'`(공개 JSON) + `https://oauth2.googleapis.com` + Worker 주소 하나. 세 값 모두 `app.html`에 이미 있다. `oauth2.googleapis.com`은 GIS 토큰 회수(`revoke`)용으로, 지금 `kis-private.js`의 연결 끊기는 메모리만 지워 쓰지 않을 수도 있다. 그래도 승인 범위를 한 번에 정하기 위해 처음부터 넣는다. 화면 시험에서 쓰지 않는 것이 확인되면 그 값을 **빼는** 것은 좁히는 변경이라 다시 승인받지 않는다(6절 Q7). [확인: app.html 값]
+  - 공개 구역만 쓰는 `connect-src 'self'`는 오너 12/4 승인으로 #652에서 먼저 반영했다. 묶음 A 승인은 그 위에 `https://oauth2.googleapis.com`, Worker 주소, GIS 세 곳만 더한다.
   - `frame-src https://accounts.google.com`, `style-src …/gsi/style`, `script-src …/gsi/client`: `app.html`과 같은 GIS 허용. [확인: app.html 값]
   - `robots noindex, nofollow`, 인라인 스크립트 0은 그대로.
 - 가드에서 바꿔야 하는 것(지금 `pages_artifact_guard.py` 0단계 경계 `example_preview_boundary`):
@@ -153,7 +154,7 @@ default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; st
    - 하는 일: 오너 구글 인증과 기존 속도 제한(1분 12회, 5초 간격)을 그대로 거친 뒤, 비공개 저장소의 미리 만든 「운영 팩」 파일 하나(운영 504의 KIS V 기준 점수·비공개 순위·수익률·기술 필터 값·그룹 지수·섹터별 기준 점수)를 압축 그대로 전달. Worker는 집계하지 않는다.
    - 팩은 KIS 키가 없는 기존 계산 단계(`kis-stock-publish`의 view 생성 단계)가 이미 수집된 자료로 만든다.
    - 되돌리기: 배포 전 Worker 버전 ID를 기록해 Cloudflare에서 이전 버전으로 되돌림. 자료만 멈출 때는 `data` 브랜치의 `views/screen-packs.json` 전환 커밋을 `git revert`(경로는 「자료 없음」 404로 답하고 `/kis/stock`은 영향 없음).
-2. **새 화면(`app-scope.html`) CSP 넓힘**: `connect-src 'none'` → `'self'` + 기존 Worker 주소 하나, 로그인용 구글 GIS 세 곳(`script-src …/gsi/client`, `style-src …/gsi/style`, `frame-src https://accounts.google.com`). `app.html`이 이미 허용한 것의 부분집합이다. 가드의 0단계 CSP 고정과 「.json 이름 금지」 「예시 자료 표시 필수」를 새 화면 실자료 단계에 맞게 바꾸고, `workers.dev`·비공개 열 이름 금지는 `app-scope.js`에 유지한다.
+2. **새 화면(`app-scope.html`) CSP 넓힘**: 승인 범위는 3절의 값 하나다. `connect-src 'self'`(#652에서 이미 반영) 위에 `https://oauth2.googleapis.com`과 기존 Worker 주소 `https://private-investment-history.kco994553.workers.dev`를 더하고, 로그인용 구글 GIS 세 곳(`script-src https://accounts.google.com/gsi/client`, `style-src https://accounts.google.com/gsi/style`, `frame-src https://accounts.google.com`)을 더한다. 모두 `app.html`이 이미 허용한 값의 부분집합이며, 이 밖의 호스트·지시어는 더하지 않는다. 시험에서 쓰지 않는 값을 빼는 것만 승인 없이 한다. 가드의 0단계 CSP 고정과 「.json 이름 금지」 「예시 자료 표시 필수」를 새 화면 실자료 단계에 맞게 바꾸고, `workers.dev`·비공개 열 이름 금지는 `app-scope.js`에 유지한다.
    - 되돌리기: 해당 PR revert → 0단계 CSP(`connect-src 'none'`)와 가드 고정으로 복귀, 또는 `SCOPE_PREVIEW_PUBLISH = False`로 새 화면을 게시에서 뺌.
 3. **Pages 가드 예외 1건 수정**: `kis-private.js` 예외의 경로 목록에 `/kis/pack`, 스키마 목록에 `kis-qgv/2` 추가(새 해시로 다시 고정). Worker 경로를 쓰는 공개 파일은 여전히 이 하나뿐이다.
    - 되돌리기: 해당 PR revert → 이전 해시와 목록으로 복귀.
@@ -178,7 +179,7 @@ default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; st
 4. **그룹 지수 이력**: 오너 12/4 결정 DC-104로 닫힘. 그룹 지수는 현재 구성으로 과거 구간도 계산하고 「현재 구성 기준 · 과거 구성 변화 미반영」으로 표시한다. 순위·점수·필터는 그 날짜에 유효한 분류만 쓴다(#651). 기준일 규칙과 견적은 Codex가 정한 뒤 명세 v7에 들어간다.
 5. **팩 크기**: 60거래일 보관 시 약 0.6 MB(gzip 약 0.15 MB), 252거래일 보관 시 약 1.5 MB로 상한(1,800,000 B)에 가깝다. 팩 보관 기간을 60(또는 80)거래일로 고정할지. 실자료로 측정 필요.
 6. **판독기 위치**: 팩 판독기를 `kis-private.js`에 두면 `app-scope.js`의 비공개 열 이름 금지를 유지할 수 있지만, 화면이 필터 지표 ID를 판독기가 내준 상수로만 가리켜야 한다. `app-scope.js`에 두면 그 금지를 풀어야 한다.
-7. **GIS와 CSP**: `oauth2.googleapis.com`(connect), `frame-src`가 실제로 필요한지 화면 시험(폭 390·1440)에서 CSP 위반 보고로 확인. 필요하면 승인 범위 안에서 `app.html`과 같은 값으로 맞춤.
+7. **GIS와 CSP**: 승인 값(3절)에 `oauth2.googleapis.com`(connect)과 `frame-src https://accounts.google.com`이 들어 있다. 화면 시험(폭 390·1440)에서 실제로 쓰이는지 확인하고, 쓰이지 않으면 뺀다(좁힘). 더하는 일은 없다.
 8. **갱신 주기**: `kis-stock-publish`는 워크플로 안의 일정은 주석 상태이고, Main의 예약 작업이 매일 04:05 UTC에 수동 실행으로 한 번 부른다(오너 승인된 매일 수집). 팩은 그 실행의 키 없는 단계에서 같이 만들어지므로 매일 새로워진다. 실행이 실패한 날은 이전 세대 팩이 그대로 남는다.
 9. **가격을 쓰는 경고등**(§5.5): 비공개 구역 전용인데 1단계 목록에 경로가 없다. 필요하면 팩 안의 작은 표로 넣어 새 경로 없이 해결할지.
 10. **속도 제한 공유**: 옛 화면과 새 화면이 같은 제한기를 쓴다. 기업 화면을 빠르게 넘기면 5초마다 한 기업. 새로 고침마다 팩 1회가 다시 든다(메모리만 쓰기 때문).
@@ -191,11 +192,11 @@ default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; st
 |---|---|---|
 | 1 경로 모양 | A `GET /kis/pack?population=operating` | 옛 화면 `/kis/stock`과 판독기·포인터를 나눠 따로 되돌릴 수 있다 |
 | 2 팩은 1단계 전제 | 그렇다. 1단계 비공개 부분은 경로 배포와 팩 첫 게시 뒤에 연다 | 공개 부분(공식 값)은 경로 없이 먼저 연다 |
-| 3 팩 계약 `/2` | Codex 계약 PR로 정한다. 묶음 A 승인은 경로·CSP·예외의 경계만 정하고 열 목록은 정하지 않는다 | 열 추가는 경계 변화가 아니다 |
+| 3 팩 계약 `/2` | Codex 계약 PR로 정한다. 생산자가 모형 판·모집단·평가일·분류 판, 섹터별 Q/G/V·종합·순위와 그 순위의 분모·미산출 사유, 현재 구성 지수의 기준일·판·표시 문구·실제 이력 공백을 넘기고 화면은 읽기만 한다. 묶음 A 승인은 경로·CSP·예외의 경계만 정하고 열 목록은 정하지 않는다 | 열 추가는 경계 변화가 아니다 |
 | 4 그룹 지수 이력 | DC-104: 지수는 현재 구성으로 과거 구간까지 계산하고 「현재 구성 기준 · 과거 구성 변화 미반영」 표시. 팩에는 최근 60거래일 | 오너 12/4 결정 |
 | 5 팩 크기 | 지수 이력은 최근 60거래일만 싣는다. 첫 실측을 기록하고 1,800,000 B의 절반을 넘으면 보고 | 상한 여유 |
 | 6 판독기 위치 | `kis-private.js`(이미 예외 파일) | `app-scope.js`의 비공개 열 이름 금지를 유지한다 |
-| 7 GIS와 CSP | 승인 상한을 「`app.html`이 이미 허용한 GIS 값까지」로 둔다(`https://oauth2.googleapis.com` connect 포함). 화면 시험에서 실제 위반이 난 값만 더한다 | 다시 승인받지 않고 같은 출처 범위 안에서 맞춘다 |
+| 7 GIS와 CSP | 승인 값은 3절의 CSP 하나다(`'self'`, `https://oauth2.googleapis.com`, Worker 주소, GIS 세 곳). 시험 뒤에는 쓰지 않는 값을 빼는 것만 한다 | 요청 표와 실제 CSP를 한 값으로 맞추고, 넓히는 변경을 따로 만들지 않는다 |
 | 9 가격 경고등 | 팩 안의 작은 표로 넣는다(새 경로 없음) | 경로 수를 늘리지 않는다 |
 | 10·11 속도 제한·CPU | 바꾸지 않는다. 배포 뒤 CPU 실측을 기록 | 묶음 A는 제한을 넓히지 않는다 |
 | 12 분류 판 대조 | 화면이 `classification_version`을 대조하고, 다르면 「분류 버전 불일치」로 표시. 계약 시험 포함 | 두 구역의 숫자 섞임 방지 |
