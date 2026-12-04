@@ -22,3 +22,14 @@
 실행기는 대표 증권을 고른 고유 발행사마다 한 행을 전달한다. 같은 발행사의 나머지 연결 증권 수는 representative_duplicates로, 검토할 연차 보고서의 고정 식별자는 annual_document_ids로 전달한다. all-sector-peer-inventory는 전체 발행사 수, SIC 1차 결과, 최종 섹터·회계 유형별 유효 요인 수, 재사용 가능한 응답 수와 경로별 추가 요청 수를 집계한다. 기준일에 재사용 가능한 응답 한 건은 해당 경로 추가 요청 0건이다. 문서가 정해지지 않은 연차 검토는 발행사 수로 따로 표시한다. 추정 결과는 참조 모집단 또는 게시 점수를 변경하지 않는다.
 
 일반 89곳과 표시 금융 68곳의 입력 조사는 비공개 실행기에서 같은 기준일·공시 버전으로 수행한다. 항목별 원인은 동등 태그 미연결, 원천 미기재 확인, 공시 기간·단위·주식 기준 불일치, 계산 규칙상 미산출, 증거 미확인으로 구분한다. 접수번호·공시일·단위·기간·연결 범위까지 일치한 대체 태그만 재계산한다. companyfacts에서 찾지 못하고 연차·주석을 확인하지 못한 경우는 미확인으로 남긴다. 항목별 중복 건수와 발행사별 주 사유를 따로 센다. 공식 23.1 영향은 같은 입력일·같은 모집단으로 기존 판과 후보 판을 격리 실행해 입력·요인·축·종합·순위 변경 및 새 순위 진입을 각각 고유 발행사로 센다. TARGET 별칭과 복수 증권은 발행사 합계에 한 번만 포함한다.
+
+## 12월 5일 결정 · 전 섹터 참조와 단계별 대사
+
+Main의 비공개 실행기는 운영 명부 전체에 `mode=all-sector-cohort`를 사용한다. 0.2.0의 참조 단위는 평가일에 같은 책 섹터와 회계 유형이 모두 확정된 고유 발행사다. 참조 스냅샷은 고유 발행사당 한 행, 표시 스냅샷은 운영 명부의 증권당 한 행이다. 표시 바인딩에 `display_count`와 `display_members_sha256`을 넣는다. 참조 스냅샷의 식별자·판·평가일·관측 시각·정규 JSON 해시를 `reference_population`에 고정한다. 유형 보류 행에는 `assignment_reason`을 둔다. 분류의 유효 날짜를 지난 배정도 제외한다. 후보 수, 적격 발행사 수, 제외 사유와 요인별 유효 수는 `sector-receipt.json`에서 확인한다. 20곳은 요인별 유효 발행사 수의 하한이다. 순위 대상은 표시 명부다.
+
+* `phase=QG`는 Q와 G 관측만 읽는다. V·종합·종합 순위는 비워 두고 단계 대기 사유를 기록한다. `issuer_research_inputs`로 보관 SEC 자료에서 발행사별 재고 행과 요인 관측을 함께 얻는다. 원문·관측은 비공개 실행기에 두고 인계는 건수만 한다. `issuer_inventory`의 기존 반환 형식은 동일하다.
+* `phase=QGV`에는 최종 독립 대사와 시장 가격 파일이 필요하다. job의 `final_reconciliation`, `market_prices`, `price_clearance`는 각각 path와 sha256으로 지정한다. Main은 최종 대사 완료 뒤 확인한 영수증에 `status=FINAL_RECONCILED`, 평가일, `display_sha256`, `reference_sha256`, `final_reconciliation_sha256`, `market_prices_sha256`을 고정한다. 작업은 참조·표시 스냅샷과 두 파일의 해시를 대조한다. 가격·주식 기준을 검증할 수 없는 요인은 계속 null이다.
+
+기존 공개 하위 산업 사전 #637의 정확 SIC 중 일반 회계를 뒷받침하는 39개 코드에 대응을 추가했다. 실제 발행사 증가는 기존 후보 교집합에서 검산한다. `sic-review-queue`는 해시로 고정한 histogram(코드별 sic·issuers와 unreviewed_issuers 합계)을 받아 발행사가 많은 순서로 정렬한다. 같은 건수는 코드 오름차순이다.
+
+6798은 부동산 운영과 모기지 금융을 함께 포함하고 6282는 자문과 자산운용을 함께 포함한다. 유형별 주 사업 검토가 끝난 경우 `activity_review`로 고정 SEC 문서와 검토 결정을 전달한다. decision은 body·sha256·acquired_at·reusable이며, 본문에 cik·sic·accession·source_sha256·reviewer·locator·status·primary_activity 및 선택 만료 시각 valid_until을 둔다. sec_document는 같은 CIK·접수번호와 body·sha256·available_at을 제공한다. 판정은 각각 EQUITY_REIT_PROPERTY_OPERATIONS, MORTGAGE_REIT_FINANCING, CLIENT_ASSET_MANAGEMENT_FEES다. 혼합 사업 또는 증거 공백은 미확정으로 남긴다.

@@ -32,7 +32,69 @@ def _held(source, issuer, cutoff):
     return payload
 
 
-def issuer_inventory(sic_row, companyfacts, submissions, as_of):
+# Exact, previously catalogued primary activities from common-subindustry/3
+# (PR #637, a230f4e4). Financial subindustries alone do not prove a template.
+REVIEWED_GENERAL = {
+    "CONSUMER_DISCRETIONARY": "2273 3100 3524 3716 5810",
+    "CONSUMER_STAPLES": "2033 2070 2842",
+    "ENERGY": "1321 4610 4922",
+    "HEALTH_CARE": "8051 8093",
+    "INDUSTRIALS": "3420 3430 3440 3490 3822 3824 3480 4955 5063 5070 7381",
+    "INFORMATION_TECHNOLOGY": "3578 3579 3663 3669 5045 5065 7377",
+    "MATERIALS": "2851 5160 2430 2673 3290 3317 5051",
+    "UTILITIES": "4952",
+}
+NEW_EXACT_SECTORS = {sic: sector for sector, codes in REVIEWED_GENERAL.items() for sic in codes.split()}
+PRIMARY_ACTIVITY = {
+    ("6798", "EQUITY_REIT_PROPERTY_OPERATIONS"): "EQUITY_REIT",
+    ("6798", "MORTGAGE_REIT_FINANCING"): "MORTGAGE_REIT",
+    ("6282", "CLIENT_ASSET_MANAGEMENT_FEES"): "ASSET_MANAGER",
+}
+
+
+def reviewed_template(review, issuer, sic, cutoff):
+    """Bind a previously reviewed primary-business decision to its issuer and SEC source."""
+    if review is None:
+        return None
+    decision = _held(review["decision"], issuer, cutoff)
+    if decision is None or decision.get("status") != "CONFIRMED":
+        return None
+    source = review["sec_document"]
+    actual = hashlib.sha256(source["body"]).hexdigest()
+    if (not source["body"] or actual != decision.get("source_sha256") or actual != source["sha256"]
+            or _cik(source["cik"]) != issuer or decision["sic"] != sic
+            or source["accession"] != decision["accession"] or not source["accession"]
+            or timestamp(source["available_at"]) > timestamp(review["decision"]["acquired_at"])):
+        raise ValueError("PRIMARY_ACTIVITY_EVIDENCE_MISMATCH")
+    if not decision.get("reviewer") or not decision.get("locator"):
+        raise ValueError("PRIMARY_ACTIVITY_REVIEW_REQUIRED")
+    if decision.get("valid_until") and cutoff >= timestamp(decision["valid_until"]):
+        return None
+    return PRIMARY_ACTIVITY.get((sic, decision.get("primary_activity")))
+
+
+def sic_review_queue(histogram):
+    """Counts-only scheduling from the private candidate intersection."""
+    counts = {}
+    for row in histogram["codes"]:
+        code, count = row["sic"], row["issuers"]
+        if (not isinstance(code, str) or len(code) != 4 or not code.isascii() or not code.isdigit()
+                or type(count) is not int or count <= 0 or code in counts):
+            raise ValueError("INVALID_SIC_HISTOGRAM")
+        counts[code] = count
+    if sum(counts.values()) != histogram["unreviewed_issuers"]:
+        raise ValueError("SIC_HISTOGRAM_TOTAL_MISMATCH")
+    return [{"sic": code, "issuers": count, "reviewed_sector": NEW_EXACT_SECTORS.get(code)}
+            for code, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))]
+
+
+def issuer_inventory(sic_row, companyfacts, submissions, as_of, *, activity_review=None):
+    """Prior inventory callers receive only the original derived row."""
+    row, _ = issuer_research_inputs(sic_row, companyfacts, submissions, as_of, activity_review=activity_review)
+    return row
+
+
+def issuer_research_inputs(sic_row, companyfacts, submissions, as_of, *, activity_review=None):
     """One frozen SIC observation plus optional dated, hash-checked endpoint bytes."""
     cutoff = timestamp(as_of).astimezone(timezone.utc)
     issuer = _cik(sic_row["cik"])
@@ -46,6 +108,9 @@ def issuer_inventory(sic_row, companyfacts, submissions, as_of):
     elif rule:
         sector, template = rule["sector_id"], rule["accounting_template"]
         outcome, reason = "EXACT_SECTOR_AND_TEMPLATE", None
+    elif sic in NEW_EXACT_SECTORS:
+        sector, template = NEW_EXACT_SECTORS[sic], "GENERAL"
+        outcome, reason = "EXACT_SECTOR_AND_TEMPLATE", None
     elif sic == "6411":
         sector = "FINANCIALS"
         outcome, reason = "SECTOR_ONLY", "TEMPLATE_NOT_DEFINED"
@@ -56,31 +121,40 @@ def issuer_inventory(sic_row, companyfacts, submissions, as_of):
     else:
         outcome, reason = "SIC_MISSING", "SOURCE_MISSING"
 
+    if outcome == "AMBIGUOUS" and activity_review is not None:
+        template = reviewed_template(activity_review, issuer, sic, cutoff)
+        if template:
+            sector, reason = "FINANCIALS", None
+
     row = dict(issuer_id=issuer, sector_id=sector, accounting_template=template,
                template_status="CONFIRMED" if template else "PENDING", sic_first_pass=outcome,
                assignment_reason=reason, annual_notes_needed=bool(reason),
                endpoint_usable={"companyfacts": facts is not None, "submissions": sub is not None},
                valid_factors=[], factor_status={}, reasons=[reason] if reason else [])
     if not template:
-        return row
+        return row, {}
     weights = effective_weights(preset(default_config(), sector, template))
     variants = sorted(v for v, w in weights.items() if w)
     if facts is None:
         row["factor_status"] = dict.fromkeys(variants, "COMPANYFACTS_UNAVAILABLE")
         row["reasons"].append("COMPANYFACTS_UNAVAILABLE")
-        return row
+        return row, {}
     observed = timestamp(companyfacts["acquired_at"]).astimezone(timezone.utc)
     profile, year, _, _, _ = v2_factors.compute(facts, sic=sic, cutoff=observed.date())
     record = dict(cik=issuer, acquired_at=observed.isoformat(), fiscal_year_end=year,
                   profile=profile, sic=sic, state="LIVE")
-    fields, _ = _components(facts, record, "sha256:" + companyfacts["sha256"])
+    fields, _ = _components(facts, record, "sha256:" + companyfacts["sha256"],
+                            common_capital=template in ("BANK", "BROKER", "INSURANCE", "MORTGAGE_REIT"))
     ctx = dict(as_of=as_of, valuation_date=cutoff.date().isoformat(), issuer_id=issuer,
                security_id=None, accounting_template=template)
+    observations = {}
     for variant in variants:
-        status = calculate_factor(variant, fields, ctx)["status"]
+        observation = calculate_factor(variant, fields, ctx)
+        observations[variant] = observation
+        status = observation["status"]
         row["factor_status"][variant] = status
         if status in VALID:
             row["valid_factors"].append(variant)
     if not year:
         row["reasons"].append("FISCAL_ANCHOR_UNAVAILABLE")
-    return row
+    return row, observations

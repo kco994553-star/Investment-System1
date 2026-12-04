@@ -192,3 +192,141 @@ def test_full_market_held_financial_statements_yield_factors_without_prices():
     assert r["template_status"] == "CONFIRMED"
     assert "roa_improvement_3y" in r["valid_factors"]
     assert r["factor_status"]["ep_ttm_diluted"] == "MISSING_INPUT"
+
+
+def test_market_general_qg_same_sector_and_type_only():
+    data, cohort = fixture(template="GENERAL", n=2, cohort_size=2)
+    for row in data["rows"]:
+        row["sector_id"] = "TELECOMMUNICATIONS"
+    reference, _ = fixture(template="GENERAL", n=23)
+    for row in reference["rows"]:
+        row.update(template_status="CONFIRMED", sector_id="TELECOMMUNICATIONS")
+    reference["universe_id"] = "all-market"
+    reference["rows"][-3]["sector_id"] = "INDUSTRIALS"
+    reference["rows"][-2]["accounting_template"] = "BANK"
+    reference["rows"][-1].update(template_status="PENDING", assignment_reason="PRIMARY_ACTIVITY_MIXED")
+    cohort.update(snapshot_hash=digest(data), display_count=2, display_members_sha256=digest(sorted(data["members"])))
+
+    def run(phase="QG", **kwargs):
+        contract = {k: reference[k] for k in ("universe_id", "universe_version", "valuation_date", "as_of")}
+        return financial_cohort(data, cohort, "market", expected_count=2, reference=reference,
+                                reference_contract=dict(contract, sha256=digest(reference)),
+                                all_sectors=True, phase=phase, **kwargs)
+
+    out = run()
+    assert out["reference_coverage"]["eligible_issuers"] == 22
+    assert out["reference_coverage"]["excluded_by_reason"] == {"PRIMARY_ACTIVITY_MIXED": 1}
+    assert out["coverage"]["Q"]["valid"] == 2
+    assert out["coverage"]["G"]["valid"] == 2
+    assert out["coverage"]["total"]["primary_reasons"] == {"PRICE_PHASE_PENDING": 2}
+    assert out["rows"][0]["universe_rank"] is None
+    groups = out["reference_coverage"]["groups"]
+    group = next(g for g in groups if g["sector_id"] == "TELECOMMUNICATIONS" and g["accounting_template"] == "GENERAL")
+    assert group["factors"]["revenue_cagr_3y"] == {"valid_issuers": 20, "strict20": True}
+    reference["rows"][0]["observations"].pop("revenue_cagr_3y")
+    assert run()["coverage"]["G"]["primary_reasons"] == {"PEER_SAMPLE_SMALL": 2}
+    with pytest.raises(ValueError, match="FINAL_MARKET_PRICE"):
+        run("QGV")
+    clearance = dict(status="FINAL_RECONCILED", valuation_date=data["valuation_date"],
+                     display_sha256=digest(data), reference_sha256=digest(reference),
+                     final_reconciliation_sha256="b"*64, market_prices_sha256="c"*64)
+    assert run("QGV", price_clearance=clearance)["coverage"]["V"]["valid"] == 2
+    reference["rows"][0]["issuer_id"] = reference["rows"][1]["issuer_id"]
+    with pytest.raises(ValueError, match="ONE_ROW_PER_ISSUER"):
+        run()
+
+
+@pytest.mark.parametrize(("sic", "activity", "template"), [
+    ("6798", "EQUITY_REIT_PROPERTY_OPERATIONS", "EQUITY_REIT"),
+    ("6798", "MORTGAGE_REIT_FINANCING", "MORTGAGE_REIT"),
+    ("6282", "CLIENT_ASSET_MANAGEMENT_FEES", "ASSET_MANAGER"),
+])
+def test_reviewed_primary_activity_with_frozen_evidence(sic, activity, template):
+    from investment_system.research.sector_peer_inventory import issuer_inventory
+    as_of = "2026-12-04T12:00:00Z"
+    origin = dict(body=b"synthetic primary activity", cik=4, accession="syn-1", available_at=as_of)
+    origin["sha256"] = sha256(origin["body"]).hexdigest()
+    decision = json.dumps(dict(cik=4, sic=sic, accession="syn-1", status="CONFIRMED", reviewer="review-1",
+                               primary_activity=activity, locator="Item 1", source_sha256=origin["sha256"])).encode()
+    packet = dict(sec_document=origin, decision=dict(body=decision, sha256=sha256(decision).hexdigest(),
+                                                      acquired_at=as_of, reusable=True))
+    row = dict(cik=4, sic=sic, observed_at=as_of)
+    assert issuer_inventory(row, None, None, as_of)["accounting_template"] is None
+    resolved = issuer_inventory(row, None, None, as_of, activity_review=packet)
+    assert resolved["accounting_template"] == template
+    assert resolved["sic_first_pass"] == "AMBIGUOUS"
+    origin["body"] = b"other"
+    with pytest.raises(ValueError, match="MISMATCH"):
+        issuer_inventory(row, None, None, as_of, activity_review=packet)
+
+
+def test_review_queue_prioritizes_issuers_and_preserves_unreviewed_codes():
+    from investment_system.research.sector_peer_inventory import issuer_inventory, sic_review_queue
+    totals = dict(unreviewed_issuers=14, codes=[dict(sic="2430", issuers=5), dict(sic="9999", issuers=9)])
+    queue = sic_review_queue(totals)
+    assert [r["issuers"] for r in queue] == [9, 5]
+    assert [r["reviewed_sector"] for r in queue] == [None, "MATERIALS"]
+    row = dict(cik=1, sic="2430", observed_at="2026-12-04T12:00:00Z")
+    assert issuer_inventory(row, None, None, row["observed_at"])["accounting_template"] == "GENERAL"
+    totals["unreviewed_issuers"] += 1
+    with pytest.raises(ValueError, match="TOTAL_MISMATCH"):
+        sic_review_queue(totals)
+
+
+def _common_capital_fixture():
+    tax = {}
+    for tag, value in [('NetIncomeLoss', 12), ('NetIncomeLossAvailableToCommonStockholdersBasic', 10),
+                       ('NetCashProvidedByUsedInOperatingActivities', 15), ('Revenues', 100)]:
+        tax[tag] = {'units': {'USD': [dict(val=value + year-2022, start=f'{year}-01-01',
+            end=f'{year}-12-31', filed=f'{year+1}-02-01', form='10-K', accn=f'syn-{year}')
+            for year in range(2022, 2026)]}}
+    for tag, value, unit in [('Assets', 200, 'USD'), ('CommonStockholdersEquity', 100, 'USD'),
+                              ('CommonStockSharesOutstanding', 10, 'shares')]:
+        tax[tag] = {'units': {unit: [dict(val=value, end=f'{year}-12-31',
+            filed=f'{year+1}-02-01', form='10-K', accn=f'syn-{year}') for year in range(2021, 2026)]}}
+    record = dict(cik='0000000001', acquired_at='2026-02-02T12:00:00Z',
+                  fiscal_year_end='2025-12-31', profile='FINANCIAL', sic='6021', state='LIVE')
+    return {'cik': 1, 'facts': {'us-gaap': tax}}, record
+
+
+
+def test_market_inventory_counts_common_capital_only_with_filing_evidence():
+    from investment_system.research.sector_peer_inventory import issuer_inventory
+    payload, record = _common_capital_fixture()
+    as_of = record["acquired_at"]
+    def run():
+        body = json.dumps(payload).encode()
+        facts = dict(body=body, sha256=sha256(body).hexdigest(), acquired_at=as_of, reusable=True)
+        return issuer_inventory(dict(cik=1, sic="6211", observed_at=as_of), facts, None, as_of)
+
+    assert {"roe_common_ttm", "common_equity_assets"} <= set(run()["valid_factors"])
+    del payload["facts"]["us-gaap"]["NetIncomeLossAvailableToCommonStockholdersBasic"]
+    assert "roe_common_ttm" not in run()["valid_factors"]
+
+
+def test_all_sector_phase_cli_accepts_null_type_and_writes_counts_only(tmp_path):
+    data, cohort = fixture(template="GENERAL", n=2, cohort_size=2)
+    cohort["rows"][1].update(accounting_template=None, reason="TYPE_UNCONFIRMED")
+    cohort.update(display_count=2, display_members_sha256=digest(sorted(data["members"])))
+    ref, _ = fixture(template="GENERAL", n=20)
+    ref["universe_id"] = "market"
+    for row in ref["rows"]:
+        row["template_status"] = "CONFIRMED"
+    job = dict(data_kind="SYNTHETIC", mode="all-sector-cohort", phase="QG", expected_count=2, request_id="synthetic",
+               reference_population={k: ref[k] for k in ("universe_id", "universe_version", "valuation_date", "as_of")}
+                                    | {"sha256": digest(ref)})
+    for name, value in {"snapshot": data, "cohort": cohort, "reference": ref}.items():
+        path = tmp_path / (name + ".json")
+        path.write_text(json.dumps(value))
+        job[name] = {"path": str(path), "sha256": sha256(path.read_bytes()).hexdigest()}
+    spec = tmp_path / "job.json"
+    spec.write_text(json.dumps(job))
+    output = tmp_path / "private"
+    script = Path(__file__).parents[1] / "tools" / "sector_qgv.py"
+    cmd = [sys.executable, str(script), "--job", str(spec), "--output", str(output), "--synthetic"]
+    result = subprocess.run(cmd, capture_output=True, check=True, text=True)
+    assert "issuer-0" not in result.stdout
+    assert json.loads(result.stdout)["coverage"]["Q"]["primary_reasons"] == {"TYPE_UNCONFIRMED": 1}
+    private = output / "sector-receipt.json"
+    assert private.stat().st_mode & 0o777 == 0o600
+    assert json.loads(private.read_text())["rows"][1]["total"] is None
