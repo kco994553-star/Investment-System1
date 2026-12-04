@@ -82,3 +82,9 @@ Main이 공개 미리보기의 화면 묶음에 넣을 파일은 [public-preview
 오프라인 비공개 생산자는 `investment_system.research.private_qgv_ranks.ranked_reference`이다. 마스킹을 마친 /1 점수 묶음, 그 묶음의 입력 해시와 일치하는 재무 원문, 평가일에 사용 가능한 `common-subindustry/3` 배정표를 전달한다. 호출자는 선택한 /1과 배정표의 정규 JSON SHA-256을 각각 `packet_sha256`, `classification_sha256`으로 고정한다. 출력에는 두 해시와 배정표의 평가일·검토일을 남긴다. 발행사 대표의 순위는 `private_rank_market`, `private_rank_sector`, `private_rank_industry`에 들어간다. 섹터만 정해진 대표 행에는 시장·섹터 순위가 가능하다. 종류주와 TARGET 별칭은 `representative_key`로 조회한다. 평가일 한정 배정표의 날짜가 점수 평가일보다 앞서면 시장 순위만 산출하며 섹터·하위 산업 순위는 null, 사유는 `EVALUATION_ONLY_DATE_MISMATCH`다. 파일 보관과 제공은 기존 비공개 배치의 담당 범위다.
 
 평가일이 같으면 생산자는 common-subindustry/3 사전의 부모 섹터와 행의 섹터가 일치하는지 검사한다. 같은 날짜의 미배정 행은 행별 `scope_rank_reason`에 분류 상태를 담는다. 지난 평가일의 명부가 바뀐 경우에도 시장 순위는 점수일 모집단에서 계산한다.
+
+### 운영 기술 지표 고정판
+
+`operating_technical_values.fixed_technical_values`는 비공개 운영 명부를 평가 거래일의 `kis-technical-measures/1`에 연결한다. 명부에는 `evaluation_day`와 순서가 정해진 `companies`가 있다. 각 항목은 `company_id`, 확인한 `series_id`와 `symbol`, 해당 지표 문서의 정규 JSON SHA-256인 `measures_sha256`을 갖는다. 소스 딕셔너리는 같은 SHA-256을 키로 쓰며 호출자는 명부 해시를 별도로 고정한다. 확인된 시계열에 지표 문서가 없으면 해시만 null로, 시계열 연결이 없으면 시계열·심볼·해시를 모두 null로 둔다.
+
+`columns`와 같은 순서로 `rows`의 문자열 수치를 회사 표에 결합한다. `null_reasons`의 각 행은 같은 회사 ID와 지표별 사유 목록을 담는다. 3·6·12개월 수익률은 %, 6개월 변동성은 비연율화 %/일, 6개월 유동성은 USD/거래일이다. 가격 기준별 DC-58 설정 해시와 평가일을 확인한 채택 값만 사용한다. 진단값과 미검증 참고값은 필터 결측을 채우지 않는다.
