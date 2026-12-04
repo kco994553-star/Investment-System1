@@ -80,3 +80,5 @@ Main이 공개 미리보기의 화면 묶음에 넣을 파일은 [public-preview
 5. 동일한 집계 함수를 공개·비공개에 사용한다. 기존 TECH_FILTER 판이 공급하는 사전 판정과 이 판의 D칸은 혼용하지 않는다. expected.json의 sum과 valid는 분수 평균의 정확한 분자·분모다. 알파벳순 ID, null, 동점, 9/10 경계와 11개 분배를 포함한 기대값은 Main의 브라우저 계약 시험이 그대로 소비할 수 있다.
 
 오프라인 비공개 생산자는 `investment_system.research.private_qgv_ranks.ranked_reference`이다. 마스킹을 마친 /1 점수 묶음, 그 묶음의 입력 해시와 일치하는 재무 원문, 평가일에 사용 가능한 `common-subindustry/3` 배정표를 전달한다. 호출자는 선택한 /1과 배정표의 정규 JSON SHA-256을 각각 `packet_sha256`, `classification_sha256`으로 고정한다. 출력에는 두 해시와 배정표의 평가일·검토일을 남긴다. 발행사 대표의 순위는 `private_rank_market`, `private_rank_sector`, `private_rank_industry`에 들어간다. 섹터만 정해진 대표 행에는 시장·섹터 순위가 가능하다. 종류주와 TARGET 별칭은 `representative_key`로 조회한다. 평가일 한정 배정표의 날짜가 점수 평가일보다 앞서면 시장 순위만 산출하며 섹터·하위 산업 순위는 null, 사유는 `EVALUATION_ONLY_DATE_MISMATCH`다. 파일 보관과 제공은 기존 비공개 배치의 담당 범위다.
+
+평가일이 같으면 생산자는 common-subindustry/3 사전의 부모 섹터와 행의 섹터가 일치하는지 검사한다. 같은 날짜의 미배정 행은 행별 `scope_rank_reason`에 분류 상태를 담는다. 지난 평가일의 명부가 바뀐 경우에도 시장 순위는 점수일 모집단에서 계산한다.

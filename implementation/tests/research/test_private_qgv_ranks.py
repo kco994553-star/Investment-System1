@@ -32,12 +32,12 @@ def inputs():
         for axis in ('Q', 'G', 'V'):
             row['axes'][axis]['score'] = total
     classification = dict(version='common-subindustry/3', valuation_date='2026-10-23',
-                          reviewed_on='2026-10-23', grade='EVALUATED', groups={'i': 'example'}, rows=[])
+                          reviewed_on='2026-10-23', grade='EVALUATED', groups={'bank_credit': 'Banking', 'utility_supply': 'Utilities'}, rows=[])
     for key, record in financial['records'].items():
         unknown = key == 'NASDAQ:AEP'
         classification['rows'].append(dict(company_id=key, issuer_id=record['cik'],
-                                           status='UNKNOWN' if unknown else 'ASSIGNED', sector_id='s',
-                                           industry_id=None if unknown else 'i'))
+                                           status='UNKNOWN' if unknown else 'ASSIGNED', sector_id='FINANCIALS',
+                                           industry_id=None if unknown else 'bank_credit'))
     return packet, financial, classification
 
 
@@ -85,3 +85,55 @@ def test_previous_evaluation_can_only_supply_market_ranks(inputs):
         assert row['private_rank_market'] == current['rows'][key]['private_rank_market']
         assert row['representative_key'] == current['rows'][key]['representative_key']
         assert row['private_rank_sector'] is None and row['private_rank_industry'] is None
+
+
+@pytest.mark.parametrize(('status', 'sector', 'industry'), [
+    ('ASSIGNED', 'UTILITIES', 'bank_credit'), ('UNKNOWN', '', None), ('UNKNOWN', 0, None),
+    ('UNKNOWN', 'OTHER', None), ('ASSIGNED', None, 'bank_credit'),
+])
+def test_reject_wrong_parent_or_invalid_sector(inputs, status, sector, industry):
+    packet, financial, classification = inputs
+    changed = deepcopy(classification)
+    changed['rows'][0].update(status=status, sector_id=sector, industry_id=industry)
+    with pytest.raises(ValueError, match='CLASSIFICATION_SCOPE'):
+        build(packet, financial, changed)
+
+
+def test_rank_across_sectors_and_null_reasons(inputs):
+    packet, financial, classification = inputs
+    changed = deepcopy(classification)
+    by_id = {r['company_id']: r for r in changed['rows']}
+    by_id['NASDAQ:ABNB'].update(sector_id='UTILITIES', industry_id='utility_supply')
+    for key, status in [('NASDAQ:ADBE', 'NOT_APPLICABLE'), ('NASDAQ:AEP', 'CONFLICT')]:
+        by_id[key].update(status=status, sector_id=None, industry_id=None)
+    rows = build(packet, financial, changed)['rows']
+    assert rows['NASDAQ:ABNB']['private_rank_market'] == 2
+    assert rows['NASDAQ:ABNB']['private_rank_industry'] == 1
+    assert rows['NASDAQ:ADBE']['scope_rank_reason'] == 'NOT_APPLICABLE'
+    assert rows['NASDAQ:AEP']['scope_rank_reason'] == 'CONFLICT'
+    assert rows['NASDAQ:AEP']['private_rank_sector'] is None
+    assert rows['NASDAQ:ADBE']['private_rank_industry'] is None
+
+
+def test_stale_roster_can_change_and_market_ranks_survive(inputs):
+    packet, financial, classification = inputs
+    history = dict(classification, valuation_date='2026-10-01', reviewed_on='2026-10-02', rows=[])
+    row = build(packet, financial, history)['rows']['NASDAQ:AEP']
+    assert row['private_rank_market'] == 1 and row['scope_rank_reason'] == 'EVALUATION_ONLY_DATE_MISMATCH'
+
+
+@pytest.mark.parametrize(('valuation', 'review'), [
+    ('2026-10-22', '2026-10-21'), ('2026-10-23', '2026-10-24'), ('2026-02-30', '2026-10-23'),
+])
+def test_invalid_evaluation_or_review_date(inputs, valuation, review):
+    packet, financial, classification = inputs
+    with pytest.raises(ValueError):
+        build(packet, financial, dict(classification, valuation_date=valuation, reviewed_on=review))
+
+
+def test_total_cannot_have_a_missing_reason(inputs):
+    packet, financial, classification = inputs
+    changed = deepcopy(packet)
+    changed['rows']['NASDAQ:ABNB']['total_reason'] = 'MISSING_INPUT'
+    with pytest.raises(ValueError, match='INCOMPLETE_TOTAL'):
+        build(changed, financial, classification)
