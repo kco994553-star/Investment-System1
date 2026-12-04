@@ -21,7 +21,7 @@ def checked_bytes(spec):
     return body
 
 
-def _components(payload,record,reference):
+def _components(payload,record,reference, *, common_capital=False):
     acquired=record['acquired_at'];cutoff=date.fromisoformat(acquired[:10])
     taxonomy,currency=vf._taxonomy_and_currency(payload,cutoff)
     if taxonomy is None or not record.get('fiscal_year_end'):return {},{}
@@ -75,6 +75,9 @@ def _components(payload,record,reference):
             if a is not None and b is not None and a>0 and b>0:
                 put(name+'_fy'+(str(k) if k else ''),hit[0]/((a+b)/2),'FY' if k==0 else 'FY_MINUS_'+str(k),hit[2],unit='decimal',start=hit[1])
     reasons['eps_ttm_diluted']='VERIFIED_TTM_EPS_COMPOSITION_NOT_CONNECTED; generic monetary-flow YTD arithmetic not used for EPS'
+    if common_capital:
+        from .sector_common_capital import _common_components
+        _common_components(payload,record,reference,facts,c,fields,reasons,put)
     return fields,reasons
 
 

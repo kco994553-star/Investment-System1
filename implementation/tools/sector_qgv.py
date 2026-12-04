@@ -25,21 +25,34 @@ def run(job,output,synthetic=False):
     if output.exists():raise ValueError('OUTPUT_ALREADY_EXISTS')
     mode=job.get('mode','normalized')
     config=job.get('config',default_config());audit=None
+    if mode == 'sic-review-queue':
+        from investment_system.research.sector_peer_inventory import sic_review_queue
+        return sic_review_queue(json.loads(checked_bytes(job['histogram'])))
     if mode in ('finance-peer-inventory', 'all-sector-peer-inventory'):
         from investment_system.research.sector_qgv_finance import peer_inventory
         return peer_inventory(json.loads(checked_bytes(job['inventory'])), all_sectors=mode == 'all-sector-peer-inventory')
-    if mode == 'finance-cohort':
+    if mode in ('finance-cohort', 'all-sector-cohort'):
+        all_sectors = mode == 'all-sector-cohort'
         from investment_system.research.sector_qgv_finance import financial_cohort
         snapshot = json.loads(checked_bytes(job['snapshot']))
         cohort = json.loads(checked_bytes(job['cohort']))
         if not synthetic and len(snapshot['members']) != 504:
             raise ValueError('OPERATING_UNIVERSE_COUNT')
-        count = job['expected_count'] if synthetic else 68
+        count = job['expected_count'] if synthetic else (504 if all_sectors else 68)
         reference = json.loads(checked_bytes(job['reference'])) if 'reference' in job else None
+        clearance = None
+        if all_sectors and job.get('phase') == 'QGV':
+            clearance = json.loads(checked_bytes(job['price_clearance']))
+            for key in ('final_reconciliation', 'market_prices'):
+                spec = job[key]
+                checked_bytes(spec)
+                if spec['sha256'] != clearance.get(key + '_sha256'):
+                    raise ValueError('PRICE_CLEARANCE_HASH_MISMATCH')
         receipt = financial_cohort(snapshot, cohort, job['request_id'], expected_count=count,
-                                   reference=reference, reference_contract=job.get('reference_population'))
+                                   reference=reference, reference_contract=job.get('reference_population'),
+                                   all_sectors=all_sectors, phase=job.get('phase'), price_clearance=clearance)
         output.mkdir(parents=True, mode=0o700)
-        path = output / 'finance-receipt.json'
+        path = output / ('sector-receipt.json' if all_sectors else 'finance-receipt.json')
         with path.open('x', encoding='utf-8') as stream:
             path.chmod(0o600)
             json.dump(receipt, stream, ensure_ascii=False, sort_keys=True, allow_nan=False)
