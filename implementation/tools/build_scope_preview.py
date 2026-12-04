@@ -15,9 +15,8 @@ Two jobs, both offline and deterministic:
    the current site's core.js, parts.js, app.css and qgv-v2.js by name; they must be there byte-identical to their source.
    A name the build already holds fails instead of being replaced. app.html and index.html are never touched.
 
-Publishing is OFF (PR-B): build_pages_cockpit.SCOPE_PREVIEW_PUBLISH is False, so the deploy build does not call emit and
-the deployed artifact stays as it is. PR-C flips that one constant and moves the three pins of pages_artifact_guard.py
-EXAMPLE_PREVIEW_SHA256 into APPROVED_SHA256.
+Published since PR-C: build_pages_cockpit.SCOPE_PREVIEW_PUBLISH is True, so the deploy build calls emit, and the three
+pins are in pages_artifact_guard.py APPROVED_SHA256 (required).
 """
 from __future__ import annotations
 
@@ -319,7 +318,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest='command', required=True)
     data = sub.add_parser('data', help='write web_app_scope/scope-example-data.js from the #642 public preview example')
     data.add_argument('--check', action='store_true', help='fail when the committed file differs from a fresh build')
-    em = sub.add_parser('emit', help='add the three preview files to a finished Pages build (tests; publishing is off)')
+    em = sub.add_parser('emit', help='add the three preview files to a finished Pages build without them (the deploy build calls emit itself since PR-C)')
     em.add_argument('--out', required=True)
     args = parser.parse_args(argv)
     try:
