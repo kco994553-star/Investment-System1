@@ -65,6 +65,8 @@
 - Q4 플랫폼 IR 사이트의 `/rss/news-releases.xml` 경로는 회사 도메인의 공식 경로로 알고 있으나, 회사별 실재 여부는 첫 실행 전까지 확인되지 않았다.
 - 안전한 파싱: 1MiB 상한, `<!DOCTYPE`·`<!ENTITY`가 있으면 파싱 전에 거부(외부 엔티티·엔티티 확장 차단), RSS 2.0 `item`/Atom `entry`의 제목·링크·날짜만 읽고 설명·본문은 버린다. 피드당 최근 20개, 실행당 요청 상한 20.
 
+- 실패 사유(오너 12/4): 실패마다 자기 사유를 남긴다. HTTP 응답은 상태 번호 그대로(`HTTP_403`, `HTTP_404`, `HTTP_503` 등, 요청 제한은 `HTTP_429`), 네트워크 실패는 `TIMEOUT`, `DNS_FAILED`, `TLS_FAILED`, `CONNECTION_FAILED`, 그 밖은 `TRANSPORT_FAILED`. 공식 피드가 등록되지 않은 기업은 요청하지 않고 `NO_OFFICIAL_FEED_KNOWN`으로 둔다(실패가 아님). 5회 판정은 출처별 성공 수와 이 사유 분포로 한다.
+
 ## 중복 제거·묶음 규칙 (v0, Python == JS)
 
 1. 링크 정규화: scheme·host 소문자, 사용자 정보 거부, `#` 이하 제거, `utm_*` 매개변수 제거. ASCII http(s)만.

@@ -15,6 +15,8 @@ import html
 import json
 import math
 import re
+import socket
+import ssl
 import time
 from typing import Callable
 from urllib.error import HTTPError, URLError
@@ -106,6 +108,26 @@ def default_transport(url, *, headers, timeout, max_body_bytes):
         return NewsResponse(error.code, b'', error.geturl(), header if isinstance(header, str) else None)
 
 
+def transport_code(error) -> str:
+    """A network failure's own reason (owner 12/4: every failure keeps a reason, so the 5-run retest can be judged).
+    URLError carries the underlying error in .reason."""
+    cause = getattr(error, 'reason', error) if isinstance(error, URLError) else error
+    if isinstance(cause, (socket.timeout, TimeoutError)):
+        return 'TIMEOUT'
+    if isinstance(cause, ssl.SSLError):
+        return 'TLS_FAILED'
+    if isinstance(cause, socket.gaierror):
+        return 'DNS_FAILED'
+    if isinstance(cause, ConnectionError):
+        return 'CONNECTION_FAILED'
+    return 'TRANSPORT_FAILED'
+
+
+def http_code(status) -> str:
+    """HTTP_429 stays the rate-limit code; any other final status keeps its number (HTTP_403, HTTP_503, ...)."""
+    return f'HTTP_{status}' if type(status) is int and 100 <= status <= 599 else 'HTTP_FAILED'
+
+
 class PacedClient:
     """Serial GET of allowed URLs with a minimum interval, a per-run request budget and one retry."""
 
@@ -140,9 +162,9 @@ class PacedClient:
                 code = error.args[0] if error.args else 'TRANSPORT_FAILED'
                 raise NewsFetchError(code if code in ('REDIRECT_REJECTED', 'RESPONSE_TOO_LARGE', 'URL_NOT_ALLOWED',
                                                       'CONFIG_INVALID') else 'TRANSPORT_FAILED') from None
-            except (URLError, OSError):
+            except (URLError, OSError) as error:
                 if attempt == MAX_ATTEMPTS - 1:
-                    raise NewsFetchError('TRANSPORT_FAILED') from None
+                    raise NewsFetchError(transport_code(error)) from None
                 self._sleep(RETRY_WAIT)
                 continue
             except Exception:
@@ -160,7 +182,7 @@ class PacedClient:
                 if asked is None or asked <= MAX_RETRY_AFTER:
                     self._sleep(max(self._retry_wait, asked or 0.0))
                     continue
-            raise NewsFetchError('HTTP_429' if response.status == 429 else 'HTTP_FAILED')
+            raise NewsFetchError(http_code(response.status))
         raise NewsFetchError('TRANSPORT_FAILED')
 
 

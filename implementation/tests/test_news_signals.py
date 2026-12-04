@@ -258,7 +258,7 @@ def test_paced_client_interval_budget_retry_and_fixed_urls():
     c = client(transport, clock)
     assert c.get(urls[0], accept='application/json') == (b'{}', NOW)
     assert c.get(urls[1], accept='application/json')[0] == b'{}'
-    with pytest.raises(nf.NewsFetchError, match='HTTP_FAILED'):
+    with pytest.raises(nf.NewsFetchError, match='HTTP_500'):
         c.get(urls[2], accept='application/json')
     assert c.used == 5
     starts = []
@@ -657,7 +657,7 @@ def test_tool_failures_never_block_and_previous_paths(tmp_path, capsys):
     (tmp_path / ns.FILENAME).unlink()
     dead = Transport({})
     code, out, _, _ = run_tool(tmp_path, capsys, transport=dead, sec=False)
-    assert code == 0 and 'ALL_SOURCES_FAILED not_available' in out and 'code=HTTP_FAILED' in out
+    assert code == 0 and 'ALL_SOURCES_FAILED not_available' in out and 'code=HTTP_404' in out
     dead_file = json.loads((tmp_path / ns.FILENAME).read_text())
     assert dead_file['state'] == 'NOT_AVAILABLE' and dead_file['reason_codes'] == ['NO_ELIGIBLE_INPUT', 'REFRESH_FAILED']
     assert dead_file['refresh']['sources']['GDELT']['last_result'] == 'FAILED' and dead_file['refresh']['sources']['GDELT']['last_success_at'] is None
@@ -696,7 +696,7 @@ def test_tool_observed_429_run_records_failures_and_keeps_previous_items(tmp_pat
     assert code == 0 and 'source=GDELT company_index=1 code=HTTP_429' in out and 'company_index=19 code=NOT_RUN_HTTP_429' in out
     assert 'gdelt_collected=0 gdelt_requests=%d gdelt_budget=40' % (2 * nf.GDELT_STOP_AFTER) in out
     assert clock.sleeps.count(nf.GDELT_RETRY_WAIT) >= nf.GDELT_STOP_AFTER  # the tool's GDELT client waits GDELT_RETRY_WAIT before retrying
-    assert 'refresh=PARTIAL_FAILED gdelt_result=FAILED:HTTP_429 gdelt_added=0 ir_result=PARTIAL_FAILED:HTTP_FAILED ir_added=0' in out
+    assert 'refresh=PARTIAL_FAILED gdelt_result=FAILED:HTTP_429 gdelt_added=0 ir_result=PARTIAL_FAILED:HTTP_503 ir_added=0' in out
     assert 'occurrence_new=' in out and ' new=' not in out
     p = ns.require_news_signals(json.loads((tmp_path / ns.FILENAME).read_text()))
     old = json.loads(previous)
@@ -871,3 +871,34 @@ def test_reset_log_is_optional_and_checked_the_same_in_python_and_js():
               "for(const[k,v]of Object.entries(c)){try{api.validate(v);out[k]=true;}catch(_){out[k]=false;}}"
               "process.stdout.write(JSON.stringify(out));});") % json.dumps(str(JS))
     assert node(script, {name: p for name, (p, _) in cases.items()}) == expected
+
+
+def test_every_failure_keeps_its_own_reason():
+    """Owner 12/4: a failed feed records why (HTTP status number, timeout, DNS, TLS, connection), so the 5-run retest
+    can be judged per source; nothing collapses into an unexplained code."""
+    import socket
+    import ssl
+    from urllib.error import URLError
+    cases = {
+        URLError(socket.timeout('timed out')): 'TIMEOUT', TimeoutError(): 'TIMEOUT',
+        URLError(socket.gaierror(-2, 'Name or service not known')): 'DNS_FAILED',
+        URLError(ssl.SSLError('bad handshake')): 'TLS_FAILED',
+        URLError(ConnectionRefusedError()): 'CONNECTION_FAILED', ConnectionResetError(): 'CONNECTION_FAILED',
+        URLError('other'): 'TRANSPORT_FAILED', OSError(): 'TRANSPORT_FAILED',
+    }
+    tool = importlib.import_module('news_signals')
+    feeds = sorted(ns.IR_FEEDS)
+    for error, code in cases.items():
+        assert nf.transport_code(error) == code, error
+        url = ns.IR_FEEDS[feeds[0]]['url']
+        clock = Clock()
+        c = client(Transport({url: error}), clock, interval=nf.IR_MIN_INTERVAL, budget=nf.IR_REQUEST_BUDGET)
+        with pytest.raises(nf.NewsFetchError, match='^' + code + '$'):
+            c.get(url, accept='application/rss+xml')
+        assert c.used == nf.MAX_ATTEMPTS  # one retry, then the reason
+        assert tool._code(nf.NewsFetchError(code)) == code
+    for status, code in ((403, 'HTTP_403'), (404, 'HTTP_404'), (503, 'HTTP_503'), (429, 'HTTP_429'), (999, 'HTTP_FAILED')):
+        assert nf.http_code(status) == code
+        assert tool._code(nf.NewsFetchError(code)) == code
+    assert tool._code(nf.NewsFetchError('HTTP_42')) == 'NEWS_SOURCE_FAILED'
+    assert tool._code(nf.NewsFetchError('SOMETHING_ELSE')) == 'NEWS_SOURCE_FAILED'

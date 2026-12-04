@@ -26,6 +26,7 @@ import argparse
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import re
 import sys
 import tempfile
 import urllib.error
@@ -41,7 +42,9 @@ from investment_system.providers import news_feeds as nf
 SOURCE = 'https://kco994553-star.github.io/Investment-System1/' + ns.FILENAME
 FIXED_CODES = frozenset({'REDIRECT_REJECTED', 'RESPONSE_TOO_LARGE', 'URL_NOT_ALLOWED', 'CONFIG_INVALID', 'TRANSPORT_FAILED',
                          'RESPONSE_INVALID', 'HTTP_429', 'HTTP_FAILED', 'BUDGET_EXHAUSTED', 'CLOCK_INVALID',
-                         'GDELT_RESPONSE_INVALID', 'GDELT_RATE_LIMITED', 'IR_FEED_INVALID'})
+                         'GDELT_RESPONSE_INVALID', 'GDELT_RATE_LIMITED', 'IR_FEED_INVALID',
+                         'TIMEOUT', 'TLS_FAILED', 'DNS_FAILED', 'CONNECTION_FAILED'})
+HTTP_STATUS_CODE = re.compile(r'HTTP_[1-5][0-9]{2}')
 STOP_GDELT = frozenset({'BUDGET_EXHAUSTED', 'GDELT_RATE_LIMITED', 'HTTP_429'})
 
 
@@ -62,7 +65,9 @@ def _utc_now():
 
 def _code(error):
     code = error.args[0] if error.args else None
-    return code if code in FIXED_CODES else 'NEWS_SOURCE_FAILED'
+    if code in FIXED_CODES or (isinstance(code, str) and HTTP_STATUS_CODE.fullmatch(code)):
+        return code
+    return 'NEWS_SOURCE_FAILED'
 
 
 def fetch_previous(*, open_response=None):
