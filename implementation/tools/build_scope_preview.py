@@ -318,7 +318,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest='command', required=True)
     data = sub.add_parser('data', help='write web_app_scope/scope-example-data.js from the #642 public preview example')
     data.add_argument('--check', action='store_true', help='fail when the committed file differs from a fresh build')
-    em = sub.add_parser('emit', help='add the three preview files to a finished Pages build (tests; publishing is off)')
+    em = sub.add_parser('emit', help='add the three preview files to a finished Pages build without them (the deploy build calls emit itself since PR-C)')
     em.add_argument('--out', required=True)
     args = parser.parse_args(argv)
     try:

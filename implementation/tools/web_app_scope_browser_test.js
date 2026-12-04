@@ -1,7 +1,7 @@
 'use strict';
-// Stage-0 scope screen preview (SCREEN_SPEC_20261129.md v4 §10-§11; owner 11/30). Builds the real Pages artifact
-// (tools/build_pages_cockpit.py; publishing is off, so it must hold none of the three files), adds the preview with
-// tools/build_scope_preview.py emit exactly as PR-C will, runs the Pages guard on it, serves it and walks the §11 public-zone
+// Stage-0 scope screen preview (SCREEN_SPEC_20261129.md §10-§11; owner 11/30, published by PR-C). Builds the real Pages
+// artifact with the deploy CLI (tools/build_pages_cockpit.py, which writes the three files since PR-C), checks them against an
+// explicitly preview-off build and their pins, runs the Pages guard on it, serves it and walks the §11 public-zone
 // path in Chromium at 390 and 1440 (and checks 320 for overflow):
 //   전체 시장 → 정보기술 → 반도체·전자부품 → QGV 필터 적용 → 같은 범위에서 QGV 설정 미리보기 → 비공개로 바꾸면 「로그인 필요」
 // plus 「그 밖 (분류 전)」, the single-sub-industry skip, row preview / open, the bottom sheet and keyboard use. At every step:
@@ -22,15 +22,27 @@ const SCOPE_FILES = ['app-scope.html', 'app-scope.js', 'app-scope.css'];
 const YELLOW = /rgba?\(255, 228, 92/;
 
 function buildPages() {
+  // The deploy CLI as the workflows run it: since PR-C (SCOPE_PREVIEW_PUBLISH True) it writes the three files itself.
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'web-app-scope-'));
   fs.rmSync(out, { recursive: true });
   execFileSync('python3', [path.join(ROOT, 'implementation/tools/build_pages_cockpit.py'), '--out', out], { stdio: ['ignore', 'ignore', 'inherit'] });
-  const before = fs.readdirSync(out);
-  for (const f of SCOPE_FILES) assert.ok(!before.includes(f), `publishing is off: the deploy build must not write ${f}`);
-  execFileSync('python3', [path.join(ROOT, 'implementation/tools/build_scope_preview.py'), 'emit', '--out', out], { stdio: ['ignore', 'ignore', 'inherit'] });
+  const built = fs.readdirSync(out);
+  for (const f of SCOPE_FILES) assert.ok(built.includes(f), `published: the deploy build writes ${f}`);
+  // The same build with the preview explicitly off, in its own directory: it differs by exactly the three files.
+  const off = fs.mkdtempSync(path.join(os.tmpdir(), 'web-app-scope-off-'));
+  fs.rmSync(off, { recursive: true });
+  execFileSync('python3', ['-c', 'import sys; sys.path.insert(0, sys.argv[1]); import build_pages_cockpit as b; b.build_public_cockpit(sys.argv[2], scope_preview=False)',
+    path.join(ROOT, 'implementation/tools'), off], { stdio: ['ignore', 'ignore', 'inherit'] });
+  same(built.filter((f) => !fs.readdirSync(off).includes(f)).sort(), [...SCOPE_FILES].sort(), 'the preview adds exactly the three files');
+  // Pinned bytes: the three files and the two existing entry points equal their APPROVED_SHA256 pins.
+  const pins = JSON.parse(execFileSync('python3', ['-c', 'import json, sys; sys.path.insert(0, sys.argv[1]); import pages_artifact_guard as g; '
+    + 'print(json.dumps({n: g.APPROVED_SHA256[n] for n in sys.argv[2:]}))', path.join(ROOT, 'implementation/tools'), ...SCOPE_FILES, 'app.html', 'index.html'], { encoding: 'utf8' }));
+  const crypto = require('node:crypto');
+  for (const [name, pin] of Object.entries(pins)) same(crypto.createHash('sha256').update(fs.readFileSync(path.join(out, name))).digest('hex'), pin, name + ' pinned bytes');
+  fs.rmSync(off, { recursive: true, force: true });
   const receipt = JSON.parse(execFileSync('python3', [path.join(ROOT, 'implementation/tools/pages_artifact_guard.py'), '--artifact-dir', out], { encoding: 'utf8' }));
   assert.equal(receipt.pages_artifact_guard, 'PASS', JSON.stringify(receipt));
-  assert.equal(receipt.files_scanned, before.length + 3);
+  assert.equal(receipt.files_scanned, built.length);
   return out;
 }
 
