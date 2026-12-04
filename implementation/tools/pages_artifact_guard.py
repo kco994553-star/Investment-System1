@@ -239,7 +239,7 @@ APPROVED_SHA256 = {
 EXAMPLE_PREVIEW_SHA256 = {
     "app-scope.css": "3e5cea49d17d3e83de72934918e288125222db0c0463815fb55b8c704018f01a",
     "app-scope.html": "d48944e69410ca327446dd5db6a39b5ae7bb74addf5e7ed4119aaa05fd5daa93",
-    "app-scope.js": "99f929f57236c4f09c3632f9d68c9383e5e09396835f2b5815d7dd355e749c61",
+    "app-scope.js": "29baed2589de44847328bbe084ef14fefee2476ab892d3a801cab1b0e0c87665",
 }
 EXAMPLE_PREVIEW_FILES = frozenset(EXAMPLE_PREVIEW_SHA256)
 # example_preview_boundary, for these three names only (added checks; nothing else changes):

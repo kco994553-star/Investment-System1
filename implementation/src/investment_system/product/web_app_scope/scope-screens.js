@@ -323,13 +323,22 @@ function rankTable({rows,sc,focus=null,title=null}){
 }
 
 /* ---------- company: summary, preview ---------- */
+// Why a scope rank is missing, from the row's own classification and calculation state (#643 review 3): a row assigned to the
+// scope but without a total has no rank because it has no total, not because it is unclassified.
+function rankWhy(r,level){
+ if(r.classification_status==='outside')return'분류 대상 밖 · 섹터와 하위 산업 비교에서 제외';
+ if(r.classification_status==='conflict')return'분류 충돌 · 섹터와 하위 산업이 확정되지 않음';
+ const id=level==='industry'?r.industry_id:r.sector_id;
+ if(id===null||id===undefined)return level==='industry'?'하위 산업이 정해지지 않음':'섹터가 정해지지 않음';
+ return r.total===null?(r.qg_reference_order!==null?'종합 없음 · V 미산출':'종합 없음'):'순위 없음';
+}
 function facts(r){
  const rank=(k,why)=>val(r[k],why);
  return[
   h('dl',{class:'sc-facts'},
    ...[['종합','total'],['Q','q'],['G','g'],['V','v']].flatMap(([ko,k])=>[h('dt',{class:k==='total'?null:'ax-'+k},ko),h('dd',null,val(r[k]))]),
-   h('dt',null,'하위 산업 안'),h('dd',null,rank('rank_industry','하위 산업이 정해지지 않음')),
-   h('dt',null,'섹터 안'),h('dd',null,rank('rank_sector','섹터가 정해지지 않음')),
+   h('dt',null,'하위 산업 안'),h('dd',null,rank('rank_industry',rankWhy(r,'industry'))),
+   h('dt',null,'섹터 안'),h('dd',null,rank('rank_sector',rankWhy(r,'sector'))),
    h('dt',null,'전체'),h('dd',null,rank('rank_market','종합 없음'))),
   h('p',{class:'sc-tags',dataset:{tags:''}},h('span',{class:'pill'},'본사 소재지 ',country(r,'headquarters')),h('span',{class:'pill'},'설립지 ',country(r,'incorporation')),
    h('span',{class:'pill'},'보고 유형 ',(g=>g===''||g==='*'?h('span',{class:'na'},FORM_KO[g]):FORM_KO[g])(A.formGroup(r))),

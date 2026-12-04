@@ -351,6 +351,28 @@ async function walk(browser, server, width, height) {
   same([await page.$$eval('[data-no-peers]', (x) => x.length), await page.$$eval('[data-rank-table]', (x) => x.length)], [1, 0], 'outside: no peer table');
   same(await page.$eval('[data-tags]', (p) => p.textContent.includes('분류 대상 밖')), true, 'outside tag');
   await invariants(page, L('outside company'));
+  // #643 review 3: the company facts give each missing scope rank the reason of that row's own state. Assigned rows with
+  // no total (111-113) say 종합 없음, not 정해지지 않음; truly unclassified, sector-only, outside and conflict rows keep theirs.
+  const factsWhy = async (id) => {
+    await page.evaluate((c) => { location.hash = '#/leaderboard/c/' + c; }, id);
+    await page.waitForFunction((c) => (document.querySelector('[data-card=company] h2, [data-card=company] h1') || {}).textContent === '예시 기업 ' + c.slice(-3), id);
+    const out = {};
+    for (const term of ['하위 산업 안', '섹터 안', '전체']) {
+      const dd = page.locator('[data-card=company] .sc-facts dt', { hasText: new RegExp('^' + term + '$') }).locator('xpath=following-sibling::dd[1]');
+      const b = dd.locator('[data-na]');
+      if (!(await b.count())) { out[term] = (await dd.textContent()).trim(); continue; }
+      await b.click();
+      out[term] = await dd.locator('[data-na-why]').textContent();
+      await b.click();
+    }
+    return out;
+  };
+  for (const id of ['example-111', 'example-112', 'example-113'])
+    same(await factsWhy(id), { '하위 산업 안': '종합 없음 · V 미산출', '섹터 안': '종합 없음 · V 미산출', '전체': '종합 없음' }, `assigned, no total (${id}): 종합 없음, not 정해지지 않음`);
+  same(await factsWhy('example-117'), { '하위 산업 안': '하위 산업이 정해지지 않음', '섹터 안': '29', '전체': '70' }, 'sector only: 하위 산업이 정해지지 않음, sector rank shown');
+  same(await factsWhy('example-119'), { '하위 산업 안': '하위 산업이 정해지지 않음', '섹터 안': '섹터가 정해지지 않음', '전체': '56' }, 'unclassified: 정해지지 않음');
+  same(await factsWhy('example-002'), { '하위 산업 안': '분류 대상 밖 · 섹터와 하위 산업 비교에서 제외', '섹터 안': '분류 대상 밖 · 섹터와 하위 산업 비교에서 제외', '전체': '116' }, 'outside: 분류 대상 밖');
+  same(await factsWhy('example-001'), { '하위 산업 안': '분류 충돌 · 섹터와 하위 산업이 확정되지 않음', '섹터 안': '분류 충돌 · 섹터와 하위 산업이 확정되지 않음', '전체': '115' }, 'conflict: 분류 충돌');
   await page.evaluate(() => { location.hash = '#/leaderboard/c/example-013'; });
   await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 4);
   same(await page.$$eval('[data-tags] .pill', (p) => p.map((x) => x.textContent)), ['본사 소재지 자료 없음', '설립지 자료 없음', '보고 유형 자료 없음'], 'not collected: 자료 없음');
