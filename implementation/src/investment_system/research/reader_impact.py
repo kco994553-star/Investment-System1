@@ -1,6 +1,7 @@
 """Count the effect of a proposed SEC reader on the private common 23.1 batch."""
 from collections import defaultdict
 
+from ..qgv.qgv_v2 import FACTORS
 from ._private_artifacts import digest
 from .private_kis_reference import official_reference
 from .private_qgv_ranks import ranked_reference
@@ -45,11 +46,16 @@ def _matched_population(before, after):
 def _counts(companies, changed, before, after):
     fields = ('Q', 'G', 'V', 'total')
     values = dict.fromkeys(fields, 0)
+    factors = dict.fromkeys(FACTORS, 0)
     ranks = dict.fromkeys(('gained', 'lost', 'moved', 'unchanged_ranked', 'unchanged_unranked'), 0)
-    coverage = dict.fromkeys(('score_changed', 'rank_changed', 'rank_only', 'score_or_rank_changed',
+    coverage = dict.fromkeys(('factor_changed', 'factor_only', 'score_changed', 'rank_changed', 'rank_only', 'score_or_rank_changed',
                               'score_or_rank_changed_without_input_change'), 0)
     for cik, keys in companies.items():
         rows = [(before[k], after[k]) for k in keys]
+        changed_factors = [factor for factor in FACTORS
+                           if any(a['factors'][factor]['score'] != b['factors'][factor]['score'] for a, b in rows)]
+        for factor in changed_factors:
+            factors[factor] += 1
         changed_scores = {axis for axis in fields[:-1]
                           if any(a['axes'][axis]['score'] != b['axes'][axis]['score'] for a, b in rows)}
         if any(a['total'] != b['total'] for a, b in rows):
@@ -70,18 +76,50 @@ def _counts(companies, changed, before, after):
             transition = 'moved'
         ranks[transition] += 1
         affected = bool(changed_scores) or old != new
+        coverage['factor_changed'] += bool(changed_factors)
+        coverage['factor_only'] += bool(changed_factors) and not affected
         coverage['score_changed'] += bool(changed_scores)
         coverage['rank_changed'] += old != new
         coverage['rank_only'] += old != new and not changed_scores
         coverage['score_or_rank_changed'] += affected
         coverage['score_or_rank_changed_without_input_change'] += affected and cik not in changed
-    return dict(issuers=len(companies), extracted_input_changed=len(changed), score_fields=values,
+    return dict(issuers=len(companies), extracted_input_changed=len(companies.keys() & changed),
+                factor_fields=factors, score_fields=values,
                 market_rank=ranks, **coverage)
+
+
+def _unranked_groups(cohort, companies, baseline, before, after, changed):
+    """The caller freezes security keys from the original general-unranked investigation."""
+    groups = {'v_only': {}, 'q_or_g_missing': {}}
+    members = cohort['securities']
+    if not isinstance(members, list) or not members or members != sorted(set(members)):
+        raise ValueError('READER_COMPARISON_COHORT_MEMBERS')
+    for key in members:
+        record = baseline['records'].get(key)
+        if not record or record['profile'] != 'GENERAL' or record['cik'] not in companies:
+            raise ValueError('READER_COMPARISON_COHORT_IDENTITY')
+        cik = record['cik']
+        keys = companies[cik]
+        if any(before[k]['private_rank_market'] is not None for k in keys):
+            raise ValueError('READER_COMPARISON_COHORT_ALREADY_RANKED')
+        missing = {axis for axis in ('Q', 'G', 'V') if before[key]['axes'][axis]['score'] is None}
+        if not missing:
+            raise ValueError('READER_COMPARISON_COHORT_AXES_COMPLETE')
+        group = 'v_only' if missing == {'V'} else 'q_or_g_missing'
+        groups[group][cik] = keys
+    if groups['v_only'].keys() & groups['q_or_g_missing'].keys():
+        raise ValueError('READER_COMPARISON_COHORT_SHARE_CLASS_CONFLICT')
+    expected = cohort['expected_issuers']
+    if (not isinstance(expected, dict) or expected.keys() != groups.keys()
+            or any(type(expected[k]) is not int or expected[k] != len(groups[k]) for k in groups)):
+        raise ValueError('READER_COMPARISON_COHORT_COUNT')
+    return {name: _counts(subset, changed, before, after) for name, subset in groups.items()}
 
 
 def reader_impact(baseline, shadow, contracts, links, classification, *, day, calculated_at,
                   baseline_sha256, shadow_sha256, baseline_packet_sha256, classification_sha256,
-                  links_sha256, contract_hashes, monthends, monthends_sha256):
+                  links_sha256, contract_hashes, monthends, monthends_sha256,
+                  unranked_general=None, unranked_general_sha256=None):
     """Run both complete source-pinned universes with identical prices and V4 off.
 
     Pass the archived masked /1 digest for the baseline. Caller prepares the shadow
@@ -105,9 +143,16 @@ def reader_impact(baseline, shadow, contracts, links, classification, *, day, ca
         ranked = ranked_reference(packet, payload, classification, packet_sha256=packet_pin,
                                   classification_sha256=classification_sha256)
         results.append(ranked['rows'])
+    comparison = _counts(companies, changed, *results)
+    if unranked_general is not None or unranked_general_sha256 is not None:
+        if (not isinstance(unranked_general, dict) or digest(unranked_general) != unranked_general_sha256
+                or unranked_general['baseline_packet_sha256'] != baseline_packet_sha256):
+            raise ValueError('READER_COMPARISON_COHORT_PIN')
+        comparison['unranked_general_sha256'] = unranked_general_sha256
+        comparison['unranked_general'] = _unranked_groups(unranked_general, companies, baseline, *results, changed)
     return dict(price_basis_date=day, calculated_at=calculated_at, calc_version=baseline['calc_version'],
                 baseline_sha256=baseline_sha256, shadow_sha256=shadow_sha256,
                 baseline_packet_sha256=baseline_packet_sha256, classification_sha256=classification_sha256,
                 lookup_sha256=links_sha256, monthends_sha256=monthends_sha256, price_contract_set_sha256=digest(contract_hashes),
                 universe_securities=len(baseline['records']), unresolved_securities=unresolved,
-                **_counts(companies, changed, *results))
+                **comparison)

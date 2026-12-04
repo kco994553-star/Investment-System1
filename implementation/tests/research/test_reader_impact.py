@@ -6,8 +6,9 @@ from pathlib import Path
 
 import pytest
 
+from investment_system.qgv.qgv_v2 import FACTORS
 from investment_system.research.private_kis_reference import official_reference
-from investment_system.research.reader_impact import _counts, digest, reader_impact
+from investment_system.research.reader_impact import _counts, _unranked_groups, digest, reader_impact
 from investment_system.universe.sec_qgv2 import empty_record, load_config, publish
 from investment_system.universe.sec_universe_shares import universe_codes
 
@@ -78,12 +79,64 @@ def test_wrong_pin_fails(example, pin, reason):
 
 
 def test_market_rank_includes_indirect_moves_and_counts_a_share_class_once():
-    def row(score, rank):
-        return dict(axes={axis: {'score': score} for axis in ('Q', 'G', 'V')}, total=score, private_rank_market=rank)
     companies = {'a': ['share', 'alias'], 'b': ['peer'], 'c': ['loses']}
-    before = dict(share=row(None, None), alias=row(None, None), peer=row(40, 1), loses=row(10, 2))
-    after = dict(share=row(50, 1), alias=row(50, None), peer=row(40, 2), loses=row(None, None))
+    before = dict(share=_score_row(None, None), alias=_score_row(None, None), peer=_score_row(40, 1), loses=_score_row(10, 2))
+    after = dict(share=_score_row(50, 1), alias=_score_row(50, None), peer=_score_row(40, 2), loses=_score_row(None, None))
     report = _counts(companies, {'a', 'c'}, before, after)
     assert report['market_rank'] == dict(gained=1, moved=1, lost=1, unchanged_ranked=0, unchanged_unranked=0)
     assert report['score_fields'] == dict(Q=2, G=2, V=2, total=2)
     assert report['rank_only'] == 1 and report['score_or_rank_changed'] == 3
+
+
+def _score_row(score, rank):
+    return dict(axes={axis: {'score': score} for axis in ('Q', 'G', 'V')},
+                factors={key: {'score': score} for key in FACTORS}, total=score, private_rank_market=rank)
+
+
+def test_factor_change_can_leave_axis_and_rank_unchanged():
+    before = {k: _score_row(None, None) for k in ('listing', 'alias')}
+    after = deepcopy(before)
+    for row in after.values():
+        row['factors'][FACTORS[0]]['score'] = 0
+    report = _counts({'issuer': list(before)}, set(), before, after)
+    assert report['factor_fields'][FACTORS[0]] == report['factor_changed'] == report['factor_only'] == 1
+    assert report['score_or_rank_changed'] == report['extracted_input_changed'] == 0
+
+
+def test_unranked_cohort_uses_baseline_axes_and_full_universe_ranks():
+    companies = {'a': ['aa', 'ab'], 'b': ['bb'], 'c': ['cc']}
+    baseline = {'records': {k: {'cik': cik, 'profile': 'GENERAL'} for cik, keys in companies.items() for k in keys}}
+    before = {k: _score_row(None, None) for k in baseline['records']}
+    for k in companies['a']:
+        for axis in ('Q', 'G'):
+            before[k]['axes'][axis]['score'] = 40
+    after = deepcopy(before)
+    after['ab'] = _score_row(50, 128)
+    scope = {'securities': ['aa', 'ab', 'bb'], 'expected_issuers': {'v_only': 1, 'q_or_g_missing': 1}}
+    result = _unranked_groups(scope, companies, baseline, before, after, {'a', 'c'})
+    assert result['v_only']['issuers'] == result['v_only']['market_rank']['gained'] == 1
+    assert result['q_or_g_missing']['issuers'] == result['q_or_g_missing']['market_rank']['unchanged_unranked'] == 1
+    assert result['q_or_g_missing']['extracted_input_changed'] == 0
+    with pytest.raises(ValueError, match='COHORT_COUNT'):
+        _unranked_groups(dict(scope, securities=['aa', 'ab']), companies, baseline, before, after, set())
+    before['aa']['axes']['G']['score'] = None
+    with pytest.raises(ValueError, match='SHARE_CLASS_CONFLICT'):
+        _unranked_groups(scope, companies, baseline, before, after, set())
+
+
+def test_unranked_cohort_is_bound_to_replayed_baseline(example):
+    cohort = {'baseline_packet_sha256': '0' * 64, 'securities': []}
+    with pytest.raises(ValueError, match='COHORT_PIN'):
+        run(example, example[0], unranked_general=cohort, unranked_general_sha256=digest(cohort))
+
+
+def test_known_general_security_round_trips_through_the_cohort(example):
+    financial = example[0]
+    key = next(k for k, row in financial['records'].items() if row['profile'] == 'GENERAL'
+               and row['cik'] and all(row['axes'][axis]['score'] is not None for axis in ('Q', 'G')))
+    cohort = dict(baseline_packet_sha256=example[2]['baseline_packet_sha256'], securities=[key],
+                  expected_issuers={'v_only': 1, 'q_or_g_missing': 0})
+    report = run(example, financial, unranked_general=cohort, unranked_general_sha256=digest(cohort))
+    assert report['unranked_general']['v_only']['market_rank']['unchanged_unranked'] == 1
+    assert report['unranked_general']['q_or_g_missing']['issuers'] == 0
+    assert key not in json.dumps(report)
