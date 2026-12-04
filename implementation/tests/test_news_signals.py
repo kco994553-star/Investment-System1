@@ -625,18 +625,27 @@ def test_tool_failures_never_block_and_previous_paths(tmp_path, capsys):
     # a carried run that does not reset writes no `resets` key
     code, out, _, _ = run_tool(tmp_path, capsys, previous=opener(200, previous))
     assert code == 0 and 'HISTORY_RESET' not in out and 'resets' not in json.loads((tmp_path / ns.FILENAME).read_text())
-    # GDELT rate limit: remaining GDELT companies are not requested and keep previous rows; IR still runs
+    # Owner 12/4 retest: one rate-limited company does not stop GDELT; the next company is still requested
+    single = routes()
+    single[nf.gdelt_url(ns.GDELT_COMPANIES[1])] = b'Please limit requests to one every 5 seconds or contact us'
+    transport = Transport(single)
+    code, out, transport, _ = run_tool(tmp_path, capsys, previous=opener(200, previous), transport=transport)
+    assert code == 0 and 'NEWS_SIGNALS_FAILURE source=GDELT company_index=2 code=GDELT_RATE_LIMITED' in out
+    assert 'NOT_RUN_GDELT_RATE_LIMITED' not in out
+    assert len([u for u, _ in transport.calls if u.startswith(nf.GDELT_API)]) == len(ns.GDELT_COMPANIES)
+    # GDELT rate limit on GDELT_STOP_AFTER companies in a row: the rest are not requested and keep previous rows; IR still runs
     limited = routes()
-    first = nf.gdelt_url(ns.GDELT_COMPANIES[1])
-    limited[first] = b'Please limit requests to one every 5 seconds or contact us'
+    for cid in ns.GDELT_COMPANIES[1:1 + nf.GDELT_STOP_AFTER]:
+        limited[nf.gdelt_url(cid)] = b'Please limit requests to one every 5 seconds or contact us'
     transport = Transport(limited)
     code, out, transport, _ = run_tool(tmp_path, capsys, previous=opener(200, previous), transport=transport)
     assert code == 0 and 'NEWS_SIGNALS_FAILURE source=GDELT company_index=2 code=GDELT_RATE_LIMITED' in out
-    assert 'company_index=3 code=NOT_RUN_GDELT_RATE_LIMITED' in out
-    assert len([u for u, _ in transport.calls if u.startswith(nf.GDELT_API)]) == 2
+    assert 'NEWS_SIGNALS_FAILURE source=GDELT company_index=3 code=GDELT_RATE_LIMITED' in out
+    assert 'company_index=4 code=NOT_RUN_GDELT_RATE_LIMITED' in out
+    assert len([u for u, _ in transport.calls if u.startswith(nf.GDELT_API)]) == 1 + nf.GDELT_STOP_AFTER
     carried = ns.require_news_signals(json.loads((tmp_path / ns.FILENAME).read_text()))
     assert len(carried['items']) == len(json.loads(previous)['items'])
-    first_ok, limited_id, skipped = ns.GDELT_COMPANIES[0], ns.GDELT_COMPANIES[1], ns.GDELT_COMPANIES[2]
+    first_ok, limited_id, skipped = ns.GDELT_COMPANIES[0], ns.GDELT_COMPANIES[2], ns.GDELT_COMPANIES[3]
     assert carried['sources']['GDELT'][first_ok]['last_result'] == 'NO_NEW_ITEMS'
     assert (carried['sources']['GDELT'][limited_id]['last_result'], carried['sources']['GDELT'][limited_id]['last_result_code']) == (
         'FAILED', 'GDELT_RATE_LIMITED')
@@ -673,24 +682,27 @@ def test_tool_failures_never_block_and_previous_paths(tmp_path, capsys):
 
 
 def test_tool_observed_429_run_records_failures_and_keeps_previous_items(tmp_path, capsys):
-    # 2026-10-19 shape: GDELT company 1 answers 429 twice (one retry), companies 2-19 not requested; IR feeds fail.
+    # 2026-10-19 shape, owner 12/4 stop rule: GDELT companies 1 and 2 answer 429 twice each (one retry), companies 3-19
+    # not requested; IR feeds fail.
     code, out, _, _ = run_tool(tmp_path, capsys)
     previous = (tmp_path / ns.FILENAME).read_bytes()
     limited = routes()
-    limited[nf.gdelt_url(ns.GDELT_COMPANIES[0])] = (429, b'')
+    for cid in ns.GDELT_COMPANIES[:nf.GDELT_STOP_AFTER]:
+        limited[nf.gdelt_url(cid)] = (429, b'')
     for cid in sorted(ns.IR_FEEDS)[1:]:
         limited[ns.IR_FEEDS[cid]['url']] = (503, b'')
     transport = Transport(limited)
     code, out, transport, clock = run_tool(tmp_path, capsys, previous=opener(200, previous), transport=transport)
     assert code == 0 and 'source=GDELT company_index=1 code=HTTP_429' in out and 'company_index=19 code=NOT_RUN_HTTP_429' in out
-    assert 'gdelt_collected=0 gdelt_requests=2 gdelt_budget=40' in out
+    assert 'gdelt_collected=0 gdelt_requests=%d gdelt_budget=40' % (2 * nf.GDELT_STOP_AFTER) in out
+    assert clock.sleeps.count(nf.GDELT_RETRY_WAIT) >= nf.GDELT_STOP_AFTER  # the tool's GDELT client waits GDELT_RETRY_WAIT before retrying
     assert 'refresh=PARTIAL_FAILED gdelt_result=FAILED:HTTP_429 gdelt_added=0 ir_result=PARTIAL_FAILED:HTTP_FAILED ir_added=0' in out
     assert 'occurrence_new=' in out and ' new=' not in out
     p = ns.require_news_signals(json.loads((tmp_path / ns.FILENAME).read_text()))
     old = json.loads(previous)
     assert [i['link'] for i in p['items']] == [i['link'] for i in old['items']]
     g = p['refresh']['sources']['GDELT']
-    assert (g['last_result'], g['last_result_code'], g['companies']) == ('FAILED', 'HTTP_429', {'succeeded': 0, 'failed': 1, 'not_run': 18})
+    assert (g['last_result'], g['last_result_code'], g['companies']) == ('FAILED', 'HTTP_429', {'succeeded': 0, 'failed': nf.GDELT_STOP_AFTER, 'not_run': len(ns.GDELT_COMPANIES) - nf.GDELT_STOP_AFTER})
     assert g['last_success_at'] == old['refresh']['sources']['GDELT']['last_success_at'] == g['items_carried_from']
     assert p['state'] == 'LIVE' and p['reason_codes'] == ['REFRESH_PARTIAL_FAILED']
 
@@ -702,13 +714,22 @@ def test_retry_after_is_honoured_without_extra_requests():
                                     ('Sun, 11 Oct 2026 22:40:45 GMT', [45.0], 2, True)):
         answers = iter([nf.NewsResponse(429, b'', url, header), nf.NewsResponse(200, b'{}', url)])
         clock = Clock()
-        c = client(lambda u, **kw: next(answers), clock)
+        c = client(lambda u, **kw: next(answers), clock, interval=1.0)
         if ok:
             assert c.get(url, accept='x')[0] == b'{}'
         else:
             with pytest.raises(nf.NewsFetchError, match='HTTP_429'):
                 c.get(url, accept='x')
-        assert [w for w in clock.sleeps if w != nf.GDELT_MIN_INTERVAL] == waits and c.used == used, header
+        assert [w for w in clock.sleeps if w != 1.0] == waits and c.used == used, header
+    # owner 12/4 retest: the GDELT client waits GDELT_RETRY_WAIT before its one retry (a longer Retry-After still wins)
+    for header, waits in ((None, [nf.GDELT_RETRY_WAIT]), ('45', [45.0]), ('3', [nf.GDELT_RETRY_WAIT])):
+        answers = iter([nf.NewsResponse(429, b'', url, header), nf.NewsResponse(200, b'{}', url)])
+        clock = Clock()
+        c = nf.PacedClient(min_interval=1.0, budget=2, transport=lambda u, **kw: next(answers), sleep=clock.sleep,
+                           monotonic=clock.time, now=lambda: NOW, retry_wait=nf.GDELT_RETRY_WAIT)
+        assert c.get(url, accept='x')[0] == b'{}' and [w for w in clock.sleeps if w != 1.0] == waits and c.used == 2, header
+    assert nf.GDELT_RETRY_WAIT <= nf.MAX_RETRY_AFTER and nf.GDELT_STOP_AFTER >= 1
+    assert nf.GDELT_REQUEST_BUDGET >= 2 * len(ns.GDELT_COMPANIES)  # every company can retry once inside the unchanged budget
     assert nf.retry_after_seconds('Sun, 11 Oct 2026 22:39:00 GMT', NOW) == 0.0 and nf.retry_after_seconds('x' * 65, NOW) is None
     # the default transport passes the header through from an HTTP error
     assert 'retry_after' in nf.NewsResponse.__dataclass_fields__ and nf.MAX_RETRY_AFTER <= 60

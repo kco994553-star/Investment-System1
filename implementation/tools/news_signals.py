@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Daily news signals for the TARGET companies -> public `news-signals.json` ('뉴스·신호', never a score input).
 
-GDELT DOC 2.0 (one paced query per company, >= 5.5 s apart, at most 40 requests) and the official
+GDELT DOC 2.0 (one paced query per company, >= 15 s apart, at most 40 requests) and the official
 IR press-release feeds in product.news_signals.IR_FEEDS (at most 20 requests). Title, link and time
 only. The `sec-disclosures.json` already written to --out (previous workflow step) is read to link IR
 releases that repeat an 8-K Exhibit 99.1. The previous Pages copy is carried forward:
@@ -160,7 +160,7 @@ def _secret_free(row):
 def collect(gdelt, ir, counts):
     """{'GDELT': {...}, 'IR': {...}} collected this run; failures as (source, company_index, code)."""
     collected, failures = {'GDELT': {}, 'IR': {}}, []
-    stopped = None
+    stopped, limited = None, 0
     for index, cid in enumerate(ns.GDELT_COMPANIES, start=1):
         if stopped is not None:
             failures.append(('GDELT', index, 'NOT_RUN_' + stopped))
@@ -171,9 +171,13 @@ def collect(gdelt, ir, counts):
         except (nf.NewsFetchError, ValueError) as error:
             code = _code(error)
             failures.append(('GDELT', index, code))
-            if code in STOP_GDELT:
+            # Owner 12/4 retest: a rate limit stops GDELT only after GDELT_STOP_AFTER companies in a row; an exhausted
+            # budget stops at once. The per-run request budget is unchanged, so the request count never grows.
+            limited = limited + 1 if code in ('GDELT_RATE_LIMITED', 'HTTP_429') else 0
+            if code == 'BUDGET_EXHAUSTED' or (code in STOP_GDELT and limited >= nf.GDELT_STOP_AFTER):
                 stopped = code
             continue
+        limited = 0
         kept = []
         for row in rows:
             title = ns.clean_title(row['title'])
@@ -259,7 +263,8 @@ def run(out, *, live, preserve_only=False, now=_utc_now, gdelt_kwargs=None, ir_k
         print('NEWS_SIGNALS LIVE_OPT_IN_REQUIRED')
         return 1
     counts = {}
-    gdelt = nf.PacedClient(min_interval=nf.GDELT_MIN_INTERVAL, budget=nf.GDELT_REQUEST_BUDGET, **(gdelt_kwargs or {}))
+    gdelt = nf.PacedClient(min_interval=nf.GDELT_MIN_INTERVAL, budget=nf.GDELT_REQUEST_BUDGET, retry_wait=nf.GDELT_RETRY_WAIT,
+                           **(gdelt_kwargs or {}))
     ir = nf.PacedClient(min_interval=nf.IR_MIN_INTERVAL, budget=nf.IR_REQUEST_BUDGET, **(ir_kwargs or {}))
     try:
         collected, failures = collect(gdelt, ir, counts)

@@ -25,11 +25,13 @@ from xml.etree import ElementTree
 from ..product.news_signals import IR_FEEDS, MATCH, QUERY_DAYS
 
 GDELT_API = 'https://api.gdeltproject.org/api/v2/doc/doc'
-GDELT_MIN_INTERVAL = 5.5  # GDELT asks for at most one request every 5 seconds
+GDELT_MIN_INTERVAL = 15.0  # GDELT asks for at most one request every 5 seconds; owner 12/4 retest: wider spacing (was 5.5)
+GDELT_RETRY_WAIT = 30.0  # owner 12/4 retest: a GDELT 429 waits 30 s (or a longer Retry-After up to MAX_RETRY_AFTER) before its one retry
+GDELT_STOP_AFTER = 2  # owner 12/4 retest: stop GDELT for the run after this many companies in a row end rate-limited
 GDELT_MAX_RECORDS = 75
 GDELT_KEEP_PER_COMPANY = 15
 GDELT_REQUEST_BUDGET = 40
-IR_MIN_INTERVAL = 1.0
+IR_MIN_INTERVAL = 5.0  # owner 12/4 retest: wider spacing (was 1.0)
 IR_REQUEST_BUDGET = 20
 IR_KEEP_PER_FEED = 20
 MAX_BODY_BYTES = 1024 * 1024
@@ -108,8 +110,9 @@ class PacedClient:
     """Serial GET of allowed URLs with a minimum interval, a per-run request budget and one retry."""
 
     def __init__(self, *, min_interval, budget, transport: Callable = default_transport, sleep: Callable = time.sleep,
-                 monotonic: Callable = time.monotonic, now: Callable = lambda: datetime.now(timezone.utc)):
+                 monotonic: Callable = time.monotonic, now: Callable = lambda: datetime.now(timezone.utc), retry_wait=RETRY_WAIT):
         self._interval, self._budget, self._transport = float(min_interval), int(budget), transport
+        self._retry_wait = float(retry_wait)
         self._sleep, self._time, self._now = sleep, monotonic, now
         self._last = None
         self.used = 0
@@ -155,7 +158,7 @@ class PacedClient:
             if response.status in (429, 500, 502, 503, 504) and attempt < MAX_ATTEMPTS - 1:
                 asked = retry_after_seconds(response.retry_after, self._now())
                 if asked is None or asked <= MAX_RETRY_AFTER:
-                    self._sleep(max(RETRY_WAIT, asked or 0.0))
+                    self._sleep(max(self._retry_wait, asked or 0.0))
                     continue
             raise NewsFetchError('HTTP_429' if response.status == 429 else 'HTTP_FAILED')
         raise NewsFetchError('TRANSPORT_FAILED')
