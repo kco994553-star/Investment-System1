@@ -88,3 +88,46 @@ def test_offline_job_writes_private_rows_and_prints_counts(tmp_path):
     receipt = output / "finance-receipt.json"
     assert receipt.stat().st_mode & 0o777 == 0o600
     assert len(json.loads(receipt.read_text())["rows"]) == 2
+
+
+def test_separate_market_pool_changes_only_displayed_finance():
+    data, cohort = fixture(n=4)
+    ref, _ = fixture(n=21)
+    cohort.update(display_members_sha256=digest(sorted(data["members"])), display_financial_count=2)
+    for row in ref["rows"]:
+        row["template_status"] = "CONFIRMED"
+    ref["universe_id"] = "verified-market"
+    contract = {k: ref[k] for k in ("universe_id", "universe_version", "valuation_date", "as_of")}
+    def run():
+        return financial_cohort(data, cohort, "expanded", expected_count=2, reference=ref,
+                                reference_contract=dict(contract, sha256=digest(ref)))
+    assert financial_cohort(data, cohort, "base", expected_count=2)["coverage"]["V"]["valid"] == 0
+    out = run()
+    assert out["model_version"] == "sector-qgv-default/0.2.0"
+    assert out["coverage"]["V"]["valid"] == 2 and len(out["rows"]) == 2
+    assert out["rows"][0]["factors"]["common_bp"]["valid_n"] == 21
+    ref["rows"][-1]["template_status"] = "PROVISIONAL"
+    assert run()["rows"][0]["factors"]["common_bp"]["valid_n"] == 20
+    ref["rows"][-1]["template_status"] = "CONFIRMED"
+    # Exactly 19 distinct valid peers after a shared issuer has no representative.
+    ref["rows"][1]["issuer_id"] = ref["rows"][0]["issuer_id"]
+    assert run()["coverage"]["V"]["valid"] == 0
+    contract["valuation_date"] = "2026-11-03"
+    with pytest.raises(ValueError, match="REFERENCE_PIN"):
+        run()
+
+
+def test_inventory_counts_each_endpoint_once_per_confirmed_issuer():
+    from investment_system.research.sector_qgv_finance import peer_inventory
+    bank = dict(issuer_id="a", sector_id="FINANCIALS", accounting_template="BANK", template_status="CONFIRMED",
+                valid_factors=["common_bp"], endpoint_usable={"companyfacts": False, "submissions": True})
+    inv = dict(universe_id="m", universe_version="1", valuation_date="2026-11-02",
+               issuers=[bank, dict(bank, issuer_id="b"), dict(bank, issuer_id="c", template_status="PROVISIONAL")])
+    out = peer_inventory(inv)
+    assert out["groups"][0]["issuers"] == 2
+    assert out["groups"][0]["held_valid"]["common_bp"] == 2
+    assert out["groups"][0]["requests"] == {"companyfacts": 2, "submissions": 0}
+    assert out["unresolved_type_issuers"] == 1
+    inv["issuers"].append(bank)
+    with pytest.raises(ValueError, match="DUPLICATE"):
+        peer_inventory(inv)

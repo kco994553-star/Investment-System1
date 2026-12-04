@@ -25,6 +25,9 @@ def run(job,output,synthetic=False):
     if output.exists():raise ValueError('OUTPUT_ALREADY_EXISTS')
     mode=job.get('mode','normalized')
     config=job.get('config',default_config());audit=None
+    if mode == 'finance-peer-inventory':
+        from investment_system.research.sector_qgv_finance import peer_inventory
+        return peer_inventory(json.loads(checked_bytes(job['inventory'])))
     if mode == 'finance-cohort':
         from investment_system.research.sector_qgv_finance import financial_cohort
         snapshot = json.loads(checked_bytes(job['snapshot']))
@@ -32,7 +35,9 @@ def run(job,output,synthetic=False):
         if not synthetic and len(snapshot['members']) != 504:
             raise ValueError('OPERATING_UNIVERSE_COUNT')
         count = job['expected_count'] if synthetic else 68
-        receipt = financial_cohort(snapshot, cohort, job['request_id'], expected_count=count)
+        reference = json.loads(checked_bytes(job['reference'])) if 'reference' in job else None
+        receipt = financial_cohort(snapshot, cohort, job['request_id'], expected_count=count,
+                                   reference=reference, reference_contract=job.get('reference_population'))
         output.mkdir(parents=True, mode=0o700)
         path = output / 'finance-receipt.json'
         with path.open('x', encoding='utf-8') as stream:
