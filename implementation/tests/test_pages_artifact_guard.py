@@ -1096,9 +1096,11 @@ class ExamplePreviewGuardTests(unittest.TestCase):
     def test_page_needs_the_fixed_csp_noindex_and_no_inline_script(self):
         guard = self.guard()
         csp = guard.EXAMPLE_PREVIEW_CSP
-        self.assertIn("connect-src 'none'", csp)
+        # Owner 12/4: connect-src 'self' (this site's own files only); any other host, or none at all, is a different value.
+        self.assertIn("connect-src 'self';", csp)
         cases = {
-            "weaker csp": self.mutated("app-scope.html", "connect-src 'none'", "connect-src 'self'"),
+            "weaker csp": self.mutated("app-scope.html", "connect-src 'self'", "connect-src 'self' https://private-investment-history.kco994553.workers.dev"),
+            "old csp": self.mutated("app-scope.html", "connect-src 'self'", "connect-src 'none'"),
             "no csp": self.mutated("app-scope.html", f'<meta http-equiv="Content-Security-Policy" content="{csp}" />', ""),
             "two csp": self.mutated("app-scope.html", '<meta name="robots"', f'<meta http-equiv="Content-Security-Policy" content="{csp}" />\n<meta name="robots"'),
             "no noindex": self.mutated("app-scope.html", '<meta name="robots" content="noindex, nofollow" />', ""),
