@@ -3,7 +3,7 @@ from collections import Counter, defaultdict
 from bisect import bisect_left, bisect_right
 
 from .sector_qgv import MIN_SAMPLE, aggregate, default_config, digest, effective_weights, preset, preview_qgv
-from .sector_qgv_registry import CATALOG, FINANCIAL
+from .sector_qgv_registry import CATALOG, FINANCIAL, SECTORS, TEMPLATES
 
 
 def _reasons(row, axis, classification_reason):
@@ -162,7 +162,7 @@ def financial_cohort(snapshot, cohort, request_id, *, expected_count, reference=
             "coverage": coverage, "rows": results}
 
 
-def peer_inventory(inventory):
+def peer_inventory(inventory, *, all_sectors=False):
     """Counts-only preflight from Main's private, dated issuer inventory; no fetching."""
     from .sector_qgv import day
     day(inventory["valuation_date"])
@@ -171,16 +171,56 @@ def peer_inventory(inventory):
     groups = {}
     seen = set()
     unresolved = 0
+    sic_outcomes = Counter()
+    pending = Counter()
+    endpoints = ("companyfacts", "submissions")
+    pending_requests = Counter(dict.fromkeys(endpoints, 0))
+    partial = Counter()
+    annual_notes = duplicates = 0
+    documents = set()
+    notes_unscoped = 0
     for row in inventory["issuers"]:
         issuer = row["issuer_id"]
         if not issuer or issuer in seen:
             raise ValueError("FINANCE_INVENTORY_DUPLICATE_OR_MISSING_ISSUER")
         seen.add(issuer)
-        if row["template_status"] != "CONFIRMED":
+        if all_sectors:
+            notes = row["annual_notes_needed"]
+            extra = row.get("representative_duplicates", 0)
+            if type(notes) is not bool or type(extra) is not int or extra < 0:
+                raise ValueError("ISSUER_INVENTORY_COUNTS_INVALID")
+            annual_notes += notes
+            docs = row.get("annual_document_ids", [])
+            if not isinstance(docs, list) or any(not isinstance(x, str) or not x for x in docs):
+                raise ValueError("ANNUAL_DOCUMENT_IDS_INVALID")
+            if docs and not notes:
+                raise ValueError("ANNUAL_DOCUMENT_REVIEW_NOT_REQUIRED")
+            documents.update((issuer, doc) for doc in docs)
+            notes_unscoped += int(notes and not docs)
+            duplicates += extra
+            outcome = row["sic_first_pass"]
+            if outcome not in ("EXACT_SECTOR_AND_TEMPLATE", "SECTOR_ONLY", "AMBIGUOUS",
+                               "UNREVIEWED_SIC", "SIC_MISSING", "EVIDENCE_CONFLICT"):
+                raise ValueError("SIC_FIRST_PASS_REQUIRED")
+            sic_outcomes[outcome] += 1
+            if any(type(row["endpoint_usable"][e]) is not bool for e in ("companyfacts", "submissions")):
+                raise ValueError("FINANCE_ENDPOINT_INVENTORY_REQUIRED")
+        if row["template_status"] != "CONFIRMED" or (all_sectors and row.get("sector_id") is None):
             unresolved += 1
+            if all_sectors:
+                reason = row["assignment_reason"]
+                if reason not in ("TEMPLATE_UNCONFIRMED", "TEMPLATE_NOT_DEFINED", "SECTOR_UNCONFIRMED",
+                                  "PRIMARY_ACTIVITY_MIXED", "SOURCE_MISSING", "EVIDENCE_CONFLICT"):
+                    raise ValueError("ASSIGNMENT_REASON_REQUIRED")
+                partial[(row.get("sector_id") or "UNASSIGNED", reason)] += 1
+                pending[reason] += 1
+                pending_requests.update(e for e, usable in row["endpoint_usable"].items()
+                                        if e in ("companyfacts", "submissions") and not usable)
             continue
         sector, template = row["sector_id"], row["accounting_template"]
-        if template not in (*FINANCIAL, "ASSET_MANAGER"):
+        if all_sectors and (sector not in SECTORS or template not in TEMPLATES):
+            raise ValueError("UNKNOWN_SECTOR_OR_TEMPLATE")
+        if not all_sectors and template not in (*FINANCIAL, "ASSET_MANAGER"):
             continue
         key = (sector, template)
         if key not in groups:
@@ -190,6 +230,9 @@ def peer_inventory(inventory):
                            "held_valid": {v: 0 for v in factors},
                            "requests": {"companyfacts": 0, "submissions": 0}}
         group = groups[key]
+        if all_sectors and (not isinstance(row["valid_factors"], list)
+                            or set(row["valid_factors"]) - CATALOG.keys()):
+            raise ValueError("INVALID_FACTOR_INVENTORY")
         group["issuers"] += 1
         for factor in group["held_valid"]:
             if factor in row["valid_factors"]:
@@ -199,6 +242,17 @@ def peer_inventory(inventory):
             if type(flag) is not bool:
                 raise ValueError("FINANCE_ENDPOINT_INVENTORY_REQUIRED")
             group["requests"][endpoint] += int(not flag)
-    return {"universe_id": inventory["universe_id"], "universe_version": inventory["universe_version"],
+    report = {"universe_id": inventory["universe_id"], "universe_version": inventory["universe_version"],
             "valuation_date": inventory["valuation_date"], "inventory_sha256": digest(inventory),
             "unresolved_type_issuers": unresolved, "groups": [groups[key] for key in sorted(groups)]}
+    if all_sectors:
+        for group in groups.values():
+            group["reusable"] = {e: group["issuers"] - group["requests"][e] for e in endpoints}
+        report.update(issuer_count=len(seen), sic_first_pass=dict(sic_outcomes),
+                      unassigned_by_reason=dict(pending), unassigned_requests=dict(pending_requests),
+                      unassigned_by_sector=[dict(sector_id=key[0], reason=key[1], issuers=n)
+                                            for key, n in sorted(partial.items())],
+                      annual_notes_issuers=annual_notes, annual_notes_reads_identified=len(documents),
+                      annual_notes_issuers_without_document=notes_unscoped, representative_duplicates=duplicates,
+                      operation="ESTIMATE_ONLY")
+    return report

@@ -131,3 +131,64 @@ def test_inventory_counts_each_endpoint_once_per_confirmed_issuer():
     inv["issuers"].append(bank)
     with pytest.raises(ValueError, match="DUPLICATE"):
         peer_inventory(inv)
+
+
+def test_all_sector_inventory_reconciles_every_issuer_without_scoring():
+    from investment_system.research.sector_qgv_finance import peer_inventory
+    general = dict(issuer_id="a", sector_id="INDUSTRIALS", accounting_template="GENERAL",
+                   template_status="CONFIRMED", annual_notes_needed=False, sic_first_pass="EXACT_SECTOR_AND_TEMPLATE",
+                   valid_factors=["ep_ttm_diluted"], endpoint_usable={"companyfacts": False, "submissions": True})
+    unresolved = dict(general, issuer_id="b", sector_id="FINANCIALS", accounting_template=None,
+                      template_status="PENDING", annual_notes_needed=True, sic_first_pass="SECTOR_ONLY", assignment_reason="TEMPLATE_NOT_DEFINED")
+    reviewed = dict(general, issuer_id="c", sic_first_pass="AMBIGUOUS")
+    inv = dict(universe_id="held", universe_version="1", valuation_date="2026-12-03",
+               issuers=[general, unresolved, reviewed])
+    out = peer_inventory(inv, all_sectors=True)
+    assert out["operation"] == "ESTIMATE_ONLY"
+    assert len(out["groups"]) == 1 and out["groups"][0]["issuers"] == 2
+    assert out["groups"][0]["requests"] == {"companyfacts": 2, "submissions": 0}
+    assert out["groups"][0]["held_valid"]["ep_ttm_diluted"] == 2
+    assert sum(out["sic_first_pass"].values()) == out["issuer_count"] == 3
+    assert out["unassigned_by_reason"] == {"TEMPLATE_NOT_DEFINED": 1}
+    assert out["unassigned_requests"] == {"companyfacts": 1, "submissions": 0}
+    assert out["annual_notes_issuers"] == 1 and out["groups"][0]["reusable"]["submissions"] == 2
+
+
+def test_peer_inventory_uses_only_matching_dated_held_sources():
+    import hashlib
+    import json
+    from investment_system.research.sector_peer_inventory import issuer_inventory
+    as_of = "2026-12-03T18:00:00Z"
+    def source(payload, **overrides):
+        body = json.dumps(payload).encode()
+        return dict(body=body, sha256=hashlib.sha256(body).hexdigest(),
+                    acquired_at=as_of, reusable=True) | overrides
+    sic = dict(cik="4", sic="6022", observed_at=as_of)
+    facts = source(dict(cik=4, facts={}))
+    submissions = source(dict(cik="0000000004", sic="6022"))
+    bank = issuer_inventory(sic, facts, submissions, as_of)
+    assert bank["accounting_template"] == "BANK" and bank["valid_factors"] == []
+    assert bank["endpoint_usable"] == {"companyfacts": True, "submissions": True}
+    assert bank["factor_status"] and "FISCAL_ANCHOR_UNAVAILABLE" in bank["reasons"]
+    assert issuer_inventory(sic, None, source(dict(cik=4, sic="6411")), as_of)["sic_first_pass"] == "EVIDENCE_CONFLICT"
+    assert issuer_inventory(dict(sic, sic="6411"), None, None, as_of)["assignment_reason"] == "TEMPLATE_NOT_DEFINED"
+    assert not issuer_inventory(sic, dict(facts, reusable=False), None, as_of)["endpoint_usable"]["companyfacts"]
+    assert not issuer_inventory(sic, dict(facts, acquired_at="2027-01-01T00:00:00Z"), None, as_of)["endpoint_usable"]["companyfacts"]
+    with pytest.raises(ValueError, match="ISSUER_MISMATCH"):
+        issuer_inventory(sic, source(dict(cik=3)), None, as_of)
+    with pytest.raises(ValueError, match="HASH_MISMATCH"):
+        issuer_inventory(sic, dict(facts, sha256="0"*64), None, as_of)
+
+
+def test_full_market_held_financial_statements_yield_factors_without_prices():
+    import hashlib
+    import json
+    from tests.test_sec_qgv2 import simple_company
+    from investment_system.research.sector_peer_inventory import issuer_inventory
+    raw = json.dumps(simple_company()).encode()
+    as_of = "2026-06-01T20:00:00Z"
+    source = dict(body=raw, sha256=hashlib.sha256(raw).hexdigest(), acquired_at=as_of, reusable=True)
+    r = issuer_inventory(dict(cik=1, sic="3674", observed_at=as_of), source, None, as_of)
+    assert r["template_status"] == "CONFIRMED"
+    assert "roa_improvement_3y" in r["valid_factors"]
+    assert r["factor_status"]["ep_ttm_diluted"] == "MISSING_INPUT"

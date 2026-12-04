@@ -25,9 +25,9 @@ def run(job,output,synthetic=False):
     if output.exists():raise ValueError('OUTPUT_ALREADY_EXISTS')
     mode=job.get('mode','normalized')
     config=job.get('config',default_config());audit=None
-    if mode == 'finance-peer-inventory':
+    if mode in ('finance-peer-inventory', 'all-sector-peer-inventory'):
         from investment_system.research.sector_qgv_finance import peer_inventory
-        return peer_inventory(json.loads(checked_bytes(job['inventory'])))
+        return peer_inventory(json.loads(checked_bytes(job['inventory'])), all_sectors=mode == 'all-sector-peer-inventory')
     if mode == 'finance-cohort':
         from investment_system.research.sector_qgv_finance import financial_cohort
         snapshot = json.loads(checked_bytes(job['snapshot']))
