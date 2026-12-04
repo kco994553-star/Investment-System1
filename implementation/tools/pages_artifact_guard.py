@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 import hashlib
+from html.parser import HTMLParser
 import io
 import json
 import math
@@ -229,6 +230,73 @@ APPROVED_SHA256 = {
     "store.js": "a5784685621fb5248fb1c1ce880cfb0e1800e1654f717be694b9b2fb3fd4294c",
     "tech-screen.js": "663891a183e88355fd7d8a8ac0858aa4ee3fdab2ba4b8282f05c42c6972fce8c",
 }
+# Stage-0 scope screen preview (owner 11/30; SCREEN_SPEC_20261129.md v4 §10, DC-95): three root files that hold 예시 자료
+# only (tools/build_scope_preview.py). Pinned here by exact name and SHA-256 but OPTIONAL while publishing is off
+# (build_pages_cockpit.SCOPE_PREVIEW_PUBLISH is False in PR-B): the deploy carries none of them, so their absence is not
+# missing_files. When present they must match these pins (unapproved_content) and pass example_preview_boundary below, on top of
+# every other rule, which runs on them unchanged (KIS markers, private schema names and paths, secret patterns, size, the entry
+# cap). They are not PAGES_PRIVATE_EXCEPTIONS. PR-C moves the three pins into APPROVED_SHA256 (required) when it publishes.
+EXAMPLE_PREVIEW_SHA256 = {
+    "app-scope.css": "3e5cea49d17d3e83de72934918e288125222db0c0463815fb55b8c704018f01a",
+    "app-scope.html": "d48944e69410ca327446dd5db6a39b5ae7bb74addf5e7ed4119aaa05fd5daa93",
+    "app-scope.js": "29baed2589de44847328bbe084ef14fefee2476ab892d3a801cab1b0e0c87665",
+}
+EXAMPLE_PREVIEW_FILES = frozenset(EXAMPLE_PREVIEW_SHA256)
+# example_preview_boundary, for these three names only (added checks; nothing else changes):
+# - the 「예시 자료」 marker in the page and the bundle;
+# - the page: exactly one Content-Security-Policy meta equal to EXAMPLE_PREVIEW_CSP (connect-src 'none': no Worker, KIS, Google or
+#   data-file request is possible), exactly one robots meta equal to EXAMPLE_PREVIEW_ROBOTS, no inline script;
+# - all three: no data-file name (every public data file is a .json name), no exchange-code shape (NYSE:ABC, any 2-8 capital
+#   letters, a colon and a capital or digit; or a known exchange name and a colon in any case), no Worker host, and none of the
+#   private pack's KIS-rank, price-derived or group-index column names.
+EXAMPLE_PREVIEW_MARKER = "예시 자료"
+EXAMPLE_PREVIEW_MARKED = frozenset({"app-scope.html", "app-scope.js"})
+EXAMPLE_PREVIEW_PAGE = "app-scope.html"
+EXAMPLE_PREVIEW_CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src 'self' data:; "
+                       "frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'")
+EXAMPLE_PREVIEW_ROBOTS = "noindex, nofollow"
+EXAMPLE_PREVIEW_REFUSED = (
+    re.compile(r"[A-Za-z0-9_.-]*\.json(?![A-Za-z0-9_])", re.I),
+    re.compile(r"(?<![A-Za-z0-9_.-])[A-Z]{2,8}:[A-Z0-9]"),
+    re.compile(r"(?i)(?<![a-z0-9])(?:nyse|nasdaq|amex|bats|arca|cboe|otc|krx|kospi|kosdaq)\s*:"),
+    re.compile(r"(?i)workers\.dev"),
+    re.compile(r"(?i)private_rank|momentum_\d|volatility_\d|dollar_volume|daily_return|group_index"),
+)
+
+
+class _PreviewPage(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.csp, self.robots, self.inline = [], [], 0
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "meta" and (a.get("http-equiv") or "").casefold() == "content-security-policy":
+            self.csp.append(a.get("content"))
+        elif tag == "meta" and (a.get("name") or "").casefold() == "robots":
+            self.robots.append(a.get("content"))
+        elif tag == "script" and not a.get("src"):
+            self.inline += 1
+
+
+def example_preview_violations(name: str, text: str) -> int:
+    """example_preview_boundary hits in one of the three EXAMPLE_PREVIEW_FILES (see above); 0 for any other name."""
+    if name not in EXAMPLE_PREVIEW_FILES:
+        return 0
+    count = int(name in EXAMPLE_PREVIEW_MARKED and EXAMPLE_PREVIEW_MARKER not in text)
+    count += sum(len(pattern.findall(text)) for pattern in EXAMPLE_PREVIEW_REFUSED)
+    if name == EXAMPLE_PREVIEW_PAGE:
+        page = _PreviewPage()
+        page.feed(text)
+        page.close()
+        count += int(page.csp != [EXAMPLE_PREVIEW_CSP]) + int(page.robots != [EXAMPLE_PREVIEW_ROBOTS]) + page.inline
+    return count
+
+
+def _pinned_sha256(name: str) -> str:
+    return APPROVED_SHA256[name] if name in APPROVED_SHA256 else EXAMPLE_PREVIEW_SHA256[name]
+
+
 # Font exception (IA-11, owner approval 2026-10-20, exact scope): the ONLY binary files besides the two PWA icons are
 # these two names, and only at the artifact root. Both scan modes match the full relative path against ALLOWED_NAMES
 # (the directory scan reads root entries only; a tar member under a directory keeps its directory in the name), so the
@@ -239,7 +307,7 @@ APPROVED_SHA256 = {
 FONT_FILES = frozenset({"jua-regular-ksx1001.woff2", "gaegu-regular-ksx1001.woff2"})
 FONT_MAX_BYTES = 256 * 1024  # pinned subsets are 187,292 and 83,968 bytes; tighter than MAX_FILE_BYTES on purpose
 # The two central QGV files (GSQ-024) are optional: absent before the first publication, never in APPROVED_SHA256.
-ALLOWED_NAMES = frozenset(APPROVED_SHA256) | {SEC_PUBLIC_FILENAME, UNIVERSE_SHARES_FILENAME, UNIVERSE_QG_FILENAME, CLASSIFICATION_FILENAME, FORWARD_LEDGER_FILENAME, UNIVERSE_CODES_FILENAME, COMPANY_NAMES_FILENAME, UNIVERSE_DOMAINS_FILENAME, COMPANY_LOGOS_FILENAME, QGV2_FILENAME, DISCLOSURES_FILENAME, NEWS_SIGNALS_FILENAME, MACRO_EVIDENCE_FILENAME, QGV_OFFICIAL_FILENAME, QGV_OFFICIAL_STATUS_FILENAME} | set(SCREEN_FILENAMES) | set(DART_FILENAMES)
+ALLOWED_NAMES = frozenset(APPROVED_SHA256) | {SEC_PUBLIC_FILENAME, UNIVERSE_SHARES_FILENAME, UNIVERSE_QG_FILENAME, CLASSIFICATION_FILENAME, FORWARD_LEDGER_FILENAME, UNIVERSE_CODES_FILENAME, COMPANY_NAMES_FILENAME, UNIVERSE_DOMAINS_FILENAME, COMPANY_LOGOS_FILENAME, QGV2_FILENAME, DISCLOSURES_FILENAME, NEWS_SIGNALS_FILENAME, MACRO_EVIDENCE_FILENAME, QGV_OFFICIAL_FILENAME, QGV_OFFICIAL_STATUS_FILENAME} | set(SCREEN_FILENAMES) | set(DART_FILENAMES) | EXAMPLE_PREVIEW_FILES
 MAX_FILE_BYTES = 2 * 1024 * 1024
 # 8 MiB (was 4 MiB, owner approval 2026-10-23): the price-free build alone reached about 4.0 MiB as a tar, so screen
 # PRs hit the old ceiling. This limit only applies to the tar mode below (raw artifact.tar checks and tests); the deploy
@@ -582,6 +650,9 @@ def _check_payload(name: str, payload: bytes, violations: Counter) -> None:
         if not violations["secret_patterns"]:
             del violations["secret_patterns"]
         per_string = _private_area_text(name, text, violations, _pages_private_exception(name, payload))
+        preview = example_preview_violations(name, text)
+        if preview:
+            violations["example_preview_boundary"] += preview
         if name.endswith(".json"):
             value = json.loads(text, object_pairs_hook=_unique_pairs, parse_constant=_reject_constant)
             _inspect_json(value, violations, name=name, strings=per_string)
@@ -654,7 +725,7 @@ def _check_payload(name: str, payload: bytes, violations: Counter) -> None:
         elif name == QGV_OFFICIAL_STATUS_FILENAME:
             try: require_qgv_official_status(value)
             except ValueError: violations['qgv_official_status_boundary'] += 1
-        elif hashlib.sha256(payload).hexdigest() != APPROVED_SHA256[name]:
+        elif hashlib.sha256(payload).hexdigest() != _pinned_sha256(name):
             violations["unapproved_content"] += 1
     except (ValueError, UnicodeError, RecursionError, OverflowError):
         violations["invalid_format"] += 1
