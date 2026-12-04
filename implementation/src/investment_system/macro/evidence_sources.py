@@ -43,7 +43,8 @@ class SourceUnavailable(ValueError):
 
 
 REASONS = (
-    "SOURCE_NOT_COLLECTED", "SOURCE_NOT_AVAILABLE", "SOURCE_KEY_NOT_CONFIGURED", "SCHEMA_MISMATCH", "SERIES_NOT_FOUND",
+    "SOURCE_NOT_COLLECTED", "SOURCE_NOT_AVAILABLE", "SOURCE_TEMPORARILY_UNAVAILABLE",
+    "SOURCE_KEY_NOT_CONFIGURED", "SCHEMA_MISMATCH", "SERIES_NOT_FOUND",
     "MISSING_SOURCE", "CONFLICTING_DUPLICATE", "PROVIDER_ERROR", "UNSAFE_XML", "TERMS_UNVERIFIED",
     "INSUFFICIENT_HISTORY",
 )
@@ -324,7 +325,12 @@ def treasury_monthly_spread(bodies: list[bytes], *, before_month: str) -> dict:
 
 def parse_dol_weekly(body: bytes) -> dict:
     """{week ended YYYY-MM-DD: SA initial claims} from the DOL ETA 539 national weekly claims XML."""
-    root = _safe_xml(body)
+    try:
+        root = _safe_xml(body)
+    except SourceUnavailable as error:
+        if error.reason == "SCHEMA_MISMATCH":
+            raise SourceUnavailable("SOURCE_TEMPORARILY_UNAVAILABLE") from None
+        raise
     if root.tag != "r539cyNational":
         raise SourceUnavailable("SCHEMA_MISMATCH")
     rows = {}
