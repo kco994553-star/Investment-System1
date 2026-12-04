@@ -91,11 +91,14 @@ class ScopePreviewTest(unittest.TestCase):
         text = (self.scoped / self.tool.PAGE).read_text(encoding='utf-8')
         page = self.tool.page_refs(text)
         self.assertEqual(page.inline, 0)
-        self.assertEqual(page.scripts, ['core.js', 'parts.js', 'qgv-v2.js', 'app-scope.js'])
+        self.assertEqual(page.scripts, ['core.js', 'parts.js', 'qgv-v2.js', 'type-config-defaults.js', 'dcf-parameters-defaults.js',
+                                        'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'app-scope.js'])
         self.assertEqual(page.styles, ['app.css', 'app-scope.css'])
         self.assertEqual([m['content'] for m in page.metas if m.get('http-equiv') == 'Content-Security-Policy'], [self.tool.CSP])
         self.assertEqual([m['content'] for m in page.metas if m.get('name') == 'robots'], ['noindex, nofollow'])
-        self.assertIn("connect-src 'none'", self.tool.CSP)
+        # Owner 12/4: this site's own files only (connect-src 'self'), no Worker, Google or other host.
+        self.assertIn("connect-src 'self';", self.tool.CSP)
+        self.assertNotRegex(self.tool.CSP, r'https?:|\*')
         self.assertNotIn('unsafe', self.tool.CSP)
         self.assertIn('예시 자료', text)
         # Every reference is a plain local name the site publishes.
@@ -103,7 +106,8 @@ class ScopePreviewTest(unittest.TestCase):
             self.assertTrue((self.scoped / name).is_file(), name)
 
     def test_bundle_is_the_sources_in_their_literal_order(self):
-        self.assertEqual(self.tool.SOURCES, ('scope-example-data.js', 'scope-aggregate.js', 'scope-state.js', 'scope-screens.js'))
+        self.assertEqual(self.tool.SOURCES, ('scope-example-data.js', 'scope-aggregate.js', 'scope-state.js', 'scope-public-live.js',
+                                             'scope-screens.js'))
         text = self.tool.bundle_bytes().decode('utf-8')
         at = 0
         for name in self.tool.SOURCES:
@@ -112,6 +116,10 @@ class ScopePreviewTest(unittest.TestCase):
             self.assertGreaterEqual(found, at, name)
             at = found + len(body)
         self.assertNotRegex(text, r'\beval\s*\(|new\s+Function\s*\(|localStorage|sessionStorage|indexedDB|fetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket')
+        # Owner 12/4: the one request path is IS2Scope.live.sameOrigin (a bare file name of this site, fixed options), used by the
+        # site's own readers; the bundle names no host and no data file.
+        self.assertEqual(text.count("mode:'same-origin',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'"), 1)
+        self.assertNotRegex(text, r'https?://|\.json\b')
         self.assertEqual(sorted(p.name for p in SCOPE.iterdir()), sorted(self.tool.SOURCES + ('index.html', 'scope.css')))
 
     def test_reused_current_files_must_be_byte_identical_and_no_file_is_replaced(self):

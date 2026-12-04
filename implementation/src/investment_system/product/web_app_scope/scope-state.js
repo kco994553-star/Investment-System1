@@ -9,15 +9,17 @@ const TABS=Object.freeze([
  {id:'macro',ko:'매크로'},{id:'news',ko:'뉴스·공시·관계망'},{id:'portfolio',ko:'포트폴리오'},
 ].map(Object.freeze));
 const OTHER_NAME='그 밖 (분류 전)';
+const MARKET_ONLY=new Set(['outside','unpublished']);
 
-/* The example data as one model: rows as objects, sectors in dictionary order. Refuses data without example:true. */
+/* The data as one model: rows as objects, sectors in dictionary order. Either the bundled example data (example:true) or the
+   public zone's real data built by IS2Scope.live.fromOfficial (live:true); anything else is refused. */
 function model(data){
- if(!data||data.example!==true)throw Error('EXAMPLE_DATA_REQUIRED');
+ if(!data||(data.example!==true&&data.live!==true))throw Error('SCOPE_DATA_REQUIRED');
  const rows=data.rows.map(r=>Object.freeze(Object.fromEntries(data.columns.map((c,i)=>[c,r[i]]))));
  const sectors=new Map(data.sectors.map(s=>[s.id,s])),industries=new Map();
  for(const s of data.sectors)for(const i of s.industries)industries.set(i.id,{...i,sector:s.id});
  const byId=new Map(rows.map(r=>[r.company_id,r])),countries=new Map(data.countries.map(c=>[c.code,c.name]));
- return Object.freeze({data,rows,sectors,industries,byId,countries,population:data.population});
+ return Object.freeze({data,rows,sectors,industries,byId,countries,population:data.population,live:data.live===true});
 }
 // A sector with one sub-industry in the dictionary skips that step (spec §2.2): read from the dictionary, never from rows.
 function single(m,sector){const s=m.sectors.get(sector);return!!s&&s.industries.length===1;}
@@ -39,8 +41,9 @@ function normal(m,p){
 function companyPath(m,r){
  const sector=r.sector_id!==null&&m.sectors.has(r.sector_id)?r.sector_id:null;
  const industry=sector!==null&&!single(m,sector)&&r.industry_id!==null&&m.industries.has(r.industry_id)?r.industry_id:null;
- // outside the official classification: the market list only, so its path is 전체 시장 › 기업 (no 「그 밖」 step).
- const other=r.classification_status!=='outside'&&(sector===null||(r.classification_status==='sector_only'&&!single(m,sector)));
+ // outside the official classification, or the public classification not published yet ('unpublished', real data before the
+ // public classification file): the market list only, so its path is 전체 시장 › 기업 (no 「그 밖」 step).
+ const other=!MARKET_ONLY.has(r.classification_status)&&(sector===null||(r.classification_status==='sector_only'&&!single(m,sector)));
  return Object.freeze({sector,industry:other?null:industry,other,company:r.company_id});
 }
 /* The aggregate scope of a path. A company's own table is its sub-industry, else its sector (sub-industry not decided, or a
@@ -48,7 +51,7 @@ function companyPath(m,r){
 function scopeOf(m,p){
  if(p.company!==null){
   const r=m.byId.get(p.company);
-  if(r.classification_status==='outside')return{kind:'market'};
+  if(MARKET_ONLY.has(r.classification_status))return{kind:'market'};
   if(r.sector_id===null||!m.sectors.has(r.sector_id))return{kind:'other',sector:null};
   if(r.industry_id!==null&&!single(m,r.sector_id)&&r.classification_status!=='sector_only')return{kind:'industry',sector:r.sector_id,industry:r.industry_id};
   return{kind:'sector',sector:r.sector_id};

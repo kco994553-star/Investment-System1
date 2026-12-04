@@ -1,5 +1,6 @@
-/* Stage-0 scope screen (SCREEN_SPEC_20261129.md v4 §1-§8, §10 0단계, §11 public-zone walkthrough), drawn from the bundled
-   예시 자료 only. One screen = the big card of the current scope + small cards of the scope below + the company table (§3.1).
+/* Scope screen (SCREEN_SPEC_20261129.md §1-§8, §10, §11 public-zone walkthrough). Public zone since the owner's 12/4
+   connection: 리더보드 and QGV 설정 draw the real data of IS2Scope.live (the central publication, 전체 시장 only until the public
+   classification file); the other tabs, and the whole screen when the publication cannot be read, keep the bundled 예시 자료. One screen = the big card of the current scope + small cards of the scope below + the company table (§3.1).
    Phone: zone switch and tab strip on top, small cards two per row that open in place, a floating 필터 button with a bottom
    sheet (§3.2). PC (1024 px and wider): three columns, cards on the left, big card and table in the middle, filter and the
    company preview on the right; a row's first click previews, the second opens the company (§3.3).
@@ -13,7 +14,10 @@ const W=window,{h}=W.IS2,P=W.IS2.parts,S=W.IS2Scope,A=S.aggregate,ST=S.state,QV=
 const root=document.getElementById('scope-app');
 if(!root)return;
 if(!S.exampleData||S.exampleData.example!==true||!QV||!QV.PRESETS){root.replaceChildren(h('p',{class:'pending',role:'alert'},'예시 자료 화면을 그릴 수 없습니다'));return;}
-const M=ST.model(S.exampleData),PC=W.matchMedia('(min-width: 1024px)'),PAGE=20,TOP=5;
+// Public zone data (owner 12/4): the real data of IS2Scope.live (리더보드 and QGV 설정 at 전체 시장) once it has loaded; the
+// bundled example data only when the central publication cannot be read (the band says why). Never both in one screen.
+const EXAMPLE=ST.model(S.exampleData),PC=W.matchMedia('(min-width: 1024px)'),PAGE=20,TOP=5;
+let M=null,LOAD={state:'loading',reason:null};
 // Filter metrics: the four axis scores, then the 15 detail factors (calc 23.1 ids from the file; Korean names as the current
 // company screen shows them, web_assets/company-screen.js V2_LABEL).
 const FACTOR_KO={q_profitability:'수익성',q_moat_proxy:'해자 대리',q_earnings_quality:'이익의 질',q_financial_safety:'재무 안전',q_capital_allocation:'자본 배분(경영진 대리)',
@@ -30,7 +34,12 @@ const V={zone:'public',tab:'leaderboard',path:ST.EMPTY,conditions:[],
  sort:{key:'rank',dir:1},more:PAGE,preview:null,expanded:null,sheet:false,notice:null};
 
 /* ---------- small parts ---------- */
-const ex=()=>h('span',{class:'sc-ex',dataset:{exampleChip:''}},'예시 자료');
+// A connected tab on real data carries the real basis day; every other card keeps 「예시 자료」 (owner 12/4).
+const connected=()=>!!(M&&M.live&&S.live&&S.live.CONNECTED.includes(V.tab));
+const dayWord=()=>M&&M.live?' · 기준일 ':' · 예시 기준일 ';
+const ex=()=>connected()?h('span',{class:'sc-ex sc-basis',dataset:{basisChip:''}},'기준일 '+M.population.evaluation_day):h('span',{class:'sc-ex',dataset:{exampleChip:''}},'예시 자료');
+// The row's own NA reason code from the publication (real data only); the example data has none.
+const why=(r,k)=>r&&r['reason_'+k]?'사유 '+r['reason_'+k]:undefined;
 /* NA (spec §7): grey 「NA」, never 0, and its reason readable by touch and keyboard, not only by a hover title. The button
    opens the reason next to it in place; it never triggers the row (#643 review 4). */
 function na(why){
@@ -77,7 +86,14 @@ function openCompany(id){go(ST.companyPath(M,M.byId.get(id)));}
 /* ---------- top: band, zone, tabs, path ---------- */
 function band(){
  const p=M.population;
- return h('p',{class:'sc-band',role:'note',dataset:{band:''}},h('b',null,'예시 자료'),' · 실제 기업과 숫자가 아님 · ',p.name,' · 예시 기준일 ',p.evaluation_day);
+ if(M.live){
+  const v=M.data.v_status;
+  return h('p',{class:'sc-band sc-band-live',role:'note',dataset:{band:'live'}},h('b',null,'공식 게시본'),' · ',p.name,' · 기준일 ',p.evaluation_day,
+   ' · 공개 V ',h('span',{dataset:{vStatus:v.stale?'stale':'fresh'}},v.label),
+   connected()?' · 섹터·하위 산업은 공개 분류 게시 전':' · 이 탭은 아직 연결 전 (예시 자료)');
+ }
+ return h('p',{class:'sc-band',role:'note',dataset:{band:'example'}},h('b',null,'예시 자료'),' · 실제 기업과 숫자가 아님 · ',p.name,' · 예시 기준일 ',p.evaluation_day,
+  LOAD.state==='failed'?h('span',{dataset:{liveFailed:LOAD.reason}},' · 공식 게시본을 읽지 못함 ('+LOAD.reason+')'):null);
 }
 function top(){
  return h('header',{class:'sc-top'},
@@ -92,7 +108,7 @@ function crumbs(){
  return h('nav',{class:'sc-crumbs','aria-label':'현재 위치'},h('ol',null,...list.map((c,i)=>h('li',null,
   i===last?h('span',{'aria-current':'location',class:'sc-crumb-here',dataset:{crumb:String(i)}},c.name):
    h('button',{type:'button',class:'sc-crumb',dataset:{k:'crumb-'+i,crumb:String(i)},onclick:()=>go(c.path)},c.name),
-  c.market?h('span',{class:'sc-crumb-pop'},' (',M.population.name,' · 예시 기준일 ',M.population.evaluation_day,')'):null))));
+  c.market?h('span',{class:'sc-crumb-pop'},' (',M.population.name,dayWord(),M.population.evaluation_day,')'):null))));
 }
 
 /* ---------- leaderboard: big card ---------- */
@@ -137,6 +153,8 @@ function topFive(sc){
 }
 function smallCards(pc){
  const list=ST.children(M,V.path);
+ // Real data before the public classification file: no sector card is made up and none is borrowed from another classification.
+ if(!list.length&&M.live&&V.path.company===null)return h('p',{class:'pending sc-left-none',dataset:{noClassification:''}},'섹터·하위 산업 카드는 공개 분류 파일이 게시된 뒤 열립니다 · 지금은 전체 시장 순위표만 있습니다');
  if(!list.length)return pc?h('p',{class:'reason sc-left-none'},'아래 범위가 없습니다 · 기업은 가운데 순위표에 있습니다'):null;
  return h('div',{class:'sc-smalls'+(pc?' sc-smalls-pc':''),dataset:{smalls:''}},...list.map((c,i)=>{
   const rows=rowsOf(c.scope),st=c.other?null:A.stats(rows,'total'),key='small-'+i,open=!pc&&V.expanded===key;
@@ -308,9 +326,9 @@ function rankTable({rows,sc,focus=null,title=null}){
  const tr=(r)=>h('tr',{dataset:{row:r.company_id},onclick:pick(r.company_id),class:(focus===r.company_id?'sc-focus':'')+(V.preview===r.company_id?' sc-picked':'')||null,'aria-current':focus===r.company_id?'true':null},
   ...(other?[h('td',null,val(r.rank_market,'순위 없음')),sc.sector?h('td',null,val(r.rank_sector,'순위 없음')):null]:[h('td',null,val(r[col],'순위 없음'),qgRef(r))]),
   h('td',null,h('button',{type:'button',class:'sc-name',dataset:{k:'row-'+r.company_id}},r.display_name),STATUS_TAG[r.classification_status]?h('span',{class:'pill sc-status',dataset:{status:r.classification_status}},STATUS_TAG[r.classification_status]):null),
-  h('td',null,val(r.total)),h('td',{class:'ax-q'},val(r.q)),h('td',{class:'ax-g'},val(r.g)),h('td',{class:'ax-v'},val(r.v)),
+  h('td',null,val(r.total,why(r,'total'))),h('td',{class:'ax-q'},val(r.q,why(r,'q'))),h('td',{class:'ax-g'},val(r.g,why(r,'g'))),h('td',{class:'ax-v'},val(r.v,why(r,'v'))),
   my?h('td',{class:'sc-my',dataset:{my:''}},my.has(r.company_id)?String(my.get(r.company_id)):na('내 설정으로 종합을 계산할 수 없음')):null);
- const caption=[title||(M.population.name+' · 예시 기준일 '+M.population.evaluation_day+' · '+ST.title(M,V.path)+(other?' · 묶음 안 새 순위 없음':''))];
+ const caption=[title||(M.population.name+dayWord()+M.population.evaluation_day+' · '+ST.title(M,V.path)+(other?' · 묶음 안 새 순위 없음':''))];
  const empty=!shown.length?h('div',{class:'sc-empty',dataset:{empty:''}},P.mascot('plain'),h('p',null,h('b',null,'조건을 충족하는 기업이 없습니다'),' · 칩의 ×로 조건을 하나씩 풀 수 있습니다')):null;
  return card('table',{label:'기업 순위표'},h('div',{class:'sc-card-head'},h('h2',{class:'sc-title'},title?'같은 산업 순위표':'기업 순위표'),ex()),
   focus?null:h('p',{class:'sc-counts',dataset:{tableCounts:''}},counts(f)),focus?null:condChips(),
@@ -326,6 +344,7 @@ function rankTable({rows,sc,focus=null,title=null}){
 // Why a scope rank is missing, from the row's own classification and calculation state (#643 review 3): a row assigned to the
 // scope but without a total has no rank because it has no total, not because it is unclassified.
 function rankWhy(r,level){
+ if(r.classification_status==='unpublished')return'공개 분류 게시 전 · 섹터와 하위 산업 순위 없음';
  if(r.classification_status==='outside')return'분류 대상 밖 · 섹터와 하위 산업 비교에서 제외';
  if(r.classification_status==='conflict')return'분류 충돌 · 섹터와 하위 산업이 확정되지 않음';
  const id=level==='industry'?r.industry_id:r.sector_id;
@@ -336,7 +355,7 @@ function facts(r){
  const rank=(k,why)=>val(r[k],why);
  return[
   h('dl',{class:'sc-facts'},
-   ...[['종합','total'],['Q','q'],['G','g'],['V','v']].flatMap(([ko,k])=>[h('dt',{class:k==='total'?null:'ax-'+k},ko),h('dd',null,val(r[k]))]),
+   ...[['종합','total'],['Q','q'],['G','g'],['V','v']].flatMap(([ko,k])=>[h('dt',{class:k==='total'?null:'ax-'+k},ko),h('dd',null,val(r[k],why(r,k)))]),
    h('dt',null,'하위 산업 안'),h('dd',null,rank('rank_industry',rankWhy(r,'industry'))),
    h('dt',null,'섹터 안'),h('dd',null,rank('rank_sector',rankWhy(r,'sector'))),
    h('dt',null,'전체'),h('dd',null,rank('rank_market','종합 없음'))),
@@ -347,7 +366,8 @@ function facts(r){
 }
 function companyCard(r){
  return card('company',{label:r.display_name},head(r.display_name),...facts(r),
-  reason('가격, 등락과 차트는 비공개 구역에만 있습니다.'),h('p',{class:'reason'},'V 출처: 예시 자료'));
+  reason('가격, 등락과 차트는 비공개 구역에만 있습니다.'),
+  h('p',{class:'reason',dataset:{vSource:''}},M.live?'V 출처: 공식 게시본 · '+M.data.v_status.label+' · 가격 기준일 '+M.population.evaluation_day:'V 출처: 예시 자료'));
 }
 function previewCard(){
  if(!V.preview)return h('p',{class:'reason sc-preview-none',dataset:{previewNone:''}},'순위표의 기업을 한 번 누르면 여기에 미리보기가 나옵니다 · 한 번 더 누르면 기업 화면으로 갑니다');
@@ -374,7 +394,7 @@ function qgvCard(){
    h('div',{class:'sc-row'},...presets.map(([id,p])=>chip('preset-'+id,p.name,mine&&V.my.preset===id,()=>{V.my.source='mine';V.my.preset=id;V.my.weights={...p.weights};V.my.locked=null;render();})))),
   h('div',{class:'sc-sub'},h('p',{class:'sc-sub-title'},'축 비중 · 합계 ',h('b',{dataset:{weightSum:''}},String(A.AXES.reduce((t,a)=>t+w[a],0))+'%')),...A.AXES.map(slider)),
   h('p',{class:'pending'},'축 안의 역할 비중과 사용 여부: 0단계 미리보기에서는 바꾸지 않습니다 (공식 비중 그대로, 축 비중만 바꿈)'),
-  h('label',{class:'sc-check'},h('input',{type:'checkbox',checked:true,disabled:true,dataset:{k:'gate'}}),'가치 함정 관문 (기본 켬) · 예시 자료에서는 관문을 계산하지 않습니다'),
+  h('label',{class:'sc-check'},h('input',{type:'checkbox',checked:true,disabled:true,dataset:{k:'gate'}}),M.live?'가치 함정 관문 (기본 켬) · 순위표는 공식 게시본 값 그대로이고, 미리보기 종합은 관문을 다시 계산하지 않습니다':'가치 함정 관문 (기본 켬) · 예시 자료에서는 관문을 계산하지 않습니다'),
   mine?h('div',{class:'tbl-wrap'},h('table',{class:'tbl sc-compare',dataset:{compare:''}},h('caption',null,'적용 전후 비교 · 이 범위 기업 '+cmp.members+'개'),
    h('thead',null,h('tr',null,h('th',{scope:'col'},'항목'),h('th',{scope:'col'},'공식'),h('th',{scope:'col',class:'sc-my'},'내 설정'))),
    h('tbody',null,
@@ -413,7 +433,8 @@ function screen(){
  if(company){
   const rows=rowsOf(sc),focus=company.company_id,name=sc.kind==='industry'?M.industries.get(sc.industry).name:sc.kind==='sector'?M.sectors.get(sc.sector).name:ST.OTHER_NAME;
   // Outside the official classification: no peer table (excluded from sector and sub-industry comparison, #642).
-  const peers=company.classification_status==='outside'?h('p',{class:'pending',dataset:{noPeers:''}},'분류 대상 밖 · 섹터와 하위 산업 비교에서 제외되어 같은 산업 순위표가 없습니다')
+  const peers=company.classification_status==='unpublished'?h('p',{class:'pending',dataset:{noPeers:''}},'공개 분류 게시 전이라 같은 산업 순위표가 없습니다 · 전체 시장 순위는 위에 있습니다')
+   :company.classification_status==='outside'?h('p',{class:'pending',dataset:{noPeers:''}},'분류 대상 밖 · 섹터와 하위 산업 비교에서 제외되어 같은 산업 순위표가 없습니다')
    :rankTable({rows,sc,focus,title:'같은 산업 순위표 · '+name});
   const center=V.tab==='leaderboard'?[companyCard(company),peers]:V.tab==='qgv'?[qgvCompanyLine(company)]:[placeholder(V.tab)];
   return layout(center,h('p',{class:'reason sc-left-none'},'기업 화면입니다 · 위 경로로 범위로 돌아갑니다'),[]);
@@ -453,6 +474,7 @@ document.addEventListener('keydown',sheetKeys,true);
 function focusKey(k){const el=root.querySelector('[data-k="'+k+'"]');if(el)el.focus({preventScroll:true});}
 function focusSheet(){const el=root.querySelector('[data-sheet] button, [data-sheet] input, [data-sheet] select');if(el)el.focus({preventScroll:true});}
 function render(){
+ if(!M){root.replaceChildren(h('p',{class:'pending',role:'status',dataset:{loading:''}},'공식 게시본을 읽는 중입니다'));return;}
  const active=document.activeElement&&root.contains(document.activeElement)&&document.activeElement.dataset?document.activeElement.dataset.k:null;
  const sheetBody=root.querySelector('.sc-sheet-body'),sheetTop=sheetBody?sheetBody.scrollTop:0,y=W.scrollY;
  root.replaceChildren(...[band(),top(),h('main',{class:'sc-main',id:'scope-main',dataset:{zone:V.zone,tab:V.tab,scope:scope().kind}},crumbs(),V.notice?h('p',{class:'reason',role:'status'},V.notice):null,screen()),fab(),V.zone==='public'?sheet():null].filter(Boolean));
@@ -463,8 +485,16 @@ function render(){
  if(Math.abs(W.scrollY-y)>1)W.scrollTo(0,y);
  if(active)focusKey(active);
 }
-function fromHash(){const r=ST.parseHash(M,location.hash);V.tab=r.tab;const before=scope();V.path=r.path;if(!sameScope(before,scope())){V.conditions=V.conditions.filter(c=>c.kind!=='sector'&&c.kind!=='industry');V.more=PAGE;}V.preview=null;render();}
+function fromHash(){if(!M)return;const r=ST.parseHash(M,location.hash);V.tab=r.tab;const before=scope();V.path=r.path;if(!sameScope(before,scope())){V.conditions=V.conditions.filter(c=>c.kind!=='sector'&&c.kind!=='industry');V.more=PAGE;}V.preview=null;render();}
 W.addEventListener('hashchange',fromHash);
 PC.addEventListener('change',()=>{V.sheet=false;V.preview=null;render();});
-fromHash();
+function start(res){
+ if(res&&res.ok){try{M=ST.model(res.data);LOAD={state:'live',reason:null};}catch(_){M=null;res={ok:false,reason:'LIVE_MODEL_INVALID'};}}
+ if(!M){M=EXAMPLE;LOAD={state:'failed',reason:res&&res.reason?res.reason:'LIVE_FAILED'};}
+ fromHash();
+}
+render();
+if(S.live&&typeof S.live.load==='function'&&typeof W.fetch==='function')
+ S.live.load({QgvOfficial:W.QgvOfficial,EntitySearch:W.EntitySearch,fetch:W.fetch.bind(W)}).then(start,()=>start(null));
+else start(null);
 })();

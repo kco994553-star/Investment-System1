@@ -229,10 +229,10 @@ APPROVED_SHA256 = {
     "shell.js": "29b0fc0cf86c0a829ec0d1030f56dfdf88248ab7297a78af6b19bac9bae2a4f2",
     "store.js": "a5784685621fb5248fb1c1ce880cfb0e1800e1654f717be694b9b2fb3fd4294c",
     "tech-screen.js": "663891a183e88355fd7d8a8ac0858aa4ee3fdab2ba4b8282f05c42c6972fce8c",
-    # Stage-0 scope screen preview (예시 자료 only; PR-C publishes it, see EXAMPLE_PREVIEW_FILES below).
-    "app-scope.css": "3e5cea49d17d3e83de72934918e288125222db0c0463815fb55b8c704018f01a",
-    "app-scope.html": "d48944e69410ca327446dd5db6a39b5ae7bb74addf5e7ed4119aaa05fd5daa93",
-    "app-scope.js": "29baed2589de44847328bbe084ef14fefee2476ab892d3a801cab1b0e0c87665",
+    # Scope screen preview (PR-C publishes it; owner 12/4: public zone partly real data, see EXAMPLE_PREVIEW_FILES below).
+    "app-scope.css": "1ad9d88d8b3ba68af19a54b586902c9ab47a565f3835b5f87987e3e992ee37f4",
+    "app-scope.html": "50a9c61147306f63a507f1d3cd02fc69ca8d59629545f648cfa538cbf30aafe8",
+    "app-scope.js": "cef63c6bcbef28ef56a151de2b47ca85dd015d09862aed3cc9314ccb3b8f894d",
 }
 # Stage-0 scope screen preview (owner 11/30; SCREEN_SPEC_20261129.md §10, DC-95): three root files that hold 예시 자료
 # only (tools/build_scope_preview.py). Published since PR-C (build_pages_cockpit.SCOPE_PREVIEW_PUBLISH is True; owner 12/4
@@ -245,15 +245,16 @@ if not EXAMPLE_PREVIEW_FILES <= APPROVED_SHA256.keys():
     raise RuntimeError("every stage-0 preview file must be pinned in APPROVED_SHA256")
 # example_preview_boundary, for these three names only (added checks; nothing else changes):
 # - the 「예시 자료」 marker in the page and the bundle;
-# - the page: exactly one Content-Security-Policy meta equal to EXAMPLE_PREVIEW_CSP (connect-src 'none': no Worker, KIS, Google or
-#   data-file request is possible), exactly one robots meta equal to EXAMPLE_PREVIEW_ROBOTS, no inline script;
+# - the page: exactly one Content-Security-Policy meta equal to EXAMPLE_PREVIEW_CSP (connect-src 'self', owner 12/4: only this
+#   site's own published files; no Worker, KIS, Google or other host), exactly one robots meta equal to EXAMPLE_PREVIEW_ROBOTS,
+#   no inline script;
 # - all three: no data-file name (every public data file is a .json name), no exchange-code shape (NYSE:ABC, any 2-8 capital
 #   letters, a colon and a capital or digit; or a known exchange name and a colon in any case), no Worker host, and none of the
 #   private pack's KIS-rank, price-derived or group-index column names.
 EXAMPLE_PREVIEW_MARKER = "예시 자료"
 EXAMPLE_PREVIEW_MARKED = frozenset({"app-scope.html", "app-scope.js"})
 EXAMPLE_PREVIEW_PAGE = "app-scope.html"
-EXAMPLE_PREVIEW_CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src 'self' data:; "
+EXAMPLE_PREVIEW_CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; "
                        "frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'")
 EXAMPLE_PREVIEW_ROBOTS = "noindex, nofollow"
 EXAMPLE_PREVIEW_REFUSED = (
