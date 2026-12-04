@@ -184,3 +184,12 @@
 60. 금융 모형: 책 기반 정의로 진행(DC-98). Codex가 진행하고, 계산되지 않는 기업은 사유와 함께 값 없음.
 61. 뉴스: GDELT와 IR 피드를 없애기 전에 무료 범위 안에서 요청 간격을 벌려 다시 시험함. 그래도 5번 중 3번 미만 성공이면 11/28 방침대로 정리하고, 정리 뒤 뉴스 탭에 남는 출처 수와 하루 건수를 요약에 넣음. 유료 수단은 쓰지 않음.
 62. E09(재무부 금리곡선)의 약관 확인을 끝내고 결과를 보고함.
+
+## E09 약관 확인 결과 (12/4, 62번 답)
+
+- 대상: 재무부 Daily Treasury Par Yield Curve Rates(공급처 그대로).
+- 근거 1: data.gov 공식 목록의 같은 자료(`Interest Rate Statistics - Daily Treasury Yield Curve Rates`, 발행 Office of Debt Management, 재무부) 메타데이터 `license` = `http://creativecommons.org/publicdomain/zero/1.0/`(CC0, 공공 영역). `accessLevel` = public.
+- 근거 2: 미국 연방 정부 저작물은 저작권 보호 대상이 아님(17 U.S.C. §105).
+- 근거 3: 재무부 사이트 정책·개인정보 쪽에는 재사용을 막는 저작권 문구가 없음.
+- 결론: 파생값(곡선 기울기 등)의 공개 재사용 가능. 출처 표기(재무부)는 계속 함. 새 공급처·유료 수단 아님.
+- 다음: Codex가 E09 `terms_note`를 이 근거로 바꾸고 기존 수집 경로로 E09 수집을 켬(오너 승인 불필요 범위: 같은 공급처, 공개 자료, 비용 0).
