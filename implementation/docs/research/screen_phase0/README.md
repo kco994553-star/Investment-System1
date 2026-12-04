@@ -82,3 +82,9 @@ Main이 공개 미리보기의 화면 묶음에 넣을 파일은 [public-preview
 오프라인 비공개 생산자는 `investment_system.research.private_qgv_ranks.ranked_reference`이다. 마스킹을 마친 /1 점수 묶음, 그 묶음의 입력 해시와 일치하는 재무 원문, 평가일에 사용 가능한 `common-subindustry/3` 배정표를 전달한다. 호출자는 선택한 /1과 배정표의 정규 JSON SHA-256을 각각 `packet_sha256`, `classification_sha256`으로 고정한다. 출력에는 두 해시와 배정표의 평가일·검토일을 남긴다. 발행사 대표의 순위는 `private_rank_market`, `private_rank_sector`, `private_rank_industry`에 들어간다. 섹터만 정해진 대표 행에는 시장·섹터 순위가 가능하다. 종류주와 TARGET 별칭은 `representative_key`로 조회한다. 평가일 한정 배정표의 날짜가 점수 평가일보다 앞서면 시장 순위만 산출하며 섹터·하위 산업 순위는 null, 사유는 `EVALUATION_ONLY_DATE_MISMATCH`다. 파일 보관과 제공은 기존 비공개 배치의 담당 범위다.
 
 평가일이 같으면 생산자는 common-subindustry/3 사전의 부모 섹터와 행의 섹터가 일치하는지 검사한다. 같은 날짜의 미배정 행은 행별 `scope_rank_reason`에 분류 상태를 담는다. 지난 평가일의 명부가 바뀐 경우에도 시장 순위는 점수일 모집단에서 계산한다.
+
+### 대체 SEC 항목을 읽었을 때의 시장 순위 영향
+
+비공개 실행기에서 같은 보관 SEC 원문을 기존 판독기와 후보 판독기로 읽고 각각 원래의 23.1 게시 계산으로 재산출한다. 두 재무 묶음을 `investment_system.research.reader_impact.reader_impact`의 `baseline`과 `shadow`로 전달한다. 가격 근거일, 계산 시각, 가격 계약·종목 연결·월말 자료, 분류표는 양쪽이 공유한다. 월말 자료가 없었던 실행에는 빈 사전과 그 해시를 쓴다. 입력 해시는 정규 JSON 기준이다. 기존 세대의 압축을 풀어 읽은 /1 묶음의 정규 해시를 `baseline_packet_sha256`으로 전달한다. 원래 배치를 재현해야 비교가 진행된다. 이 비교는 기존 KIS 월말 이력 연결 옵션이 꺼진 세대를 대상으로 한다.
+
+출력은 평가일·근거 해시와 건수다. 두 원문 해시·발행사·분류·날짜·상태를 고정하며, 변경된 재무 입력에는 보관 companyfacts 해시가 있어야 한다. 운영 명부에 있는 CIK마다 종류주와 같은 CIK의 TARGET을 함께 확인하고, 각 축과 총점에서 값이 달라진 CIK를 한 번씩 센다. CIK가 없는 증권은 별도로 센다. 시장 순위는 공식 대표 선택·동점 규칙으로 양쪽의 전체 순위를 다시 매긴다. 새 진입·이탈·순위 이동과 점수 변화 없이 순위만 이동한 건수를 구분한다. `score_or_rank_changed`는 축·총점·순위 변화의 합집합이다. 이 비교가 계산하는 것은 대체 읽기의 영향이다. 원천 기재 여부와 대체 항목의 회계상 동등성은 비공개 원문에서 별도로 확인한다.
