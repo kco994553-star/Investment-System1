@@ -74,6 +74,22 @@ class MarketReasonCountsTest(unittest.TestCase):
             self.assertTrue(counts[scope]["unclassified_reasons_complete"])
             self.assertEqual(sum(counts[scope]["unclassified_reason_rows"].values()), 33)
 
+    def test_scope_reasons_without_security_type_evidence(self):
+        cases = [("BLANK", "6770", "USD"), ("NO-MAP", "0000", "USD"),
+                 ("NON-USD", "7372", "EUR"), ("ORDINARY", "7372", "USD")]
+        master = [("NAS", symbol, "2", currency, "N") for symbol, _, currency in cases]
+        issuers = [dict(cik=str(i).zfill(10), sic=sic, listings=[dict(ticker=symbol, exchange="NASDAQ")])
+                   for i, (symbol, sic, _) in enumerate(cases, 1)]
+        _, counts = classify_market(master, issuers, {})
+        for scope in ("strict", "issuer_candidate"):
+            self.assertEqual(counts[scope]["unclassified_reason_rows"]["OUT_OF_SCOPE"], 1)
+            self.assertFalse(counts[scope]["unclassified_reasons_complete"])
+        self.assertEqual(counts["strict"]["unclassified_reason_rows"]["SECURITY_TYPE_UNVERIFIED"], 2)
+        self.assertEqual(counts["strict"]["unclassified_reason_exceptions"], {"CURRENCY_UNVERIFIED": 1})
+        self.assertEqual(counts["issuer_candidate"]["unclassified_reason_rows"]["SECURITY_TYPE_UNVERIFIED"], 0)
+        self.assertEqual(counts["issuer_candidate"]["unclassified_reason_exceptions"],
+                         {"CURRENCY_UNVERIFIED": 1, "SIC_UNMAPPED": 1})
+
     def test_empty_market_keeps_zero_categories(self):
         _, counts = classify_market([], [], {})
         for scope in ("strict", "issuer_candidate"):

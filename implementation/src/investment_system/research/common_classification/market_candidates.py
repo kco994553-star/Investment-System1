@@ -108,7 +108,7 @@ PRIMARY_REASONS = ("ISSUER_UNLINKED", "SIC_MISSING", "SECTOR_DEFERRED",
                    "SECTOR_ONLY", "SECURITY_TYPE_UNVERIFIED", "OUT_OF_SCOPE")
 
 
-def _primary_reason(cik, sic, boundary_reasons, security_type, outcome):
+def _primary_reason(cik, sic, boundary_reasons, outcome):
     if outcome["industry_id"]:
         return None
     if cik is None:
@@ -117,10 +117,10 @@ def _primary_reason(cik, sic, boundary_reasons, security_type, outcome):
         return "SIC_MISSING"
     if sic in boundary_reasons:
         return boundary_reasons[sic]
-    if security_type in {"UNVERIFIED", "CONFLICT"}:
-        return "SECURITY_TYPE_UNVERIFIED"
     if outcome["status"] == "NOT_APPLICABLE":
         return "OUT_OF_SCOPE"
+    if outcome["reason"] in {"COMMON_NOT_VERIFIED", "SECURITY_TYPE_CONFLICT"}:
+        return "SECURITY_TYPE_UNVERIFIED"
     # A present but unmapped SIC or an unresolved currency is neither missing nor excluded.
     return outcome["reason"]
 
@@ -220,8 +220,8 @@ def classify_market(master, issuers, security_evidence):
         if cik and currency == "USD" and security_type == "UNVERIFIED" and candidate["status"] != "NOT_APPLICABLE":
             strict = _outcome("COMMON_NOT_VERIFIED")
         # The two scopes can assign different industries but use the same fact priority.
-        candidate_reason = _primary_reason(cik, sic, boundary_reasons, security_type, candidate)
-        strict_reason = _primary_reason(cik, sic, boundary_reasons, security_type, strict)
+        candidate_reason = _primary_reason(cik, sic, boundary_reasons, candidate)
+        strict_reason = _primary_reason(cik, sic, boundary_reasons, strict)
         candidate = dict(candidate, primary_unclassified_reason=candidate_reason)
         rows.append(dict(primary_unclassified_reason=strict_reason, market=market, symbol=symbol, issuer_id=cik, **strict,
                          security_type=security_type, issuer_candidate=candidate, master_dr_flag=dr_flag,
