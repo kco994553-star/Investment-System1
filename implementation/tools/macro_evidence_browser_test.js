@@ -232,6 +232,16 @@ function catalogContract(rows,payload){
     await noOverflow(page,'data '+width);await page.screenshot({path:SHOTS+'/macro-evidence-'+width+'.png',fullPage:true}).catch(()=>{});
     assert.equal(await storage(page),before,'nothing is stored');assert.deepEqual(seen.writes,[],'nothing is sent');
     assert.deepEqual(seen.errors,[]);assert.deepEqual(seen.outside,[]);await ctx.close();pass++;}
+   // SOURCE_TEMPORARILY_UNAVAILABLE (#645: a DOL response that is not XML) has its own words, like any other reason.
+   phase='TEMPORARY '+width;
+   {const tmp=JSON.parse(PAYLOAD),ind=tmp.indicators.find(x=>x.id==='E21'),sid=ind.series[0];
+    ind.reason='SOURCE_TEMPORARILY_UNAVAILABLE';tmp.series[sid].reason='SOURCE_TEMPORARILY_UNAVAILABLE';
+    const {ctx,page,seen}=await context(browser,width,JSON.stringify(tmp));
+    await page.goto(BASE+'#macro');await page.locator('[data-me-summary-counts]').waitFor();
+    await page.waitForFunction(()=>MacroEvidence.current().status==='LOADED');
+    await openCatalog(page,width);const row=(await catalogRows(page)).find(r=>r.id==='E21');
+    assert.deepEqual(row.series,[[sid,'NO',sid+' · NOT_AVAILABLE · SOURCE_TEMPORARILY_UNAVAILABLE (일시적으로 받을 수 없음)']]);
+    assert.deepEqual(seen.errors,[]);assert.deepEqual(seen.outside,[]);await ctx.close();pass++;}
   }
   console.log('MACRO_EVIDENCE_BROWSER_OK pass='+pass);
  }catch(e){console.error('MACRO_EVIDENCE_BROWSER_FAIL '+phase+' '+(e&&e.message));process.exitCode=1;}

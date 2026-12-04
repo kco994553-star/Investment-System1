@@ -20,6 +20,7 @@ const FAMILY=Object.freeze({C:'금리곡선',LU:'실업·청구',LD:'노동 수�
 const RULE_SOURCE=Object.freeze({LITERATURE:'[문헌]',PROPOSAL:'[제안]',LITERATURE_UP_PROPOSAL_DOWN:'[문헌] 상향 · [제안] 하향',AGENCY_EVENT:'[기관 사건]'});
 const VALIDATION=Object.freeze({POST_HOC_LITERATURE_ONLY:'문헌상 사후 검증만',UNVALIDATED:'미검증',EVENT_FACT_NOT_REQUIRED:'사건은 검증 불필요 · 해석 미검증'});
 const REASON=Object.freeze({SOURCE_NOT_COLLECTED:'수집 전',SOURCE_NOT_AVAILABLE:'출처 응답 없음',SOURCE_KEY_NOT_CONFIGURED:'API 키 미설정',TERMS_UNVERIFIED:'약관 원문 미확인 · 공개 보류',
+ SOURCE_TEMPORARILY_UNAVAILABLE:'일시적으로 받을 수 없음',
  SCHEMA_MISMATCH:'형식 불일치',SERIES_NOT_FOUND:'계열 없음',MISSING_SOURCE:'값 없음',CONFLICTING_DUPLICATE:'중복 충돌',PROVIDER_ERROR:'출처 오류 응답',UNSAFE_XML:'안전하지 않은 XML',INSUFFICIENT_HISTORY:'이력 부족'});
 const LIMIT=Object.freeze({mobile:5,pc:10,mobileMax:8,pcMax:14}),MOBILE_PX=600;
 const S={payload:null,status:'NOT_LOADED',listeners:new Set(),loading:null};

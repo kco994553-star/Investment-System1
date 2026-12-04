@@ -36,6 +36,7 @@ const RING_KO={economy:'경기',market:'주식시장',industry:'업종 그룹'};
 const FAMILY={C:'금리곡선',LU:'실업·청구',LD:'노동 수요 선행',MO:'제조 주문',PO:'생산·산출',HO:'주택',BK:'은행 대출',IN:'물가',PL:'정책금리',T:'운송'};
 const RULE_SOURCE={LITERATURE:'[문헌]',PROPOSAL:'[제안]',LITERATURE_UP_PROPOSAL_DOWN:'[문헌] 상향 · [제안] 하향',AGENCY_EVENT:'[기관 사건]'};
 const REASON={SOURCE_NOT_COLLECTED:'수집 전',SOURCE_NOT_AVAILABLE:'출처 응답 없음',SOURCE_KEY_NOT_CONFIGURED:'API 키 미설정',TERMS_UNVERIFIED:'약관 원문 미확인 · 공개 보류',
+ SOURCE_TEMPORARILY_UNAVAILABLE:'일시적으로 받을 수 없음',
  SCHEMA_MISMATCH:'형식 불일치',SERIES_NOT_FOUND:'계열 없음',MISSING_SOURCE:'값 없음',PROVIDER_ERROR:'출처 오류 응답',INSUFFICIENT_HISTORY:'이력 부족'};
 const V={cycle:'economy',view:{economy:0,market:0},ev:null,group:'',ring:'economy',node:'data'};
 const obj=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
