@@ -34,22 +34,26 @@ class ScopePreviewTest(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.builder, cls.tool, cls.guard = load('build_pages_cockpit'), load('build_scope_preview'), load('pages_artifact_guard')
         cls.default, cls.scoped = Path(cls.tmp.name) / 'default', Path(cls.tmp.name) / 'scoped'
-        cls.builder.build_public_cockpit(cls.default)
-        cls.builder.build_public_cockpit(cls.scoped, scope_preview=True)
+        # default: the artifact without the scope preview; scoped: the deploy build, which publishes it since PR-C.
+        cls.builder.build_public_cockpit(cls.default, scope_preview=False)
+        cls.builder.build_public_cockpit(cls.scoped)
 
     @classmethod
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
-    # ---- publishing is off ----
-    def test_publishing_is_off_and_the_deploy_build_writes_none_of_the_three_files(self):
-        self.assertIs(self.builder.SCOPE_PREVIEW_PUBLISH, False)
+    # ---- publishing is on (PR-C, owner 12/4 DC-101) ----
+    def test_publishing_is_on_and_the_deploy_build_writes_the_three_files(self):
+        self.assertIs(self.builder.SCOPE_PREVIEW_PUBLISH, True)
         for name in self.tool.FILES:
             self.assertFalse((self.default / name).exists(), name)
-        # The deploy workflows run the CLI: it has no switch for the preview and writes none of the files either.
+            self.assertTrue((self.scoped / name).is_file(), name)
+        # The deploy workflows run the CLI: it has no switch for the preview and writes the same files as the deploy build.
         out = Path(self.tmp.name) / 'cli'
         subprocess.run([sys.executable, str(TOOLS / 'build_pages_cockpit.py'), '--out', str(out)], check=True, capture_output=True)
-        self.assertEqual(sorted(p.name for p in out.iterdir()), sorted(p.name for p in self.default.iterdir()))
+        self.assertEqual(sorted(p.name for p in out.iterdir()), sorted(p.name for p in self.scoped.iterdir()))
+        for name in self.tool.FILES:
+            self.assertEqual((out / name).read_bytes(), (self.scoped / name).read_bytes(), name)
         cli = (TOOLS / 'build_pages_cockpit.py').read_text(encoding='utf-8')
         self.assertNotIn('scope_preview=', cli.split('def main', 1)[1])
         self.assertNotIn('--scope', cli)
@@ -71,14 +75,14 @@ class ScopePreviewTest(unittest.TestCase):
         receipt = self.guard.scan_artifact(self.scoped)
         self.assertEqual(receipt['pages_artifact_guard'], 'PASS', receipt)
         live_only = {n for n in self.guard.ALLOWED_NAMES if n.endswith('.json')} - {p.name for p in self.scoped.iterdir()}
-        self.assertEqual((receipt['files_scanned'], len(live_only)), (182, 7))  # 189 of 192 once published; 186 deployed today
+        self.assertEqual((receipt['files_scanned'], len(live_only)), (182, 7))  # 189 of 192 deployed (186 before PR-C)
         self.assertEqual(self.guard.scan_artifact(self.default)['files_scanned'], 179)
         self.assertEqual(self.guard.MAX_ENTRIES, 192)
 
     # ---- the three files ----
     def test_pins_equal_the_built_bytes(self):
         for name, payload in self.tool.outputs().items():
-            self.assertEqual(self.guard.EXAMPLE_PREVIEW_SHA256[name], hashlib.sha256(payload).hexdigest(), name)
+            self.assertEqual(self.guard.APPROVED_SHA256[name], hashlib.sha256(payload).hexdigest(), name)
             self.assertEqual((self.scoped / name).read_bytes(), payload, name)
 
     def test_page_csp_noindex_marker_and_load_list(self):

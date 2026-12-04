@@ -14,11 +14,10 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 from investment_system.product.web_mvp import build, repository_bundle
 
 # Stage-0 scope screen preview (app-scope.html, app-scope.js, app-scope.css; tools/build_scope_preview.py, owner 11/30).
-# PUBLISHING IS OFF: while this is False the deploy build (this file's CLI, run by cockpit-pages.yml and
-# sec-daily-public-inputs.yml) never writes the three files, so the next nightly artifact is unchanged (186 files deployed).
-# PR-C flips it to True in a reviewed PR (and moves the three pins of pages_artifact_guard.py EXAMPLE_PREVIEW_SHA256 into
-# APPROVED_SHA256). There is no CLI flag or environment switch for it on purpose. Tests pass scope_preview=True explicitly.
-SCOPE_PREVIEW_PUBLISH = False
+# PUBLISHED (PR-C, owner 12/4 DC-101): the deploy build (this file's CLI, run by cockpit-pages.yml and
+# sec-daily-public-inputs.yml) writes the three files, pinned in pages_artifact_guard.py APPROVED_SHA256. There is no CLI
+# flag or environment switch for it on purpose. Tests may pass scope_preview=False to build the artifact without them.
+SCOPE_PREVIEW_PUBLISH = True
 
 
 def build_public_cockpit(out: Path, *, sec_m2_candidate=None, preview: bool = True, scope_preview: bool | None = None) -> Path:
@@ -62,7 +61,7 @@ def build_public_cockpit(out: Path, *, sec_m2_candidate=None, preview: bool = Tr
     if preview:
         from web_app_preview import emit as emit_preview
         emit_preview(out)
-        # Beside it, the stage-0 scope preview: only when SCOPE_PREVIEW_PUBLISH is on (off in PR-B), or when a test asks.
+        # Beside it, the stage-0 scope preview: when SCOPE_PREVIEW_PUBLISH is on (PR-C), unless a test asks otherwise.
         if SCOPE_PREVIEW_PUBLISH if scope_preview is None else scope_preview:
             from build_scope_preview import emit as emit_scope
             emit_scope(out)

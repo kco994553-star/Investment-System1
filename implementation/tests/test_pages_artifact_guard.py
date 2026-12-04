@@ -52,7 +52,7 @@ class PagesArtifactGuardTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         receipt = json.loads(result.stdout)
         self.assertEqual(receipt["pages_artifact_guard"], "PASS")
-        self.assertEqual(receipt["files_scanned"], 179)  # 178 + common-taxonomy.js (owner 2026-11-22, common dictionary reader moved from #526); 176 + the owner-private panels kis-private.js and private-expand-live.js (owner 2026-11-15 narrow Pages guard exception, PAGES_PRIVATE_EXCEPTIONS); 137 + the public preview (DC-51, owner 2026-11-14): app.html, preview-banner.css, app-screen-detail.js and 36 web_app files (tests/test_web_app_preview.py); 136 + qgv-official.js (central V reader, PR-D, owner decision D8 (b)); 133 + three TARGET v1 assets (#248); 129 + self-hosted OFL fonts (IA-11, 2026-10-20): jua/gaegu WOFF2 subsets + jua-OFL.txt/gaegu-OFL.txt; 129 = 126 + macro evidence (#351, owner approval 2026-10-20): macro-evidence.js/.css/.json; 119 (macro-cycle-ring.js/.css; incl. TA P1 modules chart-bars.js, pattern-config-defaults.js, pattern-engine.js, pattern-history.js, 2026-10-20) + chart renderer (P1-7/P1-8, 2026-10-20): chart-renderer.js, chart-workbench.js/.css, vendored lightweight-charts 5.2.1 + LICENSE/NOTICE/third-party notices; before that: 106 - the four removed home-bg-*.svg (2026-10-18) + universe-company.js/.css + doodles.js + ia-screens.js (owner IA 2026-10-18) + company-names-ko.json (KR-NAMES 2026-10-18) + stat-radar.js/.css + v-coverage.js/.css + price-time.js (D10 price time 2026-10-18) + data-refresh.js (2026-10-18)
+        self.assertEqual(receipt["files_scanned"], 182)  # 179 + the stage-0 scope preview app-scope.html/.js/.css (PR-C, owner 12/4 DC-101); 178 + common-taxonomy.js (owner 2026-11-22, common dictionary reader moved from #526); 176 + the owner-private panels kis-private.js and private-expand-live.js (owner 2026-11-15 narrow Pages guard exception, PAGES_PRIVATE_EXCEPTIONS); 137 + the public preview (DC-51, owner 2026-11-14): app.html, preview-banner.css, app-screen-detail.js and 36 web_app files (tests/test_web_app_preview.py); 136 + qgv-official.js (central V reader, PR-D, owner decision D8 (b)); 133 + three TARGET v1 assets (#248); 129 + self-hosted OFL fonts (IA-11, 2026-10-20): jua/gaegu WOFF2 subsets + jua-OFL.txt/gaegu-OFL.txt; 129 = 126 + macro evidence (#351, owner approval 2026-10-20): macro-evidence.js/.css/.json; 119 (macro-cycle-ring.js/.css; incl. TA P1 modules chart-bars.js, pattern-config-defaults.js, pattern-engine.js, pattern-history.js, 2026-10-20) + chart renderer (P1-7/P1-8, 2026-10-20): chart-renderer.js, chart-workbench.js/.css, vendored lightweight-charts 5.2.1 + LICENSE/NOTICE/third-party notices; before that: 106 - the four removed home-bg-*.svg (2026-10-18) + universe-company.js/.css + doodles.js + ia-screens.js (owner IA 2026-10-18) + company-names-ko.json (KR-NAMES 2026-10-18) + stat-radar.js/.css + v-coverage.js/.css + price-time.js (D10 price time 2026-10-18) + data-refresh.js (2026-10-18)
         self.assertEqual(receipt["violations"], {})
         self.assertEqual(result.stderr, "")
 
@@ -505,7 +505,7 @@ class PagesArtifactGuardTests(unittest.TestCase):
     def test_github_pages_tar_shape_passes_same_guard(self):
         receipt = self.tar_receipt()
         self.assertEqual(receipt["pages_artifact_guard"], "PASS")
-        self.assertEqual(receipt["files_scanned"], 179)  # 178 + common-taxonomy.js (owner 2026-11-22, common dictionary reader moved from #526); 176 + the owner-private panels kis-private.js and private-expand-live.js (owner 2026-11-15 narrow Pages guard exception, PAGES_PRIVATE_EXCEPTIONS); 137 + the public preview (DC-51, owner 2026-11-14): app.html, preview-banner.css, app-screen-detail.js and 36 web_app files (tests/test_web_app_preview.py); 136 + qgv-official.js (central V reader, PR-D, owner decision D8 (b)); 133 + three TARGET v1 assets (#248); 129 + self-hosted OFL fonts (IA-11, 2026-10-20): jua/gaegu WOFF2 subsets + jua-OFL.txt/gaegu-OFL.txt; 129 = 126 + macro evidence (#351, owner approval 2026-10-20): macro-evidence.js/.css/.json; 119 (macro-cycle-ring.js/.css; incl. TA P1 modules chart-bars.js, pattern-config-defaults.js, pattern-engine.js, pattern-history.js, 2026-10-20) + chart renderer (P1-7/P1-8, 2026-10-20): chart-renderer.js, chart-workbench.js/.css, vendored lightweight-charts 5.2.1 + LICENSE/NOTICE/third-party notices; before that: 106 - the four removed home-bg-*.svg (2026-10-18) + universe-company.js/.css + doodles.js + ia-screens.js (owner IA 2026-10-18) + company-names-ko.json (KR-NAMES 2026-10-18) + stat-radar.js/.css + v-coverage.js/.css + price-time.js (D10 price time 2026-10-18) + data-refresh.js (2026-10-18)
+        self.assertEqual(receipt["files_scanned"], 182)  # 179 + the stage-0 scope preview app-scope.html/.js/.css (PR-C, owner 12/4 DC-101); 178 + common-taxonomy.js (owner 2026-11-22, common dictionary reader moved from #526); 176 + the owner-private panels kis-private.js and private-expand-live.js (owner 2026-11-15 narrow Pages guard exception, PAGES_PRIVATE_EXCEPTIONS); 137 + the public preview (DC-51, owner 2026-11-14): app.html, preview-banner.css, app-screen-detail.js and 36 web_app files (tests/test_web_app_preview.py); 136 + qgv-official.js (central V reader, PR-D, owner decision D8 (b)); 133 + three TARGET v1 assets (#248); 129 + self-hosted OFL fonts (IA-11, 2026-10-20): jua/gaegu WOFF2 subsets + jua-OFL.txt/gaegu-OFL.txt; 129 = 126 + macro evidence (#351, owner approval 2026-10-20): macro-evidence.js/.css/.json; 119 (macro-cycle-ring.js/.css; incl. TA P1 modules chart-bars.js, pattern-config-defaults.js, pattern-engine.js, pattern-history.js, 2026-10-20) + chart renderer (P1-7/P1-8, 2026-10-20): chart-renderer.js, chart-workbench.js/.css, vendored lightweight-charts 5.2.1 + LICENSE/NOTICE/third-party notices; before that: 106 - the four removed home-bg-*.svg (2026-10-18) + universe-company.js/.css + doodles.js + ia-screens.js (owner IA 2026-10-18) + company-names-ko.json (KR-NAMES 2026-10-18) + stat-radar.js/.css + v-coverage.js/.css + price-time.js (D10 price time 2026-10-18) + data-refresh.js (2026-10-18)
         self.assertEqual(receipt["violations"], {})
         size = self.make_tar().stat().st_size
         if size > self.guard().ARCHIVE_WARN_BYTES:  # owner decision 2026-10-23: pass, but report the growth
@@ -1029,8 +1029,8 @@ def random_bytes(size, seed):
 
 
 class ExamplePreviewGuardTests(unittest.TestCase):
-    """example_preview_boundary (owner 11/30): the stage-0 scope preview's three root files, pinned in EXAMPLE_PREVIEW_SHA256
-    (optional while publishing is off). Mutations are re-pinned on a guard copy so each rule is seen on its own."""
+    """example_preview_boundary (owner 11/30): the stage-0 scope preview's three root files, pinned in APPROVED_SHA256 since
+    PR-C (required). Mutations are re-pinned on a guard copy so each rule is seen on its own."""
     NAMES = ("app-scope.html", "app-scope.js", "app-scope.css")
 
     @classmethod
@@ -1052,7 +1052,7 @@ class ExamplePreviewGuardTests(unittest.TestCase):
     def check(self, name, payload, repin=True):
         guard = self.guard()
         if repin:
-            guard.EXAMPLE_PREVIEW_SHA256[name] = hashlib.sha256(payload).hexdigest()
+            guard.APPROVED_SHA256[name] = hashlib.sha256(payload).hexdigest()
         violations = Counter()
         guard._check_payload(name, payload, violations)
         return violations
@@ -1062,26 +1062,26 @@ class ExamplePreviewGuardTests(unittest.TestCase):
         self.assertEqual(text.count(old), count, (name, old))
         return text.replace(old, new).encode("utf-8")
 
-    def test_published_preview_passes_and_is_pinned_but_optional(self):
+    def test_published_preview_passes_and_is_pinned_and_required(self):
         guard = self.guard()
         receipt = guard.scan_artifact(self.site)
         self.assertEqual(receipt, {"pages_artifact_guard": "PASS", "files_scanned": 182, "violations": {}})
-        self.assertEqual(set(guard.EXAMPLE_PREVIEW_SHA256), set(self.NAMES))
+        self.assertFalse(hasattr(guard, "EXAMPLE_PREVIEW_SHA256"))  # PR-C moved the three pins into APPROVED_SHA256
         self.assertEqual(guard.EXAMPLE_PREVIEW_FILES, frozenset(self.NAMES))
         for name in self.NAMES:
-            self.assertEqual(guard.EXAMPLE_PREVIEW_SHA256[name], hashlib.sha256((self.site / name).read_bytes()).hexdigest())
+            self.assertEqual(guard.APPROVED_SHA256[name], hashlib.sha256((self.site / name).read_bytes()).hexdigest())
             self.assertIn(name, guard.ALLOWED_NAMES)
-            self.assertNotIn(name, guard.APPROVED_SHA256)          # optional while publishing is off (PR-C moves the pins)
             self.assertNotIn(name, guard.PAGES_PRIVATE_EXCEPTIONS)  # no private exception
             self.assertEqual(self.check(name, (self.site / name).read_bytes(), repin=False), Counter())
         self.assertEqual(guard.MAX_ENTRIES, 192)
-        # Absent (the deploy today): still PASS, the three are not missing_files.
+        # Absent: each one is missing_files now that it is required.
         for name in self.NAMES:
             (self.site / name).rename(Path(self.temp.name) / name)
-        try:
-            self.assertEqual(guard.scan_artifact(self.site)["pages_artifact_guard"], "PASS")
-        finally:
-            for name in self.NAMES:
+            try:
+                receipt = guard.scan_artifact(self.site)
+                self.assertEqual(receipt["pages_artifact_guard"], "FAIL", name)
+                self.assertEqual(receipt["violations"], {"missing_files": 1}, name)
+            finally:
                 (Path(self.temp.name) / name).rename(self.site / name)
 
     def test_changed_bytes_without_a_new_pin_are_unapproved(self):

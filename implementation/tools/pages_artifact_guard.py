@@ -229,19 +229,20 @@ APPROVED_SHA256 = {
     "shell.js": "29b0fc0cf86c0a829ec0d1030f56dfdf88248ab7297a78af6b19bac9bae2a4f2",
     "store.js": "a5784685621fb5248fb1c1ce880cfb0e1800e1654f717be694b9b2fb3fd4294c",
     "tech-screen.js": "663891a183e88355fd7d8a8ac0858aa4ee3fdab2ba4b8282f05c42c6972fce8c",
-}
-# Stage-0 scope screen preview (owner 11/30; SCREEN_SPEC_20261129.md v4 §10, DC-95): three root files that hold 예시 자료
-# only (tools/build_scope_preview.py). Pinned here by exact name and SHA-256 but OPTIONAL while publishing is off
-# (build_pages_cockpit.SCOPE_PREVIEW_PUBLISH is False in PR-B): the deploy carries none of them, so their absence is not
-# missing_files. When present they must match these pins (unapproved_content) and pass example_preview_boundary below, on top of
-# every other rule, which runs on them unchanged (KIS markers, private schema names and paths, secret patterns, size, the entry
-# cap). They are not PAGES_PRIVATE_EXCEPTIONS. PR-C moves the three pins into APPROVED_SHA256 (required) when it publishes.
-EXAMPLE_PREVIEW_SHA256 = {
+    # Stage-0 scope screen preview (예시 자료 only; PR-C publishes it, see EXAMPLE_PREVIEW_FILES below).
     "app-scope.css": "3e5cea49d17d3e83de72934918e288125222db0c0463815fb55b8c704018f01a",
     "app-scope.html": "d48944e69410ca327446dd5db6a39b5ae7bb74addf5e7ed4119aaa05fd5daa93",
     "app-scope.js": "29baed2589de44847328bbe084ef14fefee2476ab892d3a801cab1b0e0c87665",
 }
-EXAMPLE_PREVIEW_FILES = frozenset(EXAMPLE_PREVIEW_SHA256)
+# Stage-0 scope screen preview (owner 11/30; SCREEN_SPEC_20261129.md §10, DC-95): three root files that hold 예시 자료
+# only (tools/build_scope_preview.py). Published since PR-C (build_pages_cockpit.SCOPE_PREVIEW_PUBLISH is True; owner 12/4
+# DC-101: publish after a 0-finding independent review): their pins are in APPROVED_SHA256 above, so they are required like
+# every other approved file (absence is missing_files, other bytes are unapproved_content). On top of every other rule, which
+# runs on them unchanged (KIS markers, private schema names and paths, secret patterns, size, the entry cap), they must pass
+# example_preview_boundary below. They are not PAGES_PRIVATE_EXCEPTIONS.
+EXAMPLE_PREVIEW_FILES = frozenset({"app-scope.css", "app-scope.html", "app-scope.js"})
+if not EXAMPLE_PREVIEW_FILES <= APPROVED_SHA256.keys():
+    raise RuntimeError("every stage-0 preview file must be pinned in APPROVED_SHA256")
 # example_preview_boundary, for these three names only (added checks; nothing else changes):
 # - the 「예시 자료」 marker in the page and the bundle;
 # - the page: exactly one Content-Security-Policy meta equal to EXAMPLE_PREVIEW_CSP (connect-src 'none': no Worker, KIS, Google or
@@ -291,10 +292,6 @@ def example_preview_violations(name: str, text: str) -> int:
         page.close()
         count += int(page.csp != [EXAMPLE_PREVIEW_CSP]) + int(page.robots != [EXAMPLE_PREVIEW_ROBOTS]) + page.inline
     return count
-
-
-def _pinned_sha256(name: str) -> str:
-    return APPROVED_SHA256[name] if name in APPROVED_SHA256 else EXAMPLE_PREVIEW_SHA256[name]
 
 
 # Font exception (IA-11, owner approval 2026-10-20, exact scope): the ONLY binary files besides the two PWA icons are
@@ -725,7 +722,7 @@ def _check_payload(name: str, payload: bytes, violations: Counter) -> None:
         elif name == QGV_OFFICIAL_STATUS_FILENAME:
             try: require_qgv_official_status(value)
             except ValueError: violations['qgv_official_status_boundary'] += 1
-        elif hashlib.sha256(payload).hexdigest() != _pinned_sha256(name):
+        elif hashlib.sha256(payload).hexdigest() != APPROVED_SHA256[name]:
             violations["unapproved_content"] += 1
     except (ValueError, UnicodeError, RecursionError, OverflowError):
         violations["invalid_format"] += 1

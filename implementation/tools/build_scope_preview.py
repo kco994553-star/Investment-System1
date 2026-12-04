@@ -15,9 +15,8 @@ Two jobs, both offline and deterministic:
    the current site's core.js, parts.js, app.css and qgv-v2.js by name; they must be there byte-identical to their source.
    A name the build already holds fails instead of being replaced. app.html and index.html are never touched.
 
-Publishing is OFF (PR-B): build_pages_cockpit.SCOPE_PREVIEW_PUBLISH is False, so the deploy build does not call emit and
-the deployed artifact stays as it is. PR-C flips that one constant and moves the three pins of pages_artifact_guard.py
-EXAMPLE_PREVIEW_SHA256 into APPROVED_SHA256.
+Published since PR-C: build_pages_cockpit.SCOPE_PREVIEW_PUBLISH is True, so the deploy build calls emit, and the three
+pins are in pages_artifact_guard.py APPROVED_SHA256 (required).
 """
 from __future__ import annotations
 
