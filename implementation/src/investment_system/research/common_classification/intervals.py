@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import re
 
 from ._core import day, timestamp
+from .subindustry_scope import valid_scope
 
 VERSION = "operating-classification/1"
 FIELDS = ("company_id", "issuer_id", "status", "sector_id", "industry_id",
@@ -37,12 +38,7 @@ def _index(rows, groups):
         for field in ("incorporation_country", "headquarters_country"):
             if row[field] is not None and not re.fullmatch(r"[A-Z]{2}", row[field]):
                 raise ValueError("CLASSIFICATION_COUNTRY_CODE")
-        sector, industry = row["sector_id"], row["industry_id"]
-        status = row["status"]
-        if not ((status == "ASSIGNED" and sector and industry in groups)
-                or (status == "UNKNOWN" and industry is None)
-                or (status in ("PENDING_REVIEW", "NOT_APPLICABLE", "CONFLICT")
-                    and sector is None and industry is None)):
+        if not valid_scope(row, groups):
             raise ValueError("CLASSIFICATION_SCOPE")
         history[row["company_id"]].append(row)
     for entries in history.values():
