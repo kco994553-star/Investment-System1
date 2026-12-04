@@ -85,3 +85,20 @@ def test_previous_evaluation_can_only_supply_market_ranks(inputs):
         assert row['private_rank_market'] == current['rows'][key]['private_rank_market']
         assert row['representative_key'] == current['rows'][key]['representative_key']
         assert row['private_rank_sector'] is None and row['private_rank_industry'] is None
+
+
+def test_operating_history_scopes_only_eligible_representatives(inputs):
+    from investment_system.research.common_classification.intervals import public_history
+    packet, financial, _ = inputs
+    decisions = []
+    for key, start in [('NASDAQ:ABNB', '2026-10-20'), ('NASDAQ:ADBE', '2026-10-24')]:
+        decisions.append(dict(company_id=key, issuer_id=financial['records'][key]['cik'],
+                              review_kind='OPERATING_CONFIRMATION', review_sha256='b' * 64,
+                              evidence_available_at=start + 'T01:00:00Z', confirmed_at=start + 'T02:00:00Z',
+                              status='ASSIGNED', sector_id='s', industry_id='i',
+                              incorporation_country=None, headquarters_country=None))
+    history = public_history(decisions, ['i'])
+    rows = build(packet, financial, history)['rows']
+    assert rows['NASDAQ:ABNB']['private_rank_industry'] == 1
+    assert rows['NASDAQ:ADBE']['private_rank_industry'] is None
+    assert rows['NASDAQ:ADBE']['private_rank_market'] == 3

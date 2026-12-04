@@ -7,6 +7,7 @@ from math import isfinite
 from ..qgv import qgv_official as official
 from ..qgv import qgv2_inputs, v2_factors
 from ._private_artifacts import digest
+from .common_classification import intervals
 
 
 def _finite(value):
@@ -27,20 +28,28 @@ def ranked_reference(packet, financial, classification, *, packet_sha256, classi
     population = sorted(financial['records'])
     if packet['population'] != population or packet['population_sha256'] != digest(population):
         raise ValueError('PRIVATE_RANK_POPULATION_MISMATCH')
-    if (classification['version'] != 'common-subindustry/3' or classification['grade'] != 'EVALUATED'
-            or max(classification['valuation_date'], classification['reviewed_on']) > packet['price_basis_date']):
-        raise ValueError('PRIVATE_RANK_CLASSIFICATION_VERSION_OR_DATE')
-    by_listing = {r['company_id']: r for r in classification['rows']}
-    if len(by_listing) != len(classification['rows']) or set(by_listing) != set(population):
-        raise ValueError('PRIVATE_RANK_CLASSIFICATION_POPULATION')
-    for key, row in by_listing.items():
-        if financial['records'][key]['cik'] != row['issuer_id']:
-            raise ValueError('PRIVATE_RANK_CLASSIFICATION_ISSUER')
-        sector, industry = row['sector_id'], row['industry_id']
-        if not ((row['status'] == 'ASSIGNED' and sector and industry in classification['groups'])
-                or (row['status'] == 'UNKNOWN' and industry is None)
-                or (row['status'] in ('NOT_APPLICABLE', 'CONFLICT') and sector is None and industry is None)):
-            raise ValueError('PRIVATE_RANK_CLASSIFICATION_SCOPE')
+    if classification['version'] == intervals.VERSION:
+        issuers = {key: financial['records'][key]['cik'] for key in population}
+        by_listing = intervals.as_of(classification, issuers, packet['price_basis_date'], packet['calculated_at'])
+        use_assignments = True
+        classification_ref = {'version': intervals.VERSION, 'valuation_date': packet['price_basis_date']}
+    else:
+        if (classification['version'] != 'common-subindustry/3' or classification['grade'] != 'EVALUATED'
+                or max(classification['valuation_date'], classification['reviewed_on']) > packet['price_basis_date']):
+            raise ValueError('PRIVATE_RANK_CLASSIFICATION_VERSION_OR_DATE')
+        by_listing = {r['company_id']: r for r in classification['rows']}
+        if len(by_listing) != len(classification['rows']) or set(by_listing) != set(population):
+            raise ValueError('PRIVATE_RANK_CLASSIFICATION_POPULATION')
+        for key, row in by_listing.items():
+            if financial['records'][key]['cik'] != row['issuer_id']:
+                raise ValueError('PRIVATE_RANK_CLASSIFICATION_ISSUER')
+            sector, industry = row['sector_id'], row['industry_id']
+            if not ((row['status'] == 'ASSIGNED' and sector and industry in classification['groups'])
+                    or (row['status'] == 'UNKNOWN' and industry is None)
+                    or (row['status'] in ('NOT_APPLICABLE', 'CONFLICT') and sector is None and industry is None)):
+                raise ValueError('PRIVATE_RANK_CLASSIFICATION_SCOPE')
+        use_assignments = classification['valuation_date'] == packet['price_basis_date']
+        classification_ref = {k: classification[k] for k in ('version', 'grade', 'valuation_date', 'reviewed_on')}
 
     records = qgv2_inputs.from_published(financial, datetime.fromisoformat(packet['calculated_at']))['records']
     if set(records) != set(packet['rows']):
@@ -63,11 +72,12 @@ def ranked_reference(packet, financial, classification, *, packet_sha256, classi
     ordered = sorted((row['rank'], key) for key, row in ranking.items() if row['rank'] is not None)
     # EVALUATED assignments are valid for their evaluation day only. Other dates
     # can still use the market rank, which does not depend on classification.
-    same_evaluation = classification['valuation_date'] == packet['price_basis_date']
     sector_counts, industry_counts = Counter(), Counter()
-    if same_evaluation:
+    if use_assignments:
         for _, key in ordered:
             group = by_listing.get(official.listing_code(key))
+            if group is None and classification['version'] == intervals.VERSION:
+                continue
             if group is None or group['issuer_id'] != records[key]['cik']:
                 raise ValueError('PRIVATE_RANK_REPRESENTATIVE_CLASSIFICATION')
             sector, industry = group['sector_id'], group['industry_id']
@@ -80,7 +90,6 @@ def ranked_reference(packet, financial, classification, *, packet_sha256, classi
 
     return dict(packet, schema='kis-qgv/2', rank_policy='official-ticker-key/1',
                 rank_reason=None, rank_source_sha256=packet_sha256,
-                scope_rank_reason=None if same_evaluation else 'EVALUATION_ONLY_DATE_MISMATCH',
-                rank_classification={k: classification[k] for k in ('version', 'grade', 'valuation_date', 'reviewed_on')}
-                | {'sha256': classification_sha256},
+                scope_rank_reason=None if use_assignments else 'EVALUATION_ONLY_DATE_MISMATCH',
+                rank_classification=classification_ref | {'sha256': classification_sha256},
                 rows={key: row | results[key] for key, row in packet['rows'].items()})
