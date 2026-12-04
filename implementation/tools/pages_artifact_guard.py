@@ -168,7 +168,7 @@ APPROVED_SHA256 = {
     "price-time.js": "9b786d04615f3a8907f8f936db78ab3fd477808eadc27814e615ffbb7dddbc0f",
     "data-refresh.js": "ee4d9745536dd0c698518820d1c82be297d3b28f2e0075601c21c5d000a0a76d",
     "v-coverage.css": "185302f9f5aa9542d2caadfa03363f084bf837e8e1ea2998da49fa1db8af9364",
-    "macro-evidence.js": "36b0d9dd52e9a2892fd1b65f7f67ca8cee69b07d8157ccdddc277b2d9158d4d2",
+    "macro-evidence.js": "8474574960d664c2f8b29c13fbb62bdf75c393a695629084e1b573e74f2f0c88",
     "macro-evidence.css": "29cdedcdde166003fb4bac34497fe5d6abcb4bb9e7b8af18349cc9de8f10fc2c",
     # Self-hosted chart renderer (P1-7): lightweight-charts 5.2.1 npm file unmodified, upstream LICENSE/NOTICE, third-party notices.
     "chart-renderer.js": "c6053c2633788813d363d3346833f416fa954fbf8db7e1e18252b191c0dd040b",
@@ -207,7 +207,7 @@ APPROVED_SHA256 = {
     "qgv.js": "527fee2b8395b721f9d2d8d348fea98a6976ee6f0d66274d6d1a5900c7dec091",
     "screen-lab-live.js": "eeb5d00c6b93108f656dc0ba7da55f0a0d236805d2a0ed06250edf9f070d7d21",
     "screen-lab.js": "87161d829ec4bc32ba8e116b8d9a0933d44d4876d892897b4087f8d063e14f2f",
-    "screen-macro-live.js": "c0f0081a20c17da8a6eac02430de4d9a844f54d7273a066ae83a5e076dc514c1",
+    "screen-macro-live.js": "377f9aa100706318906099a792fc2e1e62fce1097bcaab2a0df8ae64ef728dd9",
     "screen-macro.js": "f03af6c1f929cae00916afb150ef3337db4d13fe285aa24bd023690698add307",
     "screen-menus.js": "f756c079b888546a797a7f9f791e3b089faf42ee08ad2ec5ba536ce21096e7a1",
     "screen-news-live.js": "77bddc7f9d9ea0dc3b5d8f89dd5b6720adebcdadb47d9b0b965985b3148e030f",
