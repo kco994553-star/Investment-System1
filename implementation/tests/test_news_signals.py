@@ -15,6 +15,7 @@ import sys
 import urllib.error
 
 import pytest
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
@@ -733,6 +734,70 @@ def test_retry_after_is_honoured_without_extra_requests():
     assert nf.retry_after_seconds('Sun, 11 Oct 2026 22:39:00 GMT', NOW) == 0.0 and nf.retry_after_seconds('x' * 65, NOW) is None
     # the default transport passes the header through from an HTTP error
     assert 'retry_after' in nf.NewsResponse.__dataclass_fields__ and nf.MAX_RETRY_AFTER <= 60
+
+
+def test_long_retry_after_stops_later_gdelt_requests_and_short_one_paces_the_next_company(tmp_path, capsys):
+    # Codex #646 review: a server Retry-After binds the next company's request, not only the retry of the same URL.
+    # Over MAX_RETRY_AFTER, no further GDELT request is sent in this run and IR (other hosts) continues.
+    def scripted(first_header, last_header):
+        clock = Clock()
+        sent = []
+        base = Transport(routes())
+
+        def transport(url, **kw):
+            if not url.startswith(nf.GDELT_API):
+                return base(url, **kw)
+            sent.append(clock.time())
+            header = first_header if len(sent) == 1 else last_header
+            return nf.NewsResponse(429, b'', url, header)
+        return clock, sent, base, transport
+
+    for first, last in (('120', '120'), (None, '120')):  # long wait on the first answer, or only on the last retry
+        clock, sent, base, transport = scripted(first, last)
+        kwargs = {'transport': transport, 'sleep': clock.sleep, 'monotonic': clock.time, 'now': lambda: NOW}
+        (tmp_path / sd.FILENAME).write_bytes(sd.encode(sec_payload()))
+        code = importlib.import_module('news_signals').run(tmp_path, live=True, preserve_only=False, now=lambda: NOW,
+                                                         gdelt_kwargs=kwargs, ir_kwargs=kwargs, open_previous=opener())
+        out = capsys.readouterr().out
+        first_company = 1 if first == '120' else 2  # a long first answer is not retried
+        assert code == 0 and len(sent) == first_company, (first, last, sent)
+        assert 'source=GDELT company_index=1 code=HTTP_429' in out
+        assert 'source=GDELT company_index=2 code=NOT_RUN_RETRY_AFTER_EXCEEDED' in out
+        assert 'source=GDELT company_index=19 code=NOT_RUN_RETRY_AFTER_EXCEEDED' in out
+        assert sum(u.startswith(tuple(f['url'] for f in ns.IR_FEEDS.values())) for u, _ in base.calls) == len(ns.IR_FEEDS)
+        p = ns.require_news_signals(json.loads((tmp_path / ns.FILENAME).read_text()))
+        g = p['refresh']['sources']['GDELT']
+        assert g['companies'] == {'succeeded': 0, 'failed': 1, 'not_run': len(ns.GDELT_COMPANIES) - 1}
+        (tmp_path / ns.FILENAME).unlink()
+
+    # A Retry-After within MAX_RETRY_AFTER on the last answer: the next company waits for it (not just 15 s).
+    url_a, url_b = nf.gdelt_url('nvda'), nf.gdelt_url('amd')
+    clock, times = Clock(), []
+    answers = iter([nf.NewsResponse(429, b'', url_a, None), nf.NewsResponse(429, b'', url_a, '45'),
+                    nf.NewsResponse(200, b'{}', url_b)])
+
+    def paced(url, **kw):
+        times.append(clock.time())
+        return next(answers)
+    c = nf.PacedClient(min_interval=nf.GDELT_MIN_INTERVAL, budget=4, transport=paced, sleep=clock.sleep,
+                       monotonic=clock.time, now=lambda: NOW, retry_wait=nf.GDELT_RETRY_WAIT)
+    with pytest.raises(nf.NewsFetchError, match='HTTP_429'):
+        c.get(url_a, accept='x')
+    assert c.get(url_b, accept='x')[0] == b'{}'
+    assert times[2] - times[1] >= 45.0 and c.used == 3
+    # A long wait from one host does not hold another host back (IR feeds share one client across hosts).
+    ir_url = ns.IR_FEEDS[sorted(ns.IR_FEEDS)[0]]['url']
+    assert urlsplit(ir_url).netloc != urlsplit(url_a).netloc
+    clock = Clock()
+    answers = iter([nf.NewsResponse(429, b'', url_a, '120'), nf.NewsResponse(200, b'<rss/>', ir_url)])
+    c = nf.PacedClient(min_interval=1.0, budget=4, transport=lambda u, **kw: next(answers), sleep=clock.sleep,
+                       monotonic=clock.time, now=lambda: NOW)
+    with pytest.raises(nf.NewsFetchError, match='HTTP_429'):
+        c.get(url_a, accept='x')
+    assert c.get(ir_url, accept='x')[0] == b'<rss/>' and clock.t < 2.0
+    with pytest.raises(nf.NewsFetchError, match='RETRY_AFTER_EXCEEDED'):
+        c.get(url_b, accept='x')
+    assert c.used == 2  # the refused request was never sent
 
 
 def test_tool_drops_secret_like_rows(tmp_path, capsys):

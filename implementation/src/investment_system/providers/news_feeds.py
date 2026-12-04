@@ -20,7 +20,7 @@ import ssl
 import time
 from typing import Callable
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from xml.etree import ElementTree
 
@@ -137,23 +137,30 @@ class PacedClient:
         self._retry_wait = float(retry_wait)
         self._sleep, self._time, self._now = sleep, monotonic, now
         self._last = None
+        self._not_before = {}  # host -> monotonic time the server's last Retry-After allows the next request
         self.used = 0
 
-    def _pace(self):
-        if self._last is not None:
-            wait = self._last + self._interval - self._time()
-            if wait > 0:
-                self._sleep(wait)
+    def _pace(self, host):
+        # A Retry-After binds every later request to the same host in this run, not only the retry of the same URL.
+        # When it reaches past MAX_RETRY_AFTER the request is not sent (no request, no budget used).
+        now = self._time()
+        until = self._not_before.get(host)
+        if until is not None and until - now > MAX_RETRY_AFTER:
+            raise NewsFetchError('RETRY_AFTER_EXCEEDED')
+        target = max(t for t in (now, until, None if self._last is None else self._last + self._interval) if t is not None)
+        if target > now:
+            self._sleep(target - now)
         self._last = self._time()
 
     def get(self, url, *, accept):
         """Body bytes and the UTC acquisition time; NewsFetchError(code) otherwise."""
         if url not in ALLOWED_URLS:
             raise NewsFetchError('URL_NOT_ALLOWED')
+        host = urlsplit(url).netloc
         for attempt in range(MAX_ATTEMPTS):
             if self.used >= self._budget:
                 raise NewsFetchError('BUDGET_EXHAUSTED')
-            self._pace()
+            self._pace(host)
             self.used += 1
             try:
                 response = self._transport(url, headers={'User-Agent': USER_AGENT, 'Accept': accept},
@@ -177,8 +184,10 @@ class PacedClient:
                 if not isinstance(at, datetime) or at.utcoffset() is None:
                     raise NewsFetchError('CLOCK_INVALID')
                 return response.body, at.astimezone(timezone.utc)
+            asked = retry_after_seconds(response.retry_after, self._now())
+            if asked is not None:
+                self._not_before[host] = max(self._not_before.get(host, 0.0), self._time() + asked)
             if response.status in (429, 500, 502, 503, 504) and attempt < MAX_ATTEMPTS - 1:
-                asked = retry_after_seconds(response.retry_after, self._now())
                 if asked is None or asked <= MAX_RETRY_AFTER:
                     self._sleep(max(self._retry_wait, asked or 0.0))
                     continue

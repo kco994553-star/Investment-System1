@@ -43,7 +43,7 @@ SOURCE = 'https://kco994553-star.github.io/Investment-System1/' + ns.FILENAME
 FIXED_CODES = frozenset({'REDIRECT_REJECTED', 'RESPONSE_TOO_LARGE', 'URL_NOT_ALLOWED', 'CONFIG_INVALID', 'TRANSPORT_FAILED',
                          'RESPONSE_INVALID', 'HTTP_429', 'HTTP_FAILED', 'BUDGET_EXHAUSTED', 'CLOCK_INVALID',
                          'GDELT_RESPONSE_INVALID', 'GDELT_RATE_LIMITED', 'IR_FEED_INVALID',
-                         'TIMEOUT', 'TLS_FAILED', 'DNS_FAILED', 'CONNECTION_FAILED'})
+                         'TIMEOUT', 'TLS_FAILED', 'DNS_FAILED', 'CONNECTION_FAILED', 'RETRY_AFTER_EXCEEDED'})
 HTTP_STATUS_CODE = re.compile(r'HTTP_[1-5][0-9]{2}')
 STOP_GDELT = frozenset({'BUDGET_EXHAUSTED', 'GDELT_RATE_LIMITED', 'HTTP_429'})
 
@@ -175,6 +175,12 @@ def collect(gdelt, ir, counts):
             rows = nf.parse_gdelt(body)
         except (nf.NewsFetchError, ValueError) as error:
             code = _code(error)
+            if code == 'RETRY_AFTER_EXCEEDED':
+                # The server's Retry-After reaches past MAX_RETRY_AFTER: this company was not requested, and neither is
+                # the rest of GDELT in this run. IR (other hosts) continues.
+                failures.append(('GDELT', index, 'NOT_RUN_' + code))
+                stopped = code
+                continue
             failures.append(('GDELT', index, code))
             # Owner 12/4 retest: a rate limit stops GDELT only after GDELT_STOP_AFTER companies in a row; an exhausted
             # budget stops at once. The per-run request budget is unchanged, so the request count never grows.
@@ -197,7 +203,8 @@ def collect(gdelt, ir, counts):
             body, acquired = ir.get(ns.IR_FEEDS[cid]['url'], accept='application/rss+xml, application/atom+xml, application/xml')
             rows = nf.parse_feed(body)
         except (nf.NewsFetchError, ValueError) as error:
-            failures.append(('IR', index, _code(error)))
+            code = _code(error)
+            failures.append(('IR', index, 'NOT_RUN_' + code if code == 'RETRY_AFTER_EXCEEDED' else code))
             continue
         dated = [r for r in rows if r['published_at'] is not None]
         counts['invalid'] = counts.get('invalid', 0) + len(rows) - len(dated)
