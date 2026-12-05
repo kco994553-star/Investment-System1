@@ -24,7 +24,7 @@ const site = require('./web_app_test_site');
 const { ROOT } = require('./web_app_reuse');
 
 const OWN = new Set(['app-scope.html', 'app.css', 'app-scope.css', 'core.js', 'parts.js', 'qgv-v2.js', 'type-config-defaults.js',
-  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'macro-evidence.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
+  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'macro-evidence.js', 'screen-prompts-live.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
 const OFFICIAL_FILE = 'qgv-official.json', NAMES_FILE = 'company-names-ko.json', SEC_FILE = 'sec-disclosures.json', NEWS_FILE = 'news-signals.json',
   MACRO_FILE = 'macro-evidence.json',
   DATA = new Set([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE, MACRO_FILE]);
@@ -384,7 +384,7 @@ async function walk(browser, server, width, height) {
   await invariants(page, L('company'));
   // Company home (spec v7 §2.4): summary → the other four analyses → 기업 더 알기 → peer table, in that order; an analysis card
   // opens its tab with the company kept; the AI 정리 slots say 준비 중 and nothing is requested.
-  same(await page.$$eval('.sc-center [data-card]', (c) => c.map((x) => x.dataset.card)), ['company', 'analysis', 'more', 'table'], 'company home order');
+  same(await page.$$eval('.sc-center [data-card]', (c) => c.map((x) => x.dataset.card)), ['company', 'analysis', 'more', 'ask', 'table'], 'company home order');
   same(await page.$$eval('[data-analysis]', (c) => c.map((x) => x.dataset.analysis)), ['technical', 'macro', 'news', 'portfolio'], 'four analysis cards');
   same(await page.$$eval('[data-ai-slot]', (c) => c.every((x) => x.textContent.includes('준비 중')) && c.length), 4, 'AI 정리 slots are 준비 중');
   same(await page.$$eval('[data-more]', (c) => c.map((x) => [x.dataset.more, x.open])), [['business', false], ['intangible', false], ['margin', false], ['regions', false]], '기업 더 알기 is folded');
@@ -468,6 +468,7 @@ async function walk(browser, server, width, height) {
     await page.waitForFunction((x) => document.querySelector('[role=tab][aria-selected=true]').dataset.tab === x, t);
     await invariants(page, L(t));
   }
+  await promptWalk(page, context, L, null);
 
   phase = L('network');
   const stored = await site.storage(page);
@@ -644,6 +645,69 @@ async function liveWalk(browser, server, width, height) {
   same(await page.$$eval('[data-macro-not]', (l) => l.length), 1, 'macro: lights and 내 판단 are said to be not connected');
   same(asked(MACRO_FILE), 1, 'macro: the file is read once');
 
+  phase = L('prompts from a company');
+  await page.click('[data-k=tab-leaderboard]');
+  await page.fill('[data-k=search]', 'AMD');
+  await page.locator('[data-hit$=":AMD"]').click();
+  await page.locator('[data-card=ask]').waitFor();
+  await promptWalk(page, context, L, { name: 'AMD', ticker: 'AMD' });
+  await page.click('[data-crumb="0"]');
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 1);
+
+  // Two companies, the same prompt in a row (#680 review): B gets B's name, code and its own memo, also in the copied text;
+  // a draft opened at market scope does not block a later company's autofill.
+  {
+    const libX = PL.library(), X = PL.filter(libX, { kw: '', domain: '', role: '', scope: 'COMPANY', starter: false, bundle: '' }).slice(0, 12)
+      .find((x) => x.variables.some((v) => v.name === 'company') && x.variables.some((v) => v.name === 'ticker') && x.variables.some((v) => !v.required && v.kind === 'TEXT'));
+    const memo = X.variables.find((v) => !v.required && v.kind === 'TEXT').name;
+    const openFor = async (code) => {
+      await page.click('[data-k=tab-leaderboard]');
+      if ((await crumbs(page)).length > 1) { await page.click('[data-crumb="0"]'); await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 1); }
+      if (code) { await page.fill('[data-k=search]', code); await page.locator(`[data-hit$=":${code}"]`).click(); await page.locator('[data-card=ask]').waitFor(); await page.click('[data-k=ask-open]'); }
+      else { await page.click('[data-k=tab-prompts]'); await page.click('[data-k=pr-s-COMPANY]'); }
+      await page.locator('[data-prompt-list]').waitFor();
+      await page.click(`[data-k="pr-open-${X.prompt_id}"]`);
+      await page.locator(`[data-prompt-open="${X.prompt_id}"]`).waitFor();
+    };
+    const fields = () => page.$$eval('[data-prompt-field]', (l) => Object.fromEntries(l.map((x) => [x.dataset.promptField, x.value])));
+    await openFor(null);
+    same([(await fields()).company, (await fields()).ticker], ['', ''], 'prompts: no company open, nothing filled');
+    await page.click('[data-k=pr-back]');
+    await openFor('AMD');
+    await page.fill(`[data-prompt-field=${memo}]`, '메모 A');
+    await page.click('[data-k=pr-back]');
+    await openFor('AFL');
+    const b = await fields();
+    same([b.company, b.ticker, b[memo]], ['합성 이름 가', 'AFL', ''], 'prompts: company B opens with B\'s name and code and no memo of A');
+    await page.fill(`[data-prompt-field=${memo}]`, '메모 B');
+    for (const v of X.variables) if (v.required && !(await fields())[v.name]) await page.fill(`[data-prompt-field=${v.name}]`, v.kind === 'POSITIVE_INT' ? '5' : v.kind === 'DATE' ? '2026-01-02' : '합성 입력 ' + v.name);
+    await page.click('[data-k=pr-check]');
+    await page.click('[data-k=pr-copy]');
+    await page.waitForFunction(() => /복사했습니다/.test((document.querySelector('[role=status]') || {}).textContent || ''));
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    same(copied, PL.check(X, await fields(), { notProvided: libX.meta.not_provided }).text, 'prompts: B\'s copy is B\'s filled prompt');
+    ok(copied.includes('메모 B') && copied.includes('AFL') && !copied.includes('메모 A') && !copied.includes('AMD'), 'prompts: nothing of company A in B\'s copied text');
+    await page.click('[data-k=pr-back]');
+    await openFor('AMD');
+    const a2 = await fields();
+    same([a2.company, a2.ticker, a2[memo]], ['AMD', 'AMD', '메모 A'], 'prompts: A keeps its own draft');
+    await page.click('[data-k=pr-back]');
+    await page.click('[data-crumb="0"]');
+    await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 1);
+  }
+  // A named company: the prompt gets the name without the repeated code.
+  await page.click('[data-k=tab-leaderboard]');
+  await page.fill('[data-k=search]', 'AFL');
+  await page.locator('[data-hit$=":AFL"]').click();
+  await page.locator('[data-card=ask]').waitFor();
+  await page.click('[data-k=ask-open]');
+  const named = PL.filter(PL.library(), { kw: '', domain: '', role: '', scope: 'COMPANY', starter: false, bundle: '' }).slice(0, 12).find((x) => x.variables.some((v) => v.name === 'company'));
+  await page.click(`[data-k="pr-open-${named.prompt_id}"]`);
+  same([await page.$eval('[data-prompt-field=company]', (e) => e.value), await page.$eval('[data-prompt-field=ticker]', (e) => e.value)], ['합성 이름 가', 'AFL'], 'prompts: name without the repeated code, code apart');
+  await page.click('[data-k=pr-back]');
+  await page.click('[data-crumb="0"]');
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 1);
+
   phase = L('not connected');
   for (const t of ['technical', 'portfolio']) {
     await page.click(`[data-k=tab-${t}]`);
@@ -662,6 +726,61 @@ async function liveWalk(browser, server, width, height) {
   same([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE, MACRO_FILE].map((n) => names.filter((x) => x === n).length), [1, 1, 1, 1, 1], 'each public file read once');
   same(seen.errors, [], 'no console, CSP or page error');
   await context.close();
+}
+
+// 프롬프트 tab: the frozen library through the site's own reader; fill, check, copy. company: {name, ticker} when a company
+// is open (its prompts, with the two company fields filled in), else null (the scope's default list).
+const PL = require(path.join(__dirname, '../src/investment_system/product/web_app/screen-prompts-live.js'));
+async function promptWalk(page, context, L, company) {
+  const lib = PL.library(), before = (await page.evaluate(() => performance.getEntriesByType('resource').length));
+  phase = L('prompts' + (company ? ' company' : ''));
+  if (company) await page.click('[data-k=ask-open]'); else await page.click('[data-k=tab-prompts]');
+  await page.locator('[data-card=prompts] [data-prompt-list]').waitFor();
+  same(await page.$eval('[data-card=prompts] [data-prompt-chip]', (e) => e.textContent), '고정본 ' + lib.prompts.length + '개', 'prompts: frozen-content chip, not 예시 자료');
+  same(await page.$$eval('[data-card=prompts] [data-example-chip]', (l) => l.length), 0, 'prompts: no 예시 자료 chip on real content');
+  const scope = company ? 'COMPANY' : '', want = PL.filter(lib, { kw: '', domain: '', role: '', scope, starter: false, bundle: '' });
+  same(await page.$eval('[data-prompt-count]', (e) => Number(e.dataset.promptCount)), want.length, 'prompts: the reader\'s filter for this scope');
+  same(await page.$$eval('[data-prompt-list] [data-prompt]', (l) => l.map((x) => x.dataset.prompt)), want.slice(0, 12).map((p) => p.prompt_id), 'prompts: library order, first page');
+  await invariants(page, L('prompts list'));
+  await page.click('[data-k=pr-starter]');
+  same(await page.$eval('[data-prompt-count]', (e) => Number(e.dataset.promptCount)), want.filter((p) => lib.starters.includes(p.prompt_id)).length, 'prompts: 바로 쓰기 filter');
+  await page.click('[data-k=pr-starter]');
+  // Open the first prompt of the list that has a required text field the screen does not pre-fill.
+  const pre = new Set(company ? ['company', 'ticker', 'seed_company', 'seed_ticker', 'as_of'] : ['as_of']);
+  const p = want.slice(0, 12).find((x) => x.variables.some((v) => v.required && !pre.has(v.name)));
+  await page.click(`[data-k="pr-open-${p.prompt_id}"]`);
+  await page.locator(`[data-prompt-open="${p.prompt_id}"]`).waitFor();
+  same(await page.$$eval('[data-prompt-field]', (l) => l.map((x) => x.dataset.promptField)), p.variables.map((v) => v.name), 'prompts: every variable of the prompt, in order');
+  const today = PL.todayKST(new Date());
+  if (p.variables.some((v) => v.name === 'as_of')) same(await page.$eval('[data-prompt-field=as_of]', (e) => e.value), today, 'prompts: today (KST) as the default cutoff');
+  if (company) for (const v of p.variables.filter((x) => /company$|ticker$/.test(x.name)))
+    same(await page.$eval(`[data-prompt-field=${v.name}]`, (e) => e.value), v.name.endsWith('company') ? company.name : company.ticker, 'prompts: the open company is filled in (' + v.name + ')');
+  await page.click('[data-k=pr-check]');
+  const vals0 = Object.fromEntries(await page.$$eval('[data-prompt-field]', (l) => l.map((x) => [x.dataset.promptField, x.value])));
+  const r0 = PL.check(p, vals0, { notProvided: lib.meta.not_provided });
+  same([await page.$eval('[data-prompt-result]', (e) => e.dataset.promptResult), await page.$eval('[data-prompt-problems]', (e) => Number(e.dataset.promptProblems)), await page.$eval('[data-k=pr-copy]', (b) => b.disabled)],
+    ['blocked', r0.missing.length + r0.invalid.length, true], 'prompts: missing required fields block the copy (the reader\'s check)');
+  await invariants(page, L('prompts blocked'));
+  for (const v of p.variables) {
+    if (vals0[v.name]) continue;
+    const sel = `[data-prompt-field=${v.name}]`;
+    if (v.kind === 'INPUT_MODE') await page.selectOption(sel, 'STANDALONE'); else await page.fill(sel, v.kind === 'POSITIVE_INT' ? '5' : v.kind === 'DATE' ? '2026-01-02' : '합성 입력 ' + v.name);
+  }
+  same(await page.$$eval('[data-prompt-result]', (l) => l.length), 0, 'prompts: typing clears the old check result');
+  await page.click('[data-k=pr-check]');
+  const vals1 = Object.fromEntries(await page.$$eval('[data-prompt-field]', (l) => l.map((x) => [x.dataset.promptField, x.value])));
+  const r1 = PL.check(p, vals1, { notProvided: lib.meta.not_provided });
+  ok(r1.ready && !/\{\{/.test(r1.text), 'prompts: fixture values make the prompt ready');
+  same([await page.$eval('[data-prompt-result]', (e) => e.dataset.promptResult), await page.$eval('[data-prompt-preview]', (e) => e.value)], ['ready', r1.text], 'prompts: the preview is the reader\'s filled text');
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.click('[data-k=pr-copy]');
+  await page.waitForFunction(() => /복사했습니다/.test((document.querySelector('[role=status]') || {}).textContent || ''));
+  same(await page.evaluate(() => navigator.clipboard.readText()), r1.text, 'prompts: the copied text is the filled prompt');
+  await invariants(page, L('prompts ready'));
+  same(await page.evaluate(() => performance.getEntriesByType('resource').length), before, 'prompts: no request at all');
+  await page.click('[data-k=pr-back]');
+  await page.locator('[data-prompt-list]').waitFor();
+  await page.click('[data-k=tab-leaderboard]');
 }
 
 // 뉴스·공시 edges (#676 review): an unread file or a company not collected is 「확인 불가」, never 0 and never 「범위 밖」;
