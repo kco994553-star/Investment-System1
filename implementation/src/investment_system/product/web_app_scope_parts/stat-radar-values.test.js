@@ -1,0 +1,55 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { axes, load } = require('./stat-radar-values');
+const day = '2026-12-05';
+const companyId = 'EXAMPLE';
+const cells = make => Object.fromEntries(axes.map((axis, i) => [axis, make(i)]));
+function fixture() {
+  const group = key => ({ key, reason: null, axes: cells(i => ({ value: i, reason: null, n: 5 })) });
+  return { companyId, state: 'LIVE', asOf: day, axes: cells(i => ({ value: i, reason: null })),
+    comparisons: { same_type: { ...group('quality'), version: 'company-display-type/2026-12-05.3' },
+      sector: group('example-sector'), subindustry: { key: null, reason: 'INDUSTRY_UNASSIGNED' } } };
+}
+const read = row => load({ companyId, readRadar: async key => { assert.equal(key, companyId); return row; } });
+
+test('six ordered company scores; zero, peer mean and per-axis denominator survive', async () => {
+  const source = fixture();
+  source.state = 'STALE';
+  source.axes.v = { value: null, reason: 'PRICE_PHASE_PENDING' };
+  source.comparisons.same_type.axes.q = { value: null, reason: 'PEER_COUNT_LT_5', n: 4 };
+  const data = await read(source);
+  assert.equal(data.state, 'STALE');
+  assert.equal(data.asOf, day);
+  assert.deepEqual(data.axes.map(row => row.axis), axes);
+  assert.equal(data.axes[0].value, 0);
+  assert.deepEqual(data.axes[2], { axis: 'v', value: null, reason: 'PRICE_PHASE_PENDING' });
+  assert.deepEqual(data.comparisons.same_type.axes[0], { axis: 'q', value: null, reason: 'PEER_COUNT_LT_5', n: 4 });
+  assert.deepEqual(data.comparisons.same_type.axes[1], { axis: 'g', value: 1, reason: null, n: 5 });
+  assert.equal(data.comparisons.subindustry.axes, null);
+});
+test('pending type leaves other groups available', async () => {
+  const source = fixture();
+  source.comparisons.same_type = { key: null, reason: 'TYPE_UNCONFIRMED' };
+  const data = await read(source);
+  assert.equal(data.comparisons.same_type.reason, 'TYPE_UNCONFIRMED');
+  assert.equal(data.comparisons.sector.axes.length, 6);
+});
+test('different issuer, invalid day, invalid score, wrong type edition and sub-threshold mean fail closed', async () => {
+  for (const edit of [
+    x => { x.companyId = 'OTHER'; }, x => { x.asOf = '2026-02-30'; },
+    x => { x.axes.q.value = Infinity; }, x => { delete x.axes.g; },
+    x => { x.comparisons.same_type.version = 'old'; }, x => { x.comparisons.sector.axes.q.n = 4; },
+  ]) {
+    const source = fixture(); edit(source);
+    assert.deepEqual(await read(source), { state: 'UNAVAILABLE', reason: 'RADAR_VIEW_INVALID' });
+  }
+});
+test('explicit coverage states and a rejected read stay distinct; no error text escapes', async () => {
+  for (const state of ['NOT_COLLECTED', 'UNAVAILABLE', 'OUT_OF_SCOPE']) {
+    assert.deepEqual(await read({ companyId, state, reason: 'EXAMPLE_REASON' }), { state, reason: 'EXAMPLE_REASON' });
+  }
+  assert.deepEqual(await load({ companyId, readRadar: () => { throw Error('fixture error'); } }),
+    { state: 'UNAVAILABLE', reason: 'RADAR_READ_FAILED' });
+  assert.deepEqual(await load(null), { state: 'UNAVAILABLE', reason: 'RADAR_VIEW_INVALID' });
+});
