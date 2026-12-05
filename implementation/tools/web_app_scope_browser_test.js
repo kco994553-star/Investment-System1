@@ -24,8 +24,10 @@ const site = require('./web_app_test_site');
 const { ROOT } = require('./web_app_reuse');
 
 const OWN = new Set(['app-scope.html', 'app.css', 'app-scope.css', 'core.js', 'parts.js', 'qgv-v2.js', 'type-config-defaults.js',
-  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
-const OFFICIAL_FILE = 'qgv-official.json', NAMES_FILE = 'company-names-ko.json', DATA = new Set([OFFICIAL_FILE, NAMES_FILE]);
+  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
+const OFFICIAL_FILE = 'qgv-official.json', NAMES_FILE = 'company-names-ko.json', SEC_FILE = 'sec-disclosures.json', NEWS_FILE = 'news-signals.json',
+  DATA = new Set([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE]);
+const SEC_FIX = require('./sec_disclosures_fixture.js'), NEWS_FIX = require('./news_signals_fixture.js'), NEWS_API = require(path.join(__dirname, '../src/investment_system/product/web_assets/news-signals.js'));
 const O = require('./qgv_official_fixture.js');
 // Chromium logs a fetch answered 404 as a console error; only that line, for the two data files, is expected.
 const notFound = (t) => /Failed to load resource: the server responded with a status of 404/.test(t);
@@ -486,6 +488,10 @@ async function liveWalk(browser, server, width, height) {
   await page.addInitScript(trap);
   await O.routeOfficial(context);
   await context.route('**/' + NAMES_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: NAMES_BODY }));
+  // 뉴스·공시: the readers' own synthetic, schema-valid files (sec_disclosures_fixture.js, news_signals_fixture.js).
+  const SEC = SEC_FIX.payload(), NEWS = NEWS_FIX.payload();
+  await context.route('**/' + SEC_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(SEC) }));
+  await context.route('**/' + NEWS_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(NEWS) }));
   const seen = { requests: [], errors: [] };
   page.on('request', (r) => seen.requests.push(r.url()));
   page.on('console', (m) => { if (m.type() === 'error' || /Content Security Policy/i.test(m.text())) seen.errors.push(m.text()); });
@@ -561,8 +567,56 @@ async function liveWalk(browser, server, width, height) {
   ok(/^적용 전후 비교 · 이 범위 기업 \d+개$/.test(await page.$eval('[data-compare] caption', (c) => c.textContent)), 'my-settings comparison on real rows');
   await invariants(page, L('qgv'));
 
+  phase = L('news');
+  const asked = (n) => seen.requests.filter((u) => new URL(u).pathname.endsWith('/' + n)).length;
+  same([asked(SEC_FILE), asked(NEWS_FILE)], [0, 0], 'news: nothing is read before the tab is opened');
+  await page.click('[data-k=tab-news]');
+  await page.locator('[data-news-list]').waitFor();
+  const rowsAll = NEWS_API.timeline({ sec: SEC, news: NEWS }), covered = new Set([...Object.keys(SEC.companies), ...Object.keys(NEWS.sources.GDELT), ...Object.keys(NEWS.sources.IR)]);
+  const nDisc = rowsAll.filter((r) => r.channel === 'DISCLOSURE').length, nNews = rowsAll.length - nDisc;
+  ok(nDisc >= 1 && nNews >= 1, 'news: the fixtures hold both kinds');
+  ok((await page.$eval('[data-band]', (b) => b.textContent)).endsWith('뉴스·공시는 수집 범위 기업만'), 'news: band names the coverage');
+  same(await page.$$eval('[data-example-chip]', (l) => l.length), 0, 'news: real data, no 예시 자료 chip');
+  ok((await page.$$eval('[data-card=news] [data-basis-chip]', (l) => l.map((x) => x.textContent))).every((x) => /^수집 기준 \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/.test(x)), 'news: collection time chip');
+  same(await page.$eval('[data-news-cover]', (e) => e.dataset.newsCover), String(covered.size), 'news: covered company count');
+  same(await page.$eval('[data-news-list]', (e) => e.dataset.newsList), String(rowsAll.length), 'news: every row of the readers\' timeline');
+  same(await page.$$eval('[data-news-list] > li', (l) => l.length), Math.min(30, rowsAll.length), 'news: first page');
+  const times = await page.$$eval('[data-news-list] time', (l) => l.map((x) => x.textContent));
+  same(times, [...times].sort().reverse(), 'news: newest first');
+  same(await page.$$eval('[data-k^=news-]:not([data-k^=news-co-]):not([data-k=news-more])', (l) => l.map((x) => x.textContent)), ['전체 ' + rowsAll.length, '공시 ' + nDisc, '뉴스 ' + nNews], 'news: kind chips with counts');
+  ok((await page.$$eval('[data-news-link]', (l) => l.every((a) => a.target === '_blank' && a.rel === 'noopener noreferrer' && /^https?:\/\//.test(a.href)))), 'news: source links open outside, http(s) only');
+  same(await page.$$eval('[data-news-attr]', (l) => l.length), 1, 'news: GDELT attribution');
+  await invariants(page, L('news'));
+  await page.click('[data-k=news-disclosure]');
+  await page.waitForFunction((n) => document.querySelector('[data-news-list]').dataset.newsList === String(n), nDisc);
+  same(await page.$$eval('[data-news-list] > li', (l) => l.map((x) => x.dataset.news)), Array(nDisc).fill('disclosure'), 'news: 공시 only');
+  same(await page.$$eval('[data-news-list] [data-news-link=filing]', (l) => l.map((a) => a.href)), rowsAll.filter((r) => r.channel === 'DISCLOSURE').map((r) => r.event.link), 'news: SEC index links as published');
+  await page.click('[data-k=news-all]');
+  // A company of the population opens with the tab kept: only its rows; one outside the collected list says so.
+  const inAmd = rowsAll.filter((r) => r.company_id === 'amd').length;
+  ok(inAmd >= 1, 'news: fixture has a row of a population company');
+  await page.locator('[data-k=news-co-amd]').first().click();
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 2);
+  same(await page.$eval('[role=tab][aria-selected=true]', (x) => x.dataset.tab), 'news', 'news: company opened, tab kept');
+  same(await page.$eval('[data-news-list]', (e) => e.dataset.newsList), String(inAmd), 'news: this company\'s rows only');
+  await invariants(page, L('news company'));
+  await page.click('[data-crumb="0"]');
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 1);
+  await page.click('[data-k=tab-leaderboard]');
+  const outside = codes.find((k) => !covered.has(sym(k).toLowerCase()));
+  await page.fill('[data-k=search]', sym(outside));
+  await page.locator(`[data-hit="${outside}"]`).click();
+  await page.locator('[data-card=company]').waitFor();
+  await page.click('[data-k=an-news]');
+  await page.locator('[data-news-outside]').waitFor();
+  same(await page.$$eval('[data-news-list]', (l) => l.length), 0, 'news: a company outside the collected list shows no list');
+  await invariants(page, L('news outside'));
+  await page.click('[data-crumb="0"]');
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 1);
+  same([asked(SEC_FILE), asked(NEWS_FILE)], [1, 1], 'news: each file read once');
+
   phase = L('not connected');
-  for (const t of ['technical', 'macro', 'news', 'portfolio']) {
+  for (const t of ['technical', 'macro', 'portfolio']) {
     await page.click(`[data-k=tab-${t}]`);
     await page.waitForFunction((x) => document.querySelector('[role=tab][aria-selected=true]').dataset.tab === x, t);
     same(await page.$$eval('[data-basis-chip]', (l) => l.length), 0, `${t}: not connected, no basis chip`);
@@ -576,8 +630,84 @@ async function liveWalk(browser, server, width, height) {
   phase = L('network');
   const names = seen.requests.map((u) => { const x = new URL(u); return x.origin === server.origin ? decodeURIComponent(x.pathname.slice(1)) : u; });
   same(names.filter((n) => !OWN.has(n) && !DATA.has(n)), [], 'only own static files and the two same-origin public files');
-  same([OFFICIAL_FILE, NAMES_FILE].map((n) => names.filter((x) => x === n).length), [1, 1], 'each public file read once');
+  same([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE].map((n) => names.filter((x) => x === n).length), [1, 1, 1, 1], 'each public file read once');
   same(seen.errors, [], 'no console, CSP or page error');
+  await context.close();
+}
+
+// 뉴스·공시 edges (#676 review): an unread file or a company not collected is 「확인 불가」, never 0 and never 「범위 밖」;
+// a refresh failure is said even when the file itself is fresh.
+async function newsEdges(browser, server, width, height) {
+  const L = (x) => `${width} news edges ${x}`, now = Date.now(), SEC = SEC_FIX.payload(now);
+  const open = async (secBody, newsBody) => {
+    const context = await browser.newContext({ viewport: { width, height }, hasTouch: width < 1024 }), page = await context.newPage();
+    await page.addInitScript(trap);
+    await O.routeOfficial(context);
+    await context.route('**/' + NAMES_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: NAMES_BODY }));
+    await context.route('**/' + SEC_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: secBody }));
+    await context.route('**/' + NEWS_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: newsBody }));
+    await page.goto(server.origin + '/app-scope.html');
+    await page.locator('[data-band=live]').waitFor();
+    await page.click('[data-k=tab-news]');
+    await page.locator('[data-card=news] [data-news-cover]').waitFor();
+    return { context, page };
+  };
+  const chips = (page) => page.$$eval('[data-news-state]', (l) => l.map((x) => [x.dataset.k, x.dataset.newsState, x.textContent]));
+  phase = L('disclosure file unread');
+  const NEWS = NEWS_FIX.payload(now, SEC), nAll = NEWS_API.timeline({ sec: null, news: NEWS }).length;
+  let { context, page } = await open('{}', JSON.stringify(NEWS));
+  ok((await page.$eval('[data-news-cover]', (e) => e.textContent)).includes('공시 읽지 못함'), 'cover says the disclosure file was not read');
+  same(await chips(page), [['news-all', 'partial', '전체 ' + nAll + ' · 일부 확인 불가'], ['news-disclosure', 'unread', '공시 확인 불가'], ['news-news', 'known', '뉴스 ' + nAll]], 'market: 공시 is 확인 불가, not 0');
+  same(await page.$eval('[data-news-partial]', (e) => e.textContent), '공시 확인 불가 (파일을 읽지 못함)', 'market: the list says what is missing');
+  await page.locator('[data-k=news-co-amd]').first().click();
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 2);
+  await page.click('[data-k=news-disclosure]');
+  await page.locator('[data-news-unknown]').waitFor();
+  same([await page.$eval('[data-news-unknown]', (e) => [e.dataset.newsUnknown, e.textContent]), await page.$$eval('[data-news-empty]', (l) => l.length)],
+    [['unread', '공시 건수를 확인할 수 없습니다 · 파일을 읽지 못함'], 0], 'company → 공시: 확인 불가 with its reason, never 「없습니다」');
+  await invariants(page, L('unread'));
+  // A company the remaining roster does not list: with one roster missing it is not declared 「범위 밖」.
+  await page.click('[data-crumb="0"]');
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 1);
+  await page.fill('[data-k=search]', 'AFL');
+  await page.locator('[data-hit$=":AFL"]').click();
+  await page.locator('[data-news-unknown]').waitFor();
+  same([await page.$$eval('[data-news-outside]', (l) => l.length), await page.$eval('[data-news-unknown]', (e) => e.dataset.newsUnknown)], [0, 'unread'], 'one roster missing: not 「범위 밖」');
+  await context.close();
+
+  phase = L('company listed, not collected');
+  ({ context, page } = await open(JSON.stringify(SEC), JSON.stringify(NEWS_FIX.payload(now, SEC))));
+  ok((await page.$eval('[data-news-warn]', (e) => e.textContent)).includes('공시 수집 전 기업 ' + Object.values(SEC.companies).filter((c) => c.acquired_at === null).length + '개'), 'market: companies not collected yet are counted apart');
+  await context.close();
+  // A readable disclosure file in which no company was collected: the market view says 확인 불가, not 0 (#676 review 2).
+  const none = JSON.parse(JSON.stringify(SEC));
+  for (const id of Object.keys(none.companies)) none.companies[id] = { state: 'NOT_AVAILABLE', acquired_at: null, reason_code: 'NOT_COLLECTED' };
+  Object.assign(none, { events: [], state: 'NOT_AVAILABLE', reason_codes: ['NO_ELIGIBLE_INPUT'] });
+  const SEC_API = require(path.join(__dirname, '../src/investment_system/product/web_assets/sec-disclosures.js'));
+  SEC_API.validate(none);
+  // A validated http article link stays a link (the reader accepts http and https).
+  const httpNews = NEWS_FIX.payload(now, SEC), headLink = NEWS_API.timeline({ sec: null, news: httpNews }).find((r) => r.channel === 'NEWS' && r.item.source === 'GDELT' && r.item.link.startsWith('https://')).item.link,
+    firstLink = httpNews.items.find((i) => i.link === headLink);
+  firstLink.link = firstLink.link.replace('https://', 'http://');
+  httpNews.items.sort((a, b) => (a.published_at < b.published_at ? 1 : a.published_at > b.published_at ? -1 : a.link < b.link ? 1 : -1));
+  let httpOk = true; try { NEWS_API.validate(httpNews); } catch (_) { httpOk = false; }
+  ({ context, page } = await open(JSON.stringify(none), JSON.stringify(httpOk ? httpNews : NEWS_FIX.payload(now, SEC))));
+  same((await chips(page))[1], ['news-disclosure', 'pending', '공시 확인 불가'], 'market: no company collected → 공시 확인 불가');
+  await page.click('[data-k=news-disclosure]');
+  same([await page.$eval('[data-news-unknown]', (e) => [e.dataset.newsUnknown, e.textContent]), await page.$$eval('[data-news-empty]', (l) => l.length)],
+    [['pending', '공시 건수를 확인할 수 없습니다 · 수집된 기업 없음'], 0], 'market → 공시: no collection has established an empty period');
+  await page.click('[data-k=news-all]');
+  if (httpOk) ok((await page.$$eval('[data-news-link=article]', (l) => l.map((a) => a.getAttribute('href')))).includes(firstLink.link), 'a validated http article link stays a link');
+  ok(httpOk, 'fixture: the reader validates an http article link');
+  await context.close();
+
+  phase = L('refresh failed, file fresh');
+  const bad = NEWS_FIX.payload(now, SEC, { scenario: 'GDELT_429' }), lines = NEWS_API.refreshStatus(bad, { companyIds: null }).filter((s) => s.kind === 'RECORDED' && s.failed > 0).map((s) => NEWS_API.refreshText(s));
+  ok(lines.length >= 1, 'fixture: a recorded refresh failure');
+  ({ context, page } = await open(JSON.stringify(SEC), JSON.stringify(bad)));
+  const warn = await page.$$eval('[data-news-warn] li', (l) => l.map((x) => x.textContent));
+  ok(lines.every((x) => warn.includes(x)), 'the readers\' own refresh-failure lines are shown although the file is fresh');
+  await invariants(page, L('refresh failed'));
   await context.close();
 }
 
@@ -588,6 +718,7 @@ async function liveWalk(browser, server, width, height) {
   try {
     for (const [w, h] of [[390, 844], [1440, 1000]]) await walk(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await liveWalk(browser, server, w, h);
+    for (const [w, h] of [[390, 844], [1440, 1000]]) await newsEdges(browser, server, w, h);
     phase = '320';
     const ctx = await browser.newContext({ viewport: { width: 320, height: 700 } }), page = await ctx.newPage();
     await page.addInitScript(trap);
