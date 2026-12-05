@@ -60,3 +60,38 @@ test('failed, over-budget, broken UTF-8 and malformed responses return null',asy
   }
   assert.equal(await load({fetch:async()=>{throw Error('offline');}}),null);
 });
+
+function withGrowth() {
+  const d = fixture();
+  const issuer = d.issuers[0];
+  for (let i = 2; i <= 8; i++) {
+    d.issuers.push({...issuer, issuer_id:String(i).padStart(10,'0'), guidance:{status:'NOT_COLLECTED',reason:'PENDING',rows:[]}});
+  }
+  const c = (key, statistic, n, value) => ({key, statistic, n, eligible:n,
+    value, reason:n < 5 ? 'PEER_COUNT_LT_5' : null});
+  issuer.growth = {status:'READY', reason:null, rows:['revenue','diluted_eps','operating_income','fcf'].map(metric => ({
+    metric, value:0, reason:null, source:'SEC_FY_CAGR_3Y', valuation_date:d.roster_day, type_version:'company-display-type/2026-12-05.3',
+    comparisons:{subindustry:c('fixture-industry','MEDIAN',4,null), sector:c('fixture-sector','MEDIAN',5,-10),
+      market:c('operating','MEAN',7,0), same_type:c('quality','MEAN',5,4)}
+  }))};
+  return d;
+}
+test('four SEC growth metrics retain separate sector, industry, market and confirmed-type cohorts', async () => {
+  const d=withGrowth(), g=company(await read(d),d.issuers[0].issuer_id).growth;
+  assert.deepEqual(g.rows.map(r=>r.metric),['revenue','diluted_eps','operating_income','fcf']);
+  assert.deepEqual(Object.values(g.rows[0].comparisons).map(c=>[c.value,c.n]),[[null,4],[-10,5],[0,7],[4,5]]);
+  assert.equal(company(await read(d),d.issuers[1].issuer_id).growth.reason,'GROWTH_COMPARISON_PENDING');
+});
+test('public growth rejects a price-based comparison, a wrong scope, denominator or period, and an extra field',async () => {
+  for (const edit of [r=>{r.source='PRICE_CAGR';},r=>{r.comparisons.same_type.key='value';},
+    r=>{r.comparisons.market.key='SPY';},r=>{r.comparisons.market.eligible=8;},
+    r=>{r.comparisons.subindustry.value=1;},r=>{r.valuation_date='2026-04-15';},r=>{r.price=5;},
+    r=>{r.comparisons.market.raw=5;}]) {
+    const d=withGrowth(); edit(d.issuers[0].growth.rows[0]); assert.equal(await read(d),null);
+  }
+  const d=withGrowth();
+  d.issuers[0].growth.rows[0].comparisons.same_type = {
+    key:null,statistic:'MEAN',n:null,eligible:null,value:null,reason:'PRIVATE_ONLY'
+  };
+  assert.equal(company(await read(d),d.issuers[0].issuer_id).growth.rows[0].comparisons.same_type.reason,'PRIVATE_ONLY');
+});

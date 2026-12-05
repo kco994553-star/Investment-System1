@@ -53,3 +53,17 @@ test('explicit coverage states and a rejected read stay distinct; no error text 
     { state: 'UNAVAILABLE', reason: 'RADAR_READ_FAILED' });
   assert.deepEqual(await load(null), { state: 'UNAVAILABLE', reason: 'RADAR_VIEW_INVALID' });
 });
+test('operating market alongside industry, sector and confirmed type; one axis below five stays blank', async () => {
+  const record=fixture();
+  record.comparisons.market={key:'operating',reason:null,axes:cells(i=>({value:i+2,reason:null,n:503}))};
+  record.comparisons.market.axes.relative_strength={value:null,n:4,reason:'PEER_COUNT_LT_5'};
+  const {comparisons} = await read(record);
+  assert.deepEqual(Object.keys(comparisons),['market','sector','subindustry','same_type']);
+  assert.deepEqual(comparisons.market.axes[0],{axis:'q',value:2,reason:null,n:503});
+  assert.equal(comparisons.market.axes[5].reason,'PEER_COUNT_LT_5');
+  assert.equal(comparisons.subindustry.reason,'INDUSTRY_UNASSIGNED');
+  record.comparisons.market.key='SPY';
+  assert.equal((await read(record)).state,'UNAVAILABLE');
+  delete record.comparisons.market;
+  assert.equal((await read(record)).comparisons.market.reason,'MARKET_COMPARISON_PENDING');
+});

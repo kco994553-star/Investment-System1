@@ -6,7 +6,7 @@
 })(globalThis, function () {
   'use strict';
   const axes = Object.freeze(['q', 'g', 'v', 'price_stability', 'drawdown_defense', 'relative_strength']);
-  const groups = ['subindustry', 'sector', 'same_type'];
+  const groups = ['market', 'sector', 'subindustry', 'same_type'];
   const types = ['growth', 'value', 'dividend', 'quality', 'cyclical', 'defensive', 'leader', 'theme'];
   const typeVersion = 'company-display-type/2026-12-05.3';
   const invalid = () => ({ state: 'UNAVAILABLE', reason: 'RADAR_VIEW_INVALID' });
@@ -45,6 +45,10 @@
     const comparisons = {};
     for (const group of groups) {
       const entry = record.comparisons?.[group];
+      if (!entry && group === 'market' && !Object.hasOwn(record.comparisons ?? {}, 'market')) {
+        comparisons.market = { key: null, axes: null, reason: 'MARKET_COMPARISON_PENDING' };
+        continue;
+      }
       if (!entry) return invalid();
       if (entry.key === null) {
         if (!reasonCode(entry.reason) || entry.axes != null) return invalid();
@@ -52,6 +56,7 @@
         continue;
       }
       if (typeof entry.key !== 'string' || !entry.key.trim() || entry.reason !== null) return invalid();
+      if (group === 'market' && entry.key !== 'operating') return invalid();
       if (group === 'same_type' && (!types.includes(entry.key) || entry.version !== typeVersion)) return invalid();
       const values = series(entry.axes, true);
       if (!values) return invalid();

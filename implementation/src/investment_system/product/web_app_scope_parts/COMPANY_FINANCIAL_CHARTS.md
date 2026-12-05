@@ -10,3 +10,18 @@
 합성 입력 예와 실행 명령은 `node --test company-financial-charts.test.js`에 있다. 화면 연결·게시 전 Main과 파일명 및 공개 생산 입력을 확정한다.
 
 [기업 계약 #669](https://github.com/kco994553-star/Investment-System1/pull/669) · [전망 형식 #677](https://github.com/kco994553-star/Investment-System1/pull/677)
+
+## 경쟁 성장 비교
+
+`company(...).growth`는 같은 공개 파일의 선택 필드다. 이전 파일에서는 NOT_COLLECTED와 GROWTH_COMPARISON_PENDING을 돌려준다. READY일 때 매출·희석 EPS·영업이익·FCF마다 회사의 3년 CAGR(%), 결측 사유, 자료 판, 평가일과 다음 네 비교값이 함께 있다.
+
+| 비교 | key | 통계 |
+|---|---|---|
+| market | operating | 운영 명부 발행사 산술평균 |
+| sector | 유효 섹터 ID | 중앙값 |
+| subindustry | 유효 하위 산업 ID | 중앙값 |
+| same_type | 평가일의 확정 대표 유형 | 산술평균 |
+
+생산자는 평가일까지 공개된 같은 연결·통화·주식 기준의 4개 연간 SEC 자료를 확인하고 양의 FY0·FY−3에 대해 `100*((FY0/FY−3)^(1/3)−1)`을 구한다. 비양수·흑자/적자 전환·기간·입력 결측은 사유를 붙인 null이다. 평가일은 명부·분류 기준과 맞고, 각 비교군에서 대상 자신과 중복 발행사를 제외한다. `eligible`은 비교군 대상 수, `n`은 해당 지표 유효 수다. 0~4곳이면 PEER_COUNT_LT_5로 해당 선만 비운다. 분류나 유형이 미확정이면 해당 key·모집단 수·값이 null이다. 값이 없는 산업선에 섹터 값을 대입하지 않는다. 경쟁사 지정 평균은 기존 계약의 REL_SOURCE_PENDING 자리로 유지한다.
+
+공개 growth의 원천은 SEC_FY_CAGR_3Y로 고정한다. 가치 유형 판정 또는 가격 근거가 필요한 유형 비교는 공개 섹션에서 `key:null, reason:PRIVATE_ONLY`와 null 수치로 보낸다. 유형 비교가 민감한 경우에도 시장·섹터·산업을 개별 제공할 수 있다. 가격 파생 지표·레이다 값은 인증된 RAM 판독 경로에서만 전달한다.

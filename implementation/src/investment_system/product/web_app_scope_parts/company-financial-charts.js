@@ -53,6 +53,53 @@
     if (s.status === 'READY') return s.reason === null && s.rows.every(validate);
     return ['NOT_COLLECTED', 'UNAVAILABLE'].includes(s.status) && text(s.reason) && s.rows.length === 0;
   }
+  const growthMetrics = ['revenue', 'diluted_eps', 'operating_income', 'fcf'];
+  const growthGroups = {subindustry:'MEDIAN', sector:'MEDIAN', market:'MEAN', same_type:'MEAN'};
+  const publicTypes = ['growth', 'dividend', 'quality', 'cyclical', 'defensive', 'leader', 'theme'];
+  const typeVersion = 'company-display-type/2026-12-05.3';
+  const pendingGrowth = () => ({status:'NOT_COLLECTED', reason:'GROWTH_COMPARISON_PENDING', rows:[]});
+  const exactKeys = (obj, names) => obj && typeof obj === 'object' &&
+    Object.keys(obj).length === names.length && names.every(key => Object.hasOwn(obj, key));
+  const reasonCode = value => typeof value === 'string' && /^[A-Z][A-Z0-9_]{0,79}$/.test(value);
+  const growthValue = value => Number.isFinite(value) && value >= -100;
+  function peer(cell, group, maxPeers) {
+    if (!exactKeys(cell, ['key','statistic','value','n','eligible','reason']) ||
+        cell.statistic !== growthGroups[group]) return false;
+    if (cell.key === null) {
+      return group !== 'market' && cell.value === null && cell.n === null && cell.eligible === null &&
+        reasonCode(cell.reason);
+    }
+    if (!text(cell.key) || (group === 'market' && cell.key !== 'operating') ||
+        (group === 'same_type' && !publicTypes.includes(cell.key))) return false;
+    if (!Number.isSafeInteger(cell.eligible) || cell.eligible < 0 || cell.eligible > maxPeers ||
+        !Number.isSafeInteger(cell.n) || cell.n < 0 || cell.n > cell.eligible) return false;
+    if (cell.n < 5) return cell.value === null && cell.reason === 'PEER_COUNT_LT_5';
+    return growthValue(cell.value) && cell.reason === null;
+  }
+  function growth(sectionValue, doc) {
+    if (sectionValue === undefined) return true;
+    if (!exactKeys(sectionValue,['status','reason','rows'])) return false;
+    if (sectionValue.status !== 'READY') {
+      return ['NOT_COLLECTED','UNAVAILABLE'].includes(sectionValue.status) && reasonCode(sectionValue.reason) &&
+        Array.isArray(sectionValue.rows) && sectionValue.rows.length === 0;
+    }
+    if (sectionValue.reason !== null || !Array.isArray(sectionValue.rows) || sectionValue.rows.length !== growthMetrics.length ||
+        doc.population_id !== 'operating') return false;
+    const metrics = new Set();
+    for (const row of sectionValue.rows) {
+      if (!exactKeys(row,['metric','value','reason','source','valuation_date','type_version','comparisons']) ||
+          !growthMetrics.includes(row.metric) || metrics.has(row.metric) || row.source !== 'SEC_FY_CAGR_3Y' ||
+          !day(row.valuation_date) || row.valuation_date !== doc.roster_day || row.type_version !== typeVersion ||
+          !(row.value === null ? reasonCode(row.reason) : growthValue(row.value) && row.reason === null) ||
+          !exactKeys(row.comparisons,Object.keys(growthGroups))) return false;
+      for (const group of Object.keys(growthGroups)) {
+        if (!peer(row.comparisons[group],group,doc.issuers.length - 1)) return false;
+        if (row.comparisons[group].eligible > row.comparisons.market.eligible) return false;
+      }
+      metrics.add(row.metric);
+    }
+    return true;
+  }
   function parse(doc) {
     if (!doc || doc.schema !== 'company-financial-charts/1' || !instant(doc.as_of)
         || !text(doc.population_id) || !text(doc.population_version) || !day(doc.roster_day)
@@ -60,6 +107,7 @@
     const ids = new Set();
     for (const company of doc.issuers) {
       if (!company || !cik(company.issuer_id) || ids.has(company.issuer_id)
+          || !growth(company.growth,doc)
           || !section(company.trends, r => trend(r, doc.as_of))
           || !section(company.guidance, r => guidance(r, doc.as_of, company.issuer_id))) return null;
       const revisions = new Set();
@@ -97,7 +145,8 @@
     if (!doc || !cik(issuerId)) return {status:'UNAVAILABLE'};
     const issuer = doc.issuers.find(i => i.issuer_id === issuerId);
     if (!issuer) return {status:'OUT_OF_SCOPE'};
-    return {status:'READY', as_of:doc.as_of, trends:issuer.trends, guidance:issuer.guidance};
+    return {status:'READY', as_of:doc.as_of, trends:issuer.trends, guidance:issuer.guidance,
+      growth:issuer.growth || pendingGrowth()};
   }
   return Object.freeze({load, company});
 });
