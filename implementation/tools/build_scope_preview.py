@@ -48,7 +48,8 @@ CSS_SOURCE = 'scope.css'
 # by name (qgv-official.js with the three files it reads defaults and the NYSE calendar from, entity-search.js).
 REUSED_SCRIPTS = (('core.js', WEB_APP), ('parts.js', WEB_APP), ('qgv-v2.js', WEB_ASSETS), ('type-config-defaults.js', WEB_ASSETS),
                   ('dcf-parameters-defaults.js', WEB_ASSETS), ('forward-validation.js', WEB_ASSETS), ('qgv-official.js', WEB_ASSETS),
-                  ('entity-search.js', WEB_ASSETS))
+                  ('entity-search.js', WEB_ASSETS), ('sec-disclosures.js', WEB_ASSETS), ('news-signals.js', WEB_ASSETS),
+                  ('macro-evidence.js', WEB_ASSETS))
 # Owner 12/5 (DC-106): no style of the old screen; app-scope.css carries the 시안 style itself.
 REUSED_STYLES: tuple[tuple[str, Path], ...] = ()
 # app-scope.css loads the self-hosted Jua subset by name (the same file the old screen publishes); it is a current file too.

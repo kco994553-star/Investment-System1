@@ -13,7 +13,8 @@
   <body class="scope-page">
     <noscript>이 화면은 JavaScript가 필요합니다. 연결 전인 탭은 예시 자료입니다.</noscript>
     <!-- Scope screen (SCREEN_SPEC_20261129.md §10): public zone. 리더보드 and QGV 설정 read the central publication and the
-         company names through the current site's own readers (loaded by name below); the other tabs keep 예시 자료. The current
+         company names, and 뉴스·공시 reads the public disclosure and news files, through the current site's own readers (loaded by name
+         below); the other tabs keep 예시 자료. The current
          site's core.js, parts.js and qgv-v2.js load by name too, then this page's own bundle (tools/build_scope_preview.py).
          No inline script. -->
     <div id="scope-app" class="scope-app"></div>
@@ -25,6 +26,9 @@
     <script defer src="forward-validation.js"></script>
     <script defer src="qgv-official.js"></script>
     <script defer src="entity-search.js"></script>
+    <script defer src="sec-disclosures.js"></script>
+    <script defer src="news-signals.js"></script>
+    <script defer src="macro-evidence.js"></script>
     <script defer src="app-scope.js"></script>
   </body>
 </html>

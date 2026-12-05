@@ -241,4 +241,29 @@ const m = ST.model(DATA);
   eq([...ranks.values()].sort((a, b) => a - b), Array.from({ length: 14 }, (_, i) => i + 1), 'preview ranks 1..n');
 }
 
-console.log(`web_app_scope_aggregate_node_test: ${checks} checks passed`);
+// 10. 뉴스·공시 reading (scope-public-live.js loadNews): the site's readers name their own files; one source may be missing;
+// a refused name, a throwing reader or no reader never throws out of loadNews.
+(async () => {
+  const L = require(path.join(SCOPE, 'scope-public-live.js'));
+  const asked = [], fetch = (name, opts) => { asked.push([name, opts.credentials, opts.redirect, opts.mode]); return Promise.resolve({ ok: true }); };
+  const reader = (file, value) => ({ load: async (view) => { await view.fetch(file, { cache: 'reload', credentials: 'include' }); return value; }, timeline: () => [] });
+  eq(await L.loadNews({ SecDisclosures: reader('a.json', { s: 1 }), NewsSignals: reader('b.json', { n: 1 }), fetch }), { ok: true, sec: { s: 1 }, news: { n: 1 } }, 'both sources');
+  eq(asked, [['a.json', 'omit', 'error', 'same-origin'], ['b.json', 'omit', 'error', 'same-origin']], 'fixed same-origin options win over the reader\'s');
+  eq(await L.loadNews({ SecDisclosures: reader('a.json', null), NewsSignals: reader('b.json', { n: 1 }), fetch }), { ok: true, sec: null, news: { n: 1 } }, 'one source missing');
+  eq(await L.loadNews({ SecDisclosures: reader('a.json', null), NewsSignals: reader('b.json', null), fetch }), { ok: false, reason: 'NEWS_UNAVAILABLE' }, 'both missing');
+  const bad = { load: () => { throw Error('x'); }, timeline: () => [] }, away = reader('https://elsewhere.example/a.json', { s: 1 });
+  eq(await L.loadNews({ SecDisclosures: bad, NewsSignals: away, fetch }), { ok: false, reason: 'NEWS_UNAVAILABLE' }, 'a throwing reader and a refused name read nothing');
+  eq(await L.loadNews({ SecDisclosures: null, NewsSignals: reader('b.json', {}), fetch }), { ok: false, reason: 'NEWS_READER_MISSING' }, 'no reader');
+  eq([L.newsKey('XX:AbC'.replace('XX', 'ex')), L.newsKey('plain'), L.newsKey(null)], ['abc', 'plain', null], 'reader key of a row');
+  // The readers' own issuer list decides the key (a reader key is not always the ticker); the ticker only when unlisted.
+  const D = require(path.join(ROOT, 'src/investment_system/product/web_assets/sec-disclosures.js')), byCik = new Map(Object.entries(D.CIKS).map(([id, cik]) => [cik, id]));
+  eq([L.newsKey('ex:SYK', D.CIKS.stry, byCik), L.newsKey('ex:SYK', null, byCik), L.newsKey('ex:AMD', '0000000001', byCik)], ['stry', 'syk', 'amd'], 'issuer number first, ticker as the fallback');
+  // 11. 매크로 근거선 reading (loadMacro): the reader's own read(), its status as the reason, never a throw.
+  const ME = (r) => ({ read: async (view) => { await view.fetch('m.json', {}); return r; }, summary() {}, events() {} });
+  eq(await L.loadMacro({ MacroEvidence: ME({ payload: { x: 1 }, status: 'LOADED' }), fetch }), { ok: true, payload: { x: 1 } }, 'macro read');
+  eq(await L.loadMacro({ MacroEvidence: ME({ payload: null, status: 'INVALID' }), fetch }), { ok: false, reason: 'MACRO_INVALID' }, 'macro invalid');
+  eq(await L.loadMacro({ MacroEvidence: { read: () => { throw Error('x'); }, summary() {}, events() {} }, fetch }), { ok: false, reason: 'MACRO_UNAVAILABLE' }, 'macro throwing reader');
+  eq(await L.loadMacro({ MacroEvidence: {}, fetch }), { ok: false, reason: 'MACRO_READER_MISSING' }, 'macro no reader');
+  console.log(`web_app_scope_aggregate_node_test: ${checks} checks passed`);
+})().catch((e) => { console.error(e); process.exit(1); });
+

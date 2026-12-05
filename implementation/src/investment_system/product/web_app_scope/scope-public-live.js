@@ -67,6 +67,8 @@ function fromOfficial(payload,{names=null,companyTitle=null,sessions=null,freshS
   population:{id:'operating',name:'운영 '+codes.length,evaluation_day:basis,classification_version:null},
   v_status:{stale,sessions,label:stale?'갱신 지연':'최신'},
   names_loaded:!!names,
+  // The issuer number of each row as published (null when the row has none): the 뉴스·공시 readers are matched by it.
+  ciks:Object.fromEntries(codes.map(code=>[code,typeof payload.rows[code].cik==='string'?payload.rows[code].cik:null])),
   sectors:[],countries:[],other_reasons:null,factors:[...FACTORS],columns:[...COLUMNS],rows};
 }
 
@@ -95,5 +97,37 @@ async function load(g){
  }catch(e){return{ok:false,reason:e&&/^LIVE_[A-Z_]+$/.test(e.message)?e.message:'LIVE_PAYLOAD_INVALID'};}
 }
 
-return Object.freeze({FACTORS,COLUMNS,CONNECTED,UNPUBLISHED,decimal,fromOfficial,sameOrigin,load});
+/* loadNews(globals) -> {ok:true, sec, news} | {ok:false, reason}: never throws. 뉴스·공시 tab (owner 12/5, public zone): the
+   site's own readers SecDisclosures.load and NewsSignals.load (web_assets, loaded by name) name and validate their own files;
+   this bundle names no data file. One of the two may be null (that source could not be read). globals: {SecDisclosures,
+   NewsSignals, fetch}. Title, link, time, company and classification only; nothing here reaches a score. */
+async function loadNews(g){
+ const D=g&&g.SecDisclosures,N=g&&g.NewsSignals;
+ if(!D||typeof D.load!=='function'||!N||typeof N.load!=='function'||typeof N.timeline!=='function'||typeof g.fetch!=='function')return{ok:false,reason:'NEWS_READER_MISSING'};
+ const view={fetch:sameOrigin(g.fetch)},safe=(f)=>{try{return Promise.resolve(f(view)).catch(()=>null);}catch(_){return Promise.resolve(null);}};
+ const[sec,news]=await Promise.all([safe(D.load),safe(N.load)]);
+ if(!sec&&!news)return{ok:false,reason:'NEWS_UNAVAILABLE'};
+ return{ok:true,sec:sec||null,news:news||null};
+}
+/* newsKey(company_id, cik, byCik): the readers' company key for a population row. The readers' own issuer list decides
+   (byCik: issuer number -> reader key, from SecDisclosures.CIKS; #676 review: a reader key is not always the ticker); only a
+   row whose issuer the readers do not list falls back to the code after the exchange prefix, lower case. */
+const newsKey=(id,cik=null,byCik=null)=>{
+ if(typeof id!=='string')return null;
+ const known=cik&&byCik&&typeof byCik.get==='function'?byCik.get(cik):null;
+ return typeof known==='string'?known:symbolOf(id).toLowerCase();
+};
+
+/* loadMacro(globals) -> {ok:true, payload} | {ok:false, reason}: never throws. 매크로 tab, evidence lines only (owner 12/5):
+   the site's own reader MacroEvidence.read names and validates its file and changes no state of that reader. Government
+   statistics only; an exploration view that reaches no official judgement, probability, gate or score. */
+async function loadMacro(g){
+ const E=g&&g.MacroEvidence;
+ if(!E||typeof E.read!=='function'||typeof E.summary!=='function'||typeof E.events!=='function'||typeof g.fetch!=='function')return{ok:false,reason:'MACRO_READER_MISSING'};
+ let r=null;try{r=await E.read({fetch:sameOrigin(g.fetch)});}catch(_){r=null;}
+ if(!r||!r.payload)return{ok:false,reason:r&&typeof r.status==='string'&&/^[A-Z_]{3,40}$/.test(r.status)?'MACRO_'+r.status:'MACRO_UNAVAILABLE'};
+ return{ok:true,payload:r.payload};
+}
+
+return Object.freeze({FACTORS,COLUMNS,CONNECTED,UNPUBLISHED,decimal,fromOfficial,sameOrigin,load,loadNews,newsKey,loadMacro});
 });
