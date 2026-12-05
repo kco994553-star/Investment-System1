@@ -67,6 +67,8 @@ function fromOfficial(payload,{names=null,companyTitle=null,sessions=null,freshS
   population:{id:'operating',name:'운영 '+codes.length,evaluation_day:basis,classification_version:null},
   v_status:{stale,sessions,label:stale?'갱신 지연':'최신'},
   names_loaded:!!names,
+  // The issuer number of each row as published (null when the row has none): the 뉴스·공시 readers are matched by it.
+  ciks:Object.fromEntries(codes.map(code=>[code,typeof payload.rows[code].cik==='string'?payload.rows[code].cik:null])),
   sectors:[],countries:[],other_reasons:null,factors:[...FACTORS],columns:[...COLUMNS],rows};
 }
 
@@ -107,8 +109,14 @@ async function loadNews(g){
  if(!sec&&!news)return{ok:false,reason:'NEWS_UNAVAILABLE'};
  return{ok:true,sec:sec||null,news:news||null};
 }
-/* newsKey(company_id): the readers' company key for a population row (the code after the exchange prefix, lower case). */
-const newsKey=(id)=>typeof id==='string'?symbolOf(id).toLowerCase():null;
+/* newsKey(company_id, cik, byCik): the readers' company key for a population row. The readers' own issuer list decides
+   (byCik: issuer number -> reader key, from SecDisclosures.CIKS; #676 review: a reader key is not always the ticker); only a
+   row whose issuer the readers do not list falls back to the code after the exchange prefix, lower case. */
+const newsKey=(id,cik=null,byCik=null)=>{
+ if(typeof id!=='string')return null;
+ const known=cik&&byCik&&typeof byCik.get==='function'?byCik.get(cik):null;
+ return typeof known==='string'?known:symbolOf(id).toLowerCase();
+};
 
 /* loadMacro(globals) -> {ok:true, payload} | {ok:false, reason}: never throws. 매크로 tab, evidence lines only (owner 12/5):
    the site's own reader MacroEvidence.read names and validates its file and changes no state of that reader. Government

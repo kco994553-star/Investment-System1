@@ -255,6 +255,9 @@ const m = ST.model(DATA);
   eq(await L.loadNews({ SecDisclosures: bad, NewsSignals: away, fetch }), { ok: false, reason: 'NEWS_UNAVAILABLE' }, 'a throwing reader and a refused name read nothing');
   eq(await L.loadNews({ SecDisclosures: null, NewsSignals: reader('b.json', {}), fetch }), { ok: false, reason: 'NEWS_READER_MISSING' }, 'no reader');
   eq([L.newsKey('XX:AbC'.replace('XX', 'ex')), L.newsKey('plain'), L.newsKey(null)], ['abc', 'plain', null], 'reader key of a row');
+  // The readers' own issuer list decides the key (a reader key is not always the ticker); the ticker only when unlisted.
+  const D = require(path.join(ROOT, 'src/investment_system/product/web_assets/sec-disclosures.js')), byCik = new Map(Object.entries(D.CIKS).map(([id, cik]) => [cik, id]));
+  eq([L.newsKey('ex:SYK', D.CIKS.stry, byCik), L.newsKey('ex:SYK', null, byCik), L.newsKey('ex:AMD', '0000000001', byCik)], ['stry', 'syk', 'amd'], 'issuer number first, ticker as the fallback');
   // 11. 매크로 근거선 reading (loadMacro): the reader's own read(), its status as the reason, never a throw.
   const ME = (r) => ({ read: async (view) => { await view.fetch('m.json', {}); return r; }, summary() {}, events() {} });
   eq(await L.loadMacro({ MacroEvidence: ME({ payload: { x: 1 }, status: 'LOADED' }), fetch }), { ok: true, payload: { x: 1 } }, 'macro read');

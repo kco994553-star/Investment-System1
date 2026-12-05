@@ -533,22 +533,45 @@ function newsCard(){
  if(NEWS.state==='idle'||NEWS.state==='loading')return box(h('p',{class:'pending',role:'status',dataset:{newsLoading:''}},'공시와 뉴스를 읽는 중입니다'));
  if(NEWS.state==='failed')return box(h('p',{class:'pending',dataset:{newsFailed:NEWS.reason}},'공시와 뉴스를 읽지 못했습니다 ('+NEWS.reason+')'),
   btn('news-retry','다시 읽기',()=>{NEWS={state:'idle',reason:null,sec:null,news:null};render();}));
- const N=W.NewsSignals,sec=NEWS.sec,news=NEWS.news;
- const covered=new Set([...(sec?Object.keys(sec.companies):[]),...(news?Object.keys(news.sources.GDELT||{}):[]),...(news?Object.keys(news.sources.IR||{}):[])]);
- const company=V.path.company!==null?M.byId.get(V.path.company):null,inScope=company?[company]:rowsOf(scope());
- const byKey=new Map(M.rows.map(r=>[S.live.newsKey(r.company_id),r]));
- const ids=company?[S.live.newsKey(company.company_id)]:V.path.sector===null&&!V.path.other?null:inScope.map(r=>S.live.newsKey(r.company_id));
+ const D=W.SecDisclosures,N=W.NewsSignals,sec=NEWS.sec,news=NEWS.news;
+ // Row -> reader key by the readers' own issuer list (never by guessing from the ticker when the issuer is listed).
+ const byCik=new Map(Object.entries(D&&D.CIKS?D.CIKS:{}).map(([id,cik])=>[cik,id])),ciks=M.data.ciks||{};
+ const keyOf=(r)=>S.live.newsKey(r.company_id,ciks[r.company_id]||null,byCik),byKey=new Map(M.rows.map(r=>[keyOf(r),r]));
+ const secIds=sec?new Set(Object.keys(sec.companies)):null,newsIds=news?new Set([...Object.keys(news.sources.GDELT||{}),...Object.keys(news.sources.IR||{})]):null;
+ const covered=new Set([...(secIds||[]),...(newsIds||[])]);
+ const company=V.path.company!==null?M.byId.get(V.path.company):null,key=company?keyOf(company):null;
+ const ids=company?[key]:V.path.sector===null&&!V.path.other?null:rowsOf(scope()).map(keyOf);
  const cover=h('p',{class:'reason',dataset:{newsCover:String(covered.size)}},'수집 범위: 기업 '+covered.size+'개'+(sec?' · 공시 최근 '+sec.window_days+'일':' · 공시 읽지 못함')+(news?' · 뉴스 최근 '+news.window_days+'일':' · 뉴스 읽지 못함')+' · 운영 기업 전체는 수집 확대 뒤 · 점수에 반영하지 않음');
- if(company&&!covered.has(ids[0]))return box(cover,h('p',{class:'pending',dataset:{newsOutside:''}},'이 기업은 아직 수집 범위 밖입니다 · 소식이 없다는 뜻이 아닙니다'));
+ /* What is known per kind (#676 review): a count only when its file was read and, for one company, that company was
+    collected. 'unread' (file not read), 'pending' (listed, not collected yet) and 'outside' (file read, company not listed)
+    are never shown as 0. */
+ const collected=(src)=>!!src&&src[key]&&src[key].acquired_at!==null&&src[key].acquired_at!==undefined;
+ const stateD=!sec?'unread':!company?'known':!secIds.has(key)?'outside':collected(sec.companies)?'known':'pending';
+ const stateN=!news?'unread':!company?'known':!newsIds.has(key)?'outside':collected(news.sources.GDELT)||collected(news.sources.IR)?'known':'pending';
+ const WHY={unread:'파일을 읽지 못함',pending:'이 기업은 수집 전',outside:'이 기업은 수집 범위 밖'};
+ if(company&&stateD==='outside'&&stateN==='outside')return box(cover,h('p',{class:'pending',dataset:{newsOutside:''}},'이 기업은 아직 수집 범위 밖입니다 · 소식이 없다는 뜻이 아닙니다'));
  const all=N.timeline({sec,news},{companyIds:ids}).filter(r=>r.channel==='NEWS'||r.source==='SEC');
+ const nD=all.filter(r=>r.channel==='DISCLOSURE').length,nN=all.length-nD;
  const rows=all.filter(r=>V.newsKind==='all'||(V.newsKind==='disclosure')===(r.channel==='DISCLOSURE'));
- const kind=(k,label)=>chip('news-'+k,label,V.newsKind===k,()=>{V.newsKind=k;V.newsMore=NEWS_PAGE;render();});
+ const word=(st,n)=>st==='known'?String(n):st==='outside'?'범위 밖':'확인 불가';
+ const kind=(k,label,st)=>chip('news-'+k,label,V.newsKind===k,()=>{V.newsKind=k;V.newsMore=NEWS_PAGE;render();},{'data-news-state':st});
+ const partial=[stateD!=='known'?'공시 '+word(stateD)+' ('+WHY[stateD]+')':null,stateN!=='known'?'뉴스 '+word(stateN)+' ('+WHY[stateN]+')':null].filter(Boolean);
+ // Refresh failures (#676 review): a fresh file can carry old items; the readers' own per-source results say so.
  const now=Date.now(),late=(p)=>!!p&&now-Date.parse(p.as_of)>p.stale_after_seconds*1000;
+ const failed=news&&typeof N.refreshStatus==='function'&&typeof N.refreshText==='function'?N.refreshStatus(news,{companyIds:ids}).filter(st=>st.kind==='RECORDED'&&st.failed>0):[];
+ const secView=sec?(ids?ids.filter(id=>secIds.has(id)):[...secIds]).map(id=>sec.companies[id]):[];
+ const secStale=secView.filter(c=>c.state==='STALE').length,secPending=company?0:secView.filter(c=>c.acquired_at===null).length;
+ const warn=[late(sec)||late(news)?'갱신 지연 · '+[late(sec)?'공시':null,late(news)?'뉴스':null].filter(Boolean).join('·')+' 파일이 오래됐습니다':null,
+  secStale?'공시 갱신 지연 기업 '+secStale+'개':null,secPending?'공시 수집 전 기업 '+secPending+'개 (건수에 없음)':null,...failed.map(st=>N.refreshText(st))].filter(Boolean);
  const shown=rows.slice(0,V.newsMore).map(r=>newsRow(r,byKey)).filter(Boolean);
+ const st=V.newsKind==='disclosure'?stateD:V.newsKind==='news'?stateN:stateD==='known'&&stateN==='known'?'known':'partial';
+ const empty=st==='known'?h('p',{class:'pending',dataset:{newsEmpty:''}},'이 기간에 수집된 소식이 없습니다')
+  :h('p',{class:'pending',dataset:{newsUnknown:st}},st==='partial'?'확인된 소식이 없습니다 · '+partial.join(' · '):(V.newsKind==='disclosure'?'공시':'뉴스')+' 건수를 확인할 수 없습니다 · '+WHY[st]);
  return box(cover,
-  late(sec)||late(news)?h('p',{class:'reason sc-news-late',dataset:{newsLate:''}},'갱신 지연 · '+[late(sec)?'공시':null,late(news)?'뉴스':null].filter(Boolean).join('·')+' 수집이 늦어지고 있습니다'):null,
-  h('div',{class:'sc-row',role:'group','aria-label':'종류'},kind('all','전체 '+all.length),kind('disclosure','공시 '+all.filter(r=>r.channel==='DISCLOSURE').length),kind('news','뉴스 '+all.filter(r=>r.channel==='NEWS').length)),
-  shown.length?h('ol',{class:'sc-news-list',dataset:{newsList:String(rows.length)}},...shown):h('p',{class:'pending',dataset:{newsEmpty:''}},'이 기간에 수집된 소식이 없습니다'),
+  warn.length?h('ul',{class:'sc-news-warn',dataset:{newsWarn:String(warn.length)}},...warn.map(x=>h('li',null,x))):null,
+  h('div',{class:'sc-row',role:'group','aria-label':'종류'},kind('all','전체 '+all.length+(partial.length?' · 일부 확인 불가':''),partial.length?'partial':'known'),kind('disclosure','공시 '+word(stateD,nD),stateD),kind('news','뉴스 '+word(stateN,nN),stateN)),
+  partial.length&&shown.length?h('p',{class:'reason',dataset:{newsPartial:''}},partial.join(' · ')):null,
+  shown.length?h('ol',{class:'sc-news-list',dataset:{newsList:String(rows.length)}},...shown):empty,
   rows.length>V.newsMore?btn('news-more','더 보기 ('+(rows.length-V.newsMore)+'건 남음)',()=>{V.newsMore+=NEWS_PAGE;render();}):null,
   news&&N.ATTRIBUTION&&N.ATTRIBUTION.GDELT?h('p',{class:'reason sc-news-attr',dataset:{newsAttr:''}},'뉴스 출처: ',outLink(N.ATTRIBUTION.GDELT.url,N.ATTRIBUTION.GDELT.name,'gdelt'),' · 회사 IR · 제목과 링크만 표시하며 기사는 각 언론사의 것입니다'):null);
 }
