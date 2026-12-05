@@ -1072,6 +1072,16 @@ async function newsEdges(browser, server, width, height) {
     await tp.reload(); await tp.locator('[data-card=company]').waitFor();
     same([await tp.$eval('[data-k=fav]', (b) => [b.dataset.fav, b.dataset.stored]), (await keys())[0], (await keys())[1].slice(0, 1), await tp.evaluate(() => [Object.keys(localStorage).length, sessionStorage.length, window.__storage])],
       [['true', 'true'], rec, rec, [2, 0, 0]], 'a real click stores ★; it and the recent search are still there after a reload; nothing else is stored');
+    // ★ 즐겨찾기만 in the filter, and the locked technical lists (지표 | 패턴).
+    await tp.click('[data-k=crumb-0]'); await tp.locator('[data-filter=side]').waitFor();
+    same(await tp.$eval('[data-k=f-favorite]', (b) => b.textContent), '★ 즐겨찾기만 1', 'filter: the ★ chip counts this scope');
+    await tp.click('[data-k=f-favorite]');
+    ok(/^충족 1 \/ 평가 가능 \d+ \/ 전체 \d+$/.test(await tp.$eval('[data-filter=side] [data-counts]', (e) => e.textContent)), 'filter: ★ 즐겨찾기만 keeps the one starred company');
+    same(await tp.$$eval('[data-rank-table] tbody tr', (l) => l.length), 1, 'the table shows the starred company only');
+    await tp.click('[data-k=f-favorite]');
+    const locked = async () => tp.$$eval('[data-group=technical] [data-off]', (l) => [l.length, l.every((b) => b.disabled)]);
+    const ind = await locked(); await tp.click('[data-k=f-tech-pat]'); const pat = await locked();
+    same([ind, pat, await tp.$$eval('[data-tech-locked=pat] .sc-sub-title', (l) => l.map((x) => x.textContent))], [[11, true], [18, true], ['구간', '돌파·이탈', '반전', '지속', '캔들']], 'technical filter: 지표 11 and 패턴 18 listed, all locked in the public zone');
     await tctx.close();
     console.log(`web_app_scope_browser_test: ${checks} checks passed`);
   } catch (e) {

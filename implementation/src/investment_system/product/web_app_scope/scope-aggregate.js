@@ -101,6 +101,7 @@ function officialRanks(rows,scoreOf=r=>r.total){
    {kind:'country', basis:'headquarters'|'incorporation', codes:[code|''|'*']}   '' = 미상 (no value), '*' = 자료 없음 (not collected)
    {kind:'form', groups:['domestic'|'foreign'|'other'|''|'*']}
    {kind:'v_available'} / {kind:'inc_ne_hq'}
+   {kind:'company', ids:[…]}                    the listed companies only (★ 즐겨찾기만: the screen passes this device's list)
    verdict(row) is true, false or null (undetermined). */
 const FORMS={'10-K':'domestic','20-F':'foreign','40-F':'foreign','OTHER':'other'};
 const collected=(r)=>r.country_tags_available!==false;
@@ -128,6 +129,7 @@ function judge(cond,scope,scopeRows){
   case'industry':{const s=new Set(cond.ids);return r=>s.has(r.industry_id);}
   case'country':{const s=new Set(cond.codes);return r=>s.has(countryKey(r,cond.basis));}
   case'form':{const s=new Set(cond.groups);return r=>s.has(formGroup(r));}
+  case'company':{const s=new Set(cond.ids);return r=>s.has(r.company_id);}
   case'v_available':return r=>r.v!==null&&r.v!==undefined;
   case'inc_ne_hq':return r=>!collected(r)||r.incorporation_code===null||r.incorporation_code===undefined||r.headquarters_code===null||r.headquarters_code===undefined?null:r.incorporation_code!==r.headquarters_code;
   default:throw Error('CONDITION_INVALID');
