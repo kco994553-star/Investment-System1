@@ -156,7 +156,8 @@ function search(){
   dataset:{k:'search'},'aria-controls':'sc-qres',
   oninput:e=>{V.q=e.target.value;show(V.q);},
   onkeydown:e=>{if(e.key==='Escape'){V.q='';e.target.value='';show('');}
-   else if(e.key==='Enter'){const b=res.querySelector('button');if(b){e.preventDefault();b.click();}}}});
+   // Enter opens the first row with the key press itself as the gesture (a script's click would not be one, and the store would refuse it).
+   else if(e.key==='Enter'&&!e.repeat){const b=res.querySelector('button[data-hit]');if(b){e.preventDefault();const id=b.dataset.hit;remember(e,id);V.q='';openCompany(id);}}}});
  input.addEventListener('focus',()=>show(V.q));
  // A tap on a result keeps the focus in the box (Safari does not focus buttons), so leaving the box is what closes the list.
  res.addEventListener('pointerdown',e=>e.preventDefault());

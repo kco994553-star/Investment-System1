@@ -1059,13 +1059,18 @@ async function newsEdges(browser, server, width, height) {
     await tp.fill('[data-k=search]', 'a'); await tp.locator('[data-k=q-hit-0]').click(); await tp.locator('[data-card=company]').waitFor();
     const rec = (await keys())[1];
     same([rec.length, (await keys())[0]], [1, []], 'a search result opened by a real click is one recent search');
+    await tp.fill('[data-k=search]', 'b'); const second = await tp.$eval('#sc-qres [data-hit]', (b) => 'COMPANY:' + b.dataset.hit);
+    await tp.press('[data-k=search]', 'Enter'); await tp.waitForFunction((k) => decodeURIComponent(location.hash).endsWith(k.slice(8)), second);
+    same((await keys())[1].slice(0, 1), [second], 'Enter in the search box opens the first result and stores it as a recent search (the key press is the gesture)');
+    await tp.fill('[data-k=search]', 'a'); await tp.locator('[data-k=q-hit-0]').click(); await tp.waitForFunction((k) => decodeURIComponent(location.hash).endsWith(k.slice(8)), rec[0]);
+    await tp.waitForFunction(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(!!document.querySelector('[data-card=company] [data-k=fav]'))))));
     await tp.evaluate(() => document.querySelector('[data-k=fav]').click());
     same([await tp.$eval('[data-k=fav]', (b) => [b.dataset.fav, b.dataset.stored]), (await keys())[0]], [['true', 'false'], []], "a script's click is not a gesture: ★ for this visit only, nothing stored, and the button says so");
     await tp.reload(); await tp.locator('[data-card=company]').waitFor();
     same(await tp.$eval('[data-k=fav]', (b) => b.dataset.fav), 'false', 'the unsaved ★ is gone after a reload');
     await tp.click('[data-k=fav]');
     await tp.reload(); await tp.locator('[data-card=company]').waitFor();
-    same([await tp.$eval('[data-k=fav]', (b) => [b.dataset.fav, b.dataset.stored]), (await keys())[0], (await keys())[1], await tp.evaluate(() => [Object.keys(localStorage).length, sessionStorage.length, window.__storage])],
+    same([await tp.$eval('[data-k=fav]', (b) => [b.dataset.fav, b.dataset.stored]), (await keys())[0], (await keys())[1].slice(0, 1), await tp.evaluate(() => [Object.keys(localStorage).length, sessionStorage.length, window.__storage])],
       [['true', 'true'], rec, rec, [2, 0, 0]], 'a real click stores ★; it and the recent search are still there after a reload; nothing else is stored');
     await tctx.close();
     console.log(`web_app_scope_browser_test: ${checks} checks passed`);
