@@ -584,7 +584,7 @@ async function liveWalk(browser, server, width, height) {
   const times = await page.$$eval('[data-news-list] time', (l) => l.map((x) => x.textContent));
   same(times, [...times].sort().reverse(), 'news: newest first');
   same(await page.$$eval('[data-k^=news-]:not([data-k^=news-co-]):not([data-k=news-more])', (l) => l.map((x) => x.textContent)), ['전체 ' + rowsAll.length, '공시 ' + nDisc, '뉴스 ' + nNews], 'news: kind chips with counts');
-  ok((await page.$$eval('[data-news-link]', (l) => l.every((a) => a.target === '_blank' && a.rel === 'noopener noreferrer' && a.href.startsWith('https://')))), 'news: source links open outside, https only');
+  ok((await page.$$eval('[data-news-link]', (l) => l.every((a) => a.target === '_blank' && a.rel === 'noopener noreferrer' && /^https?:\/\//.test(a.href)))), 'news: source links open outside, http(s) only');
   same(await page.$$eval('[data-news-attr]', (l) => l.length), 1, 'news: GDELT attribution');
   await invariants(page, L('news'));
   await page.click('[data-k=news-disclosure]');
@@ -676,9 +676,29 @@ async function newsEdges(browser, server, width, height) {
   await context.close();
 
   phase = L('company listed, not collected');
-  const pendingSec = JSON.parse(JSON.stringify(SEC));
-  ({ context, page } = await open(JSON.stringify(pendingSec), JSON.stringify(NEWS_FIX.payload(now, SEC))));
+  ({ context, page } = await open(JSON.stringify(SEC), JSON.stringify(NEWS_FIX.payload(now, SEC))));
   ok((await page.$eval('[data-news-warn]', (e) => e.textContent)).includes('공시 수집 전 기업 ' + Object.values(SEC.companies).filter((c) => c.acquired_at === null).length + '개'), 'market: companies not collected yet are counted apart');
+  await context.close();
+  // A readable disclosure file in which no company was collected: the market view says 확인 불가, not 0 (#676 review 2).
+  const none = JSON.parse(JSON.stringify(SEC));
+  for (const id of Object.keys(none.companies)) none.companies[id] = { state: 'NOT_AVAILABLE', acquired_at: null, reason_code: 'NOT_COLLECTED' };
+  Object.assign(none, { events: [], state: 'NOT_AVAILABLE', reason_codes: ['NO_ELIGIBLE_INPUT'] });
+  const SEC_API = require(path.join(__dirname, '../src/investment_system/product/web_assets/sec-disclosures.js'));
+  SEC_API.validate(none);
+  // A validated http article link stays a link (the reader accepts http and https).
+  const httpNews = NEWS_FIX.payload(now, SEC), headLink = NEWS_API.timeline({ sec: null, news: httpNews }).find((r) => r.channel === 'NEWS' && r.item.source === 'GDELT' && r.item.link.startsWith('https://')).item.link,
+    firstLink = httpNews.items.find((i) => i.link === headLink);
+  firstLink.link = firstLink.link.replace('https://', 'http://');
+  httpNews.items.sort((a, b) => (a.published_at < b.published_at ? 1 : a.published_at > b.published_at ? -1 : a.link < b.link ? 1 : -1));
+  let httpOk = true; try { NEWS_API.validate(httpNews); } catch (_) { httpOk = false; }
+  ({ context, page } = await open(JSON.stringify(none), JSON.stringify(httpOk ? httpNews : NEWS_FIX.payload(now, SEC))));
+  same((await chips(page))[1], ['news-disclosure', 'pending', '공시 확인 불가'], 'market: no company collected → 공시 확인 불가');
+  await page.click('[data-k=news-disclosure]');
+  same([await page.$eval('[data-news-unknown]', (e) => [e.dataset.newsUnknown, e.textContent]), await page.$$eval('[data-news-empty]', (l) => l.length)],
+    [['pending', '공시 건수를 확인할 수 없습니다 · 수집된 기업 없음'], 0], 'market → 공시: no collection has established an empty period');
+  await page.click('[data-k=news-all]');
+  if (httpOk) ok((await page.$$eval('[data-news-link=article]', (l) => l.map((a) => a.getAttribute('href')))).includes(firstLink.link), 'a validated http article link stays a link');
+  ok(httpOk, 'fixture: the reader validates an http article link');
   await context.close();
 
   phase = L('refresh failed, file fresh');
