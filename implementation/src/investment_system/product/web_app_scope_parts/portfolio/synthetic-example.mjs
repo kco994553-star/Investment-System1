@@ -34,5 +34,8 @@ export function example() {
   return {account, catalog, market, now, pack, evaluationDay: day, generationId: pack.generation_id,
     identityCompanies, deviceActual, deviceMarket, devicePortfolioWeights, comparisons: {
       evaluation_day: day, generation_id: pack.generation_id, type_version: 'company-display-type/2026-12-05.3',
-      companies: {'test:0': {confirmed_type: 'quality', axes: {total: {n: 5, value: 25}}}}}};
+      companies: {'test:0': {confirmed_type: 'quality', axes: {total: {n: 5, value: 25}},
+        market: {population_id: 'operating', axes: {total: {n: 15, value: 36}}},
+        sector: {sector_id: 's', axes: {total: {n: 8, value: 30}}},
+        industry: {industry_id: 'i', axes: {total: {n: 5, value: 20}}}}}}};
 }

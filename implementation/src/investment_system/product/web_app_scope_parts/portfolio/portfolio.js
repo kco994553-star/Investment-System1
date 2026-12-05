@@ -10,26 +10,38 @@
   const displayTypes = new Set(['growth', 'value', 'dividend', 'quality', 'cyclical', 'defensive', 'leader', 'theme']);
   const typeVersion = 'company-display-type/2026-12-05.3';
 
-  function peerScores(companyId, comparisons, evaluationDay, generationId) {
-    const current = comparisons?.evaluation_day === evaluationDay &&
-      comparisons.generation_id === generationId && comparisons.type_version === typeVersion;
-    const entry = current && companyId && Object.hasOwn(comparisons.companies ?? {}, companyId)
-      ? comparisons.companies[companyId] : null;
-    return Object.fromEntries(axes.map(axis => {
-      const item = entry?.axes?.[axis];
-      let value = null, n = 0, reason = 'COMPARISON_PENDING';
-      if (entry && !displayTypes.has(entry.confirmed_type)) reason = 'TYPE_UNCONFIRMED';
-      else if (entry && item) {
-        if (Number.isSafeInteger(item.n) && item.n >= 0) {
-          n = item.n;
-          if (['TYPE_UNCONFIRMED', 'PRIVATE_ONLY', 'COMPARISON_PENDING'].includes(item.reason)) reason = item.reason;
-          else if (n < 5) reason = 'PEER_COUNT_LT_5';
-          else if (item.reason == null && Number.isFinite(item.value)) { value = item.value; reason = null; }
-          else reason = 'COMPARISON_UNAVAILABLE';
-        } else reason = 'COMPARISON_UNAVAILABLE';
-      }
-      return [axis, {value, n, reason}];
-    }));
+  function axisResult(item, missingReason) {
+    if (missingReason || !item) return {value: null, n: 0, reason: missingReason || 'COMPARISON_PENDING'};
+    if (!Number.isSafeInteger(item.n) || item.n < 0) return {value: null, n: 0, reason: 'COMPARISON_UNAVAILABLE'};
+    const n = item.n;
+    if (['TYPE_UNCONFIRMED', 'PRIVATE_ONLY', 'COMPARISON_PENDING', 'CLASSIFICATION_UNAVAILABLE'].includes(item.reason))
+      return {value: null, n, reason: item.reason};
+    if (n < 5) return {value: null, n, reason: 'PEER_COUNT_LT_5'};
+    if (item.reason != null || !Number.isFinite(item.value)) return {value: null, n, reason: 'COMPARISON_UNAVAILABLE'};
+    return {value: item.value, n, reason: null};
+  }
+
+  function peerScores(group, missingReason) {
+    return Object.fromEntries(axes.map(axis => [axis, axisResult(group?.axes?.[axis], missingReason)]));
+  }
+
+  function classificationScores(group, field, expected) {
+    if (!expected) return peerScores(null, 'CLASSIFICATION_UNAVAILABLE');
+    if (group && group[field] !== expected) return peerScores(null, 'CLASSIFICATION_MISMATCH');
+    return peerScores(group);
+  }
+
+  function comparisonsFor(holding, comparisons, evaluationDay, generationId) {
+    const current = comparisons?.evaluation_day === evaluationDay && comparisons.generation_id === generationId;
+    const entry = current && holding.company_id && Object.hasOwn(comparisons.companies ?? {}, holding.company_id)
+      ? comparisons.companies[holding.company_id] : null;
+    const typed = comparisons?.type_version === typeVersion ? entry : null;
+    return {
+      same_type: peerScores(typed, typed && !displayTypes.has(typed.confirmed_type) ? 'TYPE_UNCONFIRMED' : null),
+      market: peerScores(entry?.market, entry?.market && entry.market.population_id !== 'operating' ? 'POPULATION_MISMATCH' : null),
+      sector: classificationScores(entry?.sector, 'sector_id', holding.sector_id),
+      industry: classificationScores(entry?.industry, 'industry_id', holding.industry_id),
+    };
   }
 
   // view.account is an already authorized, selected in-memory holdings document.
@@ -78,7 +90,7 @@
       if (result.state !== 'AVAILABLE') return result;
       for (const sector of result.sectors) for (const industry of sector.industries) {
         for (const holding of industry.holdings) {
-          holding.same_type = peerScores(holding.company_id, view.comparisons, evaluationDay, generationId);
+          Object.assign(holding, comparisonsFor(holding, view.comparisons, evaluationDay, generationId));
         }
       }
       return result;

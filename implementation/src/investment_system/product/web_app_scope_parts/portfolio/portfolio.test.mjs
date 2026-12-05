@@ -71,3 +71,38 @@ test('classic script registers beside other screen parts and accepts an empty ac
   assert.equal(typeof context.IS2ScopeParts.portfolio.load, 'function');
   assert.equal((await context.IS2ScopeParts.portfolio.load({account:null})).reason, 'NO_ACTUAL');
 });
+
+test('market, sector and industry use distinct producer axes and issuer counts', async () => {
+  const view = example();
+  const read = async () => (await load(view)).analysis.sectors[0].industries[0].holdings[0];
+  const holding = await read();
+  for (const [name, n, value] of [['market',15,36],['sector',8,30],['industry',5,20],['same_type',5,25]]) {
+    assert.deepEqual(holding[name].total, {n, value, reason:null});
+    assert.deepEqual(holding[name].g, {n:0, value:null, reason:'COMPARISON_PENDING'});
+  }
+  const entry = view.comparisons.companies['test:0'];
+  entry.market.axes.q = {n: 0, value: 0};
+  entry.sector.axes.total.n = 4;
+  entry.industry.axes.g = {n:5, value:0};
+  const modified = await read();
+  assert.deepEqual(modified.market.q, {n:0, value:null, reason:'PEER_COUNT_LT_5'});
+  assert.deepEqual(modified.sector.total, {n:4, value:null, reason:'PEER_COUNT_LT_5'});
+  assert.deepEqual(modified.industry.g, {n:5, value:0, reason:null});
+});
+test('scope identity, type version, missing groups and generation remain independent', async () => {
+  const view = example();
+  const read = async () => (await load(view)).analysis.sectors[0].industries[0].holdings[0];
+  const entry = view.comparisons.companies['test:0'];
+  entry.sector.sector_id = 'other'; entry.market.population_id = 'candidate';
+  view.comparisons.type_version = 'old';
+  let row = await read();
+  assert.equal(row.market.total.reason, 'POPULATION_MISMATCH');
+  assert.equal(row.sector.total.reason, 'CLASSIFICATION_MISMATCH');
+  assert.equal(row.industry.total.value, 20);
+  assert.equal(row.same_type.total.reason, 'COMPARISON_PENDING');
+  view.comparisons.generation_id = 'old'; row = await read();
+  for (const key of ['market','sector','industry','same_type']) assert.equal(row[key].total.reason, 'COMPARISON_PENDING');
+  const item = view.pack.companies.rows[0];
+  item[4] = null; item[5] = 'sector_only'; row = await read();
+  assert.equal(row.industry.total.reason, 'CLASSIFICATION_UNAVAILABLE');
+});
