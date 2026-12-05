@@ -67,6 +67,9 @@ function fromOfficial(payload,{names=null,companyTitle=null,sessions=null,freshS
   population:{id:'operating',name:'운영 '+codes.length,evaluation_day:basis,classification_version:null},
   v_status:{stale,sessions,label:stale?'갱신 지연':'최신'},
   names_loaded:!!names,
+  // The denominator of the published market rank: the publication's own count of ranked rows (the reader has already checked
+  // it against the rows). It counts every ranked row of the publication, so it is not the number of ranked rows shown here.
+  ranked_market:payload.coverage&&Number.isInteger(payload.coverage.ranked)&&payload.coverage.ranked>0?payload.coverage.ranked:null,
   // The issuer number of each row as published (null when the row has none): the 뉴스·공시 readers are matched by it.
   ciks:Object.fromEntries(codes.map(code=>[code,typeof payload.rows[code].cik==='string'?payload.rows[code].cik:null])),
   sectors:[],countries:[],other_reasons:null,factors:[...FACTORS],columns:[...COLUMNS],rows};

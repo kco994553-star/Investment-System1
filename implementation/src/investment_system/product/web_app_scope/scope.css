@@ -318,3 +318,13 @@ td:first-child .sc-na{text-align:left}
 .sc-pr-guard ul{margin:6px 0 0;padding-left:18px}
 .sc-pr-confirm{display:flex;gap:8px;align-items:center;min-height:44px;margin-top:6px}
 .sc-pr-confirm input{width:24px;height:24px;flex:none}
+/* 시안 맞춤 (owner 12/5 comparison): metric chips, the company summary table with ☆, the core-chart frame. */
+.sc-metric-lab{margin:6px 0 2px;font-size:12.5px;color:var(--muted)}
+.sc-metric-more>summary{min-height:44px;display:flex;align-items:center;font-size:13px;color:var(--muted);cursor:pointer}
+.sc-co-head{align-items:center}
+.sc-co-head .sc-fav{margin-left:auto;white-space:nowrap}
+.sc-fav.on{background:var(--ink);color:var(--bg)}
+.sc-basis-seg{margin:8px 0 4px}
+.sc-co-scores{width:100%;max-width:440px;margin:4px 0 8px}
+.sc-co-ranks dd{font-weight:400}
+.sc-cc-wait{margin:6px 0 0;font-size:12.5px}

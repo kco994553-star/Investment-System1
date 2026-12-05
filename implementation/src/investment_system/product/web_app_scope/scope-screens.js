@@ -36,7 +36,7 @@ const official=()=>({...QV.PRESETS[QV.DEFAULT_PRESET].weights});
 const V={zone:'public',tab:'leaderboard',path:ST.EMPTY,conditions:[],
  draft:{metric:'total',mode:'median',side:'ge',deciles:[],min:'',max:''},basis:'headquarters',
  my:{source:'official',preset:QV.DEFAULT_PRESET,weights:official(),locked:null,applied:null},
- sort:{key:'rank',dir:1},more:PAGE,newsKind:'all',newsMore:30,macroCycle:'economy',macroMore:10,pr:{scope:null,domain:'',starter:false,more:12,open:null,vals:Object.create(null),checked:false,confirmed:null},q:'',preview:null,expanded:null,sheet:false,notice:null};
+ sort:{key:'rank',dir:1},more:PAGE,newsKind:'all',newsMore:30,metricOpen:false,favs:new Set(),macroCycle:'economy',macroMore:10,pr:{scope:null,domain:'',starter:false,more:12,open:null,vals:Object.create(null),checked:false,confirmed:null},q:'',preview:null,expanded:null,sheet:false,notice:null};
 
 /* ---------- small parts ---------- */
 // A connected tab on real data carries the real basis day; every other card keeps 「예시 자료」 (owner 12/4).
@@ -303,7 +303,11 @@ function qgvBuilder(){
   render();
  };
  return h('fieldset',{class:'sc-group',dataset:{group:'qgv'}},h('legend',null,'QGV'),
-  h('label',{class:'sc-field'},'지표 ',h('select',{dataset:{k:'f-metric'},onchange:e=>{d.metric=e.target.value;render();}},...METRICS.map(x=>h('option',{value:x.id,selected:x.id===d.metric},x.ko)))),
+  // 시안 (DC-106): the metric is picked with chips in two groups, not a drop-down.
+  h('div',{class:'sc-metric',dataset:{k:'f-metric',metric:d.metric}},
+   h('p',{class:'sc-metric-lab'},'축 점수'),h('div',{class:'sc-row'},...METRICS.slice(0,4).map(x=>chip('fm-'+x.id,x.id==='total'?'종합':x.ko+' '+({q:'품질',g:'성장',v:'가치'})[x.id],x.id===d.metric,()=>{d.metric=x.id;render();}))),
+   h('details',{class:'sc-metric-more',open:!['total','q','g','v'].includes(d.metric)||V.metricOpen,ontoggle:e=>{V.metricOpen=e.target.open;}},h('summary',null,'세부 요소 '+(METRICS.length-4)+'개'),
+    h('div',{class:'sc-row'},...METRICS.slice(4).map(x=>chip('fm-'+x.id,x.ko,x.id===d.metric,()=>{d.metric=x.id;V.metricOpen=true;render();}))))),
   seg('조건 방식',null,...modes.map(([k,ko])=>segBtn('f-mode-'+k,ko,d.mode===k,()=>{d.mode=k;render();}))),
   body,
   h('button',{type:'button',class:'btn solid sc-btn',dataset:{k:'f-add'},disabled:!ready(),onclick:add},'조건 걸기'));
@@ -420,8 +424,39 @@ function facts(r){
    STATUS_TAG[r.classification_status]?h('span',{class:'pill'},STATUS_TAG[r.classification_status]):null),
   r.total===null&&r.qg_reference_order!==null?h('p',{class:'reason',dataset:{qgRef:''}},'V 미산출 · 공식 QG 참고 순서 '+r.qg_reference_order):null];
 }
+/* Company summary card in the 시안 shape (DC-106, owner 12/5 comparison): name with ☆, tags, the score table by basis
+   (공통 기준 now, 섹터별 기준 when it is computed), then the ranks as n/N. ☆ is kept for this visit only until the device
+   store offers favourites (#437, Main): it says so and nothing is stored. */
+const FAV_MAX=8;
+function favButton(r){
+ const on=V.favs.has(r.company_id),full=!on&&V.favs.size>=FAV_MAX;
+ return h('button',{type:'button',class:'btn sc-btn sc-fav'+(on?' on':''),'aria-pressed':String(on),disabled:full,title:full?'즐겨찾기는 '+FAV_MAX+'개까지입니다':'이번 방문에만 기억합니다 (저장은 준비 중)',
+  dataset:{k:'fav',fav:String(on)},onclick:()=>{if(on)V.favs.delete(r.company_id);else if(V.favs.size<FAV_MAX)V.favs.add(r.company_id);render();}},(on?'★':'☆')+' 즐겨찾기');
+}
+function summary(r){
+ const rank=(k,why)=>val(r[k],why),of=(k,n)=>r[k]===null||r[k]===undefined?null:' / '+n;
+ // n/N: N is how many companies of that scope hold a rank there (the rank's own denominator), never the member count.
+ // The market rank is the publication's own, so its N is the publication's count of ranked rows (data.ranked_market): rows the
+ // screen does not list can hold a rank there. Without that count (the example data) N is the ranked rows on the screen.
+ const count=(f)=>M.rows.filter(f).length,pub=M.data.ranked_market;
+ const nMarket=Number.isInteger(pub)&&pub>0?pub:count(x=>x.rank_market!==null&&x.rank_market!==undefined);
+ const nSector=r.sector_id?count(x=>x.sector_id===r.sector_id&&x.rank_sector!==null&&x.rank_sector!==undefined):null;
+ const nIndustry=r.industry_id?count(x=>x.industry_id===r.industry_id&&x.rank_industry!==null&&x.rank_industry!==undefined):null;
+ return[
+  h('p',{class:'sc-tags',dataset:{tags:''}},h('span',{class:'pill'},'본사 소재지 ',country(r,'headquarters')),h('span',{class:'pill'},'설립지 ',country(r,'incorporation')),
+   h('span',{class:'pill'},'보고 유형 ',(g=>g===''||g==='*'?h('span',{class:'na'},FORM_KO[g]):FORM_KO[g])(A.formGroup(r))),
+   STATUS_TAG[r.classification_status]?h('span',{class:'pill'},STATUS_TAG[r.classification_status]):null),
+  seg('기준','sc-basis-seg',segBtn('co-basis-common','공통 기준',true,()=>{}),segBtn('co-basis-sector','섹터별 기준 · 준비 중',false,()=>{},{disabled:true,title:'섹터별 기준은 계산이 끝난 뒤 열립니다'})),
+  h('table',{class:'sc-stats sc-co-scores',dataset:{coScores:''}},h('thead',null,h('tr',null,h('th',null),h('th',{scope:'col'},'종합'),h('th',{scope:'col',class:'q'},'Q'),h('th',{scope:'col',class:'g'},'G'),h('th',{scope:'col',class:'v'},'V'))),
+   h('tbody',null,h('tr',{dataset:{basis:'common'}},h('th',{scope:'row'},'공통 기준'),...['total','q','g','v'].map(k=>h('td',{dataset:{score:k}},val(r[k],why(r,k))))))),
+  h('dl',{class:'sc-facts sc-co-ranks'},
+   h('dt',null,'하위 산업 안'),h('dd',{dataset:{rank:'industry'}},rank('rank_industry',rankWhy(r,'industry')),of('rank_industry',nIndustry)),
+   h('dt',null,'섹터 안'),h('dd',{dataset:{rank:'sector'}},rank('rank_sector',rankWhy(r,'sector')),of('rank_sector',nSector)),
+   h('dt',null,'전체'),h('dd',{dataset:{rank:'market'}},rank('rank_market','종합 없음'),of('rank_market',nMarket))),
+  r.total===null&&r.qg_reference_order!==null?h('p',{class:'reason',dataset:{qgRef:''}},'V 미산출 · 공식 QG 참고 순서 '+r.qg_reference_order):null];
+}
 function companyCard(r){
- return card('company',{label:r.display_name},head(r.display_name),...facts(r),
+ return card('company',{label:r.display_name},h('div',{class:'sc-card-head sc-co-head'},h('h2',{class:'sc-title'},r.display_name),ex(),favButton(r)),...summary(r),
   reason('가격, 등락과 차트는 비공개 구역에만 있습니다.'),
   h('p',{class:'reason',dataset:{vSource:''}},M.live?'V 출처: 공식 게시본 · '+M.data.v_status.label+' · 가격 기준일 '+M.population.evaluation_day:'V 출처: 예시 자료'),
   slot('one-line','한 줄 사업 설명'));
@@ -477,14 +512,50 @@ function qgvCompanyLine(r){
    company kept. The AI 정리 slots stay 「준비 중」 until the scheduled extraction exists (§9.3). */
 const AI=()=>h('span',{class:'sc-ai'},'AI 정리');
 const slot=(k,text)=>h('p',{class:'sc-slot',dataset:{aiSlot:k}},AI(),' '+text+' · 준비 중');
+/* One-line summaries on the company home (시안): the readers' own values, read once per visit when a company home is first
+   opened on the real data (the same two reads the 매크로 and 뉴스·공시 tabs make; never a second time). */
+function macroBrief(){
+ if(!M.live)return'경고등과 근거는 매크로 탭에서 봅니다 · 연결 전';
+ if(LIGHTS.state==='ready'){const v=LIGHTS.value,ML=W.MacroLights,pub=ML&&ML.PUBLIC_LIGHTS?ML.PUBLIC_LIGHTS:['employment','inflation','curve'];
+  const avail=pub.filter(x=>v.lights[x]&&v.lights[x].lit!==null&&v.lights[x].lit!==undefined).length,lit=pub.filter(x=>v.lights[x]&&v.lights[x].lit===true).length;
+  return'공개 경고등 '+(v.available_count>0&&LIGHT_STATE[v.state]?LIGHT_STATE[v.state]:'확인 불가')+' · 켜짐 '+lit+' / 확인 '+avail+' (시장 전체 · 이 기업만의 값이 아님)';}
+ return LIGHTS.state==='failed'?'경고등을 읽지 못했습니다 · 매크로 탭에서 다시 읽기':'경고등을 읽는 중입니다';
+}
+function newsBrief(){
+ if(!M.live)return'공시와 뉴스는 뉴스 탭에서 봅니다 · 연결 전';
+ if(NEWS.state==='failed')return'공시와 뉴스를 읽지 못했습니다 · 뉴스 탭에서 다시 읽기';
+ if(NEWS.state!=='ready')return'공시와 뉴스를 읽는 중입니다';
+ const D=W.SecDisclosures,N=W.NewsSignals,sec=NEWS.sec,news=NEWS.news,c=M.byId.get(V.path.company);
+ const byCik=new Map(Object.entries(D&&D.CIKS?D.CIKS:{}).map(([id,cik])=>[cik,id])),key=S.live.newsKey(c.company_id,(M.data.ciks||{})[c.company_id]||null,byCik);
+ const got=(src)=>!!src&&!!src[key]&&src[key].acquired_at!==null&&src[key].acquired_at!==undefined;
+ // The same three-way rule as the 뉴스·공시 card: a count only where the file was read and this company was collected.
+ const sD=!sec?'unread':!Object.hasOwn(sec.companies,key)?'outside':got(sec.companies)?'known':'pending';
+ const inN=news&&(Object.hasOwn(news.sources.GDELT||{},key)||Object.hasOwn(news.sources.IR||{},key));
+ const sN=!news?'unread':!inN?'outside':got(news.sources.GDELT)||got(news.sources.IR)?'known':'pending';
+ if(sD==='outside'&&sN==='outside')return'이 기업은 아직 수집 범위 밖입니다 · 소식이 없다는 뜻이 아닙니다';
+ const all=N.timeline({sec,news},{companyIds:[key]}).filter(r=>r.channel==='NEWS'||r.source==='SEC'),nD=all.filter(r=>r.channel==='DISCLOSURE').length;
+ const word=(st,n)=>st==='known'?n+'건':st==='outside'?'범위 밖':'확인 불가';
+ return'공시 '+word(sD,nD)+' · 뉴스 '+word(sN,all.length-nD)+(all.length?' · 가장 최근 '+utc(all[0].time).slice(0,10):'');
+}
+/* 핵심 차트 (시안, spec v7 §2.4): the four charts in their order; each says what it will show and what it waits for. No
+   value is drawn before its data contract is connected (Codex parts A·B, #687·#688). */
+function coreCharts(){
+ const item=(k,no,title,q,wait)=>h('div',{class:'sc-fc sc-cc',dataset:{coreChart:k}},h('h3',{class:'sc-fc-title'},no+' '+title),h('p',{class:'sc-fc-line'},q),h('p',{class:'pending sc-cc-wait'},wait));
+ return card('core',{label:'핵심 차트'},head('핵심 차트'),reason('실적 → 경쟁력 → 주가 반응 → 실적 기대'),
+  h('div',{class:'sc-five'},
+   item('fund','①','펀더멘털 추세','실적이 길게 좋아지고 있는가 · 매출, EPS, 영업이익률, FCF 마진, ROIC','준비 중 · 재무 자료 연결 전'),
+   item('comp','②','경쟁 성장 비교','경쟁자보다 빠르게 성장하는가 · 최근 3년 연평균 성장률','준비 중 · 분류와 재무 자료 연결 전'),
+   item('price','③','주가·사건','주가가 어떤 사건에 반응했는가 · 공개 구역에는 사건 날짜만','준비 중 · 사건 목록 연결 전 (가격은 비공개 구역)'),
+   item('guide','④','실적 기대','회사 전망 대비 실제','준비 중 · 회사 전망 추출 전')));
+}
 function analysisCards(){
  const item=(k,title,line,to,label,cls)=>h('div',{class:'sc-fc'+(cls?' '+cls:''),dataset:{analysis:k}},h('h3',{class:'sc-fc-title'},title),h('p',{class:'sc-fc-line'},line),
   btn('an-'+k,'→ '+label,()=>tab(to),{class:'sc-go'}));
  return card('analysis',{label:'다섯 가지 분석'},head('다섯 가지 분석'),reason('QGV는 위 요약 카드 · 나머지 네 가지'),
   h('div',{class:'sc-five'},
    item('technical','기술적 분석','가격에서 나온 값은 비공개 구역에만 나옵니다.','technical','지표 · 차트'),
-   item('macro','매크로',M.live?'공개 경고등 3개와 정부 통계 근거선은 매크로 탭에서 봅니다':'경고등과 근거는 매크로 탭에서 봅니다 · 연결 전','macro','근거 · 내 판단'),
-   item('news','이 기업 소식',M.live?'공시와 뉴스는 뉴스 탭에서 봅니다 · 수집 범위 기업만':'공시와 뉴스는 뉴스 탭에서 봅니다 · 연결 전','news','공시 · 뉴스'),
+   item('macro','매크로',macroBrief(),'macro','근거 · 내 판단'),
+   item('news','이 기업 소식',newsBrief(),'news','공시 · 뉴스'),
    item('portfolio','내 포트폴리오에서','보유와 비중은 포트폴리오 탭에서 봅니다 · 연결 전','portfolio','보유 · 비중','sc-mine')));
 }
 function moreCard(){
@@ -508,7 +579,7 @@ function newsBasis(){
 function askNews(){
  if(NEWS.state!=='idle')return;
  NEWS={state:'loading',reason:null,sec:null,news:null};
- const done=(r)=>{NEWS=r&&r.ok?{state:'ready',reason:null,sec:r.sec,news:r.news}:{state:'failed',reason:r&&r.reason?r.reason:'NEWS_UNAVAILABLE',sec:null,news:null};if(V.tab==='news')render();};
+ const done=(r)=>{NEWS=r&&r.ok?{state:'ready',reason:null,sec:r.sec,news:r.news}:{state:'failed',reason:r&&r.reason?r.reason:'NEWS_UNAVAILABLE',sec:null,news:null};if(V.tab==='news'||(V.tab==='leaderboard'&&V.path.company!==null))render();};
  S.live.loadNews({SecDisclosures:W.SecDisclosures,NewsSignals:W.NewsSignals,fetch:W.fetch.bind(W)}).then(done,()=>done(null));
 }
 const outLink=(url,text,k)=>typeof url==='string'&&/^https?:\/\/[^\s<>"']+$/.test(url)?h('a',{class:'sc-news-link',href:url,target:'_blank',rel:'noopener noreferrer',dataset:{newsLink:k}},text,' ↗'):h('span',null,text);
@@ -593,7 +664,7 @@ const LIGHT_STATE={NORMAL:'정상',WARNING:'경고',CRISIS:'위기'};
 function askLights(){
  if(LIGHTS.state!=='idle')return;
  LIGHTS={state:'loading',reason:null,value:null};
- const done=(r)=>{LIGHTS=r&&r.ok?{state:'ready',reason:null,value:r.value}:{state:'failed',reason:r&&r.reason?r.reason:'LIGHTS_UNAVAILABLE',value:null};if(V.tab==='macro')render();};
+ const done=(r)=>{LIGHTS=r&&r.ok?{state:'ready',reason:null,value:r.value}:{state:'failed',reason:r&&r.reason?r.reason:'LIGHTS_UNAVAILABLE',value:null};if(V.tab==='macro'||(V.tab==='leaderboard'&&V.path.company!==null))render();};
  S.live.loadLights({MacroLights:W.MacroLights,fetch:W.fetch.bind(W)}).then(done,()=>done(null));
 }
 function lightsCard(){
@@ -802,7 +873,7 @@ function screen(){
   const peers=company.classification_status==='unpublished'?h('p',{class:'pending',dataset:{noPeers:''}},'공개 분류 게시 전이라 같은 산업 순위표가 없습니다 · 전체 시장 순위는 위에 있습니다')
    :company.classification_status==='outside'?h('p',{class:'pending',dataset:{noPeers:''}},'분류 대상 밖 · 섹터와 하위 산업 비교에서 제외되어 같은 산업 순위표가 없습니다')
    :rankTable({rows,sc,focus,title:'같은 산업 순위표 · '+name});
-  const center=V.tab==='leaderboard'?[companyCard(company),analysisCards(),moreCard(),askCard(company),peers]:V.tab==='qgv'?[qgvCompanyLine(company)]:promptTab()?[promptCard()]:newsLive()?[newsCard()]:macroLive()?[lightsCard(),macroCard()]:[placeholder(V.tab)];
+  const center=V.tab==='leaderboard'?[companyCard(company),coreCharts(),analysisCards(),moreCard(),askCard(company),peers]:V.tab==='qgv'?[qgvCompanyLine(company)]:promptTab()?[promptCard()]:newsLive()?[newsCard()]:macroLive()?[lightsCard(),macroCard()]:[placeholder(V.tab)];
   return layout(center,h('p',{class:'reason sc-left-none'},'기업 화면입니다 · 위 경로로 범위로 돌아갑니다'),[]);
  }
  if(V.tab==='leaderboard'){
@@ -845,6 +916,8 @@ function focusSheet(){const el=root.querySelector('[data-sheet] button, [data-sh
 function render(){
  if(newsLive())askNews();
  if(macroLive()){askMacro();askLights();}
+ // Company home on the real data: the two one-line summaries (each file once per visit).
+ if(M&&M.live&&V.zone==='public'&&V.tab==='leaderboard'&&V.path.company!==null&&S.live){if(typeof S.live.loadLights==='function')askLights();if(typeof S.live.loadNews==='function')askNews();}
  if(!M){root.replaceChildren(h('p',{class:'pending',role:'status',dataset:{loading:''}},'공식 게시본을 읽는 중입니다'));return;}
  const active=document.activeElement&&root.contains(document.activeElement)&&document.activeElement.dataset?document.activeElement.dataset.k:null;
  const sheetBody=root.querySelector('.sc-sheet-body'),sheetTop=sheetBody?sheetBody.scrollTop:0,y=W.scrollY;
