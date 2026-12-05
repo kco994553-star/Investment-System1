@@ -523,8 +523,8 @@ function install(win){
      sample?[' · ',h('a',{href:sample,dataset:{promptSample:''}},'1. QGV에서 연 모습 보기')]:null))];
  }
  // The new screen (DC-116 scope app) reads the same frozen catalogue and its pure checks from here: the content and the
- // functions only, no drawing. Added 2026-12-05 (owner: add-only); screen() and everything it does are unchanged.
- I.promptsLive=Object.freeze({screen,library,check,filter,fillCompany,todayKST,DOMAINS,SCOPES});
+ // functions only, no drawing. Added 2026-12-05 (owner: add-only; findPrivate added the same way for the copy check, spec 5.8); screen() and everything it does are unchanged.
+ I.promptsLive=Object.freeze({screen,library,check,filter,findPrivate,fillCompany,todayKST,DOMAINS,SCOPES});
 }
 
 // Generated from the Frozen catalog (see the header; `node implementation/tools/web_app_prompts_node_test.js --print`). Do not edit by hand.

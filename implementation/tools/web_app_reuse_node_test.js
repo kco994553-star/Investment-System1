@@ -617,10 +617,10 @@ test('loader: a hidden page loads at once (it paints nothing); the screen files 
   for (const [ns, file] of [['macroLive', 'screen-macro-live.js'], ['treeLive', 'screen-tree-live.js'], ['newsLive', 'screen-news-live.js'], ['labLive', 'screen-lab-live.js']])
     assert.deepEqual(Object.keys(IS2[ns]), ['screen'], file + ' only hands its filler to the skeleton');
   // Owner 2026-12-05 (add-only): the prompt catalogue and its pure checks are also handed out, for the new scope screen.
-  assert.deepEqual(Object.keys(IS2.promptsLive), ['screen', 'library', 'check', 'filter', 'fillCompany', 'todayKST', 'DOMAINS', 'SCOPES'],
+  assert.deepEqual(Object.keys(IS2.promptsLive), ['screen', 'library', 'check', 'filter', 'findPrivate', 'fillCompany', 'todayKST', 'DOMAINS', 'SCOPES'],
     'screen-prompts-live.js hands its filler plus the catalogue and its pure checks');
   const P = IS2.promptsLive, M = require(R.newPath('screen-prompts-live.js'));
-  for (const k of ['library', 'check', 'filter', 'fillCompany', 'todayKST']) assert.equal(String(P[k]), String(M[k]), k + ' is the module\'s own function');
+  for (const k of ['library', 'check', 'filter', 'findPrivate', 'fillCompany', 'todayKST']) assert.equal(String(P[k]), String(M[k]), k + ' is the module\'s own function');
   assert.deepEqual([...P.DOMAINS.map((x) => [...x])], [...M.DOMAINS.map((x) => [...x])]); assert.deepEqual([...P.SCOPES.map((x) => [...x])], [...M.SCOPES.map((x) => [...x])]);
   const lib = P.library(), mine = M.library();
   assert.equal(lib.meta.sha256, mine.meta.sha256, 'the same frozen catalogue'); assert.equal(lib.prompts.length, mine.prompts.length);
