@@ -546,6 +546,8 @@
 
 ### DC-117 계정 저장 설계 #671 승인
 
+- #671 병합: 검토 SHA f1539ae0 → 병합 SHA de54987c. Codex 0건, 자동 점검 통과, 06:39Z.
+- 구현 2단계 Worker PR #673(`claude/account-store-worker`, 90ccb388): Codex 0건. 배포 전이다.
 - 승인 범위: 설계 문서(`ACCOUNT_STORAGE_DESIGN_20261205.md`) 10절의 5건과 11절의 권장 답 그대로다.
   - 저장 종류는 6개다: `favorites`, `recent`, `holdings`, `qgv-settings`, `macro-judgement`, `prompt-copies`.
   - 차트 노트는 1단계에서 이 기기에만 저장한다(Q14).
