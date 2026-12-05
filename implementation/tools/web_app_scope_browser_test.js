@@ -24,8 +24,10 @@ const site = require('./web_app_test_site');
 const { ROOT } = require('./web_app_reuse');
 
 const OWN = new Set(['app-scope.html', 'app.css', 'app-scope.css', 'core.js', 'parts.js', 'qgv-v2.js', 'type-config-defaults.js',
-  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
-const OFFICIAL_FILE = 'qgv-official.json', NAMES_FILE = 'company-names-ko.json', DATA = new Set([OFFICIAL_FILE, NAMES_FILE]);
+  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
+const OFFICIAL_FILE = 'qgv-official.json', NAMES_FILE = 'company-names-ko.json', SEC_FILE = 'sec-disclosures.json', NEWS_FILE = 'news-signals.json',
+  DATA = new Set([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE]);
+const SEC_FIX = require('./sec_disclosures_fixture.js'), NEWS_FIX = require('./news_signals_fixture.js'), NEWS_API = require(path.join(__dirname, '../src/investment_system/product/web_assets/news-signals.js'));
 const O = require('./qgv_official_fixture.js');
 // Chromium logs a fetch answered 404 as a console error; only that line, for the two data files, is expected.
 const notFound = (t) => /Failed to load resource: the server responded with a status of 404/.test(t);
@@ -486,6 +488,10 @@ async function liveWalk(browser, server, width, height) {
   await page.addInitScript(trap);
   await O.routeOfficial(context);
   await context.route('**/' + NAMES_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: NAMES_BODY }));
+  // 뉴스·공시: the readers' own synthetic, schema-valid files (sec_disclosures_fixture.js, news_signals_fixture.js).
+  const SEC = SEC_FIX.payload(), NEWS = NEWS_FIX.payload();
+  await context.route('**/' + SEC_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(SEC) }));
+  await context.route('**/' + NEWS_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(NEWS) }));
   const seen = { requests: [], errors: [] };
   page.on('request', (r) => seen.requests.push(r.url()));
   page.on('console', (m) => { if (m.type() === 'error' || /Content Security Policy/i.test(m.text())) seen.errors.push(m.text()); });
@@ -561,8 +567,56 @@ async function liveWalk(browser, server, width, height) {
   ok(/^적용 전후 비교 · 이 범위 기업 \d+개$/.test(await page.$eval('[data-compare] caption', (c) => c.textContent)), 'my-settings comparison on real rows');
   await invariants(page, L('qgv'));
 
+  phase = L('news');
+  const asked = (n) => seen.requests.filter((u) => new URL(u).pathname.endsWith('/' + n)).length;
+  same([asked(SEC_FILE), asked(NEWS_FILE)], [0, 0], 'news: nothing is read before the tab is opened');
+  await page.click('[data-k=tab-news]');
+  await page.locator('[data-news-list]').waitFor();
+  const rowsAll = NEWS_API.timeline({ sec: SEC, news: NEWS }), covered = new Set([...Object.keys(SEC.companies), ...Object.keys(NEWS.sources.GDELT), ...Object.keys(NEWS.sources.IR)]);
+  const nDisc = rowsAll.filter((r) => r.channel === 'DISCLOSURE').length, nNews = rowsAll.length - nDisc;
+  ok(nDisc >= 1 && nNews >= 1, 'news: the fixtures hold both kinds');
+  ok((await page.$eval('[data-band]', (b) => b.textContent)).endsWith('뉴스·공시는 수집 범위 기업만'), 'news: band names the coverage');
+  same(await page.$$eval('[data-example-chip]', (l) => l.length), 0, 'news: real data, no 예시 자료 chip');
+  ok((await page.$$eval('[data-card=news] [data-basis-chip]', (l) => l.map((x) => x.textContent))).every((x) => /^수집 기준 \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/.test(x)), 'news: collection time chip');
+  same(await page.$eval('[data-news-cover]', (e) => e.dataset.newsCover), String(covered.size), 'news: covered company count');
+  same(await page.$eval('[data-news-list]', (e) => e.dataset.newsList), String(rowsAll.length), 'news: every row of the readers\' timeline');
+  same(await page.$$eval('[data-news-list] > li', (l) => l.length), Math.min(30, rowsAll.length), 'news: first page');
+  const times = await page.$$eval('[data-news-list] time', (l) => l.map((x) => x.textContent));
+  same(times, [...times].sort().reverse(), 'news: newest first');
+  same(await page.$$eval('[data-k^=news-]:not([data-k^=news-co-]):not([data-k=news-more])', (l) => l.map((x) => x.textContent)), ['전체 ' + rowsAll.length, '공시 ' + nDisc, '뉴스 ' + nNews], 'news: kind chips with counts');
+  ok((await page.$$eval('[data-news-link]', (l) => l.every((a) => a.target === '_blank' && a.rel === 'noopener noreferrer' && a.href.startsWith('https://')))), 'news: source links open outside, https only');
+  same(await page.$$eval('[data-news-attr]', (l) => l.length), 1, 'news: GDELT attribution');
+  await invariants(page, L('news'));
+  await page.click('[data-k=news-disclosure]');
+  await page.waitForFunction((n) => document.querySelector('[data-news-list]').dataset.newsList === String(n), nDisc);
+  same(await page.$$eval('[data-news-list] > li', (l) => l.map((x) => x.dataset.news)), Array(nDisc).fill('disclosure'), 'news: 공시 only');
+  same(await page.$$eval('[data-news-list] [data-news-link=filing]', (l) => l.map((a) => a.href)), rowsAll.filter((r) => r.channel === 'DISCLOSURE').map((r) => r.event.link), 'news: SEC index links as published');
+  await page.click('[data-k=news-all]');
+  // A company of the population opens with the tab kept: only its rows; one outside the collected list says so.
+  const inAmd = rowsAll.filter((r) => r.company_id === 'amd').length;
+  ok(inAmd >= 1, 'news: fixture has a row of a population company');
+  await page.locator('[data-k=news-co-amd]').first().click();
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 2);
+  same(await page.$eval('[role=tab][aria-selected=true]', (x) => x.dataset.tab), 'news', 'news: company opened, tab kept');
+  same(await page.$eval('[data-news-list]', (e) => e.dataset.newsList), String(inAmd), 'news: this company\'s rows only');
+  await invariants(page, L('news company'));
+  await page.click('[data-crumb="0"]');
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 1);
+  await page.click('[data-k=tab-leaderboard]');
+  const outside = codes.find((k) => !covered.has(sym(k).toLowerCase()));
+  await page.fill('[data-k=search]', sym(outside));
+  await page.locator(`[data-hit="${outside}"]`).click();
+  await page.locator('[data-card=company]').waitFor();
+  await page.click('[data-k=an-news]');
+  await page.locator('[data-news-outside]').waitFor();
+  same(await page.$$eval('[data-news-list]', (l) => l.length), 0, 'news: a company outside the collected list shows no list');
+  await invariants(page, L('news outside'));
+  await page.click('[data-crumb="0"]');
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 1);
+  same([asked(SEC_FILE), asked(NEWS_FILE)], [1, 1], 'news: each file read once');
+
   phase = L('not connected');
-  for (const t of ['technical', 'macro', 'news', 'portfolio']) {
+  for (const t of ['technical', 'macro', 'portfolio']) {
     await page.click(`[data-k=tab-${t}]`);
     await page.waitForFunction((x) => document.querySelector('[role=tab][aria-selected=true]').dataset.tab === x, t);
     same(await page.$$eval('[data-basis-chip]', (l) => l.length), 0, `${t}: not connected, no basis chip`);
@@ -576,7 +630,7 @@ async function liveWalk(browser, server, width, height) {
   phase = L('network');
   const names = seen.requests.map((u) => { const x = new URL(u); return x.origin === server.origin ? decodeURIComponent(x.pathname.slice(1)) : u; });
   same(names.filter((n) => !OWN.has(n) && !DATA.has(n)), [], 'only own static files and the two same-origin public files');
-  same([OFFICIAL_FILE, NAMES_FILE].map((n) => names.filter((x) => x === n).length), [1, 1], 'each public file read once');
+  same([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE].map((n) => names.filter((x) => x === n).length), [1, 1, 1, 1], 'each public file read once');
   same(seen.errors, [], 'no console, CSP or page error');
   await context.close();
 }

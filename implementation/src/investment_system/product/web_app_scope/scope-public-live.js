@@ -95,5 +95,20 @@ async function load(g){
  }catch(e){return{ok:false,reason:e&&/^LIVE_[A-Z_]+$/.test(e.message)?e.message:'LIVE_PAYLOAD_INVALID'};}
 }
 
-return Object.freeze({FACTORS,COLUMNS,CONNECTED,UNPUBLISHED,decimal,fromOfficial,sameOrigin,load});
+/* loadNews(globals) -> {ok:true, sec, news} | {ok:false, reason}: never throws. 뉴스·공시 tab (owner 12/5, public zone): the
+   site's own readers SecDisclosures.load and NewsSignals.load (web_assets, loaded by name) name and validate their own files;
+   this bundle names no data file. One of the two may be null (that source could not be read). globals: {SecDisclosures,
+   NewsSignals, fetch}. Title, link, time, company and classification only; nothing here reaches a score. */
+async function loadNews(g){
+ const D=g&&g.SecDisclosures,N=g&&g.NewsSignals;
+ if(!D||typeof D.load!=='function'||!N||typeof N.load!=='function'||typeof N.timeline!=='function'||typeof g.fetch!=='function')return{ok:false,reason:'NEWS_READER_MISSING'};
+ const view={fetch:sameOrigin(g.fetch)},safe=(f)=>{try{return Promise.resolve(f(view)).catch(()=>null);}catch(_){return Promise.resolve(null);}};
+ const[sec,news]=await Promise.all([safe(D.load),safe(N.load)]);
+ if(!sec&&!news)return{ok:false,reason:'NEWS_UNAVAILABLE'};
+ return{ok:true,sec:sec||null,news:news||null};
+}
+/* newsKey(company_id): the readers' company key for a population row (the code after the exchange prefix, lower case). */
+const newsKey=(id)=>typeof id==='string'?symbolOf(id).toLowerCase():null;
+
+return Object.freeze({FACTORS,COLUMNS,CONNECTED,UNPUBLISHED,decimal,fromOfficial,sameOrigin,load,loadNews,newsKey});
 });
