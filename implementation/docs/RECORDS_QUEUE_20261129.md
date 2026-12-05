@@ -370,3 +370,46 @@
   - 차트 ①②와 사건 목록은 Codex 자료 계약 뒤에 붙인다.
   - 차트 ③과 스탯창 추가 축은 운영 팩과 기업 가격이 연결된 뒤에 붙인다.
 - 새 공개 파일이 생기면 파일 수(한도 196)를 요약에 적는다. 명세 v7은 자문 세션이 이어서 낸다.
+
+## 오너 12/5 결정 (비공개 기준 SHA, 기업 화면 자료 일정)
+
+### 비공개 main 기준 SHA 이동 (b4dcf252 → ca48e0ff)
+
+- 경위: 12/5 04:05 매일 수집 예약의 점검 1번(비공개 main = 승인 SHA)이 맞지 않아 시작하지 않았다.
+  - 비공개 #60(72e25f1e, 12/4 17:44)과 #61(ca48e0ff, 12/5 01:42) 병합 뒤에 기준 SHA를 옮기지 않았던 메인의 누락이다.
+- 오너가 승인했다(12/5): 매일 수집·D3 예약의 기준 SHA를 ca48e0ff로 옮기고 상시 승인을 잇는다.
+- diff 확인 (b4dcf252..ca48e0ff, 04:11Z):
+  - 바뀐 파일은 8개다.
+    - 워크플로: `kis-mapped-issuers-export.yml`, `kis-market-sector-counts.yml`
+    - `research/master-20261122/` 아래: `financial_expansion_counts.py`, `mapped_issuer_export.py`, `market-inventory.json.gz`, `market_sector_counts.py`와 시험 2개
+  - KIS 키를 쓰는 워크플로 5개는 blob이 같다.
+    - `kis-stock-publish` 8ed5f7b53e62
+    - `kis-year-pages` 56ad440c4cf6
+    - `kis-daily-collect` e7c490911389
+    - `kis-recent-pages` a947168d1e7c
+    - `kis-auth-check` 3ad3c28d9941
+  - `tools/`와 `approvals/` 전체가 바이트 그대로이고, `approvals/kis-year-plan-p3.json`의 blob은 a3f512d55ced다.
+  - 바뀐 파일을 참조하는 것은 키 없는 워크플로와 research 파일뿐이다.
+- 매일 수집: 12/5 run 47477352686을 04:12Z에 ca48e0ff에서 시작했다. 시작 직전에 원장 닫힘·잠금 없음과 진행 중인 KIS 실행 0을 다시 확인했다.
+- D3·D4 예약의 점검 1번도 ca48e0ff로 고쳤다. D3는 매일 수집이 정상으로 끝난 뒤에 시작한다.
+
+### DC-111 비공개 main 병합 때 기준 SHA를 같은 단계에서 옮긴다
+
+- 비공개 main에 병합할 때 아래 두 조건이 맞으면, 병합과 같은 단계에서 매일 수집(과 날짜 승인된 채우기)의 기준 SHA를 옮기고 기록한다. 따로 승인받지 않는다.
+  - Codex 검토 0건이다.
+  - KIS 키를 쓰는 워크플로(kis-stock-publish, kis-year-pages, kis-daily-collect, kis-recent-pages, kis-auth-check)와 그 워크플로가 실행하는 코드가 바이트 그대로다.
+- 키를 쓰는 경로가 한 줄이라도 바뀌면 오너 승인을 받는다.
+- 기록에는 diff 범위, 키 워크플로 blob, 승인 기록·계획 해시의 동일 여부를 적는다.
+
+### 기업 화면 자료 인계 일정 (Codex)
+
+- Codex 인계 순서:
+  - 12/6: 사건 목록, 회사 전망 형식
+  - 12/7: 프롬프트 v1.1
+  - 12/8: 펀더멘털 추세
+  - 12/10: 경쟁 성장 비교, QGV 상세
+  - 12/12~13: 스탯창
+- 실자료 목표: 재무 차트 12/12, 스탯창 12/18.
+- #669(기업 화면 계약과 프롬프트 초안)를 3시간 검토 대기열에 넣었다.
+- 화면의 유형 꼬리표는 기존 8종을 쓴다. 시안의 유형 이름은 예시다.
+- 12/6 요약의 날짜별 일정에 위 인계일과 그에 맞춘 화면 연결 예정일을 넣는다.
