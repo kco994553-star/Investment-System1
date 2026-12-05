@@ -21,6 +21,10 @@
    - Recent searches (1.1.4, P2-1, Main): the old home's device list (home-screen.js RECENT_KEY): entity keys only, newest first,
      at most 6, never the query text. Read as the old readRecent read it (invalid entries dropped); the new screen writes
      COMPANY:<id> keys only, on the selection click.
+   - Company favorites (★, owner DC-42; account storage design 2026-12-05 §1.2, §3: account-favorites/1 items): a new device key,
+     not the old interests list (PERSONAL). COMPANY:<id> keys only, at most 8, in the order starred; the device value is the items
+     array alone, the same items the account body carries. Read freely (invalid entries dropped), written only in a click; a ninth
+     is refused (FAVORITES_FULL) and changes nothing.
    - Macro cycle user estimates (4.4, 2026-10-31 table 1-3: kept on this device, in backup /5): MacroCycleRing's own store
      (readUserStore / writeUserStore / parseUserExport) on the gated storage, the old key and schema macro-cycle-user-estimate/2;
      seq and saved_at are set here as the old ring's save click set them (macro-cycle-ring.js:350-351); an unreadable stored value
@@ -50,11 +54,13 @@ const KEYS=Object.freeze({
  CHART_USER_OBJECTS:'investment.web.v1.chart-user-objects',// ChartWorkbench user notes / scenarios (backup /5)
  MACRO_USER_ESTIMATES:'investment.web.v1.macro-cycle-user-estimate',// MacroCycleRing user estimates (backup /5)
  RECENT:'investment.web.v1.recent-search',// home-screen.js RECENT_KEY: recent search entity keys (no query text)
+ COMPANY_FAVORITES:'investment.web.v1.company-favorites',// new screen ★ (DC-42): COMPANY:<id> keys, at most 8 (not in a backup)
  PROMPT_FAVORITES:'investment.web.v1.prompt-favorites',// research-bridge.js PL_FAV_KEY: favorite prompt ids (not in a backup)
  PROMPT_COPIES:'investment.web.v1.prompt-personal-copies',// research-bridge.js PL_COPY_KEY: personal prompt copies (not in a backup)
  DEVICE_DB:'investment-device-actual-v1'});// DeviceActual IndexedDB
 const CATALOG='actual-catalog.json',ID=/^[A-Za-z0-9_-]{20,100}$/;
 // home-screen.js RECENT_MAX / KEY_SHAPE (read), and the one key shape the new screen writes.
+const FAVORITES_MAX=8;
 const RECENT_MAX=6,RECENT_SHAPE=/^(COMPANY|INDUSTRY|INVESTOR|MACRO):[A-Za-z0-9_.:\-]{1,64}$/,RECENT_WRITE=/^COMPANY:[A-Za-z0-9_.:\-]{1,64}$/;
 // research-bridge.js PL_MAX_CHARS / PL_MAX_COPIES; a prompt id is a plain token (catalog ids such as plv1.fund.030).
 const PROMPT_MAX_CHARS=50000,PROMPT_MAX_COPIES=100,PROMPT_ID=/^[A-Za-z0-9_.:-]{1,128}$/;
@@ -98,6 +104,15 @@ function create({win,action,data}){
  function pushRecent(event,key){return write(event,'RECENT',()=>{if(typeof key!=='string'||!RECENT_WRITE.test(key))throw Error('RECENT_KEY_INVALID');
   const list=[key,...readRecent().filter(x=>x!==key)].slice(0,RECENT_MAX);storage.setItem(KEYS.RECENT,JSON.stringify(list));return Object.freeze(list);});}
  const clearRecent=event=>write(event,'RECENT',()=>{storage.removeItem(KEYS.RECENT);return Object.freeze([]);});
+
+ // ---- company favorites (★, DC-42): COMPANY:<id> keys in the order starred, at most FAVORITES_MAX (account-favorites/1 items)
+ function readCompanyFavorites(){let v;try{v=JSON.parse(storage.getItem(KEYS.COMPANY_FAVORITES)||'[]');}catch(_){return[];}
+  return Array.isArray(v)?[...new Set(v.filter(x=>typeof x==='string'&&RECENT_WRITE.test(x)))].slice(0,FAVORITES_MAX):[];}
+ const favorites=()=>Object.freeze(readCompanyFavorites());
+ // Starred → removed; not starred → added at the end, refused when FAVORITES_MAX are already starred. Returns the stored list.
+ function toggleFavorite(event,key){return write(event,'COMPANY_FAVORITES',()=>{if(typeof key!=='string'||!RECENT_WRITE.test(key))throw Error('FAVORITE_KEY_INVALID');
+  const cur=readCompanyFavorites();if(!cur.includes(key)&&cur.length>=FAVORITES_MAX)throw Error('FAVORITES_FULL');
+  const next=cur.includes(key)?cur.filter(x=>x!==key):[...cur,key];storage.setItem(KEYS.COMPANY_FAVORITES,JSON.stringify(next));return Object.freeze(next);});}
 
  // ---- personal QGV v2 weight trees (2.2): DeviceProfiles v2 storage
  function weights(){const DP=need('DeviceProfiles');try{return deepFreeze({state:'OK',value:DP.readV2(storage)});}catch(_){return deepFreeze({state:'INVALID',value:null});}}
@@ -228,7 +243,7 @@ function create({win,action,data}){
   clear(event){return write(event,'MARKET_QUOTES',signal=>action.stoppedRecords.clear(signal));}});
 
  function subscribe(fn,{signal}={}){if(typeof fn!=='function')throw Error('SUBSCRIBER_INVALID');if(signal&&signal.aborted)return()=>{};subs.add(fn);const off=()=>{subs.delete(fn);};if(signal)signal.addEventListener('abort',off,{once:true});return off;}
- const api={KEYS,storage,prefs,savePrefs,recent,pushRecent,clearRecent,weights,saveWeights,holdings,playbook,saveThesis,saveHold,saveRecord,stars,toggleStar,macroEstimates,promptFavorites,promptCopies,
+ const api={KEYS,storage,prefs,savePrefs,recent,pushRecent,clearRecent,favorites,toggleFavorite,weights,saveWeights,holdings,playbook,saveThesis,saveHold,saveRecord,stars,toggleStar,macroEstimates,promptFavorites,promptCopies,
   chartNotes,backup,vHistoryKeys,sheetSource,universeSource,workerOrigin,marketQuotes,subscribe};
  // DeviceProfiles' preset list, read when asked (the old module loads before this one; tests swap modules).
  Object.defineProperty(api,'PRODUCT_PRESETS',{enumerable:true,get:()=>need('DeviceProfiles').PRODUCT_PRESETS});
