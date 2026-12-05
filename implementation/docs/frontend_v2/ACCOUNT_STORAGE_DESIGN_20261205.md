@@ -11,6 +11,7 @@
 개인 자료는 로그인한 계정별로 저장하고, 저장 위치는 비공개 Worker다. 설계 문서를 먼저 쓰고(묶음 A처럼), 코드·Worker 변경은 오너 승인 뒤에 한다. 승인은 한 번에 모두 요청한다.
 
 1. 대상: 즐겨찾기(최대 8), 최근 검색(최대 6), 보유 장부, 내 설정(QGV), 내 판단(매크로), 차트 노트, 프롬프트 내 사본. 가격과 KIS 값은 저장하지 않는다.
+   - 차트 노트는 사용자가 그린 시각·가격 좌표를 담고, 그 좌표가 KIS 종가와 같을 수 있다(3.3). 그래서 이 설계는 1단계 계정 저장에서 차트 노트를 빼고 「이 기기에만」으로 두며, 오너에게 묻는다(11절 Q14).
 2. 동작: 로그인하면 계정에 저장하고 계정에서 읽는다. 로그인하지 않으면 지금처럼 이 기기에만. 입력이 없으면 개발자 기본값을 쓰고 기본값이라고 보인다(기능 명세 공통 규칙). 화면 문구는 「이 계정에 저장」과 「이 기기에만」을 구분한다.
 3. 기기 자료가 있는 상태로 처음 로그인하면 「계정으로 올리기」 또는 「계정 것 쓰기」를 묻는다. 묻지 않고 덮어쓰지 않는다.
 4. 두 기기에서 고칠 때: 버전 번호를 확인해, 앞선 쓰기를 보지 못한 나중 쓰기가 그것을 덮지 않게 한다. 충돌하면 사용자에게 알리고 고르게 한다.
@@ -87,7 +88,7 @@
 | `GET /private/data/<kind>` | 한 종류 읽기 | `{schema:'account-doc/1', kind, version, updated_at, body}`. 없으면 `version:0, body:null`(200) |
 | `PUT /private/data/<kind>` | 한 종류 쓰기 또는 지우기 | 200 `{schema:'account-doc/1', kind, version, updated_at}` |
 
-- `<kind>`는 정확히 7개: `favorites`, `recent`, `holdings`, `qgv-settings`, `macro-judgement`, `chart-notes`, `prompt-copies`. 그 밖은 `ROUTE_NOT_FOUND` 404. 질의·조각(`#`)이 있으면 400.
+- `<kind>`는 정확히 6개: `favorites`, `recent`, `holdings`, `qgv-settings`, `macro-judgement`, `prompt-copies`. `chart-notes`는 1단계에 없다(3.3, 11절 Q14). 그 밖은 `ROUTE_NOT_FOUND` 404. 질의·조각(`#`)이 있으면 400.
 - PUT 본문: `{schema:'account-put/1', base_version:<정수 ≥0>, body:<종류별 모양 또는 null>}`. `body:null`은 지우기다(본문을 비우고 버전은 올려 흔적을 남김). 그래서 `DELETE` 메서드는 만들지 않는다(사전 요청 허용 메서드를 `GET, PUT` 둘로 줄임).
 - 버전을 `If-Match` 헤더 대신 본문 `base_version`에 둔다. 이유: 허용 헤더가 `Authorization, Content-Type` 둘로 끝나고, 버전도 엄격 검사하는 JSON 안에 있다(11절 Q2).
 - 오류 코드(본문은 언제나 `{error:{code}}` 고정형): 400 `REQUEST_INVALID`·`ACCOUNT_DOC_INVALID`, 403 `AUTH_FORBIDDEN`, 409 `VERSION_CONFLICT`, 413 `ACCOUNT_DOC_TOO_LARGE`·`ACCOUNT_TOTAL_TOO_LARGE`, 415 `CONTENT_TYPE_INVALID`, 429 `ACCOUNT_RATE_LIMITED`(+`Retry-After`), 503 `ACCOUNT_STORE_UNAVAILABLE`.
@@ -111,11 +112,14 @@
 | `holdings` | `account-actual-holdings/1`(6절) | 128 KiB (기기 파일 상한과 같음) |
 | `qgv-settings` | `{schema:'account-qgv-settings/1', doc:<device-profile-drafts/2 그대로>}` | 64 KiB |
 | `macro-judgement` | `{schema:'account-macro-judgement/1', export:<macro-cycle-user-estimate/2 내보내기>}` | 256 KiB |
-| `chart-notes` | `{schema:'account-chart-notes/1', export:{schema:'chart-user-objects/1', items:[≤500]}}` | 512 KiB |
+| ~~`chart-notes`~~ | 1단계 제외 — 아래 「차트 노트」와 11절 Q14 | — |
 | `prompt-copies` | `{schema:'account-prompt-copies/1', copies:{<프롬프트 id>:<글 ≤50,000자>}}` | 512 KiB |
 | 계정 합계 | | 1.5 MiB |
 
 - 가격·환율·시세 기록·KIS 값·API 키·시트 설정 칸은 어느 모양에도 없다. 그런 키가 오면 「정해진 키만」 규칙으로 400이다.
+- **차트 노트 (Codex #671 판정 차단 1 반영)** [확인]: `chart-user-objects/1`의 항목은 `chart-annotation/1`(`points:[{time, price}]`)과 `chart-scenario/1`(`levels[].price`, `invalidation_price`, `anchor_time`)이고, 각 항목에 상장 기호(`symbol`)와 가격 기준(`RAW_CLOSE`)이 붙는다(`chart-workbench.js:196-210`). 점은 사용자가 누른 위치의 가격이지만, 키보드로 찍으면 그 봉의 종가를 그대로 쓴다(`:1185`). 비공개 차트의 봉은 KIS 일봉이다. 그래서 차트 노트를 계정에 저장하면 「기호 + 날짜 + KIS 종가와 같은 값」이 비공개 Worker 저장소에 남을 수 있다. 이것은 오너 결정의 「가격과 KIS 값은 저장하지 않는다」와 기존 저장 정책(2026-10-20 6항: 사용자가 그린 좌표는 **이 브라우저에만**, `chart-workbench.js:10-15`)에 걸린다.
+  - 1단계: 차트 노트는 계정 경로에 없다. 로그인 여부와 관계없이 지금처럼 이 브라우저에만 저장하고 기존 파일 백업에 들어간다. 표시는 「이 기기에만」.
+  - 오너가 11절 Q14에서 계정 저장을 고르면, 그때 `chart-notes` 종류를 다시 넣는다: DO는 `chart-workbench.js`의 정확한 칸 검사(`NOTE_FIELDS`·`SCENARIO_FIELDS`, `:196-210`)를 그대로 적용하고, 상한 512 KiB, 문구는 「사용자가 그린 좌표 · KIS 종가와 같을 수 있음」.
 - 기기 자료가 상한보다 크면(예: 프롬프트 사본 100개 × 50,000자) 올리기를 413으로 거절하고 「계정 한도를 넘어 이 기기에만 남습니다」라고 쓴다. 기기 자료는 지우지 않는다(11절 Q5). 이 문구는 **이미 기기에 있던 자료를 올리다 실패한 경우에만** 쓴다. 로그인 중 새 고침이 413이면 저장되지 않은 것이다(5.1).
 
 ### 3.4 저장 형식 (계정 DO 안의 SQLite)
@@ -218,12 +222,12 @@ meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)                       -- store_s
 
 ### 6.3 변환
 
-- 올리기(「계정으로 올리기」, 기기 → 계정): 기기 사본을 `DeviceActual.validate`(`device-actual.js:751` 공개 함수)로 먼저 검증 → 실패면 올리지 않고 「기기 장부를 읽을 수 없음」. 통과하면 `schema`·`ownership`·`owner`를 바꾸고, `version = 계정 버전 + 1`(계정이 비었으면 1), `available_at = 지금`, `themes`와 계보 칸은 그대로, `rows_sha256` 계산. IndexedDB의 `market`·`api-settings`·`google-sheet-settings`는 읽지 않는다.
+- 올리기(「계정으로 올리기」, 기기 → 계정): 기기 사본을 `DeviceActual.validate`(`device-actual.js:751` 공개 함수)로 먼저 검증 → 실패면 올리지 않고 「기기 장부를 읽을 수 없음」. 통과하면 `schema`·`ownership`·`owner`를 바꾸고, `version = 계정 버전 + 1`(계정이 비었으면 1), `themes`와 계보 칸은 그대로, `rows_sha256` 계산. **`effective_at`(보유 기준일)과 `available_at`(그 장부를 안 시각)은 바꾸지 않는다** (Codex #671 판정 차단 2 반영). 올린 시각은 계정 쪽 `updated_at`(3.4)에만 남는다. 이유: 지금 화면은 Holdings 탭 사본과 저장 장부 가운데 기준일이 늦은 것, 같은 날이면 늦게 안 것(`read_at` 대 `available_at`)을 고른다(`device-actual.js:328-347`). 올릴 때 `available_at`을 지금으로 바꾸면, 그 사이 Holdings 탭으로 같은 날짜를 정정한 사본보다 옛 기기 장부가 이겨 정정이 사라진다. IndexedDB의 `market`·`api-settings`·`google-sheet-settings`는 읽지 않는다.
 - 멱등: 계정의 `rows_sha256`과 계보 칸이 같으면 쓰지 않는다(「이미 같음」). 같은 올리기를 두 번 눌러도 두 번째는 409 또는 「이미 같음」이고, 데이터는 한 벌이다.
 - 거절: 계보 칸이 지금 공개 카탈로그와 다름(`INCOMPATIBLE`), 같은 종목 두 행, 수량이 10진 문자열이 아님(NA 포함) → 올리지 않는다. 고쳐서 넣지 않는다.
 - 내리기(「계정 것 쓰기」): 기본은 기기에 **쓰지 않는다**(로그인 중 메모리에서 계정 사본을 쓴다). 화면은 계정 사본을 역변환(`schema`/`ownership`/`owner`를 기기 값으로, `rows_sha256` 제거)한 메모리 객체를 `DeviceActual.validate`로 검증해 쓴다. 기기에 내려 저장하는 것은 「이 기기에도 저장」 단추를 누를 때만, 기존 `restoreHoldings`(`device-actual.js:698-707`, `prepareImport`가 기기 버전을 올림 `:136-141`)로 한다.
 - 계산 경로 (Codex #671 지적 1 반영): 지금 `ramView(view, catalog)`(`device-actual.js:708-716`)는 IndexedDB에서 장부를 다시 읽고 `effectiveSnapshot`으로 기기 장부나 Holdings 탭 사본을 고른다. 계정 사본을 받는 인자가 없다. 그대로 쓰면 계정 행을 보이면서 비중·가중점수는 기기 장부 기준이 되거나 `NO_ACTUAL`이 된다.
-  - 그래서 `ramView`에 선택 인자 `{snapshot}`을 더한다. 주어지면 장부 키(`KEY`)는 읽지 않고 `effectiveSnapshot`도 거치지 않으며, 주어진 사본만 검증(`validate`)해 쓴다. 시세 키(`MARKET_KEY`)와 RAM 덮개는 지금처럼 읽는다. 인자가 없으면 동작은 지금과 바이트 단위로 같다.
+  - 그래서 `ramView`에 선택 인자 `{snapshot}`을 더한다. 주어지면 장부 키(`KEY`)만 읽지 않고, 주어진 사본을 검증(`validate`)한 뒤 **기기 장부 자리에 넣어 `effectiveSnapshot(view, catalog, 계정 사본)`을 그대로 거친다**. 그래서 Holdings 탭에서 더 늦은 기준일로, 또는 같은 날 더 늦게 정정한 사본은 기기 장부일 때와 똑같이 계정 사본을 이긴다(Codex #671 판정 차단 2 반영. 처음 판의 「`effectiveSnapshot`을 거치지 않음」은 이 정정을 무시했다). 시세 키(`MARKET_KEY`)와 RAM 덮개는 지금처럼 읽는다. 인자가 없으면 동작은 지금과 바이트 단위로 같다.
   - 로그인 중이고 계정 사본을 쓰는 동안 화면은 항상 역변환한 계정 사본을 이 인자로 넘긴다. 기기에는 쓰지 않는다. 로그아웃하면 인자 없이 부른다(기기 장부).
   - 평가는 지금과 같은 `DeviceMarket.valuation`(`device-market.js:192-243`, 환율로 KRW 평가액·분모·비중 계산)이 한다. 변환이 `themes`를 바이트 그대로 두므로 같은 시세·환율 입력이면 같은 결과다.
 
@@ -240,6 +244,9 @@ meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)                       -- store_s
   - 다중 통화 완비: KRW·USD·JPY 보유, 합성 시세와 합성 환율이 모두 있음 → 분모가 `null`이 아니고, 행별 비중과 축별 가중점수가 전후 `===`로 같음.
   - 계정·기기 장부가 다름: 기기 장부(합성 A)와 계정 장부(합성 B, 행 수와 종목이 다름)를 함께 둔다. 로그인 중 「계정 것 쓰기」 → `ramView(view, catalog, {snapshot:B'})`의 행·분모·비중·가중점수가 B만으로 계산한 기대값과 같고, A의 값이 섞이지 않음. `NO_ACTUAL`이 나오지 않음. IndexedDB의 A는 바이트 그대로임.
   - 인자 없는 `ramView`의 결과가 변경 전과 같음(기존 시험 그대로 통과).
+  - 보유 기준일과 정정 (Codex #671 판정 차단 2): 기기 장부(기준일 D, `available_at` T0)를 시각 T2에 계정으로 올린다. 그 사이 T1(T0<T1<T2)에 Holdings 탭으로 같은 날 D의 정정 사본을 읽었다. → 올리기 전(기기)과 뒤(계정) 모두 `effective.source === 'HOLDINGS_TAB'`이고 행·분모·비중·가중점수가 정정 사본 기준으로 같음. 계정 사본의 `effective_at`·`available_at`이 기기 사본과 바이트 그대로임.
+  - 더 늦은 기준일의 Holdings 탭 사본(D+1) → 전후 모두 탭 사본이 이김. 더 이른 기준일(D−1) → 전후 모두 계정·기기 장부가 이김. 표시 「기준일」(`as_of`, `:749`)이 전후 같음.
+  - 로그인 중 계정 사본을 직접 고치면(행 수정) 새 `available_at`은 고친 시각, `effective_at`은 사용자가 정한 기준일이다. 이 규칙은 기기 장부 고치기와 같다.
 - 경로: (a) 기기 → 올리기 → 계정 읽기 → 역변환; (b) 기기 → 백업 /4·/5 → 복원; (c) 계정 → 「이 기기에도 저장」 → 기기 읽기. 셋 다 위 세 비교를 통과해야 한다.
 
 ---
@@ -263,7 +270,7 @@ meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)                       -- store_s
 - 1순위: 화면 스위치 `accountStorage: false` → 계정 경로 호출 0, 기기 동작은 그대로. 계정 자료는 남는다.
 - 2순위: 경로만 닫는 Worker 배포(`/private/data*` → `ROUTE_NOT_FOUND`). `AccountStore` 클래스와 바인딩은 남긴다. DO 이전이 있는 배포는 이전 버전으로 바로 되돌리기가 막힐 수 있다(확인 필요). 그래서 「경로 닫기」 배포를 기본 방법으로 둔다.
 - 종류 하나 지우기: 화면의 「계정에서 지우기」 → `PUT body:null`(본문 삭제, 버전 흔적만).
-- 모두 지우기: 일곱 종류를 차례로 지운다. 저장소 자체를 없애는 `deleted_classes = ["AccountStore"]` 이전은 되돌릴 수 없으므로 따로 오너 승인을 받는다.
+- 모두 지우기: 여섯 종류를 차례로 지운다. 저장소 자체를 없애는 `deleted_classes = ["AccountStore"]` 이전은 되돌릴 수 없으므로 따로 오너 승인을 받는다.
 
 ---
 
@@ -282,7 +289,7 @@ meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)                       -- store_s
 | 9.1-1 | Worker는 인증하고 미리 만든 파일을 전달하는 일만 한다. 요청마다 집계하지 않는다. | (뒤에 더함) 예외로 계정 자료 경로는 정해진 모양의 개인 자료를 계정별로 저장하고 돌려준다. 집계하지 않는다. |
 | 9.1-2 | 인증된 읽기는 1분 12회, 최소 5초 간격이다. | KIS·팩 읽기는 1분 12회, 최소 5초 간격이다. 계정 자료 경로는 따로 센다(읽기 1분 30회, 쓰기 1분 20회·1초 간격·하루 500회). |
 | 9.3 | (저장 문구 없음) | 고칠 것 없음. 이 결정의 Worker 문구는 9.1에서 고친다. |
-| 10 표 1단계 | 기기 자료(보유 장부, 내 설정, 내 판단)의 저장과 백업·복원 | 개인 자료(즐겨찾기, 최근 검색, 보유 장부, 내 설정, 내 판단, 차트 노트, 프롬프트 내 사본)의 계정 저장(로그인) + 기기 저장(비로그인) + 백업·복원. 시작 조건에 「계정 저장은 Worker 경로 배포 뒤」 |
+| 10 표 1단계 | 기기 자료(보유 장부, 내 설정, 내 판단)의 저장과 백업·복원 | 개인 자료(즐겨찾기, 최근 검색, 보유 장부, 내 설정, 내 판단, 프롬프트 내 사본)의 계정 저장(로그인) + 기기 저장(비로그인) + 백업·복원. 차트 노트는 이 기기에만(Q14 결정 전). 시작 조건에 「계정 저장은 Worker 경로 배포 뒤」 |
 | 13 | — | 47 · 12/5 · 개인 자료는 로그인 계정별로 비공개 Worker에 저장, 비로그인은 이 기기에만, 처음 로그인 때 묻기, 버전 충돌은 사용자가 고름 |
 
 - 함께 고칠 다른 문서: `FRONTEND_DATA_CONTRACT.md:309-311` 「계정 층이 없다」 → 이 설계를 가리키게.
@@ -291,7 +298,7 @@ meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)                       -- store_s
 
 ## 10. 승인 요청 (한 번에)
 
-1. **새 비공개 Worker 경로**: `GET /private/data`, `GET /private/data/<kind>`, `PUT /private/data/<kind>`(kind 7개 고정), 이 경로에서만 사전 요청 `GET, PUT` + 헤더 `Authorization, Content-Type`. 인증·허용 이메일·출처 검사 불변. 되돌리기: 8절.
+1. **새 비공개 Worker 경로**: `GET /private/data`, `GET /private/data/<kind>`, `PUT /private/data/<kind>`(kind 6개 고정, 차트 노트 제외 — Q14), 이 경로에서만 사전 요청 `GET, PUT` + 헤더 `Authorization, Content-Type`. 인증·허용 이메일·출처 검사 불변. 되돌리기: 8절.
 2. **저장소 바인딩**: SQLite DO `AccountStore`, 바인딩 `ACCOUNT_STORE`, 이전 태그 `v2`(무료, 새 Secret·토큰 권한 없음). 계정 경로 전용 예산(4절).
 3. **가드**: `kis-private.js` 예외 경로에 `'/private/data'` 추가와 재고정; 보유 공개 차단에 `account-actual-holdings/`·`USER_ACCOUNT_PRIVATE` 추가(좁힘). CSP 변경 없음(묶음 A 값 그대로).
 4. **배포**: 수동 워크플로로 배포, 직전 버전 ID 기록, 익명 확인에 `/private/data` 추가. 화면 스위치는 배포·시험 뒤 켠다.
@@ -318,6 +325,7 @@ meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)                       -- store_s
 | 11 | 계정 사본 파일 내려받기 | 1단계는 안 함, 기기 백업만 | 기존 백업 유지, 경계 최소 |
 | 12 | 프롬프트 ★(사본 아님) | 대상 아님, 기기에만 | 오너 목록에 없음 |
 | 13 | Cloudflare 화면에서 DO 내용 보기 | 계정 관리자만 볼 수 있음을 알림 | 무료 한도·대시보드 동작은 확인 필요 |
+| 14 | 차트 노트를 계정에 저장할지 | **1단계는 저장하지 않음(이 기기에만, 파일 백업 유지)** | 노트 좌표가 KIS 종가와 같을 수 있어 「가격과 KIS 값은 저장하지 않는다」와 2026-10-20 저장 정책 6항(이 브라우저에만)에 걸린다(3.3). 오너가 계정 저장을 고르면 정확한 칸 검사로 `chart-notes`를 다시 넣는다 |
 
 ### 11.1 시험 계획
 
@@ -331,5 +339,5 @@ meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)                       -- store_s
 
 1. Codex: `account-actual-holdings/1` 계약과 6.4 같음 시험(합성).
 2. Main: Worker 경로·DO·시험 → 배포(버전 기록, 오너 Approve).
-3. Main: 가드 예외·차단 확장, `kis-private.js` 전송 함수, 새 화면 동기화·창·문구(스위치 꺼짐으로 병합).
+3. Main: 가드 예외·차단 확장, `kis-private.js` 전송 함수와 그 계약(#437에 알림). 자문 세션(DC-116): `web_app_scope/`의 동기화·묻기 창·충돌 창·문구(스위치 꺼짐으로 병합, Main이 3시간 확인에서 병합).
 4. 시험 통과 뒤 스위치 켬. 각 PR은 검토 0건 + 모든 검사 통과 뒤 병합(DC-101).
