@@ -54,17 +54,18 @@ def _ind(**kw):
     return MappingProxyType(kw)
 
 
-# Terms rows (§3): BLS/BEA/Fed Board/FiscalData were read in the original; Treasury yield curve reuse wording is still
-# "검증 대기" but the same series is already public in macro-screen.json (macro lights v1); DOL's copyright page is HTTP
-# 403 from the collection environment (search summary only) -> held from publication; data.bts.gov states the dataset
-# license "Public Domain U.S. Government" in its own metadata (read 2026-10-20); the Census Data API needs a key.
+# Terms records for BLS, BEA, the Fed Board and FiscalData use the original agency pages.
+# DOL's copyright page returned HTTP 403 to the collector. BTS records “Public Domain U.S. Government”
+# in the dataset metadata (2026-10-20). The Census Data API requires a key.
 INDICATORS = (
     _ind(id="E09", name="금리곡선 역전 (10년−3개월 월평균)", family="C", cycles=("economy",), frequency="M", unit="%p",
          series=("TREASURY:BC_10YEAR-BC_3MONTH:MONTHLY_MEAN",), agency="TREASURY",
          source="U.S. Treasury daily par yield curve (10 Yr, 3 Mo) · 월평균은 이 시스템 계산",
          url="https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve",
-         official_statistic=True, license_class="FREE_OFFICIAL", terms_checked_on="2026-10-10",
-         terms_note="재무부 금리곡선 재사용 문구 원문 검증 대기. 같은 계열은 경고등 v1으로 이미 공개 중", publication="PUBLIC",
+         official_statistic=True, license_class="FREE_OFFICIAL", terms_checked_on="2026-12-04",
+         terms_note="data.gov의 미 재무부 Office of Debt Management 금리곡선 자료(015-DO-020)는 공개이며 CC0 1.0이다. "
+                    "미 연방정부 저작물에는 17 U.S.C. §105가 적용된다. 출처는 미 재무부이며 월평균 차이는 이 시스템이 계산한다.",
+         publication="PUBLIC",
          collection="REUSED_MACRO_V1_CURVE",
          rule=_ind(version="E09.v0", text="월평균 10년−3개월이 음수가 된 첫 달", source_class="LITERATURE",
                    realtime_validation="POST_HOC_LITERATURE_ONLY"),
