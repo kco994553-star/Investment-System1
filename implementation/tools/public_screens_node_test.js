@@ -17,3 +17,14 @@ test('macro v0 growth/inflation block stays NOT_AVAILABLE without collected sour
  for(const mutate of [x=>x.engine.state='NORMAL',x=>x.engine.rule_label='EXPANSION',x=>x.regime.state='LIVE',x=>x.axes.Growth.value='0',x=>x.axes.Inflation.state='LIVE',x=>x.config.calibration='CALIBRATED',x=>x.axes.Growth.reason_codes=['FREE TEXT']]){const bad=structuredClone(base);mutate(bad.data.growth_inflation_v0);assert.throws(()=>api.validate('macro-screen.json',bad));}});
 test('macro v0 raw six-axis block is display-only: NOT_AVAILABLE without sources, FX excluded, regime deferred',()=>{const base=structuredClone(fixture['macro-screen.json']),b=base.data.raw_axes_v0;assert.equal(b.config.marker,'v0 · 원자료 표시 · 국면 판정 보류');assert.deepEqual(Object.keys(b.axes),['Labor','Monetary Policy','Liquidity','Credit','Fiscal','FX']);for(const r of Object.values(b.axes)){assert.equal(r.state,'NOT_AVAILABLE');assert.equal(r.value,null);}assert.deepEqual(b.axes.FX.reason_codes,['PUBLIC_FX_EXCLUDED']);assert.deepEqual(b.regime.reason_codes,['REGIME_JUDGEMENT_DEFERRED']);assert.equal(api.validate('macro-screen.json',base).state,'NOT_AVAILABLE');
  for(const mutate of [x=>x.regime.state='LIVE',x=>x.axes.FX.reason_codes=['SOURCE_NOT_COLLECTED'],x=>x.axes.FX.value='0.01',x=>x.axes.Labor.value='0',x=>x.axes.Credit.state='LIVE',x=>x.config.status='CALIBRATED',x=>x.axes.Fiscal.reason_codes=['FREE TEXT'],x=>{x.engine={state:'NORMAL'};}]){const bad=structuredClone(base);mutate(bad.data.raw_axes_v0);assert.throws(()=>api.validate('macro-screen.json',bad));}});
+// loadFile (owner 2026-12-05, for MacroLights.load): one file, the same read and check as load(), with a status.
+test('loadFile reads one known file with load() options and tells absent, refused and loaded apart',async()=>{
+ const calls=[],ok=name=>({fetch:async(n,o)=>{calls.push([n,o]);return {ok:true,text:async()=>JSON.stringify(fixture[name])};}});
+ const r=await api.loadFile(ok('macro-screen.json'),'macro-screen.json');
+ assert.equal(r.status,'LOADED');assert.deepEqual(r.payload,(await api.load(ok('macro-screen.json')))['macro-screen.json']);
+ assert.equal(calls[0][0],'macro-screen.json');assert.ok(calls.every(([,o])=>o.cache==='no-store'&&o.credentials==='omit'&&o.redirect==='error'&&o.referrerPolicy==='no-referrer'));
+ assert.deepEqual({...await api.loadFile({fetch:async()=>({ok:false})},'macro-screen.json')},{status:'NOT_AVAILABLE',payload:null});
+ assert.deepEqual({...await api.loadFile({fetch:async()=>{throw Error('offline');}},'macro-screen.json')},{status:'NOT_AVAILABLE',payload:null});
+ assert.deepEqual({...await api.loadFile({fetch:async()=>({ok:true,text:async()=>'{"schema_version":2}'})},'macro-screen.json')},{status:'INVALID',payload:null});
+ await assert.rejects(api.loadFile(ok('macro-screen.json'),'not-a-public-file.json'));
+});

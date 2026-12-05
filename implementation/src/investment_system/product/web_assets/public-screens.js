@@ -125,7 +125,15 @@ function validate(name,p){
  }
  need(p.state===aggregate(states));return p;
 }
-async function load(view){const result={};await Promise.all(Object.keys(FILES).map(async name=>{const control=new AbortController(),timer=setTimeout(()=>control.abort(),20000);try{const r=await view.fetch(name,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal:control.signal});if(!r.ok)return;const chunks=[];let size=0;if(r.body?.getReader){const reader=r.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});try{while(true){const item=await reader.read();if(item.done)break;size+=item.value.byteLength;if(size>MAX){await reader.cancel();return;}chunks.push(decoder.decode(item.value,{stream:true}));}chunks.push(decoder.decode());}finally{reader.releaseLock();}}else{const text=await r.text();need(new TextEncoder().encode(text).length<=MAX);chunks.push(text);}result[name]=validate(name,JSON.parse(chunks.join('')));}catch(_){}finally{clearTimeout(timer);}}));return result;}
+// One public file, read and checked exactly as load() does (20 s limit, MAX bytes, strict UTF-8, validate). LOADED with the
+// payload; NOT_AVAILABLE when it could not be read (absent, network, timeout, too large); INVALID when it was read but refused.
+// The caller's signal also stops it. Added 2026-12-05 so the new screen can read one file (MacroLights.load); load() is unchanged.
+async function loadFile(view,name,{signal}={}){need(Object.hasOwn(FILES,name));const control=new AbortController(),timer=setTimeout(()=>control.abort(),20000),stop=()=>control.abort();if(signal){if(signal.aborted)control.abort();else signal.addEventListener('abort',stop,{once:true});}
+ const none=Object.freeze({status:'NOT_AVAILABLE',payload:null});let text;
+ try{const r=await view.fetch(name,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal:control.signal});if(!r.ok)return none;const chunks=[];let size=0;if(r.body?.getReader){const reader=r.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});try{while(true){const item=await reader.read();if(item.done)break;size+=item.value.byteLength;if(size>MAX){await reader.cancel();return none;}chunks.push(decoder.decode(item.value,{stream:true}));}chunks.push(decoder.decode());}finally{reader.releaseLock();}}else{const t=await r.text();if(new TextEncoder().encode(t).length>MAX)return none;chunks.push(t);}text=chunks.join('');}
+ catch(_){return none;}finally{clearTimeout(timer);if(signal)signal.removeEventListener('abort',stop);}
+ try{return Object.freeze({status:'LOADED',payload:validate(name,JSON.parse(text))});}catch(_){return Object.freeze({status:'INVALID',payload:null});}}
+async function load(view){const result={};await Promise.all(Object.keys(FILES).map(async name=>{const r=await loadFile(view,name);if(r.payload)result[name]=r.payload;}));return result;}
 // Earnings date (queue 2.2 a): estimated window -> confirmed only by an 8-K Item 2.02 released after the latest estimated period end (mirrors Python earnings_confirmation).
 const CONFIRM_MAX_DAYS=120;
 function latestPeriodEnd(groups,today){let best=null;const y=Number(today.slice(0,4));for(const g of groups||[])for(const year of [y-1,y]){const v=String(year).padStart(4,'0')+'-'+g.report_month_day,d=new Date(v+'T00:00:00Z');if(!Number.isFinite(d.getTime())||d.toISOString().slice(0,10)!==v)continue;if(v<=today&&(best===null||v>best))best=v;}return best;}
@@ -244,5 +252,5 @@ function mount(host,bundle,options={}){const {kind,companyId,companyIds,locale}=
  else{let storage=null;try{storage=doc.defaultView.localStorage;storage.getItem(STAR_KEY);}catch(_){storage=null;}render13F(section,p,el,en,{...options,storage,rerender:patch=>mount(host,bundle,{...options,...patch})});}
  host.replaceChildren(section);
 }
-return Object.freeze({FILES,STAR_KEY,LIMITS,validate,load,mount,nextFilingWindow,windowThisWeek,latestPeriodEnd,earningsStatus,readStars,toggleStar,bySecurity,managerStyles,managerRows,filterManagerRows});
+return Object.freeze({FILES,STAR_KEY,LIMITS,validate,load,loadFile,mount,nextFilingWindow,windowThisWeek,latestPeriodEnd,earningsStatus,readStars,toggleStar,bySecurity,managerStyles,managerRows,filterManagerRows});
 });
