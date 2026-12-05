@@ -840,7 +840,8 @@ export function createHandler({ fetch: fetchImpl = globalThis.fetch, now = Date.
       let symbol = null, range = null, part = null, population = null;
       if (url.pathname === '/kis/status') { if (url.search || url.hash) throw new Failure('REQUEST_INVALID', 400); }
       else if (url.pathname === KIS_SCREEN_PACK_ROUTE) {
-        if (url.search !== KIS_SCREEN_PACK_QUERY || url.hash) throw new Failure('REQUEST_INVALID', 400);
+        // url.hash is '' for a bare trailing '#', so the raw request URL is checked for the separator itself (Codex #665).
+        if (url.search !== KIS_SCREEN_PACK_QUERY || url.hash || request.url.includes('#')) throw new Failure('REQUEST_INVALID', 400);
         population = 'operating';
       }
       else if (url.pathname === KIS_STOCK_ROUTE && url.search === KIS_STOCK_QGV_QUERY && !url.hash) part = 'qgv';

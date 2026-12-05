@@ -115,9 +115,10 @@ test('EXPIRING serves with the one exposed date header; an expired or unset toke
 
 test('query: exactly ?population=operating; candidate and every other form are REQUEST_INVALID with no upstream call', async () => {
   for (const path of ['/kis/pack', '/kis/pack?population=candidate', '/kis/pack?population=OPERATING', '/kis/pack?population=operating&x=1',
-    '/kis/pack?x=1&population=operating', '/kis/pack?population=operating#x', '/kis/pack?population%3Doperating', '/kis/pack?population=operating&population=operating',
+    '/kis/pack?x=1&population=operating', '/kis/pack?population=operating#x', '/kis/pack?population=operating#', '/kis/pack?population%3Doperating', '/kis/pack?population=operating&population=operating',
     '/kis/pack?symbol=NVDA', '/kis/pack?part=qgv']) {
     const s = setup(), r = await s.run(path);
+    if (path.endsWith('#')) assert.ok(new Request('https://w.example' + path).url.endsWith('#'), 'the bare separator reaches the handler');
     assert.equal(r.status, 400, path); assert.equal(await code(r), 'REQUEST_INVALID', path); assert.equal(s.calls.length, 0, path);
     assert.deepEqual(s.limiterCalls, [], path);
   }
