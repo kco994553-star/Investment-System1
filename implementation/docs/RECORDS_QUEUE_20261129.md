@@ -550,6 +550,14 @@
 - 구현 2단계 Worker PR #673 병합: 검토 SHA 04163a8b → 병합 SHA 76b79229(07:37Z). Codex 사람 판정 차단 1건(보유 장부 쓰기 개방 전 계약 불일치)은 보유 장부 쓰기를 닫아 해소했고, 봇·사람 모두 0건이다. 배포 전이다.
 - 구현 3단계 Main PR #674(가드 예외·차단, `kis-private.js` 전송 함수) 병합: 검토 SHA 050bc8c5 → 병합 SHA af82f41a(08:22Z). Codex P2 1건(요청 중 토큰 만료 응답을 그대로 넘김)은 만료면 CANCELED로 고쳐 해소했고, 재검토 0건이다.
 - 조건 5 이행: 판독기 함수·반환 형식·코드표·보유 장부 쓰기 닫힘을 #437에 알렸다(issuecomment-7434843763).
+
+### 오너 12/5 지시 (화면 PR·판독기·공시 확대)
+
+- #675(기업 홈, 자문 세션 화면 PR 1) 병합: 검토 SHA 534010ce → 병합 SHA cc3a280c(09:03Z). Codex 봇 0건, 독립 검토 차단 0건(표시 권고 1건은 #676에서 반영). 게시: cockpit-pages run 47502272056.
+- #676(뉴스·공시 탭)은 독립 검토 차단 1건·P2 2건을 2519acc1에서 반영했다. 그 SHA의 Codex 0건과 CI 통과 뒤 병합한다.
+- 오너 승인(추가만): `screen-prompts-live.js`가 `IS2.promptsLive`로 library·check·filter·fillCompany·todayKST·DOMAINS·SCOPES를 더 내놓는다. Main PR #679.
+- #679에 `PublicScreens.loadFile`과 `MacroLights.load(view)`를 함께 넣었다(추가만, 기존 동작 불변).
+- 운영 504 공시(8-K) 목록 일정을 #437에 올렸다(issuecomment-7435271619). 매일 갱신 방식(하루 1건 묶음 또는 하루 504건 개별 조회)은 오너 승인 사항이다.
 - 승인 범위: 설계 문서(`ACCOUNT_STORAGE_DESIGN_20261205.md`) 10절의 5건과 11절의 권장 답 그대로다.
   - 저장 종류는 6개다: `favorites`, `recent`, `holdings`, `qgv-settings`, `macro-judgement`, `prompt-copies`.
   - 차트 노트는 1단계에서 이 기기에만 저장한다(Q14).
