@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {load} from './portfolio.mjs';
+import portfolio from './portfolio.js';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+const {load} = portfolio;
 import {example} from './synthetic-example.mjs';
 
 test('account shape, KRW denominator, FX, weighted scores and producer comparison', async () => {
@@ -59,4 +62,12 @@ test('holdings still available if generation or pack is absent or mismatched', a
     const v = example(); change(v); const r = await load(v);
     assert.equal(r.denominator, 30); assert.equal(r.analysis.reason, 'OPERATING_PACK_MISMATCH');
   }
+});
+
+test('classic script registers beside other screen parts and accepts an empty account', async () => {
+  const context = vm.createContext({IS2ScopeParts: {existing: 1}});
+  vm.runInContext(readFileSync(new URL('./portfolio.js', import.meta.url), 'utf8'), context);
+  assert.equal(context.IS2ScopeParts.existing, 1);
+  assert.equal(typeof context.IS2ScopeParts.portfolio.load, 'function');
+  assert.equal((await context.IS2ScopeParts.portfolio.load({account:null})).reason, 'NO_ACTUAL');
 });
