@@ -61,7 +61,8 @@ class Contract(unittest.TestCase):
         edges = [dict(line, id='later', sortValue=None, **{'to':'c'}), dict(line, sortValue=2),
                  dict(line,id='bc',**{'from':'b','to':'c'})]
         def view(depth, limit, items):
-            return query('a',depth,limit,n,items,e,d,audience='PUBLIC',collection_state='REVIEWED',evidence_state='FACT')
+            return query('a',depth,limit,n,items,e,d,audience='PUBLIC',collection_state='REVIEWED',evidence_state='FACT',
+                         roster_issuer_refs={'a','b','c'})
         cut = view(2,2,edges)
         self.assertEqual(cut,view(2,2,list(reversed(edges))))
         self.assertEqual([x['id'] for x in cut['edges']],['ab'])
@@ -69,6 +70,34 @@ class Contract(unittest.TestCase):
         self.assertEqual(set(cut['truncated']),set(KINDS))
         self.assertEqual(len(view(1,40,edges)['edges']),2)
         self.assertEqual(len(view(2,40,edges)['edges']),3)
+
+    def test_only_confirmed_roster_issuers_bridge_to_depth_two(self):
+        n, e, d, template = fixture()
+        for key in ('manager', 'outside', 'unknown', 'child-m', 'child-o', 'child-u', 'child-b'):
+            n[key] = dict(n['a'], id=key, issuerRef=key)
+        n['manager']['kind'] = 'manager'
+        n['unknown']['resolution'] = 'unresolved'
+        def edge(a, b, value):
+            return dict(template, id=a+'-'+b, sortValue=value, **{'from': a, 'to': b})
+        direct = [edge('a', key, value) for key, value in
+                  [('manager', 4), ('outside', 3), ('unknown', 2), ('b', 1)]]
+        sides = [edge('manager','child-m',1), edge('outside','child-o',1),
+                 edge('unknown','child-u',1), edge('b','child-b',1), edge('b','manager',2)]
+        for audience in ('PRIVATE','PUBLIC'):
+            def view(cap, depth=2, **options):
+                return query('a',depth,cap,n,direct+sides,e,d,audience=audience,
+                             collection_state='REVIEWED', evidence_state='FACT', **options)
+            scope = {'roster_issuer_refs': {'a','manager','unknown','b'}}
+            full = view(40, **scope)
+            self.assertEqual({x['id'] for x in full['edges']},
+                             {x['id'] for x in direct} | {'b-child-b','b-manager'})
+            self.assertEqual(sum(full['truncated'].values()), 0)
+            self.assertEqual(view(40),view(40,depth=1))
+            # The manager at depth one is retained. The legitimate bridge b was capped;
+            # its link back to that manager cannot resurrect b at depth two.
+            cut = view(2, **scope)
+            self.assertEqual([x['id'] for x in cut['edges']], ['a-manager'])
+            self.assertEqual(sum(cut['truncated'].values()),5)
 
     def test_shared_document_count_and_requests(self):
         n,e,d,line = fixture()

@@ -96,7 +96,8 @@ def receipt(events, edges, nodes, evidence, documents, *, population_version, as
                 requests=sum(e['requests'] for e in events))
 
 
-def query(center, depth, node_limit, nodes, edges, evidence, documents, *, audience, collection_state, evidence_state):
+def query(center, depth, node_limit, nodes, edges, evidence, documents, *, audience, collection_state, evidence_state,
+          roster_issuer_refs=frozenset()):
     if audience not in ('PUBLIC', 'PRIVATE') or depth not in (1, 2) or not 1 <= node_limit <= 40:
         raise ValueError('invalid view')
     unique(edges)
@@ -123,15 +124,17 @@ def query(center, depth, node_limit, nodes, edges, evidence, documents, *, audie
         groups = [sorted((e for e in adjacent if e['kind'] == k), key=order) for k in KINDS]
         layer = [group[i] for i in range(max(map(len, groups))) for group in groups if i < len(group)]
         ids = {e['id'] for e in layer}
-        ranked.append(layer)
+        ranked.append((frontier, layer))
         allowed = [e for e in allowed if e['id'] not in ids]
         next_nodes = {e[k] for e in layer for k in ('from', 'to')} - visited
         visited |= next_nodes
-        frontier = next_nodes
+        frontier = {node_id for node_id in next_nodes
+                    if nodes[node_id]['kind'] == 'issuer' and nodes[node_id]['resolution'] == 'confirmed'
+                    and nodes[node_id]['issuerRef'] in roster_issuer_refs}
     selected, kept = {center}, []
     truncated = Counter({kind: 0 for kind in KINDS})
-    for layer in ranked:
-        previous = set(selected)
+    for origins, layer in ranked:
+        previous = selected.intersection(origins)
         for edge in layer:
             ends = {edge['from'], edge['to']}
             if not previous.intersection(ends) or len(selected | ends) > node_limit:
