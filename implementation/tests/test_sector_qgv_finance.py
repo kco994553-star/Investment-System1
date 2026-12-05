@@ -222,6 +222,8 @@ def test_missing_display_factor_checks_peer_size_independently(pool_size, bucket
             assert counts["missing_factor_coverage"][expected_bucket] == 2
             assert sum(counts["missing_factor_coverage"].values()) == counts["missing"] == 2
             assert counts["primary_reasons"]["MISSING_INPUT"] == 2
+    assert expanded["coverage"]["V"]["missing_factor_detail"]["operating_missing_input_at_19"] is None
+    assert expanded["coverage"]["V"]["missing_factor_detail"]["operating_peers_only_at_19_with_display_gap"] is None
     assert expanded["coverage"]["Q"]["missing_factor_coverage"]["peers_only"] == (2 if pool_size < 20 else 0)
 
 
@@ -253,6 +255,9 @@ def test_different_factors_can_create_one_overlap():
     assert coverage["missing_factor_coverage"] == {
         "unclassified": 0, "display_only": 0, "peers_only": 1, "both": 1, "neither": 0}
     assert coverage["primary_reasons"] == {"MISSING_INPUT": 1, "PEER_SAMPLE_SMALL": 1}
+    assert coverage["missing_factor_detail"]["operating_peers_only_at_19_with_display_gap"] == 0
+
+
 def test_market_general_qg_same_sector_and_type_only():
     data, cohort = fixture(template="GENERAL", n=2, cohort_size=2)
     for row in data["rows"]:
@@ -492,6 +497,7 @@ def test_own_missing_input_at_nineteen_is_reported_once_per_listing():
     cohort["snapshot_hash"] = digest(data)
     out = financial_cohort(data, cohort, "base", expected_count=2)
     v = out["coverage"]["V"]
-    assert v["missing_factor_detail"] == {"operating_missing_input_at_19": 1, "gate_only": 0}
+    assert v["missing_factor_detail"] == {
+        "operating_missing_input_at_19": 1, "operating_peers_only_at_19_with_display_gap": 1, "gate_only": 0}
     assert v["missing_factor_coverage"]["both"] == 1
     assert v["missing_factor_coverage"]["peers_only"] == 1
