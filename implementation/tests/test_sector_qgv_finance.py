@@ -188,7 +188,14 @@ def test_full_market_held_financial_statements_yield_factors_without_prices():
     raw = json.dumps(simple_company()).encode()
     as_of = "2026-06-01T20:00:00Z"
     source = dict(body=raw, sha256=hashlib.sha256(raw).hexdigest(), acquired_at=as_of, reusable=True)
-    r = issuer_inventory(dict(cik=1, sic="3674", observed_at=as_of), source, None, as_of)
+    from investment_system.research.sector_peer_inventory import issuer_research_inputs
+    from investment_system.research.sector_qgv import _validated_observation
+    r, obs = issuer_research_inputs(dict(cik=1, sic="3674", observed_at=as_of), source, None, as_of)
+    assert r == issuer_inventory(dict(cik=1, sic="3674", observed_at=as_of), source, None, as_of)
+    for variant in r["valid_factors"]:
+        value, status, _, _ = _validated_observation(dict(r, observations=obs), variant,
+                                                      dict(as_of=as_of, valuation_date=as_of[:10]))
+        assert value == obs[variant]["value"] and status == obs[variant]["status"]
     assert r["template_status"] == "CONFIRMED"
     assert "roa_improvement_3y" in r["valid_factors"]
     assert r["factor_status"]["ep_ttm_diluted"] == "MISSING_INPUT"
@@ -320,18 +327,28 @@ def test_market_inventory_counts_common_capital_only_with_filing_evidence():
     assert "roe_common_ttm" not in run()["valid_factors"]
 
 
-def test_all_sector_phase_cli_accepts_null_type_and_writes_counts_only(tmp_path):
+@pytest.mark.parametrize("phase", ["QG", "QGV"])
+def test_all_sector_phase_cli_accepts_null_type_and_writes_counts_only(tmp_path, phase):
     data, cohort = fixture(template="GENERAL", n=2, cohort_size=2)
     cohort["rows"][1].update(accounting_template=None, reason="TYPE_UNCONFIRMED")
     cohort.update(display_count=2, display_members_sha256=digest(sorted(data["members"])))
-    ref, _ = fixture(template="GENERAL", n=20)
+    ref, _ = fixture(template="GENERAL", n=21)
     ref["universe_id"] = "market"
     for row in ref["rows"]:
         row["template_status"] = "CONFIRMED"
-    job = dict(data_kind="SYNTHETIC", mode="all-sector-cohort", phase="QG", expected_count=2, request_id="synthetic",
+    ref["rows"][1].update(template_status="PENDING", assignment_reason="TYPE_UNCONFIRMED")
+    job = dict(data_kind="SYNTHETIC", mode="all-sector-cohort", phase=phase, expected_count=2, request_id="synthetic",
                reference_population={k: ref[k] for k in ("universe_id", "universe_version", "valuation_date", "as_of")}
                                     | {"sha256": digest(ref)})
-    for name, value in {"snapshot": data, "cohort": cohort, "reference": ref}.items():
+    files = {"snapshot": data, "cohort": cohort, "reference": ref}
+    if phase == "QGV":
+        clearance = dict(status="FINAL_RECONCILED", valuation_date=data["valuation_date"],
+                         display_sha256=digest(data), reference_sha256=digest(ref))
+        for name in ("final_reconciliation", "market_prices"):
+            files[name] = {"synthetic": name}
+            clearance[name + "_sha256"] = sha256(json.dumps(files[name]).encode()).hexdigest()
+        files["price_clearance"] = clearance
+    for name, value in files.items():
         path = tmp_path / (name + ".json")
         path.write_text(json.dumps(value))
         job[name] = {"path": str(path), "sha256": sha256(path.read_bytes()).hexdigest()}
@@ -345,4 +362,36 @@ def test_all_sector_phase_cli_accepts_null_type_and_writes_counts_only(tmp_path)
     assert json.loads(result.stdout)["coverage"]["Q"]["primary_reasons"] == {"TYPE_UNCONFIRMED": 1}
     private = output / "sector-receipt.json"
     assert private.stat().st_mode & 0o777 == 0o600
-    assert json.loads(private.read_text())["rows"][1]["total"] is None
+    rows = json.loads(private.read_text())["rows"]
+    assert rows[1]["total"] is None
+    assert (rows[0]["total"] is not None) == (phase == "QGV")
+
+
+@pytest.mark.parametrize("expanded", [True, False])
+def test_shared_issuer_conflicts_and_strict20(expanded):
+    data, cohort = fixture(n=2)
+    ref, _ = fixture(n=20)
+    ref["universe_id"] = "market"
+    for peer in ref["rows"]:
+        peer["template_status"] = "CONFIRMED"
+    cohort.update(display_members_sha256=digest(sorted(data["members"])), display_financial_count=2, display_count=2)
+    def run(bad_pin=False):
+        pin = {k: ref[k] for k in ("universe_id", "universe_version", "valuation_date", "as_of")}
+        return financial_cohort(data, cohort, "test", expected_count=2, reference=ref,
+                                reference_contract=dict(pin, sha256="0"*64 if bad_pin else digest(ref)),
+                                all_sectors=expanded, phase="QG" if expanded else None)
+    assert run()["coverage"]["Q"]["valid"] == 2
+    peer = ref["rows"][0]
+    peer["accounting_template"] = "INSURANCE"
+    with pytest.raises(ValueError, match="REFERENCE_CLASSIFICATION_CONFLICT"):
+        run()
+    with pytest.raises(ValueError, match="REFERENCE_PIN_MISMATCH"):
+        run(bad_pin=True)
+    peer.update(accounting_template="BANK", template_status="PROVISIONAL", assignment_reason="TYPE_UNCONFIRMED")
+    out = run()
+    assert out["coverage"]["Q"]["primary_reasons"] == {"TYPE_UNCONFIRMED": 1, "PEER_SAMPLE_SMALL": 1}
+    cohort["rows"][0].update(accounting_template=None, reason="TYPE_CONFLICT")
+    assert run()["coverage"]["Q"]["primary_reasons"] == {"TYPE_CONFLICT": 1, "PEER_SAMPLE_SMALL": 1}
+    peer["template_status"] = "CONFIRMED"
+    with pytest.raises(ValueError, match="REFERENCE_CLASSIFICATION_CONFLICT"):
+        run()

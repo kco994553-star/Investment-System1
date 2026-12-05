@@ -16,6 +16,11 @@ from investment_system.research.sector_qgv import (default_config,preview_qgv,co
 from investment_system.research.sector_qgv_held import checked_bytes,build_held_snapshot
 
 
+# Owner-approved display populations (listings). A roster revision needs a new count contract.
+OPERATING_DISPLAY_COUNT = 504
+FINANCE_DISPLAY_COUNT = 68
+
+
 def run(job,output,synthetic=False):
     output=Path(output).resolve();root=Path(__file__).resolve().parents[2]
     if synthetic and job.get('data_kind')!='SYNTHETIC':raise ValueError('SYNTHETIC_LABEL_REQUIRED')
@@ -36,9 +41,9 @@ def run(job,output,synthetic=False):
         from investment_system.research.sector_qgv_finance import financial_cohort
         snapshot = json.loads(checked_bytes(job['snapshot']))
         cohort = json.loads(checked_bytes(job['cohort']))
-        if not synthetic and len(snapshot['members']) != 504:
+        if not synthetic and len(snapshot['members']) != OPERATING_DISPLAY_COUNT:
             raise ValueError('OPERATING_UNIVERSE_COUNT')
-        count = job['expected_count'] if synthetic else (504 if all_sectors else 68)
+        count = job['expected_count'] if synthetic else (OPERATING_DISPLAY_COUNT if all_sectors else FINANCE_DISPLAY_COUNT)
         reference = json.loads(checked_bytes(job['reference'])) if 'reference' in job else None
         clearance = None
         if all_sectors and job.get('phase') == 'QGV':

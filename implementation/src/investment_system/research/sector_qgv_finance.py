@@ -30,13 +30,16 @@ def _phase_rows(rows, phase):
             for row in rows]
 
 
-def _market_pools(reference, contract, target, request_id, *, all_sectors=False, phase=None):
+def _check_reference_pin(reference, contract, target):
     identity = {key: reference[key] for key in ("universe_id", "universe_version", "valuation_date", "as_of")}
     if (contract != dict(identity, sha256=digest(reference))
             or reference["valuation_date"] != target["valuation_date"]
             or reference["as_of"] != target["as_of"]
             or reference["universe_id"] == target["universe_id"]):
         raise ValueError("FINANCE_REFERENCE_PIN_MISMATCH")
+
+
+def _market_pools(reference, request_id, *, all_sectors=False, phase=None):
     if all_sectors:
         # Reference rows are a frozen, issuer-deduplicated candidate inventory.
         # A repeated issuer would let two listings claim different sector/type decisions.
@@ -140,6 +143,10 @@ def financial_cohort(snapshot, cohort, request_id, *, expected_count, reference=
     if len(bindings) != len(cohort["rows"]) or len(bindings) != expected_count:
         raise ValueError("FINANCE_COHORT_COUNT")
     records = {row["company_id"]: row for row in snapshot["rows"]}
+    if (reference is None) != (reference_contract is None):
+        raise ValueError("FINANCE_REFERENCE_PAIR_REQUIRED")
+    if reference is not None:
+        _check_reference_pin(reference, reference_contract, snapshot)
     if all_sectors:
         if reference is None or set(bindings) != set(snapshot["members"]):
             raise ValueError("ALL_SECTOR_DISPLAY_OR_REFERENCE_MISSING")
@@ -168,20 +175,22 @@ def financial_cohort(snapshot, cohort, request_id, *, expected_count, reference=
               or not entry.get("evidence_refs")):
             raise ValueError("FINANCE_TEMPLATE_MISMATCH")
 
-    if all_sectors:
-        reference_by_issuer = {row.get("issuer_id"): row for row in reference["rows"]}
+    if reference is not None:
+        by_issuer = defaultdict(list)
+        for peer in reference["rows"]:
+            if peer.get("issuer_id"):
+                by_issuer[peer["issuer_id"]].append(peer)
         for key, entry in bindings.items():
-            peer = reference_by_issuer.get(entry["issuer_id"])
-            if key in reasons or peer is None:
-                continue
-            if peer.get("template_status") != "CONFIRMED":
-                reasons[key] = peer.get("assignment_reason") or "TYPE_UNCONFIRMED"
-            elif not _mapped(peer, reference):
-                reasons[key] = "MAPPING_NOT_VALID_AT_VALUATION"
-            elif _mapped(records[key], snapshot) and (
-                    records[key]["sector_id"] != peer["sector_id"]
-                    or entry["accounting_template"] != peer["accounting_template"]):
-                raise ValueError("REFERENCE_CLASSIFICATION_CONFLICT")
+            display_reason = reasons.get(key)
+            for peer in by_issuer.get(entry["issuer_id"], ()):
+                if peer.get("template_status") != "CONFIRMED":
+                    reasons.setdefault(key, peer.get("assignment_reason") or "TYPE_UNCONFIRMED")
+                elif not _mapped(peer, reference):
+                    reasons.setdefault(key, "MAPPING_NOT_VALID_AT_VALUATION")
+                elif display_reason or (_mapped(records[key], snapshot) and (
+                        records[key]["sector_id"] != peer["sector_id"]
+                        or entry["accounting_template"] != peer["accounting_template"])):
+                    raise ValueError("REFERENCE_CLASSIFICATION_CONFLICT")
 
     rows = [dict(row, mapping=None) if row["company_id"] in reasons else row
             for row in snapshot["rows"]]
@@ -189,13 +198,11 @@ def financial_cohort(snapshot, cohort, request_id, *, expected_count, reference=
         raise ValueError("ALL_SECTOR_PHASE_ONLY")
     config = default_config()
     preview = preview_qgv(config, dict(snapshot, rows=_phase_rows(rows, phase)), request_id)
-    if (reference is None) != (reference_contract is None):
-        raise ValueError("FINANCE_REFERENCE_PAIR_REQUIRED")
     if reference is not None:
         if (cohort.get("display_members_sha256") != digest(sorted(snapshot["members"]))
                 or cohort.get("display_count" if all_sectors else "display_financial_count") != len(bindings)):
             raise ValueError("FINANCE_DISPLAY_POPULATION_MISMATCH")
-        pools = _market_pools(reference, reference_contract, snapshot, request_id, all_sectors=all_sectors, phase=phase)
+        pools = _market_pools(reference, request_id, all_sectors=all_sectors, phase=phase)
         displayed = [r for r in preview["result_rows"] if r["company_id"] in bindings]
         for r in displayed:
             _against_market(r, records[r["company_id"]], pools, config, snapshot["valuation_date"])
