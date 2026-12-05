@@ -214,7 +214,7 @@ APPROVED_SHA256 = {
     "screen-news-live.js": "77bddc7f9d9ea0dc3b5d8f89dd5b6720adebcdadb47d9b0b965985b3148e030f",
     "screen-news.js": "85cb18fd09ad1f232d8763c9a4ae730afb190cd810d9441bcca6ffa663ae07f4",
     "screen-portfolio.js": "5ed50a2eb923c18c110cb1ae2812563b1bcffda8664a9bd1b43b07e3d9728bde",
-    "screen-prompts-live.js": "4faf8bd0972b7283000ea047beb10f1b8a838ef575f2d2872e38726fd8a6eaee",
+    "screen-prompts-live.js": "a2749392696432436d8baed9d5c8b98424968e96f0e195cdac17115e8bf11765",
     "screen-prompts.js": "5d8144efad3722565951d595f75f85544b56ed82d4f0d9876b8e23c1ece5105d",
     "screen-qgv-live.js": "99ab35df025df9b5dee75f54e296a3236f60f260d9978429889ea9b85dca1f54",
     "screen-qgv.js": "3bee5fa3560803f7a04e058abe6177dc7101229943f01eeaeeffc0306530a2c1",
