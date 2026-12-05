@@ -89,6 +89,49 @@ def _against_market(row, record, pools, config, valuation_date):
                      "GATE_UNKNOWN" if row["gate_status"] == "UNKNOWN" else "STRICT_INCOMPLETE")
 
 
+def _missing_factor_coverage(results, axis, *, operating_reference):
+    """Partition missing display rows by two independent factor-readiness checks."""
+    counts = dict.fromkeys(("unclassified", "display_only", "peers_only", "both", "neither"), 0)
+    detail = {
+        "operating_missing_input_at_19": 0 if operating_reference else None,
+        "operating_peers_only_at_19_with_display_gap": 0 if operating_reference else None,
+        "gate_only": 0,
+    }
+    gap_pools = set()
+    if operating_reference:
+        for row in results:
+            for factor, obs in row["factors"].items():
+                if obs["raw_value"] is None and obs["valid_n"] == MIN_SAMPLE - 1:
+                    gap_pools.add((row["sector_id"], row["accounting_template"], factor))
+    for row in results:
+        if axis not in row["primary_reason"]:
+            continue
+        if not row["factors"]:
+            counts["unclassified"] += 1
+            continue
+        required = {factor: obs for factor, obs in row["factors"].items()
+                    if axis == "total" or CATALOG[factor]["axis"] == axis}
+        display_gap = any(obs["raw_value"] is None for obs in required.values())
+        peer_gap = any(obs["valid_n"] < MIN_SAMPLE for obs in required.values())
+        if operating_reference and any(obs["raw_value"] is None and obs["valid_n"] == MIN_SAMPLE - 1
+                                       for obs in required.values()):
+            detail["operating_missing_input_at_19"] += 1
+        if row["diagnostics"][axis] == ["GATE_UNKNOWN"] and not display_gap and not peer_gap:
+            detail["gate_only"] += 1
+        if display_gap and peer_gap:
+            counts["both"] += 1
+        elif display_gap:
+            counts["display_only"] += 1
+        elif peer_gap:
+            counts["peers_only"] += 1
+            if any((row["sector_id"], row["accounting_template"], factor) in gap_pools
+                   and obs["valid_n"] == MIN_SAMPLE - 1 for factor, obs in required.items()):
+                detail["operating_peers_only_at_19_with_display_gap"] += 1
+        else:
+            counts["neither"] += 1
+    return counts, detail
+
+
 def check_price_clearance(snapshot, reference, receipt):
     """Bind the final reconciliation and price population to the two frozen inputs."""
     import re
@@ -250,8 +293,12 @@ def financial_cohort(snapshot, cohort, request_id, *, expected_count, reference=
         primary = Counter(r["primary_reason"][axis] for r in results if axis in r["primary_reason"])
         diagnostics = Counter(cause for r in results for cause in r["diagnostics"].get(axis, ()))
         missing = sum(primary.values())
+        buckets = detail = None
+        if not (all_sectors and phase == "QG" and axis in ("V", "total")):
+            buckets, detail = _missing_factor_coverage(results, axis, operating_reference=reference is None)
         coverage[axis] = {"valid": len(results) - missing, "missing": missing,
-                          "primary_reasons": dict(primary), "diagnostics": dict(diagnostics)}
+                          "primary_reasons": dict(primary), "diagnostics": dict(diagnostics),
+                          "missing_factor_coverage": buckets, "missing_factor_detail": detail}
     scope = {}
     if all_sectors:
         summary = market_reference_coverage(reference, pools, phase)
