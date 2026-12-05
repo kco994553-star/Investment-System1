@@ -285,3 +285,8 @@ td:first-child .sc-na{text-align:left}
 .sc-news-link{color:inherit;text-decoration:underline;text-underline-offset:3px;display:inline-block;min-width:44px;min-height:44px;padding-block:12px;line-height:1.6;box-sizing:border-box}
 .sc-news-co{display:inline-block;min-width:44px;min-height:44px;padding:12px 2px;line-height:1.6;box-sizing:border-box;border:0;background:none;font:inherit;font-weight:700;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .sc-news-warn{margin:8px 0;padding:8px 12px 8px 28px;border:2px dashed var(--ink);border-radius:12px;font-size:13px;font-weight:700}
+/* 매크로 근거선 (owner 12/5): three family groups, then the recent evidence events (the news row shape). */
+.sc-macro-sum{display:grid;gap:8px;margin:8px 0}
+.sc-macro-side{border:2px solid var(--ink);border-radius:12px;padding:10px 12px;background:var(--bg)}
+.sc-macro-side p{margin:4px 0 0;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+@media (min-width:1024px){.sc-macro-sum{grid-template-columns:repeat(3,minmax(0,1fr))}}
