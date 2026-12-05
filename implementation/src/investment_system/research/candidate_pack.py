@@ -33,7 +33,8 @@ def _read(asset, population, reference):
     if len(raw) > MAX_BYTES:
         raise ValueError('PACK_JSON_SIZE')
     pack = parse_json(raw.decode('utf-8'))
-    if pack['schema'] != 'screen-population-pack/1' or pack['population_id'] != population:
+    schemas = ('screen-population-pack/1', 'screen-population-pack/2') if population == 'operating' else ('screen-population-pack/1',)
+    if pack['schema'] not in schemas or pack['population_id'] != population:
         raise ValueError('PACK_POPULATION')
     cols = pack['companies']['columns']
     if (not isinstance(cols, list) or any(not isinstance(col, str) for col in cols)
