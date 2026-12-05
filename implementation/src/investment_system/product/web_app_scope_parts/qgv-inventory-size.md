@@ -25,4 +25,4 @@
 
 각 행은 회사 키·분류 번호 둘·원값 배열·점수 배열·사유 배열이다. 점수는 숫자 열의 바이트 비용을 추정할 용도로만 합성했다. 보조 지표의 공식 점수를 생성하지 않는다. 숫자 원값은 최대 소수 4자리, 점수는 최대 2자리이며, 사유는 작은 정수 사전 인덱스다. FY 목록 열은 유효할 때마다 두 해를 담고 숫자 집단통계에서는 제외했다. 바이트는 UTF-8 정렬 키 JSON(공백·끝 개행 없음) 기준이다. 504개 회사 키나 집단별 원지표 표를 이 문서에 싣지 않았다.
 
-합성 재현은 저장소 루트에서 `PYTHONPATH=implementation/src python -m pytest -s implementation/tests/research/test_qgv_inventory_size.py`로 실행한다. 공개 자료나 외부 연결 없이 위 두 조건의 바이트 수를 출력한다.
+합성 재현은 저장소 루트에서 `PYTHONPATH=implementation/src python -m pytest -s implementation/tools/web_app_scope_parts_qgv_inventory_size_test.py`로 실행한다. 공개 자료나 외부 연결 없이 위 두 조건의 바이트 수를 출력한다.
