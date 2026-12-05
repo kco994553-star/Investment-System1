@@ -436,7 +436,10 @@ function favButton(r){
 function summary(r){
  const rank=(k,why)=>val(r[k],why),of=(k,n)=>r[k]===null||r[k]===undefined?null:' / '+n;
  // n/N: N is how many companies of that scope hold a rank there (the rank's own denominator), never the member count.
- const count=(f)=>M.rows.filter(f).length,nMarket=count(x=>x.rank_market!==null&&x.rank_market!==undefined);
+ // The market rank is the publication's own, so its N is the publication's count of ranked rows (data.ranked_market): rows the
+ // screen does not list can hold a rank there. Without that count (the example data) N is the ranked rows on the screen.
+ const count=(f)=>M.rows.filter(f).length,pub=M.data.ranked_market;
+ const nMarket=Number.isInteger(pub)&&pub>0?pub:count(x=>x.rank_market!==null&&x.rank_market!==undefined);
  const nSector=r.sector_id?count(x=>x.sector_id===r.sector_id&&x.rank_sector!==null&&x.rank_sector!==undefined):null;
  const nIndustry=r.industry_id?count(x=>x.industry_id===r.industry_id&&x.rank_industry!==null&&x.rank_industry!==undefined):null;
  return[

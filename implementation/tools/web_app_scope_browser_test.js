@@ -579,10 +579,44 @@ async function liveWalk(browser, server, width, height) {
   same(await page.$eval('[data-v-source]', (e) => e.textContent), `V 출처: 공식 게시본 · 갱신 지연 · 가격 기준일 ${day}`, 'V source and freshness');
   await page.locator('[data-rank=sector] [data-na]').click();
   same(await page.$eval('[data-rank=sector] [data-na-why]', (e) => e.textContent), '공개 분류 게시 전 · 섹터와 하위 산업 순위 없음', 'sector rank NA: why');
-  same(await page.$eval('[data-rank=market]', (e) => e.textContent), String(P.rows[top].rank) + ' / ' + ranked.length, 'market rank as published, over the number of ranked companies');
+  same(await page.$eval('[data-rank=market]', (e) => e.textContent), String(P.rows[top].rank) + ' / ' + P.coverage.ranked, 'market rank as published, over the publication\'s own count of ranked rows');
   same(await page.$$eval('[data-co-scores] [data-score]', (l) => l.map((x) => x.textContent)), ['total', 'Q', 'G', 'V'].map((k) => fmt(k === 'total' ? P.rows[top].total : P.rows[top].axes[k].score)), 'company score table: 공통 기준 row as published');
   same(await page.$eval('[data-k=co-basis-sector]', (b) => b.disabled), true, '섹터별 기준 is not offered before it is computed');
   await invariants(page, L('company'));
+
+  // Codex #692: the market rank's N is the publication's own count of ranked rows. A row the screen does not list can hold a
+  // rank, so the last ranked company reads N / N (never N / N-1), and N is the same for every company and under a filter.
+  phase = L('rank denominator');
+  const N = P.coverage.ranked, lastRanked = ranked[ranked.length - 1], midRanked = ranked[Math.floor(ranked.length / 2)];
+  ok(Number.isInteger(N) && N > ranked.length && P.rows[lastRanked].rank === N, 'fixture: a ranked row outside the listed rows, the last listed rank is N');
+  const toMarket = async () => { await page.click('[data-crumb="0"]'); await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 1); await page.locator('[data-rank-table]').waitFor(); };
+  const marketRank = async (code) => {
+    await page.locator(`[data-k="row-${code}"]`).click();
+    if (pc) await page.locator(`[data-k="row-${code}"]`).click();
+    await page.waitForFunction((t) => document.querySelectorAll('.sc-crumbs li').length === 2 && document.querySelector('[data-card=company] .sc-title').textContent === t, title(code));
+    return page.$eval('[data-rank=market]', (e) => e.textContent);
+  };
+  await toMarket();
+  same(await marketRank(lastRanked), N + ' / ' + N, 'last ranked company: N / N');
+  await toMarket();
+  same(await marketRank(midRanked), P.rows[midRanked].rank + ' / ' + N, 'another company: the same N');
+  await toMarket();
+  const shownBefore = (await tableRows(page)).length;
+  const pf = await openFilter(page, pc);
+  await pf.locator('[data-k=f-mode-median]').click();
+  await pf.locator('[data-k=f-le]').click();
+  await pf.locator('[data-k=f-add]').click();
+  if (!pc) { await page.click('[data-k=sheet-show]'); await page.waitForFunction(() => !document.querySelector('[data-sheet]')); }
+  ok((await tableRows(page)).length < shownBefore, 'filter narrows the list');
+  same(await marketRank(lastRanked), N + ' / ' + N, 'under a filter: the same N');
+  await toMarket();
+  const pf2 = await openFilter(page, pc);
+  await pf2.locator('[data-cond=median] .sc-x').click();
+  if (!pc) { await page.click('[data-k=sheet-show]'); await page.waitForFunction(() => !document.querySelector('[data-sheet]')); }
+  same((await tableRows(page)).length, shownBefore, 'filter removed');
+  await page.locator(`[data-k="row-${top}"]`).click();
+  if (pc) await page.locator(`[data-k="row-${top}"]`).click();
+  await page.locator('[data-card=company]').waitFor();
 
   phase = L('qgv');
   await page.click('[data-crumb="0"]');

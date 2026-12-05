@@ -232,7 +232,7 @@ APPROVED_SHA256 = {
     # Scope screen preview (PR-C publishes it; owner 12/4: public zone partly real data, see EXAMPLE_PREVIEW_FILES below).
     "app-scope.css": "9300e360f49225f8ff48a941377c9194abee463e02f2e9211609275b4766751d",
     "app-scope.html": "d0b1dc48295d02b46739f526727833878d2c8999e564328ff086a24e4d6a182f",
-    "app-scope.js": "3768143cb795f6304363f1427296e41508d3f30eb7ea55d08f42036fdd7e7270",
+    "app-scope.js": "0bc97188cd4eb8af7688fa15958e860d2e88c3acc87bce9da6781fcef348cee1",
 }
 # Stage-0 scope screen preview (owner 11/30; SCREEN_SPEC_20261129.md §10, DC-95): three root files that hold 예시 자료
 # only (tools/build_scope_preview.py). Published since PR-C (build_pages_cockpit.SCOPE_PREVIEW_PUBLISH is True; owner 12/4
