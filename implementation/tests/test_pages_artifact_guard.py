@@ -7,6 +7,7 @@ import importlib.util
 import base64
 import io
 import json
+import re
 import os
 from pathlib import Path
 import shutil
@@ -341,6 +342,33 @@ class PagesArtifactGuardTests(unittest.TestCase):
                 self.write_json(lambda data: data.update({"nested": {"schema": schema}}))
                 self.assert_rejected("private_device_schema")
                 (self.site / "data.json").write_bytes(original)
+
+    def test_account_holdings_markers_fail_in_public_build_output(self):
+        # Owner 2026-12-05 (DC-117, ACCOUNT_STORAGE_DESIGN_20261205.md §6.2, §7 item 3): the account holdings schema (any key
+        # spelling, any letter case) and its ownership value USER_ACCOUNT_PRIVATE (any key, nested or in a list) are refused in
+        # published JSON, like the device ledger; nothing else needed.
+        for label, change in (
+                ("schema", lambda data: data.update({"nested": {"schema": "account-actual-holdings/1"}})),
+                ("schema_version", lambda data: data.update({"nested": {"schema_version": "account-actual-holdings/2"}})),
+                ("Schema spelling", lambda data: data.update({"nested": {"Schema": "ACCOUNT_ACTUAL_HOLDINGS/1"}})),
+                ("ownership", lambda data: data.update({"nested": {"ownership": "USER_ACCOUNT_PRIVATE"}})),
+                ("owner.storage", lambda data: data.update({"nested": {"owner": {"role": "USER", "storage": "USER_ACCOUNT_PRIVATE"}}})),
+                ("in a list, any case", lambda data: data.update({"nested": ["x", " user_account_private "]}))):
+            with self.subTest(label=label):
+                original = (self.site / "data.json").read_bytes()
+                self.write_json(change)
+                self.assert_rejected("private_device_schema")
+                violations = Counter()
+                self.guard()._check_payload("data.json", (self.site / "data.json").read_bytes(), violations)
+                self.assertEqual(violations["private_device_schema"], 1)
+                (self.site / "data.json").write_bytes(original)
+        # Narrowing only: the current build still passes, and other values are untouched.
+        guard = self.guard()
+        for value in ({"schema": "account-favorites/1"}, {"ownership": "USER_ACCOUNT"}, {"note": "account actual holdings"}):
+            violations = Counter()
+            guard._inspect_json(value, violations)
+            self.assertNotIn("private_device_schema", violations, value)
+        self.assertEqual(self.scan()["pages_artifact_guard"], "PASS")
 
     def test_secret_injection_in_html_js_css_and_json_fails_without_leaking(self):
         canary = "SYNTHETIC_" + "CANARY_99123_88765_ONLY"
@@ -873,7 +901,11 @@ class PagesArtifactGuardTests(unittest.TestCase):
     # The two paths (owner 2026-11-22: status and stock; the four older per-file routes no panel read are dropped) and the
     # schema names are assembled at run time.
     EXCEPTED = "kis-private.js"
-    KIS_PATHS = tuple("/" + "k" + "is/" + route for route in ("status", "stock"))
+    # Owner 2026-12-05 (DC-117, ACCOUNT_STORAGE_DESIGN_20261205.md §7 item 2): the account data route joins the two KIS routes.
+    ACCOUNT_PATH = "/" + "priv" + "ate/data"
+    KIS_PATHS = tuple("/" + "k" + "is/" + route for route in ("status", "stock")) + (ACCOUNT_PATH,)
+    # The approved bytes of kis-private.js (the account transport, DC-117 step 3).
+    EXCEPTED_SHA256 = "0751caea47a017194d320b3dfb0b94ecaf8d7d3ea8a57ce92a3c392da53d8183"
     KIS_SCHEMAS = tuple("k" + "is-" + name for name in ("bars/1", "bars/1/analysis", "technical-measures/1", "qgv/1", "status/1", "stock-view/1"))
 
     def repinned(self, guard, name, payload, exception=True):
@@ -901,6 +933,7 @@ class PagesArtifactGuardTests(unittest.TestCase):
         self.assertEqual(published, source.read_bytes(), "published byte-identical to the source")
         self.assertEqual(record["sha256"], hashlib.sha256(published).hexdigest())
         self.assertEqual(record["sha256"], guard.APPROVED_SHA256[self.EXCEPTED])
+        self.assertEqual(record["sha256"], self.EXCEPTED_SHA256)
         # Exactly the names in the file: every whole schema-name token the guard's own patterns find is listed, and every
         # listed name is there (no stale entry). Each path is there exactly once as a single-quoted literal.
         text = published.decode("utf-8")
@@ -909,8 +942,10 @@ class PagesArtifactGuardTests(unittest.TestCase):
         self.assertEqual(tokens, set(self.KIS_SCHEMAS))
         for path in self.KIS_PATHS:
             self.assertEqual(text.count("'" + path + "'"), 1, path)
-        # Without the exception the same bytes fail both rules: 2 paths and 11 schema-name hits (the published build passes).
-        self.assertEqual(guard.private_code_paths(text), 2)
+        # Without the exception the same bytes fail both rules: 3 paths and 11 schema-name hits (the published build passes).
+        self.assertEqual(guard.private_code_paths(text), 3)
+        # The account route is named nowhere else in the file (no other spelling, comment or concatenation).
+        self.assertEqual(len(re.findall(r"/priv" + r"ate(?![a-z0-9_.-])", text.casefold())), 1)
         self.assertEqual(guard.private_schema_names(text), 11)
         self.assertEqual(self.check_with(guard, self.EXCEPTED, published), Counter())
         # private-expand-live.js needs no exception: it trips no rule, and only kis-private.js is excepted.
@@ -925,7 +960,7 @@ class PagesArtifactGuardTests(unittest.TestCase):
         published = (self.baseline / self.EXCEPTED).read_bytes()
         for extra, expected in (("f('/" + "k" + "is/news')", 1), ("f('/" + "k" + "is/status/x')", 1), ("'/lab" + "/x'", 1),
                                 ("'/priv" + "ate/x'", 1), ("'/K" + "IS/STATUS'", 1), ('"' + self.KIS_PATHS[0] + '"', 1),
-                                ("'" + self.KIS_PATHS[0] + "'", 3),  # a listed path named twice excuses none of the two
+                                ("'" + self.KIS_PATHS[0] + "'", 4),  # a listed path named twice excuses none of the three
                                 *(("f('/" + "k" + "is/" + old + "')", 1) for old in ("chart", "analysis", "technical", "qgv"))):
             with self.subTest(extra=extra):
                 payload = published + ("\n" + extra + "\n").encode()
@@ -958,7 +993,7 @@ class PagesArtifactGuardTests(unittest.TestCase):
         self.assertNotEqual(changed, published)
         # Neither pin moved: no exception at all, every rule on the whole file, and the hash pin fails.
         guard = self.guard()
-        both = {"private_area_paths": 2, "private_area_schema": 11}
+        both = {"private_area_paths": 3, "private_area_schema": 11}
         self.assertEqual(dict(self.check_with(guard, self.EXCEPTED, changed)), {**both, "unapproved_content": 1})
         (self.site / self.EXCEPTED).write_bytes(changed)
         self.assertEqual(guard.scan_artifact(self.site)["violations"], {**both, "unapproved_content": 1})
@@ -981,19 +1016,34 @@ class PagesArtifactGuardTests(unittest.TestCase):
             with self.subTest(file=name):
                 # The whole excepted file under another published name, re-pinned there: no exception.
                 guard = self.repinned(self.guard(), name, published)
-                self.assertEqual(dict(self.check_with(guard, name, published)), {"private_area_paths": 2, "private_area_schema": 11})
+                self.assertEqual(dict(self.check_with(guard, name, published)), {"private_area_paths": 3, "private_area_schema": 11})
                 # The listed strings alone, appended to that file and re-pinned: each counts (kis-bars/1/analysis holds one hit).
                 payload = (self.baseline / name).read_bytes() + ("\n" + literals + "\n").encode()
                 guard = self.repinned(self.guard(), name, payload)
-                self.assertEqual(dict(self.check_with(guard, name, payload)), {"private_area_paths": 2, "private_area_schema": 6})
+                self.assertEqual(dict(self.check_with(guard, name, payload)), {"private_area_paths": 3, "private_area_schema": 6})
                 (self.site / name).write_bytes(payload)
-                self.assertEqual(guard.scan_artifact(self.site)["violations"], {"private_area_paths": 2, "private_area_schema": 6})
+                self.assertEqual(guard.scan_artifact(self.site)["violations"], {"private_area_paths": 3, "private_area_schema": 6})
                 (self.site / name).write_bytes((self.baseline / name).read_bytes())
         # In JSON there is no exception either.
         data = json.loads((self.baseline / "data.json").read_text(encoding="utf-8"))
         data["nested"] = {"schema": self.KIS_SCHEMAS[3], "link": self.KIS_PATHS[0]}
         violations = self.check("data.json", json.dumps(data).encode())
         self.assertEqual((violations["private_area_schema"], violations["private_area_paths"]), (1, 1))
+
+    def test_account_route_fails_in_every_other_public_file(self):
+        # DC-117: only kis-private.js may name the account data route; any other published file that does is refused, in any
+        # quoting, as a full Worker URL, or as a JSON value.
+        account = self.ACCOUNT_PATH
+        for name in ("private-expand-live.js", "prices.js", "app-scope.js", "app-scope.html", "loader.js", "app.js", "index.html"):
+            for source in ("f('" + account + "')", 'f("' + account + '/favorites")', "f(`" + account + "`)",
+                           "f('https://x.workers.dev" + account + "/holdings')"):
+                with self.subTest(file=name, source=source):
+                    payload = (self.baseline / name).read_bytes() + ("\n" + source + "\n").encode()
+                    guard = self.repinned(self.guard(), name, payload)
+                    self.assertGreaterEqual(self.check_with(guard, name, payload)["private_area_paths"], 1)
+        data = json.loads((self.baseline / "data.json").read_text(encoding="utf-8"))
+        data["nested"] = {"link": account + "/recent"}
+        self.assertEqual(self.check("data.json", json.dumps(data).encode())["private_area_paths"], 1)
 
     def test_pages_private_exception_file_at_another_location_fails(self):
         published = (self.baseline / self.EXCEPTED).read_bytes()
