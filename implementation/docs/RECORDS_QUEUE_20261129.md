@@ -558,6 +558,7 @@
 - 오너 승인(추가만): `screen-prompts-live.js`가 `IS2.promptsLive`로 library·check·filter·fillCompany·todayKST·DOMAINS·SCOPES를 더 내놓는다. Main PR #679.
 - #679에 `PublicScreens.loadFile`과 `MacroLights.load(view)`를 함께 넣었다(추가만, 기존 동작 불변).
 - 운영 504 공시(8-K) 목록 일정을 #437에 올렸다(issuecomment-7435271619). 매일 갱신 방식(하루 1건 묶음 또는 하루 504건 개별 조회)은 오너 승인 사항이다.
+- 오너 12/5: PR 확인을 3시간에서 1시간 주기로 줄인다(trig_01NWoK9vveA3kPsKPdH5GPY3, 매시 11분, 04:11 UTC 회차는 일별 수집·D3/D4 자리를 위해 뺀다). 할 일은 그대로다(병합·게시, #437 요청 처리, 승인 대기 정리). 한 회차에 여러 PR을 병합하면 게시는 마지막에 한 번만 한다. KIS·SEC 수집 시각과 승인 조건은 바꾸지 않는다.
 - 승인 범위: 설계 문서(`ACCOUNT_STORAGE_DESIGN_20261205.md`) 10절의 5건과 11절의 권장 답 그대로다.
   - 저장 종류는 6개다: `favorites`, `recent`, `holdings`, `qgv-settings`, `macro-judgement`, `prompt-copies`.
   - 차트 노트는 1단계에서 이 기기에만 저장한다(Q14).
