@@ -35,7 +35,7 @@ const official=()=>({...QV.PRESETS[QV.DEFAULT_PRESET].weights});
 const V={zone:'public',tab:'leaderboard',path:ST.EMPTY,conditions:[],
  draft:{metric:'total',mode:'median',side:'ge',deciles:[],min:'',max:''},basis:'headquarters',
  my:{source:'official',preset:QV.DEFAULT_PRESET,weights:official(),locked:null,applied:null},
- sort:{key:'rank',dir:1},more:PAGE,newsKind:'all',newsMore:30,macroCycle:'economy',macroMore:10,pr:{scope:null,domain:'',starter:false,more:12,open:null,vals:Object.create(null),checked:false},q:'',preview:null,expanded:null,sheet:false,notice:null};
+ sort:{key:'rank',dir:1},more:PAGE,newsKind:'all',newsMore:30,macroCycle:'economy',macroMore:10,pr:{scope:null,domain:'',starter:false,more:12,open:null,vals:Object.create(null),checked:false,confirmed:null},q:'',preview:null,expanded:null,sheet:false,notice:null};
 
 /* ---------- small parts ---------- */
 // A connected tab on real data carries the real basis day; every other card keeps 「예시 자료」 (owner 12/4).
@@ -663,6 +663,25 @@ function promptCopy(text){
  try{const c=W.navigator&&W.navigator.clipboard;if(!W.isSecureContext||!c||typeof c.writeText!=='function'){done(false);return;}
   Promise.resolve(c.writeText(text)).then(()=>done(true),()=>done(false));}catch(_){done(false);}
 }
+/* Copy guard (spec §5.8, #680 review): text that looks like personal data (holdings, account details, keys) is copied only
+   after an explicit confirmation of that exact text. The detector is the site reader's own findPrivate (the old prompt
+   screen's rule); when the reader does not offer it, every copy needs the confirmation (fail closed), so typed values never
+   leave unchecked. Any change of the text asks again (the confirmation is kept for one exact text only). */
+function promptGuard(p,vals,r,label){
+ if(!r.ready)return[btn('pr-copy','복사',()=>{},{disabled:true,title:'필수 입력과 형식을 먼저 맞추세요'})];
+ const P=W.IS2.promptsLive,has=typeof P.findPrivate==='function';
+ let found=null;
+ if(has){try{found=P.findPrivate(p.variables.map(v=>({label:label(v.name),text:vals[v.name]===undefined?'':String(vals[v.name])})));}catch(_){found=null;}}
+ const known=Array.isArray(found),need=!known||found.length>0,okNow=!need||V.pr.confirmed===r.text;
+ const lines=known?[...new Set(found.map(f=>f.label+': '+f.what))]:[];
+ return[
+  need?h('div',{class:'sc-pr-guard',dataset:{promptGuard:known?'found':'unchecked',count:String(lines.length)}},
+   h('p',{class:'sc-pr-guard-title'},known?'개인 자료로 보이는 내용이 있습니다':'개인 자료 검사를 할 수 없어 복사 전에 확인이 필요합니다'),
+   lines.length?h('ul',null,...lines.map(x=>h('li',null,x))):null,
+   h('label',{class:'sc-check sc-pr-confirm'},h('input',{type:'checkbox',checked:okNow,dataset:{k:'pr-confirm'},onchange:e=>{V.pr.confirmed=e.target.checked?r.text:null;render();}}),
+    '이 글을 외부 AI에 붙여 넣는다는 것을 확인했습니다 (보유·계좌·열쇠 값이 없는지 봤습니다)')):null,
+  btn('pr-copy','복사',()=>{if(!need||V.pr.confirmed===r.text)promptCopy(r.text);},okNow?{}:{disabled:true,title:'위 확인을 먼저 해 주세요'})];
+}
 function promptDetail(lib,p){
  const P=W.IS2.promptsLive,G=lib.meta.guides,vals=promptValues(p),dom=new Map(P.DOMAINS||[]);
  const field=(v)=>{
@@ -681,7 +700,7 @@ function promptDetail(lib,p){
   result=h('div',{class:'sc-pr-result',dataset:{promptResult:r.ready?'ready':'blocked'}},
    problems.length?h('ul',{class:'sc-news-warn',dataset:{promptProblems:String(problems.length)}},...problems.map(x=>h('li',null,x))):h('p',{class:'reason',dataset:{promptReady:''}},'채우기 완료 · '+[...r.text].length+'자'),
    h('textarea',{class:'sc-pr-preview',readonly:true,rows:10,'aria-label':'미리보기',dataset:{promptPreview:'',k:'pr-preview'}},r.text),
-   btn('pr-copy','복사',()=>promptCopy(r.text),r.ready?{}:{disabled:true,title:'필수 입력과 형식을 먼저 맞추세요'}));
+   ...promptGuard(p,vals,r,label));
  }
  return[btn('pr-back','← 목록',()=>{V.pr.open=null;V.pr.checked=false;render();}),
   h('h3',{class:'sc-fc-title',dataset:{promptOpen:p.prompt_id}},p.title),h('p',{class:'reason'},p.prompt_code+' · '+(dom.get(p.domain)||p.domain)),
