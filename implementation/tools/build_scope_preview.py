@@ -15,9 +15,8 @@ Two jobs, both offline and deterministic:
    the current site's core.js, parts.js, app.css and qgv-v2.js by name; they must be there byte-identical to their source.
    A name the build already holds fails instead of being replaced. app.html and index.html are never touched.
 
-Publishing is OFF (PR-B): build_pages_cockpit.SCOPE_PREVIEW_PUBLISH is False, so the deploy build does not call emit and
-the deployed artifact stays as it is. PR-C flips that one constant and moves the three pins of pages_artifact_guard.py
-EXAMPLE_PREVIEW_SHA256 into APPROVED_SHA256.
+Published since PR-C: build_pages_cockpit.SCOPE_PREVIEW_PUBLISH is True, so the deploy build calls emit, and the three
+pins are in pages_artifact_guard.py APPROVED_SHA256 (required).
 """
 from __future__ import annotations
 
@@ -41,15 +40,20 @@ PAGE, SCRIPT, STYLE = 'app-scope.html', 'app-scope.js', 'app-scope.css'
 FILES = (PAGE, SCRIPT, STYLE)
 DATA_FILE = 'scope-example-data.js'
 # The bundle, in this exact order (one list, like loader.js LOAD_ORDER): data first, then the rules, the state, the screens.
-SOURCES = (DATA_FILE, 'scope-aggregate.js', 'scope-state.js', 'scope-screens.js')
+SOURCES = (DATA_FILE, 'scope-aggregate.js', 'scope-state.js', 'scope-public-live.js', 'scope-screens.js')
 CSS_SOURCE = 'scope.css'
 # Current site files the page loads by name (scripts in this order, then the page's own bundle); never copied again.
-REUSED_SCRIPTS = (('core.js', WEB_APP), ('parts.js', WEB_APP), ('qgv-v2.js', WEB_ASSETS))
+# Owner 12/4 (public zone real data): the central publication and the company names are read by the site's own readers, loaded
+# by name (qgv-official.js with the three files it reads defaults and the NYSE calendar from, entity-search.js).
+REUSED_SCRIPTS = (('core.js', WEB_APP), ('parts.js', WEB_APP), ('qgv-v2.js', WEB_ASSETS), ('type-config-defaults.js', WEB_ASSETS),
+                  ('dcf-parameters-defaults.js', WEB_ASSETS), ('forward-validation.js', WEB_ASSETS), ('qgv-official.js', WEB_ASSETS),
+                  ('entity-search.js', WEB_ASSETS))
 REUSED_STYLES = (('app.css', WEB_APP),)
 # app.css loads the self-hosted Jua subset by name; it is a current file too.
 REUSED_OTHER = (('jua-regular-ksx1001.woff2', WEB_APP),)
-# Stricter than app.html (owner 11/30): no connection at all, so no Worker, KIS, Google or data-file request can be made.
-CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src 'self' data:; "
+# Owner 12/4: connect-src 'self' (was 'none', owner 11/30) so the public zone reads this site's own published files; still no
+# Worker, KIS, Google or any other host (bundle A asks for those separately).
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; "
        "frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'")
 ROBOTS = 'noindex, nofollow'
 MARKER = '예시 자료'
@@ -319,7 +323,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest='command', required=True)
     data = sub.add_parser('data', help='write web_app_scope/scope-example-data.js from the #642 public preview example')
     data.add_argument('--check', action='store_true', help='fail when the committed file differs from a fresh build')
-    em = sub.add_parser('emit', help='add the three preview files to a finished Pages build (tests; publishing is off)')
+    em = sub.add_parser('emit', help='add the three preview files to a finished Pages build without them (the deploy build calls emit itself since PR-C)')
     em.add_argument('--out', required=True)
     args = parser.parse_args(argv)
     try:

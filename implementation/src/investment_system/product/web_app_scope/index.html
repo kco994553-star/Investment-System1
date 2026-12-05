@@ -2,23 +2,30 @@
 <html lang="ko">
   <head>
     <meta charset="utf-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src 'self' data:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'" />
     <meta name="robots" content="noindex, nofollow" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="referrer" content="no-referrer" />
-    <title>예시 자료 · 범위 화면 0단계 미리보기</title>
+    <title>범위 화면 미리보기 · 공개 구역 일부 실자료 · 나머지 예시 자료</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="app.css" />
     <link rel="stylesheet" href="app-scope.css" />
   </head>
   <body class="scope-page">
-    <noscript>이 화면은 JavaScript가 필요합니다. 예시 자료 미리보기입니다.</noscript>
-    <!-- Stage-0 scope screen (SCREEN_SPEC_20261129.md v4 §10): 예시 자료 only, public zone only. The current site's core.js,
-         parts.js and qgv-v2.js load by name, then this page's own bundle (tools/build_scope_preview.py). No inline script. -->
+    <noscript>이 화면은 JavaScript가 필요합니다. 연결 전인 탭은 예시 자료입니다.</noscript>
+    <!-- Scope screen (SCREEN_SPEC_20261129.md §10): public zone. 리더보드 and QGV 설정 read the central publication and the
+         company names through the current site's own readers (loaded by name below); the other tabs keep 예시 자료. The current
+         site's core.js, parts.js and qgv-v2.js load by name too, then this page's own bundle (tools/build_scope_preview.py).
+         No inline script. -->
     <div id="scope-app" class="scope-app"></div>
     <script defer src="core.js"></script>
     <script defer src="parts.js"></script>
     <script defer src="qgv-v2.js"></script>
+    <script defer src="type-config-defaults.js"></script>
+    <script defer src="dcf-parameters-defaults.js"></script>
+    <script defer src="forward-validation.js"></script>
+    <script defer src="qgv-official.js"></script>
+    <script defer src="entity-search.js"></script>
     <script defer src="app-scope.js"></script>
   </body>
 </html>
