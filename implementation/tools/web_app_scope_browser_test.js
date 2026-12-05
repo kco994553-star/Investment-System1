@@ -654,6 +654,47 @@ async function liveWalk(browser, server, width, height) {
   await page.click('[data-crumb="0"]');
   await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 1);
 
+  // Two companies, the same prompt in a row (#680 review): B gets B's name, code and its own memo, also in the copied text;
+  // a draft opened at market scope does not block a later company's autofill.
+  {
+    const libX = PL.library(), X = PL.filter(libX, { kw: '', domain: '', role: '', scope: 'COMPANY', starter: false, bundle: '' }).slice(0, 12)
+      .find((x) => x.variables.some((v) => v.name === 'company') && x.variables.some((v) => v.name === 'ticker') && x.variables.some((v) => !v.required && v.kind === 'TEXT'));
+    const memo = X.variables.find((v) => !v.required && v.kind === 'TEXT').name;
+    const openFor = async (code) => {
+      await page.click('[data-k=tab-leaderboard]');
+      if ((await crumbs(page)).length > 1) { await page.click('[data-crumb="0"]'); await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 1); }
+      if (code) { await page.fill('[data-k=search]', code); await page.locator(`[data-hit$=":${code}"]`).click(); await page.locator('[data-card=ask]').waitFor(); await page.click('[data-k=ask-open]'); }
+      else { await page.click('[data-k=tab-prompts]'); await page.click('[data-k=pr-s-COMPANY]'); }
+      await page.locator('[data-prompt-list]').waitFor();
+      await page.click(`[data-k="pr-open-${X.prompt_id}"]`);
+      await page.locator(`[data-prompt-open="${X.prompt_id}"]`).waitFor();
+    };
+    const fields = () => page.$$eval('[data-prompt-field]', (l) => Object.fromEntries(l.map((x) => [x.dataset.promptField, x.value])));
+    await openFor(null);
+    same([(await fields()).company, (await fields()).ticker], ['', ''], 'prompts: no company open, nothing filled');
+    await page.click('[data-k=pr-back]');
+    await openFor('AMD');
+    await page.fill(`[data-prompt-field=${memo}]`, '메모 A');
+    await page.click('[data-k=pr-back]');
+    await openFor('AFL');
+    const b = await fields();
+    same([b.company, b.ticker, b[memo]], ['합성 이름 가', 'AFL', ''], 'prompts: company B opens with B\'s name and code and no memo of A');
+    await page.fill(`[data-prompt-field=${memo}]`, '메모 B');
+    for (const v of X.variables) if (v.required && !(await fields())[v.name]) await page.fill(`[data-prompt-field=${v.name}]`, v.kind === 'POSITIVE_INT' ? '5' : v.kind === 'DATE' ? '2026-01-02' : '합성 입력 ' + v.name);
+    await page.click('[data-k=pr-check]');
+    await page.click('[data-k=pr-copy]');
+    await page.waitForFunction(() => /복사했습니다/.test((document.querySelector('[role=status]') || {}).textContent || ''));
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    same(copied, PL.check(X, await fields(), { notProvided: libX.meta.not_provided }).text, 'prompts: B\'s copy is B\'s filled prompt');
+    ok(copied.includes('메모 B') && copied.includes('AFL') && !copied.includes('메모 A') && !copied.includes('AMD'), 'prompts: nothing of company A in B\'s copied text');
+    await page.click('[data-k=pr-back]');
+    await openFor('AMD');
+    const a2 = await fields();
+    same([a2.company, a2.ticker, a2[memo]], ['AMD', 'AMD', '메모 A'], 'prompts: A keeps its own draft');
+    await page.click('[data-k=pr-back]');
+    await page.click('[data-crumb="0"]');
+    await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 1);
+  }
   // A named company: the prompt gets the name without the repeated code.
   await page.click('[data-k=tab-leaderboard]');
   await page.fill('[data-k=search]', 'AFL');

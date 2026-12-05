@@ -644,15 +644,18 @@ const promptWhy=(s)=>{const hit=PROMPT_WHY.find(([k])=>s.includes(k));return hit
 const promptScope=()=>V.pr.scope!==null?V.pr.scope:V.path.company!==null?'COMPANY':V.path.sector!==null?'INDUSTRY':'';
 function promptValues(p){
  const P=W.IS2.promptsLive;
- if(!V.pr.vals[p.prompt_id]){
+ // One draft per prompt AND company context (#680 review): a draft typed for one company is never shown, checked or copied
+ // under another company; without a company the draft is the scope-free one.
+ const key=p.prompt_id+'|'+(V.path.company!==null?'c:'+V.path.company:'-');
+ if(!V.pr.vals[key]){
   const c=V.path.company!==null?M.byId.get(V.path.company):null,v=Object.create(null);
   // The opened company's name and code as the screen shows them; the user can change both.
   // (the screen's title is 「이름 · 코드」; the prompt gets the name without the repeated code)
   if(c&&typeof P.fillCompany==='function'){const code=codeOf(c),full=String(c.display_name),tail=' · '+code;Object.assign(v,P.fillCompany(p,{name:full.endsWith(tail)&&full.length>tail.length?full.slice(0,-tail.length):full,ticker:code}));}
   if(p.variables.some(x=>x.name==='as_of')&&typeof P.todayKST==='function')v.as_of=P.todayKST(new Date());
-  V.pr.vals[p.prompt_id]=v;
+  V.pr.vals[key]=v;
  }
- return V.pr.vals[p.prompt_id];
+ return V.pr.vals[key];
 }
 function promptCopy(text){
  const done=(ok)=>{V.notice=ok?'복사했습니다 ('+[...text].length+'자) · 쓰는 AI에 붙여 넣으세요':'복사하지 못했습니다 · 아래 미리보기를 길게 눌러 전체를 복사하세요';render();
