@@ -220,17 +220,24 @@ meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)                       -- store_s
 - 멱등: 계정의 `rows_sha256`과 계보 칸이 같으면 쓰지 않는다(「이미 같음」). 같은 올리기를 두 번 눌러도 두 번째는 409 또는 「이미 같음」이고, 데이터는 한 벌이다.
 - 거절: 계보 칸이 지금 공개 카탈로그와 다름(`INCOMPATIBLE`), 같은 종목 두 행, 수량이 10진 문자열이 아님(NA 포함) → 올리지 않는다. 고쳐서 넣지 않는다.
 - 내리기(「계정 것 쓰기」): 기본은 기기에 **쓰지 않는다**(로그인 중 메모리에서 계정 사본을 쓴다). 화면은 계정 사본을 역변환(`schema`/`ownership`/`owner`를 기기 값으로, `rows_sha256` 제거)한 메모리 객체를 `DeviceActual.validate`로 검증해 쓴다. 기기에 내려 저장하는 것은 「이 기기에도 저장」 단추를 누를 때만, 기존 `restoreHoldings`(`device-actual.js:698-707`, `prepareImport`가 기기 버전을 올림 `:136-141`)로 한다.
-- 계산은 변하지 않는다: 평가·비중은 기존 `valuation`(`:142-180`)과 RAM 전용 `ramView`(`:708`)가 `themes`만 보고 한다. 변환이 `themes`를 바이트 그대로 두므로 같은 시세 입력이면 같은 결과다.
+- 계산 경로 (Codex #671 지적 1 반영): 지금 `ramView(view, catalog)`(`device-actual.js:708-716`)는 IndexedDB에서 장부를 다시 읽고 `effectiveSnapshot`으로 기기 장부나 Holdings 탭 사본을 고른다. 계정 사본을 받는 인자가 없다. 그대로 쓰면 계정 행을 보이면서 비중·가중점수는 기기 장부 기준이 되거나 `NO_ACTUAL`이 된다.
+  - 그래서 `ramView`에 선택 인자 `{snapshot}`을 더한다. 주어지면 장부 키(`KEY`)는 읽지 않고 `effectiveSnapshot`도 거치지 않으며, 주어진 사본만 검증(`validate`)해 쓴다. 시세 키(`MARKET_KEY`)와 RAM 덮개는 지금처럼 읽는다. 인자가 없으면 동작은 지금과 바이트 단위로 같다.
+  - 로그인 중이고 계정 사본을 쓰는 동안 화면은 항상 역변환한 계정 사본을 이 인자로 넘긴다. 기기에는 쓰지 않는다. 로그아웃하면 인자 없이 부른다(기기 장부).
+  - 평가는 지금과 같은 `DeviceMarket.valuation`(`device-market.js:192-243`, 환율로 KRW 평가액·분모·비중 계산)이 한다. 변환이 `themes`를 바이트 그대로 두므로 같은 시세·환율 입력이면 같은 결과다.
 
 ### 6.4 같음 시험 (저장→읽기, 백업→복원)
 
-- 기준 규칙 [확인]: 분모는 장부 평가 대상 전부의 평가액 합이다. 모든 행에 평가액이 있고 통화가 하나일 때만 있다(`device-actual.js:165-168`). 비중 0 행은 건너뛴다(`device_portfolio_weights.mjs:97`). **점수가 없는 보유는 분모에서 빠지지 않는다**: 비중은 남고 그 축의 가중 점수는 `null`, `covered_weight`·`missing_weight`로 나눠 준다(`:45-62`, `docs/research/screen_phase0/DEVICE_PORTFOLIO.md:5-8`). 입력·그룹 단계에서 반올림하지 않는다(같은 문서 8줄). 요구 문구의 「점수 없는 보유는 분모에서 제외」는 이 기존 규칙과 다르다 → 기존 규칙을 따르고 11절 Q9로 묻는다.
+- 기준 규칙 [확인]: 분모는 화면이 실제로 쓰는 환산 평가 `DeviceMarket.valuation`(`device-market.js:192-243`, `ramView`가 `:716`에서 부름)의 `total`이다. 시세와 (KRW가 아니면) 환율이 모두 있을 때 KRW로 환산한 평가액의 합이다(시세나 환율이 하나라도 없으면 값 없음과 사유). `DeviceActual.valuation`(`device-actual.js:142-180`)은 환율을 받지 않아 여러 통화면 `FX_NOT_AVAILABLE`이 되므로 기준으로 쓰지 않는다(Codex #671 지적 2 반영). 비중 0 행은 건너뛴다(`device_portfolio_weights.mjs:97`). **점수가 없는 보유는 분모에서 빠지지 않는다**: 비중은 남고 그 축의 가중 점수는 `null`, `covered_weight`·`missing_weight`로 나눠 준다(`:45-62`, `docs/research/screen_phase0/DEVICE_PORTFOLIO.md:5-8`). 입력·그룹 단계에서 반올림하지 않는다(같은 문서 8줄). 요구 문구의 「점수 없는 보유는 분모에서 제외」는 이 기존 규칙과 다르다 → 기존 규칙을 따르고 11절 Q9로 묻는다.
 - 합성 자료만: 합성 카탈로그(테마 2, 종목 3), 합성 시세·환율은 RAM 덮개로 고정, 합성 운영 팩(`DEVICE_PORTFOLIO.md:9`의 비중 25·50·25%, 종합 10·20·90 → 전체 35).
 - 비교(전과 후):
   1. 행: 테마별 행 수, 각 행의 네 칸 문자열이 `===`로 같음, 키 순서까지 정규 JSON이 같음.
-  2. 분모: `valuation(...).total`이 `===`로 같음(상태 `NOT_AVAILABLE`이면 같은 `reason`).
+  2. 분모: `ramView`(계정 경로는 `{snapshot}` 인자)와 그 안의 `DeviceMarket.valuation(...)`의 `total`과 행별 `market_value`·`weight`가 `===`로 같음(상태 `NOT_AVAILABLE`이면 같은 `reason`). 전후 모두 `null`이라서 통과하는 경우만으로 끝내지 않는다. 아래 다중 통화 완비 경우에서 유효한 분모가 있어야 한다.
   3. 비중·가중 점수: `devicePortfolioWeights` 결과의 `weight`, 축별 `value`·`covered_weight`·`missing_weight`가 `===`로 같음(반올림 없음). 화면 표시 문자열은 포트폴리오 화면(3단계)의 서식 함수가 생기면 그 출력도 같음.
 - 경우: 빈 장부(`themes` 모두 빈 행) → 둘 다 `NOT_AVAILABLE`·같은 사유; 수량 `"0"` 행 → 분모에 0으로 남고 비중 0이라 가중에서 빠짐, 전후 같음; NA 수량 → 올리기·복원 모두 거절, 계정·기기 변화 0; 같은 종목 두 행 → 거절(`:112`); 점수 없는 보유 → 위 기준대로 `null`과 `missing_weight` 전후 같음; 운영 명부 밖·모호한 기호 → 분모에 남음(`DEVICE_PORTFOLIO.md:6`), 전후 같음.
+- 추가 경우 (Codex #671 지적 반영):
+  - 다중 통화 완비: KRW·USD·JPY 보유, 합성 시세와 합성 환율이 모두 있음 → 분모가 `null`이 아니고, 행별 비중과 축별 가중점수가 전후 `===`로 같음.
+  - 계정·기기 장부가 다름: 기기 장부(합성 A)와 계정 장부(합성 B, 행 수와 종목이 다름)를 함께 둔다. 로그인 중 「계정 것 쓰기」 → `ramView(view, catalog, {snapshot:B'})`의 행·분모·비중·가중점수가 B만으로 계산한 기대값과 같고, A의 값이 섞이지 않음. `NO_ACTUAL`이 나오지 않음. IndexedDB의 A는 바이트 그대로임.
+  - 인자 없는 `ramView`의 결과가 변경 전과 같음(기존 시험 그대로 통과).
 - 경로: (a) 기기 → 올리기 → 계정 읽기 → 역변환; (b) 기기 → 백업 /4·/5 → 복원; (c) 계정 → 「이 기기에도 저장」 → 기기 읽기. 셋 다 위 세 비교를 통과해야 한다.
 
 ---
