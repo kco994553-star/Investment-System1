@@ -638,5 +638,11 @@ test('Wrangler uses a SQLite DO on Workers Free with previews and observability 
   assert.match(config, /name\s*=\s*"HISTORY_RATE_LIMITER"/);
   assert.match(config, /class_name\s*=\s*"HistoryRateLimiter"/);
   assert.match(config, /new_sqlite_classes\s*=\s*\["HistoryRateLimiter"\]/);
+  // Account storage (ACCOUNT_STORAGE_DESIGN_20261205.md §2, §7): a second SQLite class on its own migration tag.
+  assert.match(config, /name\s*=\s*"ACCOUNT_STORE"\s*class_name\s*=\s*"AccountStore"/);
+  assert.match(config, /tag\s*=\s*"v1"\s*new_sqlite_classes\s*=\s*\["HistoryRateLimiter"\]/);
+  assert.match(config, /tag\s*=\s*"v2"\s*new_sqlite_classes\s*=\s*\["AccountStore"\]/);
+  assert.equal(config.match(/\[\[migrations\]\]/g).length, 2);
+  assert.equal(typeof module.AccountStore, 'function');
   assert.doesNotMatch(config, /new_classes\s*=|ALLOWED_EMAIL\s*=|GOOGLE_CLIENT_ID\s*=/);
 });
