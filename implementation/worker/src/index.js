@@ -529,10 +529,13 @@ const ACCOUNT_KIND_SCHEMA = Object.freeze({
   'qgv-settings': 'account-qgv-settings/1', 'macro-judgement': 'account-macro-judgement/1', 'prompt-copies': 'account-prompt-copies/1',
 });
 const ACCOUNT_KINDS = Object.freeze(Object.keys(ACCOUNT_KIND_BYTES));
+// Kinds that can be read but not yet written through the Worker. holdings stays closed until the account-actual-holdings/1
+// contract (row hash, catalog and lineage match, time order; design §6.2, §11.2 step 1) is checked before a write (Codex #673).
+const ACCOUNT_WRITE_CLOSED = Object.freeze(['holdings']);
 // Per-account budget (design §4): reads 30 a minute; writes 20 a minute, at least 1 s apart, 500 a UTC day.
 const ACCOUNT_BUDGET = Object.freeze({ READS_PER_MINUTE: 30, WRITES_PER_MINUTE: 20, WRITE_SPACING_MS: 1000, WRITES_PER_DAY: 500 });
 const ACCOUNT_STORE_TIMEOUT_MS = 10_000;
-export const ACCOUNT_LIMITS = Object.freeze({ KIND_BYTES: ACCOUNT_KIND_BYTES, TOTAL_BYTES: ACCOUNT_TOTAL_BYTES,
+export const ACCOUNT_LIMITS = Object.freeze({ WRITE_CLOSED: ACCOUNT_WRITE_CLOSED, KIND_BYTES: ACCOUNT_KIND_BYTES, TOTAL_BYTES: ACCOUNT_TOTAL_BYTES,
   ENVELOPE_BYTES: ACCOUNT_ENVELOPE_BYTES, BUDGET: ACCOUNT_BUDGET, KINDS: ACCOUNT_KINDS });
 
 const COMPANY_KEY = /^COMPANY:[A-Za-z0-9_.:\-]{1,64}$/;
@@ -648,7 +651,8 @@ export function accountDocValid(kind, b, baseVersion) {
   }
 }
 
-export function createHandler({ fetch: fetchImpl = globalThis.fetch, now = Date.now, setTimeout: schedule = globalThis.setTimeout, clearTimeout: cancel = globalThis.clearTimeout } = {}) {
+export function createHandler({ fetch: fetchImpl = globalThis.fetch, now = Date.now, setTimeout: schedule = globalThis.setTimeout, clearTimeout: cancel = globalThis.clearTimeout,
+  accountWriteClosed = ACCOUNT_WRITE_CLOSED } = {}) {
   async function timed(milliseconds, code, status, operation) {
     const controller = new AbortController();
     let timer;
@@ -1010,13 +1014,13 @@ export function createHandler({ fetch: fetchImpl = globalThis.fetch, now = Date.
     const rest = url.pathname === ACCOUNT_ROUTE ? null : url.pathname.slice(ACCOUNT_ROUTE.length + 1);
     if (rest !== null && !ACCOUNT_KINDS.includes(rest)) throw new Failure('ROUTE_NOT_FOUND', 404);
     const kind = rest;
-    if (!(request.method === 'GET' || request.method === 'OPTIONS' || (request.method === 'PUT' && kind !== null))) throw new Failure('METHOD_NOT_ALLOWED', 405);
+    if (!(request.method === 'GET' || request.method === 'OPTIONS' || (request.method === 'PUT' && kind !== null && !accountWriteClosed.includes(kind)))) throw new Failure('METHOD_NOT_ALLOWED', 405);
     // url.search and url.hash are '' for a bare '?' or '#', so the raw request URL is checked for either separator.
     if (url.search || url.hash || request.url.includes('?') || request.url.includes('#')) throw new Failure('REQUEST_INVALID', 400);
     if (request.method === 'OPTIONS') {
       const method = request.headers.get('Access-Control-Request-Method');
       const asked = (request.headers.get('Access-Control-Request-Headers') ?? '').split(',').map((h) => h.trim().toLowerCase()).sort().join(',');
-      const put = method === 'PUT' && kind !== null && asked === 'authorization,content-type';
+      const put = method === 'PUT' && kind !== null && !accountWriteClosed.includes(kind) && asked === 'authorization,content-type';
       if (!put && !(method === 'GET' && asked === 'authorization')) throw new Failure('REQUEST_INVALID', 400);
       const responseHeaders = headers(origin);
       responseHeaders.delete('Content-Type');
@@ -1045,7 +1049,7 @@ export function createHandler({ fetch: fetchImpl = globalThis.fetch, now = Date.
     }
     // Only the object's JSON answer passes, under this Worker's own fixed headers (private, no-store, Vary: Origin).
     const responseHeaders = headers(origin);
-    if (status === 429) responseHeaders.set('Retry-After', retryAfter);
+    if (status === 429) { responseHeaders.set('Retry-After', retryAfter); responseHeaders.set('Access-Control-Expose-Headers', 'Retry-After'); }
     return new Response(answer.body, { status, headers: responseHeaders });
   }
 

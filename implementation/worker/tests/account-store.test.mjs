@@ -84,7 +84,8 @@ function harness(options = {}) {
     if (url === TOKENINFO) return new Response(JSON.stringify({ aud: env.GOOGLE_CLIENT_ID, email: options.tokenEmail ?? allowed, email_verified: true, expires_in: '3600' }), { headers: { 'Content-Type': 'application/json' } });
     if (options.upstream) return options.upstream(url, init);
     throw new Error('no other upstream in these tests: ' + url);
-  } });
+  // These tests open every kind to exercise the object's checks; the deployed default (holdings closed) has its own test below.
+  }, ...(options.deployedDefault ? {} : { accountWriteClosed: [] }) });
   const request = (path, { method = 'GET', headers = {}, body } = {}) => new Request('https://private-worker.example' + path, {
     method, body, headers: { Origin: ORIGIN, Authorization: 'Bearer synthetic-access-token', ...headers },
   });
@@ -619,7 +620,9 @@ test('no address, address hash or body fragment appears in any header or error; 
       if (r.status !== 409 && r.status !== 200) assert.ok(!r.text.includes(secret), r.status + ' error carries ' + secret);
       if (secret !== marker) assert.ok(!r.text.includes(secret), r.status + ' answer carries ' + secret);
     }
-    assert.deepEqual(r.headers.map(([k]) => k).filter((k) => !['access-control-allow-origin', 'cache-control', 'content-type', 'vary', 'x-content-type-options', 'retry-after'].includes(k)), []);
+    assert.deepEqual(r.headers.map(([k]) => k).filter((k) => !['access-control-allow-origin', 'cache-control', 'content-type', 'vary', 'x-content-type-options', 'retry-after', 'access-control-expose-headers'].includes(k)), []);
+    if (r.status === 429) assert.equal(r.headers.find(([k]) => k === 'access-control-expose-headers')?.[1], 'Retry-After');
+    else assert.ok(!r.headers.some(([k]) => k === 'access-control-expose-headers'));
   }
   assert.deepEqual(responses.map((r) => r.status), [200, 409, 400, 400, 429, 413, 200]);
   // The object sees only the internal kind URL and the request bytes; the address is not in what is stored either.
@@ -689,4 +692,24 @@ test('the statements run on real SQLite: tables, upsert, conflict, delete mark a
   const budget = JSON.parse(db.prepare('SELECT state FROM budget WHERE id = 1').get().state);
   assert.equal(budget.n, 3); assert.equal(budget.r.length, 1);
   assert.throws(() => db.prepare('INSERT INTO budget (id, state) VALUES (2, ?)').run('{}'));
+});
+
+test('deployed default: holdings can be read but not written (405, nothing asked) and its PUT preflight is refused; other kinds still write', async () => {
+  assert.deepEqual([...ACCOUNT_LIMITS.WRITE_CLOSED], ['holdings']);
+  const s = harness({ deployedDefault: true });
+  const put = (kind, body) => s.put(kind, 0, body);
+  const before = s.stubCalls.length;
+  await expectError(await put('holdings', holdings(1)), 405, 'METHOD_NOT_ALLOWED');
+  await expectError(await put('holdings', null), 405, 'METHOD_NOT_ALLOWED');
+  assert.equal(s.stubCalls.length, before);
+  assert.equal(s.sql.docs.has('holdings'), false);
+  const pre = await s.handler(new Request('https://private-worker.example/private/data/holdings', { method: 'OPTIONS',
+    headers: { Origin: ORIGIN, 'Access-Control-Request-Method': 'PUT', 'Access-Control-Request-Headers': 'authorization,content-type' } }), s.env);
+  await expectError(pre, 400, 'REQUEST_INVALID');
+  const read = await s.run('/private/data/holdings');
+  assert.equal(read.status, 200);
+  const doc = await read.json();
+  assert.equal(doc.version, 0); assert.equal(doc.body, null);
+  const ok = await put('favorites', VALID.favorites);
+  assert.equal(ok.status, 200);
 });

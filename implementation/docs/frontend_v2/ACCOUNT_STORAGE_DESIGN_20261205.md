@@ -353,5 +353,7 @@ meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)                       -- store_s
 ## 12. 구현 메모 (11.2의 2단계 Worker, 12/5)
 
 - 브랜치 `claude/account-store-worker`: `implementation/worker/src/index.js`(경로·`AccountStore`), `wrangler.toml`(`ACCOUNT_STORE`, 이전 `v2`), 시험 `worker/tests/account-store.test.mjs`, 배포 익명 확인에 `GET /private/data`. 배포하지 않았다.
+- 보유 장부 쓰기는 닫아 둔다(Codex #673 판정). Worker는 `PUT /private/data/holdings`를 405 `METHOD_NOT_ALLOWED`로 거절하고 그 사전 요청도 거절한다. 읽기는 열려 있다(버전 0, 본문 없음). `account-actual-holdings/1` 계약(행 해시 재계산, 카탈로그·계보 대조, 두 시각 순서)이 쓰기 전에 같은 규칙으로 검사되고, 거절 때 기존 버전·사본이 보존되는 시험이 생기면 그 PR에서 연다. DO의 보유 장부 바깥 형식 검사는 그대로 둔다.
+- 429 응답에는 `Access-Control-Expose-Headers: Retry-After`를 붙인다. 브라우저 화면이 대기 시간을 읽게 하기 위해서다.
 - 설계와 다르게 둔 것: (1) 보유 장부의 `rows_sha256`은 형식(64자리 16진)만 본다. 「정규 JSON」의 정확한 정의는 Codex의 `account-actual-holdings/1` 계약이 정하므로, 다시 계산해 대조하는 것은 그 계약과 함께 넣는다. 카탈로그 소속·계보 값 일치·`security_reference` 안쪽 키·시각 순서도 같은 이유로 화면(`DeviceActual.validate`)과 그 계약에 둔다. (2) 쓰기 예산은 DO에 닿은 PUT을 모두 센다(400·409·413 포함). 같은 트랜잭션에서 세고 결정한다. (3) 종류별 상한의 합(964 KiB)이 계정 합계(1.5 MiB)보다 작아 지금은 합계 413이 나올 수 없다. 상한을 늘릴 때를 위한 안전장치로 두고, 시험은 작은 합계로 확인한다.
 
