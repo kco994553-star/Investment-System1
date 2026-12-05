@@ -1,0 +1,8 @@
+{
+  "version": "indicator-settings/1",
+  "profiles": {
+    "sensitive": {"returnMonths": [1, 3, 6, 12], "returnSmoothingSessions": 1, "volatilityMonths": 3, "relativeSessions": 21, "volumeBars": {"D": 10, "W": 5}},
+    "standard": {"returnMonths": [1, 3, 6, 12], "returnSmoothingSessions": 3, "volatilityMonths": 6, "relativeSessions": 63, "volumeBars": {"D": 20, "W": 10}},
+    "smooth": {"returnMonths": [1, 3, 6, 12], "returnSmoothingSessions": 5, "volatilityMonths": 12, "relativeSessions": 126, "volumeBars": {"D": 60, "W": 20}}
+  }
+}
