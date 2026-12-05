@@ -83,10 +83,58 @@ test('device readiness never requests prices without opt-in, approved origin and
   assert.equal(M.readiness(view, {privateHistoryEnabled: true, privateHistoryWorkerOrigin: 'https://a.b.workers.dev'}, null), 'AUTH_REQUIRED');
   assert.equal(M.readiness(view, {privateHistoryEnabled: true, privateHistoryWorkerOrigin: 'https://a.b.workers.dev'}, {state: () => ({connected: true})}), 'READY');
 });
-test('module source holds no storage writes, logging or network beyond the session Worker fetch', () => {
+test('module source holds no storage writes, logging or network beyond the session Worker fetch and the public file read', () => {
   const src = fs.readFileSync(path.join(W, 'macro-lights.js'), 'utf8');
   for (const bad of ['setItem', 'console.', 'indexedDB', 'sendBeacon', 'XMLHttpRequest', 'fetch(']) assert.ok(!src.includes(bad), bad);
   assert.ok(src.includes('session.fetchHistory('));
+  // load() (owner 2026-12-05) reads macro-screen.json only through PublicScreens.loadFile, the old screen's own read and check.
+  assert.equal((src.match(/\.loadFile\(/g) || []).length, 1);
+});
+// load(view) for the new screen (DC-116, owner 2026-12-05): one file, the old whole-file check, never current().
+function served(payload, {status = 200, raw} = {}) {
+  const calls = [];
+  const view = {fetch: async (name, init) => { calls.push([name, init]); return {ok: status === 200, status, text: async () => raw !== undefined ? raw : JSON.stringify(payload)}; }};
+  return {view, calls};
+}
+test('load(view): reads macro-screen.json once with the old options and returns the three public lights, device lights not loaded', async () => {
+  const MF = require('./web_app_macro_fixture.js');
+  M.clearDevice(); M.merge({}); const before = M.current();
+  const {view, calls} = served(MF.macroScreen());
+  const r = await M.load(view);
+  assert.equal(r.status, 'LOADED');
+  assert.deepEqual(calls.map((c) => c[0]), ['macro-screen.json']);
+  const init = calls[0][1];
+  assert.deepEqual([init.cache, init.credentials, init.referrerPolicy, init.redirect], ['no-store', 'omit', 'no-referrer', 'error']);
+  const v = r.value;
+  assert.deepEqual(['employment', 'inflation', 'curve'].map((n) => [v.lights[n].lit, v.lights[n].reason, v.lights[n].state]),
+    [[true, 'LIT', 'LIVE'], [false, 'NOT_LIT', 'LIVE'], [true, 'LIT', 'LIVE']]);
+  assert.equal(v.lights.market.reason, 'DEVICE_NOT_LOADED'); assert.equal(v.lights.market.lit, null);
+  assert.equal(v.lights.credit.reason, 'DEVICE_NOT_LOADED'); assert.equal(v.lights.credit.estimate, true);
+  assert.equal(v.state, 'WARNING'); assert.equal(v.lit_count, 2); assert.equal(v.available_count, 3);
+  assert.deepEqual(v, M.merge({'macro-screen.json': MF.macroScreen()}, null), 'the same shape and values as merge() without device rows');
+  M.clearDevice(); M.merge({});
+  await M.load(view);
+  assert.deepEqual(M.current(), before, 'load() never sets current()');
+  assert.ok(Object.isFrozen(r) && Object.isFrozen(v) && Object.isFrozen(v.lights) && Object.isFrozen(v.lights.curve) && Object.isFrozen(v.reasons));
+});
+test('load(view): not read, refused, without the block, or without public-screens.js is a status, never a light', async () => {
+  const MF = require('./web_app_macro_fixture.js');
+  assert.deepEqual(await M.load(served(null, {status: 404}).view), {status: 'NOT_AVAILABLE', value: null});
+  assert.deepEqual(await M.load({fetch: async () => { throw new TypeError('offline'); }}), {status: 'NOT_AVAILABLE', value: null});
+  assert.deepEqual(await M.load(served(null, {raw: 'x'.repeat(2 * 1024 * 1024 + 1)}).view), {status: 'NOT_AVAILABLE', value: null}, 'too large');
+  assert.deepEqual(await M.load(served(null, {raw: '{'}).view), {status: 'INVALID', value: null});
+  const bad = MF.macroScreen(); bad.data.macro_lights_v1.lights.curve.lit = false;
+  assert.deepEqual(await M.load(served(bad).view), {status: 'INVALID', value: null}, 'requirePublicBlock refuses a light that disagrees with its values');
+  const none = MF.macroScreen(); delete none.data.macro_lights_v1;
+  assert.deepEqual(await M.load(served(none).view), {status: 'NOT_PUBLISHED', value: null}, 'a valid file without the block');
+  const ac = new AbortController(); ac.abort();
+  assert.deepEqual(await M.load({fetch: async (n, init) => { if (init.signal.aborted) throw new DOMException('aborted', 'AbortError'); return {ok: true, text: async () => '{}'}; }}, {signal: ac.signal}), {status: 'NOT_AVAILABLE', value: null});
+  // In a page without public-screens.js (no module, no PublicScreens global) nothing is read.
+  const vm = require('node:vm'), box = {globalThis: null}; box.globalThis = box;
+  vm.runInNewContext(fs.readFileSync(path.join(W, 'macro-lights.js'), 'utf8'), box);
+  let asked = 0;
+  assert.deepEqual({...await box.MacroLights.load({fetch: async () => { asked++; return {ok: true, text: async () => '{}'}; }})}, {status: 'READER_MISSING', value: null});
+  assert.equal(asked, 0);
 });
 test('macro screen marks the lights reference-only while the playbook gate is off (M-239), and not when it is on', () => {
   const node = tag => ({tag, attrs: {}, kids: [], text: '', setAttribute(k, v) { this.attrs[k] = String(v); }, append(...n) { this.kids.push(...n); },

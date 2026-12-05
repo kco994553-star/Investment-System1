@@ -187,6 +187,22 @@ function merge(bundle,device=deviceRows){
  return{...result,lights,cpi_yoy:pub.cpi_yoy,growth:pub.growth,growth_period:pub.growth_period,as_of:pub.as_of};
 }
 function setPublic(bundle){try{return merge(bundle);}catch(_){return null;}}
+/* ---------- public lights for the new screen (DC-116 scope app; owner 2026-12-05, add-only) ----------
+   load(view, {signal}) reads macro-screen.json through PublicScreens.loadFile: the same read, size limit and whole-file check as
+   the old screen (requirePublicBlock included). value has merge()'s shape with the two device lights not loaded. It never sets
+   current() (the old playbook's RAM state) and stores, logs or sends nothing. status: LOADED, NOT_PUBLISHED (the file has no
+   macro_lights_v1 block), NOT_AVAILABLE (not read), INVALID (read but refused) or READER_MISSING (public-screens.js not loaded). */
+const PUBLIC_FILE='macro-screen.json';
+function screensApi(){try{const m=typeof module==='object'&&module.exports?require('./public-screens.js'):globalThis.PublicScreens;return m&&typeof m.loadFile==='function'?m:null;}catch(_){return null;}}
+function frozen(v){if(v&&typeof v==='object'&&!Object.isFrozen(v)){Object.freeze(v);for(const x of Object.values(v))frozen(x);}return v;}
+function publicView(payload){const pub=publicInputs({[PUBLIC_FILE]:payload}),lights={...pub.lights};
+ lights.market=unavailable('market','DEVICE_NOT_LOADED');lights.credit=unavailable('credit',creditBlocked()?'WORKER_ALLOWLIST_REQUIRED':'DEVICE_NOT_LOADED');
+ return{...macroState(lights,pub.cpi_yoy,pub.growth),lights,cpi_yoy:pub.cpi_yoy,growth:pub.growth,growth_period:pub.growth_period,as_of:pub.as_of};}
+async function load(view=globalThis,{signal}={}){const PS=screensApi();if(!PS)return Object.freeze({status:'READER_MISSING',value:null});
+ let r;try{r=await PS.loadFile(view,PUBLIC_FILE,{signal});}catch(_){return Object.freeze({status:'NOT_AVAILABLE',value:null});}
+ if(r.status!=='LOADED')return Object.freeze({status:r.status==='INVALID'?'INVALID':'NOT_AVAILABLE',value:null});
+ if(!Object.prototype.hasOwnProperty.call(r.payload.data,'macro_lights_v1'))return Object.freeze({status:'NOT_PUBLISHED',value:null});
+ return Object.freeze({status:'LOADED',value:frozen(publicView(r.payload))});}
 // RAM-only state for the playbook engine; null until computed in this page session. Never persisted.
 function currentState(){return current?{...current}:null;}
 function clearDevice(){deviceRows={market:null,credit:null};deviceRevision=null;}
@@ -272,5 +288,5 @@ function mount(host,options={}){
  paint('');return Object.freeze({refresh:()=>paint('')});
 }
 return Object.freeze({CONFIG,LIGHTS,PUBLIC_LIGHTS,DEVICE_LIGHTS,FIELDS,REASONS,WORKER_ALLOWED,RANGE,employmentLight,inflationLight,curveLight,marketLight,creditLight,macroState,
- requirePublicBlock,publicInputs,merge,setPublic,current:currentState,clearDevice,readiness,mount,render});
+ requirePublicBlock,publicInputs,merge,setPublic,current:currentState,clearDevice,readiness,mount,render,load});
 });
