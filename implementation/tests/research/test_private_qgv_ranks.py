@@ -137,3 +137,21 @@ def test_total_cannot_have_a_missing_reason(inputs):
     changed['rows']['NASDAQ:ABNB']['total_reason'] = 'MISSING_INPUT'
     with pytest.raises(ValueError, match='INCOMPLETE_TOTAL'):
         build(changed, financial, classification)
+
+
+def test_operating_history_scopes_only_eligible_representatives(inputs):
+    from investment_system.research.common_classification.intervals import public_history
+    packet, financial, _ = inputs
+    decisions = []
+    for key, start in [('NASDAQ:ABNB', '2026-10-20'), ('NASDAQ:ADBE', '2026-10-24')]:
+        decisions.append(dict(company_id=key, issuer_id=financial['records'][key]['cik'],
+                              review_kind='OPERATING_CONFIRMATION', review_sha256='b' * 64,
+                              evidence_available_at=start + 'T01:00:00Z', confirmed_at=start + 'T02:00:00Z',
+                              status='ASSIGNED', sector_id='FINANCIALS', industry_id='bank_credit',
+                              incorporation_country=None, headquarters_country=None))
+    history = public_history(decisions, ['bank_credit'])
+    rows = build(packet, financial, history)['rows']
+    assert rows['NASDAQ:ABNB']['private_rank_industry'] == 1
+    assert rows['NASDAQ:ADBE']['scope_rank_reason'] == 'BEFORE_CONFIRM'
+    assert rows['NASDAQ:ADBE']['private_rank_industry'] is None
+    assert rows['NASDAQ:ADBE']['private_rank_market'] == 3
