@@ -174,8 +174,8 @@ const qgRef=(r)=>r[ST.rankColumn(scope())||'rank_market']===null&&r.qg_reference
 const shortName=(r)=>{const n=String(r.display_name),tail=' · '+codeOf(r);return n.endsWith(tail)&&n.length>tail.length?n.slice(0,-tail.length):n;};
 function nameCell(r){
  const code=codeOf(r),name=shortName(r),ref=qgRef(r),sub=[code!==name?code:null,ref].filter(Boolean);
- return h('td',{class:'sc-nm'},h('button',{type:'button',class:'sc-name',dataset:{k:'row-'+r.company_id},title:r.display_name},h('span',{class:'sc-name-t'},name)),
-  sub.length?h('span',{class:'sc-code',dataset:{code:''}},...sub.flatMap((x,i)=>i?[' · ',x]:[x])):null,
+ return h('td',{class:'sc-nm'},h('button',{type:'button',class:'sc-name',dataset:{k:'row-'+r.company_id},title:r.display_name},h('span',{class:'sc-name-t'},name),
+   sub.length?h('span',{class:'sc-code',dataset:{code:''}},...sub.flatMap((x,i)=>i?[' · ',x]:[x])):null),
   STATUS_TAG[r.classification_status]?h('span',{class:'pill sc-status',dataset:{status:r.classification_status}},STATUS_TAG[r.classification_status]):null);
 }
 function bigCard(){

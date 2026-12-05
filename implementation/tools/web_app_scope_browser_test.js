@@ -81,9 +81,9 @@ async function invariants(page, label) {
       const v = [s.backgroundColor, s.backgroundImage, s.borderTopColor, s.borderBottomColor, s.borderLeftColor, s.borderRightColor, s.color, s.boxShadow, s.outlineColor].join(' ');
       if (/rgba?\(255, 228, 92/.test(v)) yellow.push(el.className || el.tagName);
     }
-    // Owner 12/5 (DC-106, the 시안 look): 44 px touch targets on a phone; on PC (pointer, 1024 px and wider) the 시안's small
-    // chips, at least the 24 px target of WCAG 2.2 (2.5.8).
-    const min = innerWidth >= 1024 ? 24 : 44, small = [];
+    // Owner 12/5 (DC-107): 44 px touch targets on a finger device at any width; only where a mouse points (pointer: fine) the
+    // 시안's small chips, at least the 24 px target of WCAG 2.2 (2.5.8).
+    const min = matchMedia('(pointer: fine)').matches ? 24 : 44, small = [];
     for (const el of document.querySelectorAll('button, a[href], select, input:not([type=checkbox]):not([type=radio]), [role=tab]')) {
       if (!vis(el)) continue;
       const b = el.getBoundingClientRect();
@@ -93,12 +93,14 @@ async function invariants(page, label) {
       const l = el.closest('label');
       if (vis(el) && (!l || l.getBoundingClientRect().height < min - 0.5)) small.push('checkbox ' + (el.dataset.k || ''));
     }
+    // No label cut off inside a joined switch (owner 12/5: 「값 범위」, 「중앙값 이하」 on PC).
+    const clipped = [...document.querySelectorAll('.sc-seg button')].filter((b) => vis(b) && (b.scrollWidth > b.clientWidth + 0.5 || b.scrollHeight > b.clientHeight + 0.5)).map((b) => b.textContent);
     const cards = [...document.querySelectorAll('[data-card]')];
     const nas = [...document.querySelectorAll('[data-na]')];
     return {
       overflow: document.documentElement.scrollWidth - window.innerWidth,
       bodyOverflow: document.body.scrollWidth - window.innerWidth,
-      yellow, current: document.querySelectorAll('.sc-tab-on').length, small,
+      yellow, current: document.querySelectorAll('.sc-tab-on').length, small, clipped,
       cardsWithoutChip: cards.filter((c) => !c.querySelector(':scope [data-example-chip], :scope [data-basis-chip]')).map((c) => c.dataset.card),
       naBad: nas.filter((n) => n.textContent !== 'NA' || getComputedStyle(n).color !== 'rgb(92, 92, 92)').length,
       zero: nas.length, storage: window.__storage, csp: window.__csp,
@@ -107,7 +109,8 @@ async function invariants(page, label) {
   ok(r.overflow <= 0 && r.bodyOverflow <= 0, `${label}: horizontal overflow ${r.overflow}/${r.bodyOverflow}`);
   same(r.yellow, ['sc-tab sc-tab-on'], `${label}: yellow only on the current tab`);
   same(r.current, 1, `${label}: one current tab`);
-  same(r.small, [], `${label}: tap targets under 44 px`);
+  same(r.small, [], `${label}: tap targets under the minimum`);
+  same(r.clipped, [], `${label}: joined switch labels shown in full`);
   same(r.cardsWithoutChip, [], `${label}: every card has a 예시 자료 or basis-day chip`);
   same(r.naBad, 0, `${label}: NA is grey NA`);
   same([r.storage, r.csp], [0, 0], `${label}: no storage touch, no CSP violation`);
@@ -143,7 +146,8 @@ async function openFilter(page, pc) {
 
 async function walk(browser, server, width, height) {
   const pc = width >= 1024;
-  const context = await browser.newContext({ viewport: { width, height } }), page = await context.newPage();
+  // A phone is a finger device (pointer: coarse); PC is a mouse (pointer: fine).
+  const context = await browser.newContext({ viewport: { width, height }, hasTouch: width < 1024 }), page = await context.newPage();
   await page.addInitScript(trap);
   const seen = { requests: [], errors: [] };
   page.on('request', (r) => seen.requests.push(r.url()));
@@ -458,7 +462,8 @@ const NAMES_BODY = JSON.stringify({ schema: 'company-names-ko/1', records: [{ ke
 
 async function liveWalk(browser, server, width, height) {
   const pc = width >= 1024, L = (x) => `${width} live ${x}`;
-  const context = await browser.newContext({ viewport: { width, height } }), page = await context.newPage();
+  // A phone is a finger device (pointer: coarse); PC is a mouse (pointer: fine).
+  const context = await browser.newContext({ viewport: { width, height }, hasTouch: width < 1024 }), page = await context.newPage();
   await page.addInitScript(trap);
   await O.routeOfficial(context);
   await context.route('**/' + NAMES_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: NAMES_BODY }));
@@ -496,6 +501,17 @@ async function liveWalk(browser, server, width, height) {
   same(await codeLines(page), order.map((k) => [title(k) !== sym(k) ? sym(k) : null, !Number.isInteger(P.rows[k].rank) && Number.isInteger(P.rows[k].qg_reference_order) ? 'QG 참고 ' + P.rows[k].qg_reference_order : null].filter(Boolean).join(' · ')),
     'code under the name (when the name is not the code itself), then the QG reference order exactly as published');
   same(rows.map((r) => r[2]), order.map((k) => fmt(P.rows[k].total)), 'totals as published (NA never 0)');
+  // Owner 12/5: rank, name and scores on one line (first text line tops within 1.5 px), and a one-line name gives a 시안-height
+  // row (46 px, at most 47) while the name button stays 44 px.
+  const geo = await page.$$eval('[data-rank-table] tbody tr', (rs) => rs.map((r) => {
+    const top = (el) => { const t = document.createRange(); t.selectNodeContents(el); const b = t.getClientRects()[0]; return b ? b.top : null; };
+    const nameEl = r.querySelector('.sc-name-t'), lines = Math.round(nameEl.getBoundingClientRect().height / parseFloat(getComputedStyle(nameEl).lineHeight));
+    const cells = [r.cells[0], nameEl, r.cells[2], r.cells[3]].map((c) => top(c.querySelector('[data-na]') || c));
+    return { lines, h: r.getBoundingClientRect().height, btn: r.querySelector('.sc-name').getBoundingClientRect().height, spread: Math.max(...cells) - Math.min(...cells), status: !!r.querySelector('[data-status]') };
+  }));
+  ok(geo.every((g) => g.spread <= 1.5), `${width} rows: one alignment line ${JSON.stringify(geo.filter((g) => g.spread > 1.5).slice(0, 3))}`);
+  ok(geo.every((g) => g.btn >= 44 - 0.5), `${width} rows: name button 44 px`);
+  ok(geo.filter((g) => g.lines === 1 && !g.status).every((g) => g.h <= 47), `${width} rows: one-line name rows at 46 px ${JSON.stringify(geo.filter((g) => g.lines === 1 && g.h > 47).slice(0, 3))}`);
   same(rows.map((r) => r[5]), order.map((k) => fmt(P.rows[k].axes.V.score)), 'V as published');
   const naRow = order.find((k) => P.rows[k].total === null && P.rows[k].total_reason);
   await page.locator(`[data-row="${naRow}"] td:nth-child(3) [data-na]`).click();
@@ -562,6 +578,17 @@ async function liveWalk(browser, server, width, height) {
     await page.locator('[data-card=big]').waitFor();
     await invariants(page, '320 market');
     await ctx.close();
+    // A finger device at PC width keeps 44 px targets; the filter card then stays one column.
+    phase = '1440 touch';
+    const tctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, hasTouch: true }), tp = await tctx.newPage();
+    await tp.addInitScript(trap);
+    await O.routeOfficial(tctx);
+    await tp.goto(server.base + 'app-scope.html');
+    await tp.locator('[data-band=live]').waitFor();
+    same(await tp.evaluate(() => matchMedia('(pointer: fine)').matches), false, '1440 touch: coarse pointer');
+    await tp.locator('[data-filter=side]').waitFor();
+    await invariants(tp, '1440 touch market');
+    await tctx.close();
     console.log(`web_app_scope_browser_test: ${checks} checks passed`);
   } catch (e) {
     console.error(`web_app_scope_browser_test failed at ${phase}:`, e && e.stack || e);
