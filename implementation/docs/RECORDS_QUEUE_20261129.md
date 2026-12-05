@@ -547,7 +547,8 @@
 ### DC-117 계정 저장 설계 #671 승인
 
 - #671 병합: 검토 SHA f1539ae0 → 병합 SHA de54987c. Codex 0건, 자동 점검 통과, 06:39Z.
-- 구현 2단계 Worker PR #673(`claude/account-store-worker`, 90ccb388): Codex 0건. 배포 전이다.
+- 구현 2단계 Worker PR #673 병합: 검토 SHA 04163a8b → 병합 SHA 76b79229(07:37Z). Codex 사람 판정 차단 1건(보유 장부 쓰기 개방 전 계약 불일치)은 보유 장부 쓰기를 닫아 해소했고, 봇·사람 모두 0건이다. 배포 전이다.
+- 구현 3단계 Main PR #674(가드 예외·차단, `kis-private.js` 전송 함수)를 올렸다.
 - 승인 범위: 설계 문서(`ACCOUNT_STORAGE_DESIGN_20261205.md`) 10절의 5건과 11절의 권장 답 그대로다.
   - 저장 종류는 6개다: `favorites`, `recent`, `holdings`, `qgv-settings`, `macro-judgement`, `prompt-copies`.
   - 차트 노트는 1단계에서 이 기기에만 저장한다(Q14).
