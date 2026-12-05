@@ -636,7 +636,8 @@ async function liveWalk(browser, server, width, height) {
       same(await page.$eval('[data-macro-list]', (e) => Number(e.dataset.macroList)), ev.length, `macro ${c}: every realtime event`);
       same(await page.$$eval('[data-macro-list] > li', (l) => l.map((x) => x.dataset.macroEvent)), ev.slice(0, 10).map((e) => e.indicator), `macro ${c}: newest first, the reader's order`);
       const byId = new Map(MACRO_FIX.indicators.map((i) => [i.id, i]));
-      same(await page.$$eval('[data-macro-list] [data-macro-cand]', (l) => l.map((x) => x.dataset.macroCand)), ev.slice(0, 10).map((e) => { const g = byId.get(e.indicator).edges[e.direction]; return g && typeof g.candidate === 'string' ? g.candidate : 'NONE'; }), `macro ${c}: 경고/개선 is the published candidate, not the direction`);
+      same(await page.$$eval('[data-macro-list] [data-macro-cand]', (l) => l.map((x) => x.dataset.macroCand)), ev.slice(0, 10).map((e) => { const g = byId.get(e.indicator).edges[e.direction]; return e.kind === 'REVISION_CLEARED' ? 'CLEARED' : g && typeof g.candidate === 'string' ? g.candidate : 'NONE'; }), `macro ${c}: 경고/개선 is the published candidate, a cleared condition is 조건 해제`);
+      if (c === 'economy') ok(ev.slice(0, 10).some((e) => e.kind === 'REVISION_CLEARED') && (await page.$$eval('[data-macro-cand=CLEARED]', (l) => l.every((x) => x.textContent === '조건 해제' && x.closest('li').querySelector('.sc-news-sub').textContent.startsWith('수정 발표로 조건 해제: ')))), 'macro: a revision-cleared event is not shown as triggered');
     } else same(await page.$$eval('[data-macro-empty]', (l) => l.length), 1, `macro ${c}: no event is said`);
     await invariants(page, L('macro ' + c));
   }

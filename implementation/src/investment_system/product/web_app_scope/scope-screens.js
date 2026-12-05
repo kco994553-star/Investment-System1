@@ -608,12 +608,14 @@ function macroCard(){
  const list=E.events({cycle},p),shown=list.slice(0,V.macroMore);
  const row=(e)=>{const i=ind.get(e.indicator),edge=i&&i.edges[e.direction]?i.edges[e.direction]:null;
   // 경고/개선 is the file's own candidate of that edge, never read off the direction (a fall can be the improving side).
-  const cand=edge&&typeof edge.candidate==='string'?edge.candidate:null;
+  // A revision that removed a condition carries the OLD direction (#678 review): it is shown as cleared, never as that
+  // direction's warning or improvement; a condition met by a revision says so (the reader's own eventLabel wording).
+  const cleared=e.kind==='REVISION_CLEARED',cand=!cleared&&edge&&typeof edge.candidate==='string'?edge.candidate:null;
   return h('li',{class:'sc-news-row',dataset:{macroEvent:e.indicator}},
-   h('p',{class:'sc-news-meta'},h('span',{class:'sc-badge'+(cand==='WARNING'?' sc-badge-d':''),dataset:{macroCand:cand||'NONE'}},cand==='WARNING'?'경고 후보':cand==='IMPROVING'?'개선 후보':e.direction==='down'?'하향':'상향'),' ',h('time',null,utc(String(e.at).replace('Z','+00:00'))),
+   h('p',{class:'sc-news-meta'},h('span',{class:'sc-badge'+(cand==='WARNING'?' sc-badge-d':''),dataset:{macroCand:cleared?'CLEARED':cand||'NONE'}},cleared?'조건 해제':cand==='WARNING'?'경고 후보':cand==='IMPROVING'?'개선 후보':e.direction==='down'?'하향':'상향'),' ',h('time',null,utc(String(e.at).replace('Z','+00:00'))),
     e.basis==='COLLECTION_TIME'?' · '+(p.labels.collection_time||'수집 시각 기준'):null),
    h('p',{class:'sc-news-title'},i?i.name:e.indicator),
-   h('p',{class:'sc-news-sub'},edge?edge.label+' · '+edge.interpretation+' ('+(p.labels.interpretation||'해석 후보 · 미승인')+')':'방향 '+e.direction,
+   h('p',{class:'sc-news-sub'},cleared?'수정 발표로 조건 해제: '+(edge?edge.label:e.direction):(e.cause==='REVISION'?'수정 발표로 조건 성립: ':'')+(edge?edge.label+' · '+edge.interpretation+' ('+(p.labels.interpretation||'해석 후보 · 미승인')+')':'방향 '+e.direction),
     typeof e.period==='string'?' · 기준 기간 '+e.period:null));};
  const tabBtn=([c,ko])=>chip('macro-'+c,ko,cycle===c,()=>{V.macroCycle=c;V.macroMore=MACRO_PAGE;render();});
  return box(
