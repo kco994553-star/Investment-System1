@@ -1,0 +1,47 @@
+'use strict';
+const {test} = require('node:test'), assert = require('node:assert/strict');
+const {calculate,GROUPS} = require('./private-market-phase.js');
+function fixture() {
+  const sessions = Array.from({length:200},(_,i)=>new Date(Date.UTC(2025,0,i+1)).toISOString().slice(0,10));
+  const prices = f => Object.fromEntries(sessions.map((day,i)=>[day,{close:f(i),complete:true,available_at:day+'T23:00:00Z'}]));
+  const sectors = Object.fromEntries(Object.values(GROUPS).flat().map(key=>[key,prices(()=>100)]));
+  return {previous_as_of:sessions.at(-22)+'T23:30:00Z',as_of:sessions.at(-1)+'T23:30:00Z',session_day:sessions.at(-1),sessions,market:prices(()=>100),
+    sectors,members:Array.from({length:5},(_,i)=>({issuer_id:'S'+i,prices:prices(()=>100)}))};
+}
+test('private boundary before touching any price',()=>{
+  const trap = new Proxy({}, {get(){throw Error('price accessed');}});
+  assert.deepEqual(calculate('PUBLIC',trap),{status:'PRIVATE_ONLY'});
+});
+test('four quadrants from common membership; equality is explicitly unavailable',()=>{
+  for(const [last,up,phase] of [[110,true,'RISING'],[110,false,'TOPPING'],[90,true,'BOTTOMING'],[90,false,'FALLING']]){
+    const s=fixture();s.market[s.session_day].close=last;
+    for(const m of s.members) m.prices[s.sessions.at(up?-1:-22)].close=120;
+    assert.equal(calculate('PRIVATE',s).market.phase,phase);
+  }
+  assert.equal(calculate('PRIVATE',fixture()).market.reason,'ON_BOUNDARY');
+});
+test('price revision after cutoff, insufficient common issuer count and wrong calendar all fail closed',()=>{
+  const s=fixture();
+  s.members[0].prices[s.session_day].available_at='2026-01-01T00:00:00Z';
+  assert.deepEqual(calculate('PRIVATE',s).market,{status:'UNAVAILABLE',reason:'BREADTH_COVERAGE',eligible:4,total:5});
+  s.market[s.session_day].complete=false;
+  assert.equal(calculate('PRIVATE',s).market.reason,'INDEX_INPUT_MISSING');
+  s.session_day=s.sessions.at(-2);
+  assert.equal(calculate('PRIVATE',s).reason,'CUTOFF_OR_CALENDAR');
+});
+test('excess axes, two distinct leaders, ties and an absent sector',()=>{
+  const s=fixture(), now=s.session_day, before=s.sessions.at(-22);
+  for(const sec of GROUPS.EARLY) s.sectors[sec][before].close=120;
+  for(const sec of GROUPS.MID) s.sectors[sec][now].close=120;
+  let r=calculate('PRIVATE',s).rotation;
+  assert.deepEqual([r.status,r.current,r.previous],['ROTATING','MID','EARLY']);
+  assert.equal(r.sectors.INFORMATION_TECHNOLOGY.state,'LEADING');
+  assert.equal(r.sectors.FINANCIALS.state,'LAGGING');
+  for(const sec of GROUPS.LATE) s.sectors[sec][now].close=120;
+  r=calculate('PRIVATE',s).rotation;
+  assert.deepEqual([r.status,r.current],['INDISTINCT',null]);
+  s.sectors.FINANCIALS[before].available_at=s.as_of;
+  assert.equal(calculate('PRIVATE',s).rotation.reason,'PRIOR_GROUP_COVERAGE');
+  delete s.sectors.UTILITIES;
+  assert.equal(calculate('PRIVATE',s).rotation.reason,'GROUP_COVERAGE');
+});
