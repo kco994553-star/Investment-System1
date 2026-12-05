@@ -413,7 +413,8 @@ function facts(r){
 function companyCard(r){
  return card('company',{label:r.display_name},head(r.display_name),...facts(r),
   reason('가격, 등락과 차트는 비공개 구역에만 있습니다.'),
-  h('p',{class:'reason',dataset:{vSource:''}},M.live?'V 출처: 공식 게시본 · '+M.data.v_status.label+' · 가격 기준일 '+M.population.evaluation_day:'V 출처: 예시 자료'));
+  h('p',{class:'reason',dataset:{vSource:''}},M.live?'V 출처: 공식 게시본 · '+M.data.v_status.label+' · 가격 기준일 '+M.population.evaluation_day:'V 출처: 예시 자료'),
+  slot('one-line','한 줄 사업 설명'));
 }
 function previewCard(){
  if(!V.preview)return h('p',{class:'reason sc-preview-none',dataset:{previewNone:''}},'순위표의 기업을 한 번 누르면 여기에 미리보기가 나옵니다 · 한 번 더 누르면 기업 화면으로 갑니다');
@@ -461,6 +462,29 @@ function qgvCompanyLine(r){
 }
 
 /* ---------- screens ---------- */
+/* ---------- company home (spec v7 §2.4, owner 12/5): summary card → the other four analyses → 기업 더 알기 → peer table.
+   Nothing here is requested or computed: each analysis card says where its values come from and opens that tab with the
+   company kept. The AI 정리 slots stay 「준비 중」 until the scheduled extraction exists (§9.3). */
+const AI=()=>h('span',{class:'sc-ai'},'AI 정리');
+const slot=(k,text)=>h('p',{class:'sc-slot',dataset:{aiSlot:k}},AI(),' '+text+' · 준비 중');
+function analysisCards(){
+ const item=(k,title,line,to,label,cls)=>h('div',{class:'sc-fc'+(cls?' '+cls:''),dataset:{analysis:k}},h('h3',{class:'sc-fc-title'},title),h('p',{class:'sc-fc-line'},line),
+  btn('an-'+k,'→ '+label,()=>tab(to),{class:'sc-go'}));
+ return card('analysis',{label:'다섯 가지 분석'},head('다섯 가지 분석',ex()),reason('QGV는 위 요약 카드 · 나머지 네 가지'),
+  h('div',{class:'sc-five'},
+   item('technical','기술적 분석','가격에서 나온 값은 비공개 구역에만 나옵니다.','technical','지표 · 차트'),
+   item('macro','매크로','경고등과 근거는 매크로 탭에서 봅니다 · 연결 전','macro','근거 · 내 판단'),
+   item('news','이 기업 소식','공시와 뉴스는 뉴스 탭에서 봅니다 · 연결 전','news','공시 · 뉴스'),
+   item('portfolio','내 포트폴리오에서','보유와 비중은 포트폴리오 탭에서 봅니다 · 연결 전','portfolio','보유 · 비중','sc-mine')));
+}
+function moreCard(){
+ const sec=(k,title,...kids)=>h('details',{class:'sc-more-item',dataset:{more:k}},h('summary',null,title),h('div',{class:'sc-more-body'},...kids));
+ return card('more',{label:'기업 더 알기'},head('기업 더 알기',ex()),reason('QGV 점수에는 들어가지 않습니다.'),
+  sec('business','사업·미션',slot('business','무엇을 팔고 누구에게서 돈을 받는지, 회사가 밝힌 장기 목표')),
+  sec('intangible','무형가치·정성 분석',slot('intangible','경영진·자본배분, 기업문화, 혁신·기술력, 브랜드·고객관계 · 즐겨찾기와 보유 기업만')),
+  sec('margin','안전마진',reason('가격을 쓰는 값이라 비공개 구역에만 나옵니다.')),
+  sec('regions','매출 지역 비중',slot('regions','연례 보고서의 부문 자료에서 뽑음')));
+}
 function placeholder(tabId){
  const t=ST.TABS.find(x=>x.id===tabId);
  const line=tabId==='technical'?'기술적 분석은 비공개 구역 전용입니다 (가격에서 나온 값).':'0단계 뼈대에는 이 탭의 내용이 없습니다 · 준비 중';
@@ -483,7 +507,7 @@ function screen(){
   const peers=company.classification_status==='unpublished'?h('p',{class:'pending',dataset:{noPeers:''}},'공개 분류 게시 전이라 같은 산업 순위표가 없습니다 · 전체 시장 순위는 위에 있습니다')
    :company.classification_status==='outside'?h('p',{class:'pending',dataset:{noPeers:''}},'분류 대상 밖 · 섹터와 하위 산업 비교에서 제외되어 같은 산업 순위표가 없습니다')
    :rankTable({rows,sc,focus,title:'같은 산업 순위표 · '+name});
-  const center=V.tab==='leaderboard'?[companyCard(company),peers]:V.tab==='qgv'?[qgvCompanyLine(company)]:[placeholder(V.tab)];
+  const center=V.tab==='leaderboard'?[companyCard(company),analysisCards(),moreCard(),peers]:V.tab==='qgv'?[qgvCompanyLine(company)]:[placeholder(V.tab)];
   return layout(center,h('p',{class:'reason sc-left-none'},'기업 화면입니다 · 위 경로로 범위로 돌아갑니다'),[]);
  }
  if(V.tab==='leaderboard'){
