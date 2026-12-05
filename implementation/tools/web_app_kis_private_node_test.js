@@ -527,6 +527,19 @@ const ok = async (name, fn) => { await fn(); n++; console.log('PASS ' + name); }
     for (const r of await all()) assert.equal(r.code, 'AUTH_REQUIRED', 'an expired token is dropped before use');
     assert.equal(h.sent.length, 0);
   });
+  await ok('account: a token that expires while the answer is on its way is CANCELED, not a copy of the account (Codex #674)', async () => {
+    for (const late of ['send', 'json']) {
+      const clock = { now: 1_000_000 }, sent = [];
+      const google = { accounts: { oauth2: { initTokenClient: (cfg) => ({ requestAccessToken: () => cfg.callback({ access_token: 'synthetic-token', expires_in: '3600', scope: 'openid email' }) }) } } };
+      const send = async (url, init) => { sent.push(url); if (late === 'send') clock.now += 3_600_000;
+        return { status: 200, ok: true, headers: { get: () => null }, json: async () => { if (late === 'json') clock.now += 3_600_000; return doc('favorites', 3, favorites()); } }; };
+      const c = KP.createClient({ win: { google }, clientId: 'synthetic-client', origin: ORIGIN, send, now: () => clock.now });
+      await c.connect();
+      assert.deepEqual(await c.accountRead('favorites'), { ok: false, code: 'CANCELED' }, late);
+      assert.equal(c.state().connected, false, late);
+      assert.equal(sent.length, 1, late);
+    }
+  });
   await ok('account: a kind outside the six, or a malformed write, is refused locally with no request', async () => {
     const h = withHeaders([]); await h.c.connect();
     for (const kind of ['chart-notes', 'Favorites', 'favorites/x', '../favorites', '', null, undefined, 1, 'toString', '__proto__', 'market', 'api-settings']) {

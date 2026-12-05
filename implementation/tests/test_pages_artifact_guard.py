@@ -905,7 +905,7 @@ class PagesArtifactGuardTests(unittest.TestCase):
     ACCOUNT_PATH = "/" + "priv" + "ate/data"
     KIS_PATHS = tuple("/" + "k" + "is/" + route for route in ("status", "stock")) + (ACCOUNT_PATH,)
     # The approved bytes of kis-private.js (the account transport, DC-117 step 3).
-    EXCEPTED_SHA256 = "7858fbce2571ed31cf79cde8e359ab59d6414b9ce1bd70b4a7aec7acb645efa9"
+    EXCEPTED_SHA256 = "0751caea47a017194d320b3dfb0b94ecaf8d7d3ea8a57ce92a3c392da53d8183"
     KIS_SCHEMAS = tuple("k" + "is-" + name for name in ("bars/1", "bars/1/analysis", "technical-measures/1", "qgv/1", "status/1", "stock-view/1"))
 
     def repinned(self, guard, name, payload, exception=True):

@@ -457,9 +457,10 @@ function createClient({win,clientId,origin,send,now=()=>Date.now()}={}){
   const init=put===null?{method:'GET',headers,credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',redirect:'error',signal}
    :{method:'PUT',headers,body:put,credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',redirect:'error',signal};
   let res;try{res=await send(origin+ACCOUNT_ROUTE+(kind===null?'':'/'+kind),init);}catch(_){return fail(signal&&signal.aborted?'CANCELED':'NETWORK_UNAVAILABLE');}
-  if(mine!==epoch)return fail('CANCELED');
+  if(session()!==mine)return fail('CANCELED');
   let b=null;try{b=JSON.parse(JSON.stringify(await res.json()));}catch(_){b=null;}
-  if(mine!==epoch||signal&&signal.aborted)return fail('CANCELED');
+  // session() checks the expiry again (Codex #674): a token that ran out while the answer was on its way is a cancel, not a copy.
+  if(session()!==mine||signal&&signal.aborted)return fail('CANCELED');
   const s=res&&res.status,code=isObj(b)&&isObj(b.error)&&typeof b.error.code==='string'?b.error.code:null;
   if(s===200)return(kind===null?accountIndexOk(b):accountDocOk(b,kind,put===null))?freeze({ok:true,value:b}):fail('ACCOUNT_RESPONSE_INVALID');
   if(s===401||s===403){drop();return fail('AUTH_FORBIDDEN');}
