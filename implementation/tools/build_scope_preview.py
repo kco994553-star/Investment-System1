@@ -50,7 +50,9 @@ REUSED_SCRIPTS = (('core.js', WEB_APP), ('parts.js', WEB_APP), ('qgv-v2.js', WEB
                   ('dcf-parameters-defaults.js', WEB_ASSETS), ('forward-validation.js', WEB_ASSETS), ('qgv-official.js', WEB_ASSETS),
                   ('entity-search.js', WEB_ASSETS), ('sec-disclosures.js', WEB_ASSETS), ('news-signals.js', WEB_ASSETS),
                   ('public-screens.js', WEB_ASSETS), ('macro-lights.js', WEB_ASSETS),
-                  ('macro-evidence.js', WEB_ASSETS), ('screen-prompts-live.js', WEB_APP))
+                  ('macro-evidence.js', WEB_ASSETS), ('screen-prompts-live.js', WEB_APP),
+                  # the device store over the action gate (recent searches, ★ favourites): action.js, then data.js, then store.js
+                  ('action.js', WEB_APP), ('data.js', WEB_APP), ('store.js', WEB_APP))
 # Owner 12/5 (DC-106): no style of the old screen; app-scope.css carries the 시안 style itself.
 REUSED_STYLES: tuple[tuple[str, Path], ...] = ()
 # app-scope.css loads the self-hosted Jua subset by name (the same file the old screen publishes); it is a current file too.

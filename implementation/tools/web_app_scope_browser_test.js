@@ -8,7 +8,7 @@
 // no horizontal overflow, tap targets of 44 px, yellow on the current tab only, a 「예시 자료」 chip on every card, NA in grey.
 // Network: every request is one of the page's own static files or, since the owner's 12/4 public-zone connection, one of the two
 // same-origin public files the site's own readers name (central publication, company names); no Worker, Google, KIS or other
-// host, also after the switch to 비공개; no CSP violation, no console or page error; device storage is never read or written.
+// host, also after the switch to 비공개; no CSP violation, no console or page error; device storage: only the device store's two keys (recent searches, ★ favourites).
 // Two data cases: the walk below runs with the central publication not published (404: the band says so and the example data
 // stays, every card 「예시 자료」); liveWalk serves the synthetic central publication of qgv_official_fixture.js and a synthetic
 // names table and checks the connected tabs (리더보드, QGV 설정 at 전체 시장) on real-data rules: the publication's own ranks,
@@ -24,7 +24,7 @@ const site = require('./web_app_test_site');
 const { ROOT } = require('./web_app_reuse');
 
 const OWN = new Set(['app-scope.html', 'app.css', 'app-scope.css', 'core.js', 'parts.js', 'qgv-v2.js', 'type-config-defaults.js',
-  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js', 'macro-evidence.js', 'screen-prompts-live.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
+  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js', 'macro-evidence.js', 'screen-prompts-live.js', 'action.js', 'data.js', 'store.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
 const OFFICIAL_FILE = 'qgv-official.json', NAMES_FILE = 'company-names-ko.json', SEC_FILE = 'sec-disclosures.json', NEWS_FILE = 'news-signals.json',
   MACRO_FILE = 'macro-evidence.json', LIGHTS_FILE = 'macro-screen.json',
   DATA = new Set([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE, MACRO_FILE, LIGHTS_FILE]);
@@ -71,14 +71,21 @@ function buildPages() {
   return out;
 }
 
-// Counts every touch of device storage (the getters themselves), and CSP violations.
+// Counts every device-storage touch the screen may not make, and CSP violations. The only storage the screen uses is the device
+// store's two localStorage keys (recent searches, ★ favourites; owner DC-42): any other localStorage key, key()/clear(),
+// sessionStorage, or an IndexedDB open / delete counts. Allowed writes are listed in __writes.
 function trap() {
-  window.__storage = 0; window.__csp = 0;
-  for (const name of ['localStorage', 'sessionStorage', 'indexedDB']) {
-    const owner = Object.getOwnPropertyDescriptor(window, name) ? window : Object.getPrototypeOf(window);
-    const d = Object.getOwnPropertyDescriptor(owner, name) || Object.getOwnPropertyDescriptor(Window.prototype, name);
-    if (d && d.get) Object.defineProperty(window, name, { configurable: true, get() { window.__storage++; return d.get.call(window); } });
+  window.__storage = 0; window.__csp = 0; window.__writes = [];
+  const ALLOW = new Set(['investment.web.v1.recent-search', 'investment.web.v1.company-favorites']), LS = window.localStorage;
+  for (const m of ['getItem', 'setItem', 'removeItem', 'key', 'clear']) {
+    const f = Storage.prototype[m];
+    Storage.prototype[m] = function (k, ...rest) {
+      if (this !== LS || m === 'key' || m === 'clear' || !ALLOW.has(String(k))) window.__storage++;
+      else if (m !== 'getItem') window.__writes.push(m + ' ' + k);
+      return f.call(this, k, ...rest);
+    };
   }
+  for (const m of ['open', 'deleteDatabase']) { const f = IDBFactory.prototype[m]; IDBFactory.prototype[m] = function (...a) { window.__storage++; return f.apply(this, a); }; }
   document.addEventListener('securitypolicyviolation', () => { window.__csp++; });
 }
 
@@ -132,7 +139,7 @@ async function invariants(page, label) {
   same(r.clipped, [], `${label}: joined switch labels shown in full`);
   same(r.cardsWithoutChip, [], `${label}: every card has a 예시 자료 or basis-day chip`);
   same(r.naBad, 0, `${label}: NA is grey NA`);
-  same([r.storage, r.csp], [0, 0], `${label}: no storage touch, no CSP violation`);
+  same([r.storage, r.csp], [0, 0], `${label}: no storage touch outside the two device-store keys, no CSP violation`);
 }
 const crumbs = (page) => page.$$eval('.sc-crumbs li', (l) => l.map((x) => (x.querySelector('[data-crumb]') || x).textContent.trim()));
 // Cell texts without the small code line under the name (owner 12/5); codeLines reads that line (code · QG 참고 n).
@@ -575,7 +582,23 @@ async function liveWalk(browser, server, width, height) {
   ok((await page.$eval('[data-analysis=macro] .sc-fc-line', (e) => e.textContent)).includes('켜짐 2 / 확인 3'), 'company home: lights summary as the reader says');
   same(await page.$$eval('[data-core-chart]', (l) => l.map((x) => [x.dataset.coreChart, !!x.querySelector('.sc-cc-wait'), x.querySelectorAll('svg, canvas').length])), [['fund', true, 0], ['comp', true, 0], ['price', true, 0], ['guide', true, 0]], 'core charts: four frames in the 시안 order, each says what it waits for, nothing drawn');
   await page.click('[data-k=fav]');
-  same([await page.$eval('[data-k=fav]', (b) => [b.dataset.fav, b.textContent]), (await page.evaluate(() => window.__storage))], [['true', '★ 즐겨찾기'], 0], '☆ is kept in memory for this visit, nothing is stored');
+  // ☆ and recent searches are stored on this device through the device store (owner DC-42): COMPANY:<id> keys only.
+  const FAVK = 'investment.web.v1.company-favorites', RECK = 'investment.web.v1.recent-search', coId = await page.evaluate(() => decodeURIComponent(location.hash).split('/').pop());
+  const stored = () => page.evaluate(([f, r]) => [JSON.parse(Storage.prototype.getItem.call(localStorage, f) || '[]'), JSON.parse(Storage.prototype.getItem.call(localStorage, r) || '[]'), Object.keys(localStorage).sort(), window.__storage], [FAVK, RECK]);
+  const favKey = (await stored())[0];
+  same([await page.$eval('[data-k=fav]', (b) => [b.dataset.fav, b.dataset.stored, b.textContent, b.title]), favKey.length, /^COMPANY:[A-Za-z0-9_.:\-]+$/.test(favKey[0]), (await stored())[3]],
+    [['true', 'true', '★ 즐겨찾기', '이 기기에만 남습니다'], 1, true, 0], '☆ is stored on this device as one COMPANY key, no other storage touch');
+  await page.focus('[data-k=search]');
+  same([await page.$$eval('#sc-qres h5', (l) => l.map((x) => x.textContent)), await page.$$eval('#sc-qres [data-k^=q-fav-]', (l) => l.length), await page.$eval('[data-device-note]', (e) => e.textContent)],
+    [['★ 즐겨찾기'], 1, '이 기기에만 남습니다 · 기업 이름표만 저장'], 'empty search box: the ★ list, and where it is kept');
+  await page.locator('[data-k=q-fav-0]').click(); await page.locator('[data-card=company]').waitFor();
+  same([(await stored())[1], (await stored())[0]], [favKey, favKey], 'a company opened from the search list becomes a recent search (same key shape); favourites unchanged');
+  await page.focus('[data-k=search]');
+  same(await page.$$eval('#sc-qres h5', (l) => l.map((x) => x.textContent)), ['최근 검색', '★ 즐겨찾기'], 'empty search box: recent searches first, then ★');
+  await page.keyboard.press('Escape'); await page.evaluate(() => document.activeElement && document.activeElement.blur());
+  await page.click('[data-k=fav]');
+  same([await page.$eval('[data-k=fav]', (b) => b.dataset.fav), (await stored())[0], (await stored())[2], (await stored())[3]], ['false', [], [FAVK, RECK], 0], '☆ again removes it; only the two device-store keys exist');
+  await page.click('[data-k=fav]');
   same(await page.$eval('[data-v-source]', (e) => e.textContent), `V 출처: 공식 게시본 · 갱신 지연 · 가격 기준일 ${day}`, 'V source and freshness');
   await page.locator('[data-rank=sector] [data-na]').click();
   same(await page.$eval('[data-rank=sector] [data-na-why]', (e) => e.textContent), '공개 분류 게시 전 · 섹터와 하위 산업 순위 없음', 'sector rank NA: why');
@@ -1029,6 +1052,21 @@ async function newsEdges(browser, server, width, height) {
     same(await tp.evaluate(() => matchMedia('(pointer: fine)').matches), false, '1440 touch: coarse pointer');
     await tp.locator('[data-filter=side]').waitFor();
     await invariants(tp, '1440 touch market');
+    // ★ and a recent search survive a reload on the same device, and a script's click (not a trusted gesture) stores nothing.
+    phase = 'device store';
+    const FK = 'investment.web.v1.company-favorites', RK = 'investment.web.v1.recent-search';
+    const keys = () => tp.evaluate(([f, r]) => [JSON.parse(Storage.prototype.getItem.call(localStorage, f) || '[]'), JSON.parse(Storage.prototype.getItem.call(localStorage, r) || '[]')], [FK, RK]);
+    await tp.fill('[data-k=search]', 'a'); await tp.locator('[data-k=q-hit-0]').click(); await tp.locator('[data-card=company]').waitFor();
+    const rec = (await keys())[1];
+    same([rec.length, (await keys())[0]], [1, []], 'a search result opened by a real click is one recent search');
+    await tp.evaluate(() => document.querySelector('[data-k=fav]').click());
+    same([await tp.$eval('[data-k=fav]', (b) => [b.dataset.fav, b.dataset.stored]), (await keys())[0]], [['true', 'false'], []], "a script's click is not a gesture: ★ for this visit only, nothing stored, and the button says so");
+    await tp.reload(); await tp.locator('[data-card=company]').waitFor();
+    same(await tp.$eval('[data-k=fav]', (b) => b.dataset.fav), 'false', 'the unsaved ★ is gone after a reload');
+    await tp.click('[data-k=fav]');
+    await tp.reload(); await tp.locator('[data-card=company]').waitFor();
+    same([await tp.$eval('[data-k=fav]', (b) => [b.dataset.fav, b.dataset.stored]), (await keys())[0], (await keys())[1], await tp.evaluate(() => [Object.keys(localStorage).length, sessionStorage.length, window.__storage])],
+      [['true', 'true'], rec, rec, [2, 0, 0]], 'a real click stores ★; it and the recent search are still there after a reload; nothing else is stored');
     await tctx.close();
     console.log(`web_app_scope_browser_test: ${checks} checks passed`);
   } catch (e) {
