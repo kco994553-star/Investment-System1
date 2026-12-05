@@ -227,7 +227,7 @@ APPROVED_SHA256 = {
     "screen-tree.js": "81b4f21c1236f7b7a4da5693b0b0e75315598b49836147be69e39489971b6e78",
     "search-part-live.js": "1aa817a706778f9e8475ac720224bd5fd4a257fcf5d5b6c78b09ca0b611f4afb",
     "shell.js": "29b0fc0cf86c0a829ec0d1030f56dfdf88248ab7297a78af6b19bac9bae2a4f2",
-    "store.js": "a5784685621fb5248fb1c1ce880cfb0e1800e1654f717be694b9b2fb3fd4294c",
+    "store.js": "3e507e1cb64b27134f8eff1f5698fb3b4608af558191497ba6ca3f9673eca014",
     "tech-screen.js": "663891a183e88355fd7d8a8ac0858aa4ee3fdab2ba4b8282f05c42c6972fce8c",
     # Scope screen preview (PR-C publishes it; owner 12/4: public zone partly real data, see EXAMPLE_PREVIEW_FILES below).
     "app-scope.css": "c8c28454dbae412471fff2cb85c4b1ad7265410f75730d36d2557136edfcc1bb",

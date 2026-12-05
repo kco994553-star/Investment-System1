@@ -465,6 +465,31 @@ test('recent searches: the old home key and shape; read freely (invalid entries 
   assert.deepEqual([...e.store.clearRecent(e.click())], []); assert.equal(L.getItem(K.RECENT), null); assert.deepEqual([...e.store.recent()], []);
 });
 
+test('company favorites (★, DC-42): new key, COMPANY keys only, at most 8 in the order starred; read freely, written only in a click', () => {
+  const e = env(), K = e.store.KEYS, L = e.win.localStorage;
+  assert.equal(K.COMPANY_FAVORITES, 'investment.web.v1.company-favorites'); assert.notEqual(K.COMPANY_FAVORITES, K.PERSONAL); assert.notEqual(K.COMPANY_FAVORITES, K.PROMPT_FAVORITES);
+  assert.deepEqual([...e.store.favorites()], []); assert.ok(Object.isFrozen(e.store.favorites()));
+  // Stored values are read with invalid entries dropped, once each, the first 8.
+  L.setItem(K.COMPANY_FAVORITES, JSON.stringify(['COMPANY:a1', 'INDUSTRY:semis', 'COMPANY:a1', 'a2', 7, 'COMPANY:<b>', 'COMPANY:a3', 'COMPANY:a4', 'COMPANY:a5', 'COMPANY:a6', 'COMPANY:a7', 'COMPANY:a8', 'COMPANY:a9', 'COMPANY:a10']));
+  assert.deepEqual([...e.store.favorites()], ['COMPANY:a1', 'COMPANY:a3', 'COMPANY:a4', 'COMPANY:a5', 'COMPANY:a6', 'COMPANY:a7', 'COMPANY:a8', 'COMPANY:a9']);
+  L.setItem(K.COMPANY_FAVORITES, '{broken'); assert.deepEqual([...e.store.favorites()], []);
+  L.setItem(K.COMPANY_FAVORITES, JSON.stringify({ items: ['COMPANY:a1'] })); assert.deepEqual([...e.store.favorites()], []);
+  L.removeItem(K.COMPANY_FAVORITES);
+  for (const ev of [undefined, new Event('click'), { type: 'click', isTrusted: true }]) assert.throws(() => e.store.toggleFavorite(ev, 'COMPANY:a1'), /CLICK_REQUIRED/);
+  assert.equal(L.getItem(K.COMPANY_FAVORITES), null, 'nothing written without a click');
+  let notes = []; e.store.subscribe((what) => notes.push(what));
+  for (let i = 1; i <= 8; i++) e.store.toggleFavorite(e.click(), 'COMPANY:c' + i);
+  assert.deepEqual(JSON.parse(L.getItem(K.COMPANY_FAVORITES)), ['COMPANY:c1', 'COMPANY:c2', 'COMPANY:c3', 'COMPANY:c4', 'COMPANY:c5', 'COMPANY:c6', 'COMPANY:c7', 'COMPANY:c8']);
+  assert.throws(() => e.store.toggleFavorite(e.click(), 'COMPANY:c9'), /FAVORITES_FULL/);
+  assert.equal(JSON.parse(L.getItem(K.COMPANY_FAVORITES)).length, 8, 'a ninth changes nothing');
+  assert.deepEqual([...e.store.toggleFavorite(e.click(), 'COMPANY:c3')], ['COMPANY:c1', 'COMPANY:c2', 'COMPANY:c4', 'COMPANY:c5', 'COMPANY:c6', 'COMPANY:c7', 'COMPANY:c8'], 'a starred company is removed');
+  assert.deepEqual([...e.store.toggleFavorite(e.click(), 'COMPANY:c9')].slice(-1), ['COMPANY:c9'], 'added at the end');
+  assert.deepEqual([...e.store.favorites()], JSON.parse(L.getItem(K.COMPANY_FAVORITES)));
+  assert.equal(notes.length, 10); assert.ok(notes.every((n) => n === 'COMPANY_FAVORITES'));
+  for (const bad of ['INDUSTRY:semis', 'a1', 'COMPANY:', 'COMPANY:a b', 'COMPANY:' + 'x'.repeat(65), null]) assert.throws(() => e.store.toggleFavorite(e.click(), bad), /FAVORITE_KEY_INVALID/, String(bad));
+  assert.equal(L.getItem(K.RECENT), null, 'recent searches untouched');
+});
+
 test('KEYS equal the old modules\' constants (existing devices keep their data)', () => {
   const e = env(), K = e.store.KEYS, M = e.mods, lit = (file, re) => { const m = re.exec(fs.readFileSync(R.oldPath(file), 'utf8')); assert.ok(m, file); return m[1]; };
   assert.equal(K.PERSONAL, lit('device-backup.js', /PERSONAL_KEY='([^']+)'/)); assert.equal(K.PERSONAL, lit('app.js', /const KEY = "([^"]+)"/));
@@ -476,6 +501,7 @@ test('KEYS equal the old modules\' constants (existing devices keep their data)'
   assert.equal(K.PRICE_STORE_ENABLED, M.PriceStore.FLAG_KEY); assert.equal(K.DEVICE_DB, lit('device-actual.js', /DB_NAME = '([^']+)'/));
   assert.equal(K.CHART_USER_OBJECTS, M.ChartWorkbench.USER_KEY); assert.equal(K.MACRO_USER_ESTIMATES, M.MacroCycleRing.USER_KEY);
   assert.equal(K.RECENT, lit('home-screen.js', /RECENT_KEY='([^']+)'/));
+  assert.equal(K.COMPANY_FAVORITES, 'investment.web.v1.company-favorites', 'new key (DC-42), no old constant');
   assert.equal(K.PROMPT_FAVORITES, lit('research-bridge.js', /PL_FAV_KEY="([^"]+)"/)); assert.equal(K.PROMPT_COPIES, lit('research-bridge.js', /PL_COPY_KEY="([^"]+)"/));
   assert.deepEqual(fresh('store.js').KEYS, K); assert.ok(Object.isFrozen(K));
 });
