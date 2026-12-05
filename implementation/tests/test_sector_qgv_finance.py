@@ -238,6 +238,7 @@ def test_missing_factor_counts_separate_type_gate_and_valid_zero():
         assert sum(coverage["missing_factor_coverage"].values()) + coverage["valid"] == 2
     assert receipt["coverage"]["V"]["valid"] == 1
     assert receipt["coverage"]["total"]["missing_factor_coverage"]["neither"] == 1
+    assert receipt["coverage"]["total"]["missing_factor_detail"]["gate_only"] == 1
     assert receipt["coverage"]["total"]["primary_reasons"]["GATE_UNKNOWN"] == 1
 
 
@@ -446,3 +447,15 @@ def test_shared_issuer_conflicts_and_strict20(expanded):
     peer["template_status"] = "CONFIRMED"
     with pytest.raises(ValueError, match="REFERENCE_CLASSIFICATION_CONFLICT"):
         run()
+
+
+def test_own_missing_input_at_nineteen_is_reported_once_per_listing():
+    data, cohort = fixture(n=20)
+    data["rows"][0]["observations"].pop("common_bp")
+    data["rows"][0]["observations"].pop("ep_ttm_diluted")
+    cohort["snapshot_hash"] = digest(data)
+    out = financial_cohort(data, cohort, "base", expected_count=2)
+    v = out["coverage"]["V"]
+    assert v["missing_factor_detail"] == {"operating_missing_input_at_19": 1, "gate_only": 0}
+    assert v["missing_factor_coverage"]["both"] == 1
+    assert v["missing_factor_coverage"]["peers_only"] == 1

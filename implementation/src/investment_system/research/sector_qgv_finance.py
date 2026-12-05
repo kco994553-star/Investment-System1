@@ -89,9 +89,10 @@ def _against_market(row, record, pools, config, valuation_date):
                      "GATE_UNKNOWN" if row["gate_status"] == "UNKNOWN" else "STRICT_INCOMPLETE")
 
 
-def _missing_factor_coverage(results, axis):
+def _missing_factor_coverage(results, axis, *, operating_reference):
     """Partition missing display rows by two independent factor-readiness checks."""
     counts = dict.fromkeys(("unclassified", "display_only", "peers_only", "both", "neither"), 0)
+    detail = {"operating_missing_input_at_19": 0, "gate_only": 0}
     for row in results:
         if axis not in row["primary_reason"]:
             continue
@@ -102,6 +103,11 @@ def _missing_factor_coverage(results, axis):
                     if axis == "total" or CATALOG[factor]["axis"] == axis]
         display_gap = any(obs["raw_value"] is None for obs in required)
         peer_gap = any(obs["valid_n"] < MIN_SAMPLE for obs in required)
+        if operating_reference and any(obs["raw_value"] is None and obs["valid_n"] == MIN_SAMPLE - 1
+                                       for obs in required):
+            detail["operating_missing_input_at_19"] += 1
+        if row["diagnostics"][axis] == ["GATE_UNKNOWN"] and not display_gap and not peer_gap:
+            detail["gate_only"] += 1
         if display_gap and peer_gap:
             counts["both"] += 1
         elif display_gap:
@@ -110,7 +116,7 @@ def _missing_factor_coverage(results, axis):
             counts["peers_only"] += 1
         else:
             counts["neither"] += 1
-    return counts
+    return counts, detail
 
 
 def check_price_clearance(snapshot, reference, receipt):
@@ -274,10 +280,12 @@ def financial_cohort(snapshot, cohort, request_id, *, expected_count, reference=
         primary = Counter(r["primary_reason"][axis] for r in results if axis in r["primary_reason"])
         diagnostics = Counter(cause for r in results for cause in r["diagnostics"].get(axis, ()))
         missing = sum(primary.values())
+        buckets = detail = None
+        if not (all_sectors and phase == "QG" and axis in ("V", "total")):
+            buckets, detail = _missing_factor_coverage(results, axis, operating_reference=reference is None)
         coverage[axis] = {"valid": len(results) - missing, "missing": missing,
                           "primary_reasons": dict(primary), "diagnostics": dict(diagnostics),
-                          "missing_factor_coverage": (None if all_sectors and phase == "QG" and axis in ("V", "total")
-                                                      else _missing_factor_coverage(results, axis))}
+                          "missing_factor_coverage": buckets, "missing_factor_detail": detail}
     scope = {}
     if all_sectors:
         summary = market_reference_coverage(reference, pools, phase)
