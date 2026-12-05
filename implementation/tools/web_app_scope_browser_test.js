@@ -832,6 +832,35 @@ async function promptWalk(page, context, L, company) {
   await page.click('[data-k=tab-leaderboard]');
 }
 
+// 매크로 경고등, mixed freshness (#681 review): the file is LIVE, one light's input arrived late. The row says 갱신 지연,
+// the reader's lit value and the counts stay.
+async function lightsEdges(browser, server, width, height) {
+  const L = (x) => `${width} lights edges ${x}`;
+  phase = L('one stale row');
+  const mixed = structuredClone(LIGHTS_FIX);
+  const OLD = '2025-12-29T00:00:00+00:00';
+  mixed.sources.find((s) => s.agency === 'TREASURY').acquired_at = OLD;
+  Object.assign(mixed.data.macro_lights_v1.lights.curve, { state: 'STALE', inputs: [{ sha256: 'b'.repeat(64), acquired_at: OLD }] });
+  const lv = (await LIGHTS_API.load({ fetch: async () => ({ ok: true, status: 200, text: async () => JSON.stringify(mixed), json: async () => mixed, headers: { get: () => null } }) }));
+  same([lv.status, lv.value && lv.value.lights.curve.state, lv.value && lv.value.lights.curve.lit, lv.value && lv.value.lights.employment.state], ['LOADED', 'STALE', true, 'LIVE'], 'fixture: the reader accepts a LIVE file with one STALE lit row');
+  const context = await browser.newContext({ viewport: { width, height }, hasTouch: width < 1024 }), page = await context.newPage();
+  await page.addInitScript(trap);
+  await O.routeOfficial(context);
+  await context.route('**/' + NAMES_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: NAMES_BODY }));
+  await context.route('**/' + MACRO_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: MACRO_TEXT }));
+  await context.route('**/' + LIGHTS_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(mixed) }));
+  await page.goto(server.origin + '/app-scope.html');
+  await page.locator('[data-band=live]').waitFor();
+  await page.click('[data-k=tab-macro]');
+  await page.locator('[data-lights-list]').waitFor();
+  same(await page.$$eval('[data-light]', (l) => l.map((x) => [x.dataset.light, x.dataset.lit, x.dataset.late])),
+    [['employment', 'on', 'false'], ['inflation', 'off', 'false'], ['curve', 'on', 'true'], ['market', 'none', 'false'], ['credit', 'none', 'false']], 'only the late row is marked, lit values as the reader says');
+  same(await page.$$eval('[data-light-late]', (l) => l.map((x) => x.textContent)), ['갱신 지연'], 'the late row carries 갱신 지연');
+  same(await page.$eval('[data-lights-state]', (e) => [e.dataset.lightsState, e.dataset.lit, e.dataset.available, e.textContent.includes('갱신 지연 1개 포함')]), [lv.value.state, '2', '3', true], 'state and counts stay, the summary says one is late');
+  await invariants(page, L('stale row'));
+  await context.close();
+}
+
 // 뉴스·공시 edges (#676 review): an unread file or a company not collected is 「확인 불가」, never 0 and never 「범위 밖」;
 // a refresh failure is said even when the file itself is fresh.
 async function newsEdges(browser, server, width, height) {
@@ -916,6 +945,7 @@ async function newsEdges(browser, server, width, height) {
     for (const [w, h] of [[390, 844], [1440, 1000]]) await walk(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await liveWalk(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await newsEdges(browser, server, w, h);
+    for (const [w, h] of [[390, 844], [1440, 1000]]) await lightsEdges(browser, server, w, h);
     phase = '320';
     const ctx = await browser.newContext({ viewport: { width: 320, height: 700 } }), page = await ctx.newPage();
     await page.addInitScript(trap);

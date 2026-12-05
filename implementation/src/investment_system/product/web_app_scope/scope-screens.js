@@ -612,12 +612,17 @@ function lightsCard(){
   if(name==='curve')return[r.date,'10년 '+n(r.ten_year,2)+'%','3개월 '+n(r.three_month,2)+'%','차이 '+n(r.spread,2)+'%p','역전 '+r.run_days+'일째'].join(' · ');
   return'';};
  const row=(name)=>{const r=v.lights[name]||{lit:null,reason:'NO_DATA'},st=r.lit===true?'on':r.lit===false?'off':'none';
-  return h('li',{class:'sc-light sc-light-'+st,dataset:{light:name,lit:st}},h('span',{class:'sc-badge'+(st==='on'?' sc-badge-d':'')},st==='on'?'켜짐':st==='off'?'꺼짐':pub.has(name)?'자료 없음':'비공개'),
-   h('b',null,LIGHT_KO[name]||name),h('p',null,detail(name,r)));};
+  // A light whose input arrived late keeps the reader's value and count but says so on its own row (#681 review): the
+  // file can be LIVE while one row is STALE.
+  const late=r.state==='STALE';
+  return h('li',{class:'sc-light sc-light-'+st,dataset:{light:name,lit:st,late:String(late)}},h('span',{class:'sc-badge'+(st==='on'?' sc-badge-d':'')},st==='on'?'켜짐':st==='off'?'꺼짐':pub.has(name)?'자료 없음':'비공개'),
+   late?h('span',{class:'sc-badge sc-badge-late',dataset:{lightLate:''}},'갱신 지연'):null,
+   h('b',null,LIGHT_KO[name]||name),h('p',null,detail(name,r)+(late?' · 이 신호의 자료 수령이 늦어지고 있습니다':'')));};
  const avail=names.filter(x=>pub.has(x)&&v.lights[x]&&v.lights[x].lit!==null&&v.lights[x].lit!==undefined).length,lit=names.filter(x=>pub.has(x)&&v.lights[x]&&v.lights[x].lit===true).length;
  const state=v.available_count>0&&LIGHT_STATE[v.state]?LIGHT_STATE[v.state]:'확인 불가';
+ const lateN=names.filter(x=>pub.has(x)&&v.lights[x]&&v.lights[x].state==='STALE').length;
  return box(
-  h('p',{class:'sc-light-state',dataset:{lightsState:v.available_count>0?v.state:'NONE',lit:String(lit),available:String(avail)}},h('b',null,state),' · 공개 신호 '+pub.size+'개 중 확인 '+avail+'개, 켜짐 '+lit+'개'),
+  h('p',{class:'sc-light-state',dataset:{lightsState:v.available_count>0?v.state:'NONE',lit:String(lit),available:String(avail)}},h('b',null,state),' · 공개 신호 '+pub.size+'개 중 확인 '+avail+'개, 켜짐 '+lit+'개'+(lateN?' (갱신 지연 '+lateN+'개 포함)':'')),
   h('p',{class:'reason',dataset:{lightsNote:''}},'공개 신호만으로 본 상태입니다 · 시장·신용 신호는 비공개 구역 · '+(ML&&ML.CONFIG&&ML.CONFIG.marker?ML.CONFIG.marker:'v1 · UNCALIBRATED')+(v.low_confidence?' · 신뢰 낮음':'')),
   h('ul',{class:'sc-lights',dataset:{lightsList:''}},...names.map(row)),
   reason('매수 속도를 조절하는 참고 신호입니다 · 매도 판단에는 쓰지 않습니다 · 점수와 순위에 닿지 않습니다'));

@@ -312,3 +312,9 @@ td:first-child .sc-na{text-align:left}
 .sc-light p{margin:4px 0 0;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
 .sc-light-none{border-style:dashed}
 @media (min-width:1024px){.sc-lights{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.sc-badge-late{border-style:dashed;margin-left:4px}
+.sc-pr-guard{margin:8px 0;padding:10px 12px;border:2px dashed var(--ink);border-radius:12px;font-size:13.5px}
+.sc-pr-guard-title{margin:0;font-weight:700}
+.sc-pr-guard ul{margin:6px 0 0;padding-left:18px}
+.sc-pr-confirm{display:flex;gap:8px;align-items:center;min-height:44px;margin-top:6px}
+.sc-pr-confirm input{width:24px;height:24px;flex:none}
