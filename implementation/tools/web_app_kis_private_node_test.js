@@ -476,5 +476,247 @@ const ok = async (name, fn) => { await fn(); n++; console.log('PASS ' + name); }
     assert.equal(h.sent.length, 1);
     await assert.rejects(h.c.get('stock', 'NVDA'), /AUTH_REQUIRED/, 'a first try without a token still asks for a sign-in');
   });
+  // ---- account storage transport (owner 2026-12-05 DC-117; ACCOUNT_STORAGE_DESIGN_20261205.md §3, §5.1, §7). Synthetic only.
+  const ACCOUNT_URL = ORIGIN + '/' + 'private' + '/data';
+  const KINDS = ['favorites', 'recent', 'holdings', 'qgv-settings', 'macro-judgement', 'prompt-copies'];
+  const T = '2026-12-05T01:02:03.004Z';
+  const index = () => ({ schema: 'account-index/1',
+    kinds: Object.fromEntries(KINDS.map((k, i) => [k, i === 0 ? { version: 3, updated_at: T, bytes: 40 } : { version: 0, updated_at: null, bytes: 0 }])),
+    limits: { favorites: 2048, recent: 2048, holdings: 131072, 'qgv-settings': 65536, 'macro-judgement': 262144, 'prompt-copies': 524288, total: 1572864 } });
+  const favorites = () => ({ schema: 'account-favorites/1', items: ['COMPANY:synthetic-1', 'COMPANY:synthetic-2'] });
+  const doc = (kind, version, body) => ({ schema: 'account-doc/1', kind, version, updated_at: version ? T : null, ...(body === undefined ? {} : { body }) });
+  // A storage spy: the client must touch none of localStorage, sessionStorage, IndexedDB or cookies.
+  const storageSpy = () => {
+    const touched = [], names = ['localStorage', 'sessionStorage', 'indexedDB', 'document'], saved = {};
+    for (const name of names) {
+      saved[name] = Object.getOwnPropertyDescriptor(globalThis, name);
+      Object.defineProperty(globalThis, name, { configurable: true, get() { touched.push(name); return new Proxy({}, { get: (_, k) => { touched.push(name + '.' + String(k)); return () => {}; } }); } });
+    }
+    return { touched, restore() { for (const name of names) { if (saved[name]) Object.defineProperty(globalThis, name, saved[name]); else delete globalThis[name]; } } };
+  };
+  const GET_INIT = { method: 'GET', headers: { Authorization: 'Bearer synthetic-token' }, credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', redirect: 'error', signal: undefined };
+  const withHeaders = (answers) => {
+    const clock = { now: 1_000_000 }, sent = [], queue = [...answers];
+    const google = { accounts: { oauth2: { initTokenClient: (cfg) => ({ requestAccessToken: () => cfg.callback({ access_token: 'synthetic-token', expires_in: '3600', scope: 'openid email' }) }) } } };
+    const send = async (url, init) => { sent.push({ url, init }); const a = queue.shift() || { status: 200, body: {} };
+      if (a.reject) throw new TypeError('Failed to fetch');
+      const hdr = new Map(Object.entries(a.headers || {}).map(([k, v]) => [k.toLowerCase(), v]));
+      return { status: a.status, ok: a.status >= 200 && a.status < 300, headers: { get: (k) => (hdr.has(k.toLowerCase()) ? hdr.get(k.toLowerCase()) : null) },
+        json: async () => { if (a.raw !== undefined) return JSON.parse(a.raw); return a.body; } }; };
+    const c = KP.createClient({ win: { google }, clientId: 'synthetic-client', origin: ORIGIN, send, now: () => clock.now });
+    return { c, clock, sent };
+  };
+
+  await ok('account: the module lists exactly the six kinds and the fixed result codes; the client has the three calls', async () => {
+    assert.deepEqual([...KP.ACCOUNT_KINDS], KINDS);
+    assert.ok(Object.isFrozen(KP.ACCOUNT_KINDS) && Object.isFrozen(KP.ACCOUNT_CODES));
+    assert.deepEqual([...KP.ACCOUNT_CODES].sort(), ['ACCOUNT_DOC_INVALID', 'ACCOUNT_DOC_TOO_LARGE', 'ACCOUNT_KIND_UNKNOWN', 'ACCOUNT_RATE_LIMITED', 'ACCOUNT_RESPONSE_INVALID',
+      'ACCOUNT_STORE_UNAVAILABLE', 'ACCOUNT_TOTAL_TOO_LARGE', 'AUTH_FORBIDDEN', 'AUTH_REQUIRED', 'CANCELED', 'CONTENT_TYPE_INVALID', 'NETWORK_UNAVAILABLE',
+      'REQUEST_INVALID', 'ROUTE_NOT_FOUND', 'VERSION_CONFLICT']);
+    const h = withHeaders([]);
+    for (const f of ['accountIndex', 'accountRead', 'accountWrite']) assert.equal(typeof h.c[f], 'function', f);
+    assert.ok(!('ACCOUNT_ROUTE' in KP), 'the route stays inside the module');
+  });
+  await ok('account: no token → AUTH_REQUIRED and no request (index, read, write, delete; never signed in, signed out, expired)', async () => {
+    const h = withHeaders([]);
+    const all = () => Promise.all([h.c.accountIndex(), h.c.accountRead('favorites'), h.c.accountWrite('favorites', 0, favorites()), h.c.accountWrite('recent', 2, null)]);
+    for (const r of await all()) assert.deepEqual(r, { ok: false, code: 'AUTH_REQUIRED' });
+    await h.c.connect(); h.c.disconnect();
+    for (const r of await all()) assert.equal(r.code, 'AUTH_REQUIRED');
+    await h.c.connect(); h.clock.now += 3_600_000;
+    for (const r of await all()) assert.equal(r.code, 'AUTH_REQUIRED', 'an expired token is dropped before use');
+    assert.equal(h.sent.length, 0);
+  });
+  await ok('account: a kind outside the six, or a malformed write, is refused locally with no request', async () => {
+    const h = withHeaders([]); await h.c.connect();
+    for (const kind of ['chart-notes', 'Favorites', 'favorites/x', '../favorites', '', null, undefined, 1, 'toString', '__proto__', 'market', 'api-settings']) {
+      assert.deepEqual(await h.c.accountRead(kind), { ok: false, code: 'ACCOUNT_KIND_UNKNOWN' }, String(kind));
+      assert.deepEqual(await h.c.accountWrite(kind, 0, favorites()), { ok: false, code: 'ACCOUNT_KIND_UNKNOWN' }, String(kind));
+    }
+    const cyclic = {}; cyclic.self = cyclic;
+    for (const [base, body] of [[-1, favorites()], [1.5, favorites()], ['0', favorites()], [Number.MAX_SAFE_INTEGER + 1, favorites()], [null, favorites()],
+      [0, undefined], [0, []], [0, 'text'], [0, 7], [0, cyclic], [0, { n: 10n }]]) {
+      assert.deepEqual(await h.c.accountWrite('favorites', base, body), { ok: false, code: 'REQUEST_INVALID' }, JSON.stringify([String(base), typeof body]));
+    }
+    assert.equal(h.sent.length, 0);
+    // An already-aborted signal sends nothing either.
+    const a = new AbortController(); a.abort();
+    assert.deepEqual(await h.c.accountIndex({ signal: a.signal }), { ok: false, code: 'CANCELED' });
+    assert.equal(h.sent.length, 0);
+  });
+  await ok('account: request options exactly as pinned (GET index and read; PUT write and delete with the exact body)', async () => {
+    const h = withHeaders([{ status: 200, body: index() }, { status: 200, body: doc('favorites', 3, favorites()) },
+      { status: 200, body: doc('favorites', 4) }, { status: 200, body: doc('recent', 3) }]);
+    await h.c.connect();
+    const signal = new AbortController().signal;
+    assert.equal((await h.c.accountIndex()).ok, true);
+    assert.equal((await h.c.accountRead('favorites', { signal })).ok, true);
+    assert.equal((await h.c.accountWrite('favorites', 3, favorites())).ok, true);
+    assert.equal((await h.c.accountWrite('recent', 2, null)).ok, true);
+    assert.deepEqual(h.sent.map((x) => x.url), [ACCOUNT_URL, ACCOUNT_URL + '/favorites', ACCOUNT_URL + '/favorites', ACCOUNT_URL + '/recent']);
+    assert.deepEqual(h.sent[0].init, GET_INIT);
+    assert.deepEqual(h.sent[1].init, { ...GET_INIT, signal });
+    for (const [i, base, body] of [[2, 3, favorites()], [3, 2, null]]) {
+      const init = h.sent[i].init;
+      assert.deepEqual(Object.keys(init), ['method', 'headers', 'body', 'credentials', 'cache', 'referrerPolicy', 'redirect', 'signal']);
+      assert.deepEqual(init, { method: 'PUT', headers: { Authorization: 'Bearer synthetic-token', 'Content-Type': 'application/json' },
+        body: init.body, credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', redirect: 'error', signal: undefined });
+      assert.equal(typeof init.body, 'string');
+      assert.equal(init.body, JSON.stringify({ schema: 'account-put/1', base_version: base, body }), 'exactly {schema, base_version, body}, in that order');
+      assert.deepEqual(Object.keys(JSON.parse(init.body)), ['schema', 'base_version', 'body']);
+    }
+    assert.equal(h.sent.every((x) => !('mode' in x.init) && !('keepalive' in x.init) && !('integrity' in x.init)), true);
+  });
+  await ok('account: answers are checked to their exact shape (index, read, write); anything else is ACCOUNT_RESPONSE_INVALID', async () => {
+    const one = async (answer, call) => { const h = withHeaders([answer]); await h.c.connect(); return call(h.c); };
+    const r = await one({ status: 200, body: index() }, (c) => c.accountIndex());
+    assert.deepEqual(r, { ok: true, value: index() }); assert.ok(Object.isFrozen(r.value.kinds.favorites));
+    assert.deepEqual(await one({ status: 200, body: doc('favorites', 0, null) }, (c) => c.accountRead('favorites')), { ok: true, value: doc('favorites', 0, null) });
+    assert.deepEqual(await one({ status: 200, body: doc('recent', 5, null) }, (c) => c.accountRead('recent')), { ok: true, value: doc('recent', 5, null) }, 'a deleted kind');
+    assert.deepEqual(await one({ status: 200, body: doc('recent', 0) }, (c) => c.accountWrite('recent', 0, null)), { ok: true, value: doc('recent', 0) }, 'a delete of nothing');
+    const bad = (f) => { const v = index(); f(v); return v; };
+    for (const [label, body, mode] of [
+      ['index: another schema', bad((v) => { v.schema = 'account-index/2'; }), 'index'],
+      ['index: an extra key', bad((v) => { v.extra = 1; }), 'index'],
+      ['index: a seventh kind', bad((v) => { v.kinds['chart-notes'] = { version: 0, updated_at: null, bytes: 0 }; }), 'index'],
+      ['index: a kind missing', bad((v) => { delete v.kinds.recent; }), 'index'],
+      ['index: a version without a time', bad((v) => { v.kinds.recent.version = 2; }), 'index'],
+      ['index: a time without a version', bad((v) => { v.kinds.recent.updated_at = T; }), 'index'],
+      ['index: negative bytes', bad((v) => { v.kinds.recent.bytes = -1; }), 'index'],
+      ['index: an extra field in a kind', bad((v) => { v.kinds.recent.body = null; }), 'index'],
+      ['index: a limit missing', bad((v) => { delete v.limits.total; }), 'index'],
+      ['index: a zero limit', bad((v) => { v.limits.recent = 0; }), 'index'],
+      ['index: not an object', [], 'index'],
+      ['read: another kind', doc('recent', 1, favorites()), 'read'],
+      ['read: no body', doc('favorites', 1), 'read'],
+      ['read: an extra key', { ...doc('favorites', 1, favorites()), email: 'x' }, 'read'],
+      ['read: a body at version 0', doc('favorites', 0, favorites()), 'read'],
+      ['read: a list body', doc('favorites', 1, []), 'read'],
+      ['read: a text version', { ...doc('favorites', 1, null), version: '1' }, 'read'],
+      ['read: a bad time', { ...doc('favorites', 1, null), updated_at: 'yesterday' }, 'read'],
+      ['read: another schema', { ...doc('favorites', 1, null), schema: 'account-doc/2' }, 'read'],
+      ['write: a body echoed', doc('favorites', 1, favorites()), 'write'],
+      ['write: another kind', doc('recent', 1), 'write'],
+      ['null', null, 'read'],
+    ]) {
+      const run = { index: (c) => c.accountIndex(), read: (c) => c.accountRead('favorites'), write: (c) => c.accountWrite('favorites', 0, favorites()) }[mode];
+      assert.deepEqual(await one({ status: 200, body }, run), { ok: false, code: 'ACCOUNT_RESPONSE_INVALID' }, label);
+    }
+    assert.deepEqual(await one({ status: 200, raw: '<html>' }, (c) => c.accountIndex()), { ok: false, code: 'ACCOUNT_RESPONSE_INVALID' }, 'not JSON');
+  });
+  await ok('account: each status is one fixed code (400 / 401 / 403 / 404 / 405 / 409 / 413 / 415 / 429 / 5xx / network)', async () => {
+    const one = async (answer, write = true) => { const h = withHeaders([answer]); await h.c.connect();
+      const r = await (write ? h.c.accountWrite('holdings', 2, { schema: 'account-actual-holdings/1' }) : h.c.accountRead('holdings')); return { r, h }; };
+    const e = (code) => ({ error: { code } });
+    for (const [answer, want, write] of [
+      [{ status: 400, body: e('REQUEST_INVALID') }, { ok: false, code: 'REQUEST_INVALID' }],
+      [{ status: 400, body: e('ACCOUNT_DOC_INVALID') }, { ok: false, code: 'ACCOUNT_DOC_INVALID' }],
+      [{ status: 400, body: e('SOMETHING_ELSE') }, { ok: false, code: 'REQUEST_INVALID' }],
+      [{ status: 400, body: null }, { ok: false, code: 'REQUEST_INVALID' }],
+      [{ status: 404, body: e('ROUTE_NOT_FOUND') }, { ok: false, code: 'ROUTE_NOT_FOUND' }, false],
+      [{ status: 405, body: e('METHOD_NOT_ALLOWED') }, { ok: false, code: 'REQUEST_INVALID' }],
+      [{ status: 413, body: e('ACCOUNT_DOC_TOO_LARGE') }, { ok: false, code: 'ACCOUNT_DOC_TOO_LARGE' }],
+      [{ status: 413, body: e('ACCOUNT_TOTAL_TOO_LARGE') }, { ok: false, code: 'ACCOUNT_TOTAL_TOO_LARGE' }],
+      [{ status: 413, raw: 'too large' }, { ok: false, code: 'ACCOUNT_DOC_TOO_LARGE' }],
+      [{ status: 415, body: e('CONTENT_TYPE_INVALID') }, { ok: false, code: 'CONTENT_TYPE_INVALID' }],
+      [{ status: 429, body: e('ACCOUNT_RATE_LIMITED'), headers: { 'Retry-After': '17' } }, { ok: false, code: 'ACCOUNT_RATE_LIMITED', retryAfter: 17 }],
+      [{ status: 429, body: e('ACCOUNT_RATE_LIMITED') }, { ok: false, code: 'ACCOUNT_RATE_LIMITED', retryAfter: null }, false],
+      [{ status: 429, body: e('ACCOUNT_RATE_LIMITED'), headers: { 'Retry-After': 'Fri, 05 Dec 2026 00:00:00 GMT' } }, { ok: false, code: 'ACCOUNT_RATE_LIMITED', retryAfter: null }],
+      [{ status: 429, body: e('ACCOUNT_RATE_LIMITED'), headers: { 'Retry-After': '0' } }, { ok: false, code: 'ACCOUNT_RATE_LIMITED', retryAfter: null }],
+      [{ status: 503, body: e('ACCOUNT_STORE_UNAVAILABLE') }, { ok: false, code: 'ACCOUNT_STORE_UNAVAILABLE' }],
+      [{ status: 503, body: e('AUTH_UNAVAILABLE') }, { ok: false, code: 'ACCOUNT_STORE_UNAVAILABLE' }, false],
+      [{ status: 502, raw: '<html>error 1102</html>' }, { ok: false, code: 'ACCOUNT_STORE_UNAVAILABLE' }],
+      [{ status: 409, body: e('VERSION_CONFLICT') }, { ok: false, code: 'REQUEST_INVALID' }, false],
+      [{ status: 302, body: null }, { ok: false, code: 'ACCOUNT_RESPONSE_INVALID' }],
+      [{ reject: true }, { ok: false, code: 'NETWORK_UNAVAILABLE' }],
+      [{ reject: true }, { ok: false, code: 'NETWORK_UNAVAILABLE' }, false],
+    ]) {
+      const { r, h } = await one(answer, write !== false);
+      assert.deepEqual(r, want, JSON.stringify(answer));
+      assert.equal(h.sent.length, 1, 'one try, never a retry: ' + JSON.stringify(answer));
+      assert.equal(h.c.state().connected, true, 'the session stays: ' + JSON.stringify(answer));
+    }
+    for (const answer of [{ status: 403, body: e('AUTH_FORBIDDEN') }, { status: 403, body: e('ORIGIN_FORBIDDEN') }, { status: 401, body: null }]) {
+      for (const write of [true, false]) {
+        const { r, h } = await one(answer, write);
+        assert.deepEqual(r, { ok: false, code: 'AUTH_FORBIDDEN' }, JSON.stringify(answer));
+        assert.equal(h.c.state().connected, false, 'a server refusal drops the token');
+        assert.equal(h.sent.length, 1);
+        assert.equal((await h.c.accountIndex()).code, 'AUTH_REQUIRED'); assert.equal(h.sent.length, 1, 'and nothing more is sent');
+      }
+    }
+  });
+  await ok('account: 409 returns the account copy (current) exactly; a malformed conflict is ACCOUNT_RESPONSE_INVALID', async () => {
+    const current = { version: 7, updated_at: T, body: favorites() };
+    const h = withHeaders([{ status: 409, body: { error: { code: 'VERSION_CONFLICT' }, current } }]); await h.c.connect();
+    const r = await h.c.accountWrite('favorites', 6, favorites());
+    assert.deepEqual(r, { ok: false, code: 'VERSION_CONFLICT', current });
+    assert.ok(Object.isFrozen(r.current) && Object.isFrozen(r.current.body));
+    assert.notEqual(r.current, current, 'a copy, not the answer object');
+    for (const [label, body] of [
+      ['a deleted copy', { error: { code: 'VERSION_CONFLICT' }, current: { version: 8, updated_at: T, body: null } }],
+      ['an empty kind', { error: { code: 'VERSION_CONFLICT' }, current: { version: 0, updated_at: null, body: null } }],
+    ]) {
+      const g = withHeaders([{ status: 409, body }]); await g.c.connect();
+      assert.deepEqual(await g.c.accountWrite('favorites', 3, null), { ok: false, code: 'VERSION_CONFLICT', current: body.current }, label);
+    }
+    for (const [label, body] of [
+      ['no current', { error: { code: 'VERSION_CONFLICT' } }],
+      ['another code', { error: { code: 'REQUEST_INVALID' }, current }],
+      ['an extra key in current', { error: { code: 'VERSION_CONFLICT' }, current: { ...current, email: 'x' } }],
+      ['a body at version 0', { error: { code: 'VERSION_CONFLICT' }, current: { version: 0, updated_at: null, body: favorites() } }],
+      ['a list body', { error: { code: 'VERSION_CONFLICT' }, current: { ...current, body: [] } }],
+      ['an extra key at the top', { error: { code: 'VERSION_CONFLICT' }, current, hint: 'x' }],
+    ]) {
+      const g = withHeaders([{ status: 409, body }]); await g.c.connect();
+      assert.deepEqual(await g.c.accountWrite('favorites', 3, favorites()), { ok: false, code: 'ACCOUNT_RESPONSE_INVALID' }, label);
+    }
+  });
+  await ok('account: a sign-out, a new sign-in or the caller\'s cancel while a call runs is CANCELED (no account data handed back)', async () => {
+    let release; const gate = new Promise((r) => { release = r; });
+    const sent = [];
+    const google = { accounts: { oauth2: { initTokenClient: (cfg) => ({ requestAccessToken: () => cfg.callback({ access_token: 'synthetic-token', expires_in: '3600', scope: 'openid email' }) }) } } };
+    const send = async (url, init) => { sent.push(init); await gate; return { status: 200, ok: true, headers: { get: () => null }, json: async () => doc('favorites', 3, favorites()) }; };
+    const c = KP.createClient({ win: { google }, clientId: 'synthetic-client', origin: ORIGIN, send, now: () => 1_000_000 });
+    await c.connect();
+    const p = c.accountRead('favorites'); c.disconnect(); release();
+    assert.deepEqual(await p, { ok: false, code: 'CANCELED' });
+    await c.connect();
+    const ctl = new AbortController(); const q = c.accountRead('favorites', { signal: ctl.signal }); ctl.abort();
+    assert.deepEqual(await q, { ok: false, code: 'CANCELED' });
+    const aborted = new AbortController();
+    const s2 = async () => { aborted.abort(); throw new TypeError('aborted'); };
+    const c2 = KP.createClient({ win: { google }, clientId: 'synthetic-client', origin: ORIGIN, send: s2, now: () => 1_000_000 });
+    await c2.connect();
+    assert.deepEqual(await c2.accountIndex({ signal: aborted.signal }), { ok: false, code: 'CANCELED' });
+  });
+  await ok('account: nothing is written to localStorage, sessionStorage, IndexedDB or a cookie, and nothing is logged', async () => {
+    const spy = storageSpy(); const logged = [];
+    const saved = {}; for (const k of ['log', 'info', 'warn', 'error', 'debug']) { saved[k] = console[k]; console[k] = (...a) => logged.push(a); }
+    try {
+      const h = withHeaders([{ status: 200, body: index() }, { status: 200, body: doc('favorites', 3, favorites()) }, { status: 200, body: doc('favorites', 4) },
+        { status: 409, body: { error: { code: 'VERSION_CONFLICT' }, current: { version: 4, updated_at: T, body: favorites() } } },
+        { status: 429, body: { error: { code: 'ACCOUNT_RATE_LIMITED' } }, headers: { 'Retry-After': '3' } }, { status: 403, body: { error: { code: 'AUTH_FORBIDDEN' } } }]);
+      await h.c.accountIndex(); await h.c.connect();
+      await h.c.accountIndex(); await h.c.accountRead('favorites'); await h.c.accountWrite('favorites', 3, favorites());
+      await h.c.accountWrite('favorites', 3, favorites()); await h.c.accountWrite('favorites', 4, null); await h.c.accountRead('holdings');
+      await h.c.accountRead('chart-notes');
+      assert.equal(h.sent.length, 6);
+    } finally { spy.restore(); Object.assign(console, saved); }
+    assert.deepEqual(spy.touched, []);
+    assert.deepEqual(logged, []);
+    // The source names none of the stores, the cookie, a log call or a cache API.
+    const src = require('node:fs').readFileSync(require.resolve('../src/investment_system/product/web_app/kis-private.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+    for (const word of ['localStorage', 'sessionStorage', 'indexedDB', 'document.cookie', 'console.', 'caches.', 'setTimeout', 'setInterval', 'sendBeacon']) assert.ok(!src.includes(word), word);
+  });
+  await ok('account: the existing reads are unchanged by the account calls (same routes, same options, same errors)', async () => {
+    const h = withHeaders([{ status: 200, body: index() }, { status: 200, body: { synthetic: true } }]);
+    await h.c.connect(); await h.c.accountIndex();
+    assert.equal((await h.c.get('stock', 'NVDA')).synthetic, true);
+    assert.equal(h.sent[1].url, ORIGIN + KP.ROUTE.stock + '?symbol=NVDA');
+    assert.deepEqual(h.sent[1].init, { ...GET_INIT });
+    assert.deepEqual(Object.keys(KP.ROUTE).sort(), ['status', 'stock']);
+    await assert.rejects(h.c.get('data', null), /ROUTE_UNKNOWN/, 'the account route is not a get() route');
+  });
   console.log(JSON.stringify({ passed: true, checks: n }));
 })().catch((e) => { console.error(e); process.exitCode = 1; });

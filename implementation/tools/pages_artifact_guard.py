@@ -12,7 +12,7 @@ exception is the official rank at the exact path rows.<code>.rank of `qgv-offici
 Private area (owner approval 2026-10-31, design docs/private_area/PRIVATE_AREA_KIS_DESIGN_20261031.md §7, §18.3, §20.1):
 KIS markers, private-area schema names and private Worker paths fail the build in every public file (added checks only).
 The one narrow exception (owner approval 2026-11-15, design §20.1 "파일 하나·주소 하나로 좁힌 예외"): the owner-private
-reader kis-private.js at the artifact root, at its pinned bytes, may name exactly its six Worker paths and six schema names
+reader kis-private.js at the artifact root, at its pinned bytes, may name exactly its listed Worker paths and schema names
 (PAGES_PRIVATE_EXCEPTIONS below). Every other file, every other path or name, and any other bytes keep every rule unchanged.
 """
 from __future__ import annotations
@@ -198,7 +198,7 @@ APPROVED_SHA256 = {
     "data.js": "5a06bf6ceb49997b7f2aed31411e9c4a5eebafb0122f1d87eee9c926c6ac51ff",
     "engines.js": "6e3604dfe4c347d29b8e66fce01c8330f7a6f7823481a7132184767112ab27a2",
     "lab.js": "91e1b57ab4face44e07cb3db3ef9f3b243084202160f25082146d6ffe5f3168c",
-    "kis-private.js": "262d3da6ce9cba332db5b21bc11abddd08af30b4b5da255fcc73ecbda28f5e75",
+    "kis-private.js": "7858fbce2571ed31cf79cde8e359ab59d6414b9ce1bd70b4a7aec7acb645efa9",
     "loader.js": "ecd20ba2cc660d3f7300c6d0df943bfe2a7d6a6b1b6e4b128a9e958ca7f4419a",
     "parts.js": "a694af6901b87c7688ed2ecaff3987a1c1fa3d3ec63d44e5200de7260b241254",
     "preview-banner.css": "c56a62e02c54b684efd456d8b7bf7f1f0d250127705d2d8b7e3954ece5e36e17",
@@ -431,8 +431,9 @@ _PATH_HINTS = ("/kis", "/lab", "/private")
 # private-expand-live.js (the panel component) needs no exception: it names no private path or schema.
 PAGES_PRIVATE_EXCEPTIONS = {
     "kis-private.js": {
-        "sha256": "262d3da6ce9cba332db5b21bc11abddd08af30b4b5da255fcc73ecbda28f5e75",
-        "paths": ("/kis/status", "/kis/stock"),
+        "sha256": "7858fbce2571ed31cf79cde8e359ab59d6414b9ce1bd70b4a7aec7acb645efa9",
+        # owner 2026-12-05 (DC-117, docs/frontend_v2/ACCOUNT_STORAGE_DESIGN_20261205.md §7 item 2): the account data route.
+        "paths": ("/kis/status", "/kis/stock", "/private/data"),
         "schemas": ("kis-bars/1", "kis-bars/1/analysis", "kis-technical-measures/1", "kis-qgv/1", "kis-status/1", "kis-stock-view/1"),
     },
 }
@@ -560,6 +561,13 @@ def _reject_constant(_value: str) -> None:
     raise ValueError("nonfinite JSON number")
 
 
+# Account holdings markers (owner 2026-12-05 DC-117, ACCOUNT_STORAGE_DESIGN_20261205.md §6.2, §7 item 3): the account copy of
+# the holdings ledger never lands in public build output, like device-actual-holdings/ (_inspect_json). JSON values only, as for the
+# device ledger: published code may name the schema (the screen converts in memory), never carry a ledger.
+ACCOUNT_HOLDINGS_SCHEMA = re.compile(r"account[-_]actual[-_]holdings(?:/|$)", re.I)
+ACCOUNT_HOLDINGS_OWNERSHIP = "USER_ACCOUNT_PRIVATE"
+
+
 def _populated(value: object) -> bool:
     # Zero and false are populated. Container contents need not be numeric.
     return value is not None and value != "" and value != [] and value != {}
@@ -581,6 +589,10 @@ def _inspect_json(value: object, violations: Counter, depth: int = 0, *, name: s
             if key in {"schema", "schema_version"} and isinstance(child, str):
                 if re.search(r"device[-_]actual[-_](?:holdings|export)(?:/|$)", child, re.I):
                     violations["private_device_schema"] += 1
+            # Account holdings (owner 2026-12-05, ACCOUNT_STORAGE_DESIGN_20261205.md §6.2, §7 item 3; added check only): the
+            # account ledger schema under any spelling of the key.
+            if normalized in {"schema", "schemaversion"} and isinstance(child, str) and ACCOUNT_HOLDINGS_SCHEMA.search(child):
+                violations["private_device_schema"] += 1
             # Private area: a `kis-` / `private-` schema name under any spelling of the key, no exception in JSON.
             if normalized in {"schema", "schemaversion"} and isinstance(child, str) \
                     and child.strip().casefold().startswith(PRIVATE_SCHEMA_PREFIXES):
@@ -592,6 +604,9 @@ def _inspect_json(value: object, violations: Counter, depth: int = 0, *, name: s
         for index, child in enumerate(value):
             _inspect_json(child, violations, depth + 1, name=name, path=path + (index,), strings=strings)
     elif isinstance(value, str):
+        # The account ledger's ownership value, as any string value under any key (design §6.2; added check only).
+        if value.strip().upper() == ACCOUNT_HOLDINGS_OWNERSHIP:
+            violations["private_device_schema"] += 1
         # JSON escapes must not hide a contact address from the raw-text scan.
         if SECRET_PATTERNS[0].search(value):
             violations["secret_patterns"] += 1

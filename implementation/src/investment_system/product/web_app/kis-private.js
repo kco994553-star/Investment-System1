@@ -22,7 +22,10 @@
      status answer; NO_EXPIRY is 만료일 없음 (dates null), a dated token shows its date and the 14-day warning, a refusal or
      error its own words. Nothing here infers an expiry from a missing date.
    - Nothing is stored (no localStorage, cookie, cache), logged or sent elsewhere; requests use credentials 'omit',
-     cache 'no-store', no referrer. */
+     cache 'no-store', no referrer.
+   - Account storage (owner 2026-12-05, DC-117; docs/frontend_v2/ACCOUNT_STORAGE_DESIGN_20261205.md §3, §5.1, §7): the
+     client's accountIndex / accountRead / accountWrite are the transport of the Worker's account data route (ACCOUNT_ROUTE,
+     the one more path the two narrow exceptions list). Nothing else here calls them; the old screen never does. */
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else{const I=root.IS2=root.IS2||{};I.kisPrivate=api;}})(typeof globalThis==='object'?globalThis:this,function(){
 'use strict';
 const SCHEMA=Object.freeze({BARS:'kis-bars/1',ANALYSIS:'kis-bars/1/analysis',MEASURES:'kis-technical-measures/1',QGV:'kis-qgv/1',STATUS:'kis-status/1',STOCK:'kis-stock-view/1'});
@@ -375,6 +378,33 @@ function qgvView(q,code){const c=q.coverage,n=c.codes;
    total:['Q','G','V'].some(ax=>r.axes[ax].score===null)||r.total_reason===THREE_AXES?'총점 미산출 · 세 축 필요':r.total===null?'총점 미산출':'QGV '+(Math.round(r.total*10)/10),
    price:st==='SUPPLIED'?'KIS 가격 반영':st?'가격 미반영 · '+reasonText(st):null}):null});}
 
+/* Account storage transport (DC-117, design §3.1-§3.3, §5.1): the index, one kind's read, one kind's write or delete (body null),
+   in the six kinds of the design. Transport only: the screen decides when, asks, merges and words it; nothing here keeps, stores,
+   logs or retries anything. Signed in only: without a live token, with another kind or with a malformed write, nothing is sent.
+   Every answer is checked to its exact shape and every status is one fixed code (ACCOUNT_CODES). The promise always resolves:
+   {ok:true, value} or {ok:false, code} (+ retryAfter seconds or null on ACCOUNT_RATE_LIMITED, + current {version, updated_at,
+   body} on VERSION_CONFLICT). A browser reads Retry-After only when the Worker exposes it, so it is null there until then. */
+const ACCOUNT_ROUTE='/private/data';
+const ACCOUNT_KINDS=Object.freeze(['favorites','recent','holdings','qgv-settings','macro-judgement','prompt-copies']);
+const ACCOUNT_CODES=Object.freeze(['AUTH_REQUIRED','ACCOUNT_KIND_UNKNOWN','REQUEST_INVALID','ACCOUNT_DOC_INVALID','AUTH_FORBIDDEN','ROUTE_NOT_FOUND',
+ 'VERSION_CONFLICT','ACCOUNT_DOC_TOO_LARGE','ACCOUNT_TOTAL_TOO_LARGE','CONTENT_TYPE_INVALID','ACCOUNT_RATE_LIMITED','ACCOUNT_STORE_UNAVAILABLE',
+ 'NETWORK_UNAVAILABLE','CANCELED','ACCOUNT_RESPONSE_INVALID']);
+const exactKeys=(o,keys)=>isObj(o)&&Object.keys(o).length===keys.length&&keys.every(k=>own(o,k));
+const accountKind=k=>typeof k==='string'&&ACCOUNT_KINDS.includes(k);
+// Version 0 = never written (no time); a written or deleted kind has a version ≥ 1 and its time. A body is an object or null.
+const accountVersion=(v,t)=>Number.isSafeInteger(v)&&v>=0&&(v===0?t===null:isTime(t));
+const accountBody=(b,v)=>b===null||isObj(b)&&v>0;
+const safeCount=n=>Number.isSafeInteger(n)&&n>=0;
+function accountIndexOk(v){
+ if(!exactKeys(v,['schema','kinds','limits'])||v.schema!=='account-index/1'||!exactKeys(v.kinds,ACCOUNT_KINDS)||!exactKeys(v.limits,[...ACCOUNT_KINDS,'total']))return false;
+ return ACCOUNT_KINDS.every(k=>{const x=v.kinds[k];return exactKeys(x,['version','updated_at','bytes'])&&accountVersion(x.version,x.updated_at)&&safeCount(x.bytes);})
+  &&Object.values(v.limits).every(n=>safeCount(n)&&n>0);}
+// A read carries the body; a write's answer does not.
+const accountDocOk=(v,kind,read)=>exactKeys(v,read?['schema','kind','version','updated_at','body']:['schema','kind','version','updated_at'])
+ &&v.schema==='account-doc/1'&&v.kind===kind&&accountVersion(v.version,v.updated_at)&&(!read||accountBody(v.body,v.version));
+const accountConflictOk=b=>exactKeys(b,['error','current'])&&exactKeys(b.error,['code'])&&b.error.code==='VERSION_CONFLICT'
+ &&exactKeys(b.current,['version','updated_at','body'])&&accountVersion(b.current.version,b.current.updated_at)&&accountBody(b.current.body,b.current.version);
+
 /* The authenticated client. win = the page window (google), origin = the approved private Worker origin, send(url, init) =
    the layer's gated network call (prices.js; network stays in the layer). connect() must run inside a click (GIS opens its
    window from the user gesture). */
@@ -418,7 +448,40 @@ function createClient({win,clientId,origin,send,now=()=>Date.now()}={}){
   if(!isObj(body))throw Error('KIS_SERIES_INVALID');return body;}
  // The current sign-in session: a number that changes on every sign-in, sign-out, server 403 and expiry.
  const session=()=>{connected();return epoch;};
- return Object.freeze({state,connect,disconnect,get,session,subscribe:f=>{listeners.add(f);return()=>listeners.delete(f);}});}
+ // Account storage (see ACCOUNT_ROUTE): put = the PUT text or null (a GET). One try; a sign-out, a new sign-in, an expiry or the
+ // caller's signal while it runs is CANCELED (a write may then have been kept; the next index read shows its version).
+ const fail=(code,extra)=>freeze({ok:false,code,...extra});
+ async function account(kind,put,opts){const signal=opts&&opts.signal?opts.signal:undefined;
+  if(!connected())return fail('AUTH_REQUIRED');if(signal&&signal.aborted)return fail('CANCELED');const mine=epoch;
+  const headers=put===null?{Authorization:'Bearer '+token}:{Authorization:'Bearer '+token,'Content-Type':'application/json'};
+  const init=put===null?{method:'GET',headers,credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',redirect:'error',signal}
+   :{method:'PUT',headers,body:put,credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',redirect:'error',signal};
+  let res;try{res=await send(origin+ACCOUNT_ROUTE+(kind===null?'':'/'+kind),init);}catch(_){return fail(signal&&signal.aborted?'CANCELED':'NETWORK_UNAVAILABLE');}
+  if(mine!==epoch)return fail('CANCELED');
+  let b=null;try{b=JSON.parse(JSON.stringify(await res.json()));}catch(_){b=null;}
+  if(mine!==epoch||signal&&signal.aborted)return fail('CANCELED');
+  const s=res&&res.status,code=isObj(b)&&isObj(b.error)&&typeof b.error.code==='string'?b.error.code:null;
+  if(s===200)return(kind===null?accountIndexOk(b):accountDocOk(b,kind,put===null))?freeze({ok:true,value:b}):fail('ACCOUNT_RESPONSE_INVALID');
+  if(s===401||s===403){drop();return fail('AUTH_FORBIDDEN');}
+  if(s===409&&put!==null)return accountConflictOk(b)?fail('VERSION_CONFLICT',{current:b.current}):fail('ACCOUNT_RESPONSE_INVALID');
+  if(s===413)return fail(code==='ACCOUNT_TOTAL_TOO_LARGE'?code:'ACCOUNT_DOC_TOO_LARGE');
+  if(s===415)return fail('CONTENT_TYPE_INVALID');
+  if(s===429){const r=res.headers&&typeof res.headers.get==='function'?res.headers.get('Retry-After'):null;
+   return fail('ACCOUNT_RATE_LIMITED',{retryAfter:typeof r==='string'&&/^[1-9]\d{0,5}$/.test(r)?Number(r):null});}
+  if(s===404)return fail('ROUTE_NOT_FOUND');
+  if(s>=400&&s<500)return fail(code==='ACCOUNT_DOC_INVALID'?code:'REQUEST_INVALID');
+  if(s>=500&&s<600)return fail('ACCOUNT_STORE_UNAVAILABLE');
+  return fail('ACCOUNT_RESPONSE_INVALID');}
+ // accountIndex(opts) → value {schema 'account-index/1', kinds {<kind>: {version, updated_at, bytes}}, limits {<kind>: bytes, total}}.
+ const accountIndex=opts=>account(null,null,opts);
+ // accountRead(kind, opts) → value {schema 'account-doc/1', kind, version, updated_at, body} (never written: version 0, body null).
+ async function accountRead(kind,opts){return accountKind(kind)?account(kind,null,opts):fail('ACCOUNT_KIND_UNKNOWN');}
+ // accountWrite(kind, baseVersion, body, opts), body null = delete → value {schema 'account-doc/1', kind, version, updated_at}.
+ async function accountWrite(kind,baseVersion,body,opts){if(!accountKind(kind))return fail('ACCOUNT_KIND_UNKNOWN');
+  if(!Number.isSafeInteger(baseVersion)||baseVersion<0||body!==null&&!isObj(body))return fail('REQUEST_INVALID');
+  let put=null;try{put=JSON.stringify({schema:'account-put/1',base_version:baseVersion,body});}catch(_){put=null;}
+  return typeof put==='string'?account(kind,put,opts):fail('REQUEST_INVALID');}
+ return Object.freeze({state,connect,disconnect,get,session,accountIndex,accountRead,accountWrite,subscribe:f=>{listeners.add(f);return()=>listeners.delete(f);}});}
 
-return Object.freeze({SCHEMA,ROUTE,PARTS,ADJUSTED_NOTE,BASIS_TEXT,SETTINGS_BY_BASIS,CLASS_SHARES,ETFS,QGV_FIELDS,QGV_OPTIONAL,TOTAL_POLICY,VERIFICATION,TIER,requestSymbol,universeCode,displayOf,analysisTiers,measuresTiers,validateTokenStatus,tokenStatusView,validateBars,validateAnalysis,validateMeasures,validateQgv,stockParts,basisCompare,basisAgreement,barsMeta,analysisView,measuresView,qgvView,reasonText,createClient});
+return Object.freeze({SCHEMA,ROUTE,PARTS,ACCOUNT_KINDS,ACCOUNT_CODES,ADJUSTED_NOTE,BASIS_TEXT,SETTINGS_BY_BASIS,CLASS_SHARES,ETFS,QGV_FIELDS,QGV_OPTIONAL,TOTAL_POLICY,VERIFICATION,TIER,requestSymbol,universeCode,displayOf,analysisTiers,measuresTiers,validateTokenStatus,tokenStatusView,validateBars,validateAnalysis,validateMeasures,validateQgv,stockParts,basisCompare,basisAgreement,barsMeta,analysisView,measuresView,qgvView,reasonText,createClient});
 });
