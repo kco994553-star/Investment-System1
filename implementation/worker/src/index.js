@@ -383,6 +383,27 @@ export function kisPackMember(shard, root, bucket, symbol) {
   return { asset_id: pack.asset_id, pack_bytes: pack.bytes, offset: e.offset, bytes: e.bytes, sha256: e.sha256 };
 }
 
+// ---------- /kis/pack: one population's prepared screen pack (owner 2026-12-05, DC-109, BUNDLE_A_PRIVATE_READS_20261204.md) ----------
+// GET /kis/pack?population=operating, the query exactly that string. views/screen-packs.json (screen-pack-root/1) on the data branch
+// names one generation and, per population, one release asset (the kis-stock asset entry shape). The Worker reads that pointer
+// (1 GitHub read), the asset API (1) and the one accepted 302 target (1), checks the gzip size and sha256 pins and passes the
+// bytes on as published: it neither inflates, parses nor aggregates the pack (the app's reader in kis-private.js checks it).
+// No pointer (404) or no entry for the population is KIS_SERIES_NOT_FOUND; /kis/stock never reads this pointer. The candidate
+// population is not served (it needs its own approval after a CPU measurement).
+const KIS_SCREEN_PACK_ROUTE = '/kis/pack';
+const KIS_SCREEN_PACK_QUERY = '?population=operating';
+const KIS_SCREEN_PACK_ROOT_PATH = 'views/screen-packs.json';
+
+// The pointer's top level and the one population entry a request needs: the entry, 'MISSING' or 'INVALID'.
+export function screenPackEntry(value, population) {
+  if (!exactKeys(value, ['schema', ...GENERATION_KEYS, 'populations']) || value.schema !== 'screen-pack-root/1'
+    || value.publication_scope !== 'OWNER_PRIVATE_ONLY' || calendarDate(value.evaluation_day) === null
+    || typeof value.release_tag !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value.release_tag)
+    || !hex64(value.generation_sha256) || !plainObject(value.populations)) return 'INVALID';
+  if (!Object.hasOwn(value.populations, population)) return 'MISSING';
+  return kisAssetEntryValid(value.populations[population], false) ? value.populations[population] : 'INVALID';
+}
+
 // A Range answer is accepted only as 206 with exactly 'bytes <first>-<last>/<bundle size>' for the requested member.
 export function kisRangeAnswerOk(response, member) {
   const last = member.offset + member.bytes - 1;
@@ -782,9 +803,26 @@ export function createHandler({ fetch: fetchImpl = globalThis.fetch, now = Date.
       if (entry === 'MISSING') throw new Failure('KIS_SERIES_NOT_FOUND', 404);
       gzipped = await kisAssetBytes(entry, env, date, false, phase);
     }
-    // Light read (owner 2026-11-21, CPU headroom on the free plan): the pinned gzip bytes go out as they are, with
-    // Content-Encoding: gzip; the browser inflates them and the app's reader checks the view (kis-private.js stockParts and
-    // its three readers, or validateQgv). encodeBody 'manual' keeps the runtime from compressing them a second time.
+    return gzipAnswer(gzipped, date, origin);
+  }
+
+  // /kis/pack?population=operating: the pointer (1 GitHub read) → asset API (1) → the one accepted 302 target (1) → pins.
+  async function kisScreenPack(population, env, origin, phase) {
+    const date = kisTokenDate(env, now());
+    if (date.state === 'UNSET' || date.state === 'EXPIRED') throw new Failure(date.code, 503);
+    const root = await kisDataFile(KIS_SCREEN_PACK_ROOT_PATH, env, date, KIS_STOCK_INDEX_MAX_BYTES, null, phase);
+    if (root === null) throw new Failure('KIS_SERIES_NOT_FOUND', 404);
+    const entry = screenPackEntry(root, population);
+    if (entry === 'INVALID') throw new Failure('KIS_STOCK_INDEX_INVALID', 502);
+    if (entry === 'MISSING') throw new Failure('KIS_SERIES_NOT_FOUND', 404);
+    return gzipAnswer(await kisAssetBytes(entry, env, date, false, phase), date, origin);
+  }
+
+  // Light read (owner 2026-11-21, CPU headroom on the free plan): the pinned gzip bytes go out as they are, with
+  // Content-Encoding: gzip; the browser inflates them and the app's reader checks the content (kis-private.js stockParts and
+  // its three readers, validateQgv, or the screen pack reader). encodeBody 'manual' keeps the runtime from compressing them
+  // a second time.
+  function gzipAnswer(gzipped, date, origin) {
     const responseHeaders = headers(origin);
     responseHeaders.set('Content-Encoding', 'gzip');
     if (date.state === 'EXPIRING') { responseHeaders.set('X-Private-Token-Expires-On', date.expires_on); responseHeaders.set('Access-Control-Expose-Headers', 'X-Private-Token-Expires-On'); }
@@ -796,11 +834,15 @@ export function createHandler({ fetch: fetchImpl = globalThis.fetch, now = Date.
     if (origin !== ORIGIN) return failureResponse(new Failure('ORIGIN_FORBIDDEN', 403));
     try {
       const url = new URL(request.url);
-      const kis = url.pathname === '/kis/status' || url.pathname === KIS_STOCK_ROUTE;
+      const kis = url.pathname === '/kis/status' || url.pathname === KIS_STOCK_ROUTE || url.pathname === KIS_SCREEN_PACK_ROUTE;
       if (url.pathname !== '/history' && !kis) throw new Failure('ROUTE_NOT_FOUND', 404);
       if (!['GET', 'OPTIONS'].includes(request.method)) throw new Failure('METHOD_NOT_ALLOWED', 405);
-      let symbol = null, range = null, part = null;
+      let symbol = null, range = null, part = null, population = null;
       if (url.pathname === '/kis/status') { if (url.search || url.hash) throw new Failure('REQUEST_INVALID', 400); }
+      else if (url.pathname === KIS_SCREEN_PACK_ROUTE) {
+        if (url.search !== KIS_SCREEN_PACK_QUERY || url.hash) throw new Failure('REQUEST_INVALID', 400);
+        population = 'operating';
+      }
       else if (url.pathname === KIS_STOCK_ROUTE && url.search === KIS_STOCK_QGV_QUERY && !url.hash) part = 'qgv';
       else if (kis) symbol = kisStockSymbol(url);
       else ({ symbol, range } = validateQuery(url));
@@ -822,6 +864,7 @@ export function createHandler({ fetch: fetchImpl = globalThis.fetch, now = Date.
       try {
         if (url.pathname === '/kis/status') response = await kisStatus(env, origin, phase);
         else if (url.pathname === KIS_STOCK_ROUTE) response = await kisStock(symbol, part, env, origin, phase);
+        else if (url.pathname === KIS_SCREEN_PACK_ROUTE) response = await kisScreenPack(population, env, origin, phase);
         else {
           let result;
           try { result = await history(symbol, range, phase); }
@@ -918,6 +961,7 @@ export class HistoryRateLimiter {
       packs: { [h]: { asset_id: 2, bytes: 10 } }, shards: { '00.json': { bytes: 1, sha256: h } } });
     kisPackShardPin(root, 0);
     kisPackMember({ schema: 'kis-stock-pack-shard/1', ...g, bucket: 0, stocks: { A: { pack: h, offset: 0, bytes: 1, sha256: h, json_bytes: 1, json_sha256: h } } }, root, 0, 'A');
+    screenPackEntry({ schema: 'screen-pack-root/1', ...g, populations: { operating: asset } }, 'operating');
     kisTokenDate({ PRIVATE_REPO_READ_TOKEN: 'x', PRIVATE_REPO_READ_TOKEN_EXPIRES_ON: 'NEVER' }, 0);
     kisTokenDate({ PRIVATE_REPO_READ_TOKEN: 'x', PRIVATE_REPO_READ_TOKEN_EXPIRES_ON: '2000-01-02' }, 0);
     kisStockSymbol(new URL('https://pre-run.invalid/kis/stock?symbol=A'));
