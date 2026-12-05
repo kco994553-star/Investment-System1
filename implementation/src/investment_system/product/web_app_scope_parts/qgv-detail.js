@@ -66,7 +66,7 @@
   };
   const units = {
     per: 'MULTIPLE', ev_ebitda: 'MULTIPLE', peg: 'MULTIPLE', p_fcf: 'MULTIPLE',
-    pbr: 'MULTIPLE', psr: 'MULTIPLE', dividend_yield: 'RATIO',
+    pbr: 'MULTIPLE', psr: 'MULTIPLE', dividend_yield: 'PERCENT',
     interest_coverage: 'MULTIPLE', net_debt_to_ebitda: 'MULTIPLE',
     fcf_to_net_income: 'MULTIPLE', moat_return_years: 'COUNT', ebit_estimated_years: 'COUNT',
     ebit_estimated_fiscal_years: 'FISCAL_YEARS', operating_margin_std_5y_pp: 'PERCENTAGE_POINTS',
@@ -246,6 +246,7 @@
     if (!(Object.hasOwn(valueInputs,factorId) && valueInputs[factorId].includes(metricId)) && !(Object.hasOwn(multiples,factorId) && multiples[factorId].includes(metricId)))
       return {state:'UNKNOWN_METRIC'};
     const rows = new Map();
+    const values = new Map();
     const labels = { sector: new Map(), industry: new Map() };
     for (const row of snapshot.rows) {
       if (!row || typeof row.companyId !== 'string' || !row.companyId || row.companyId.startsWith('TARGET:') ||
@@ -256,14 +257,25 @@
         if (!validClass(g) || (g && labels[scope].has(g.id) && labels[scope].get(g.id) !== g.name)) return unavailable;
         if (g) labels[scope].set(g.id,g.name);
       }
-      const point = row.metrics[metricId];
+      let point = row.metrics[metricId];
+      const producer = row.multipleView;
+      if (producer && (multiples[factorId] || []).includes?.(metricId)) {
+        if (producer.schema !== 'valuation-multiple-view/1' || producer.audience !== 'PRIVATE' ||
+            producer.price_source !== 'KIS' || producer.price_day !== expected.priceDay ||
+            !expected.cutoff || producer.cutoff !== expected.cutoff) return unavailable;
+        const raw = producer.metrics?.[metricId];
+        if (!raw || raw.unit !== (metricId === 'dividend_yield' ? 'percent' : 'multiple') ||
+            (raw.value !== null && (typeof raw.value !== 'string' || !/^-?\d+(?:\.\d+)?$/.test(raw.value)))) return unavailable;
+        point = {value:raw.value === null ? null : Number(raw.value), reason:raw.reason};
+      }
       if (point && !((Number.isFinite(point.value) && point.reason === null) ||
           (point.value === null && typeof point.reason === 'string' && point.reason.length))) return unavailable;
       rows.set(row.companyId,row);
+      values.set(row.companyId,point || {value:null,reason:'METRIC_MISSING'});
     }
     const target = rows.get(companyId);
     if (!target) return {state:'OUTSIDE_SCOPE'};
-    const value = row => row.metrics[metricId] || {value:null,reason:'METRIC_MISSING'};
+    const value = row => values.get(row.companyId);
     const summaries = {};
     for (const scope of ['market','sector','industry']) {
       const group = scope === 'market' ? {id:'operating',name:'운영 504'} : target[scope];

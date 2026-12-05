@@ -25,3 +25,5 @@ SEC 입력을 게시본의 원문 SHA-256, 기준 시각, 계산 판과 대조�
 비공개 화면은 기존 인증 경계 안에서 검증한 생산자 값을 메모리에서 `privateDetail(snapshot,expected,companyId,factorId,metricId)`에 넘긴다. expected는 boundary(OWNER_PRIVATE 또는 시험용 SYNTHETIC), publicationId, priceDay다. snapshot은 같은 세 필드, priceSource(KIS 또는 SYNTHETIC), 운영 rows를 담는다. 각 행은 companyId·publicationId·priceDay·sector·industry 및 metrics를 제공한다. 각 metrics 값은 {value,reason}이다. 한 세대·기준일·출처로 고정한 인증 측 호출자가 모집단 전체를 전달한다. 이 함수는 운송·인증을 수행하지 않으며 기존 비공개 생산자와의 실제 연결은 Main 담당이다. 공개 load와 비공개 함수 사이에는 상태 공유가 없다.
 
 공개 게시 파일별 실측·선택 목록의 근거와 합성 504 크기 견적은 [공개 QGV 원지표 재고](qgv-inventory-size.md)에 있다.
+
+#702의 valuation-multiple-view/1을 전달할 때 각 인증 측 행의 multipleView에 생산자 결과를 두고 expected.cutoff를 고정한다. PRIVATE·KIS·기준일·cutoff·단위를 확인한 뒤 십진 문자열을 표시 숫자로 변환한다. 배당수익률의 단위는 퍼센트다. 동일 기업·동일 세대의 행에 넣는 연결은 인증 측에서 검증한다.

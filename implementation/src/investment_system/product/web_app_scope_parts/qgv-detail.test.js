@@ -121,3 +121,16 @@ test('private RAM adapter isolates generations and each comparison group', () =>
   assert.equal(run({...snapshot,rows:[...rows,rows[0]]}).state,'PRIVATE_SOURCE_UNAVAILABLE');
   assert.equal(run({...snapshot,publicationId:'stale'}).state,'PRIVATE_SOURCE_UNAVAILABLE');
 });
+
+test('verified owner view accepts the #702 decimal-string producer and percent units', () => {
+  const expected={boundary:'OWNER_PRIVATE',publicationId:'fixture-only',priceDay:'2026-12-03',cutoff:'2026-12-03T21:00:00Z'};
+  const producer={schema:'valuation-multiple-view/1',audience:'PRIVATE',price_source:'KIS',price_day:expected.priceDay,
+    cutoff:expected.cutoff,metrics:{dividend_yield:{value:'2.50',unit:'percent',reason:null}}};
+  const run = multipleView => part.privateDetail({...expected,priceSource:'KIS',rows:[{...expected,
+    companyId:'EXAMPLE:0',sector:null,industry:null,metrics:{},multipleView}]},expected,
+    'EXAMPLE:0','shareholder_return','dividend_yield');
+  assert.equal(run(producer).metric.value,2.5);
+  assert.equal(run(producer).metric.unit,'PERCENT');
+  for(const change of [{audience:'PUBLIC'},{cutoff:'stale'},{price_day:'2026-12-02'}])
+    assert.equal(run({...producer,...change}).state,'PRIVATE_SOURCE_UNAVAILABLE');
+});
