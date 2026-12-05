@@ -859,6 +859,24 @@ async function lightsEdges(browser, server, width, height) {
   same(await page.$eval('[data-lights-state]', (e) => [e.dataset.lightsState, e.dataset.lit, e.dataset.available, e.textContent.includes('갱신 지연 1개 포함')]), [lv.value.state, '2', '3', true], 'state and counts stay, the summary says one is late');
   await invariants(page, L('stale row'));
   await context.close();
+
+  // Evidence file readable but nothing collected (the published site's state on 12/5): no 0 counts, no empty-period line.
+  phase = L('evidence not collected');
+  const none = require('./empty_public_screens.js').EMPTY[MACRO_FILE];
+  ok(none.state === 'NOT_AVAILABLE' && !!MACRO_API.validate(none), 'fixture: a valid evidence file with nothing collected');
+  const c2 = await browser.newContext({ viewport: { width, height }, hasTouch: width < 1024 }), p2 = await c2.newPage();
+  await p2.addInitScript(trap);
+  await O.routeOfficial(c2);
+  await c2.route('**/' + NAMES_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: NAMES_BODY }));
+  await c2.route('**/' + MACRO_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(none) }));
+  await c2.route('**/' + LIGHTS_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(LIGHTS_FIX) }));
+  await p2.goto(server.origin + '/app-scope.html');
+  await p2.locator('[data-band=live]').waitFor();
+  await p2.click('[data-k=tab-macro]');
+  await p2.locator('[data-macro-none]').waitFor();
+  same([await p2.$$eval('[data-macro-side]', (l) => l.length), await p2.$$eval('[data-macro-empty]', (l) => l.length), await p2.$$eval('[data-macro-list]', (l) => l.length)], [0, 0, 0], 'not collected: no family count, no event count, no empty-period line');
+  await invariants(p2, L('evidence not collected'));
+  await c2.close();
 }
 
 // 뉴스·공시 edges (#676 review): an unread file or a company not collected is 「확인 불가」, never 0 and never 「범위 밖」;

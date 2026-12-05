@@ -648,6 +648,10 @@ function macroCard(){
  if(MACRO.state==='idle'||MACRO.state==='loading')return box(h('p',{class:'pending',role:'status',dataset:{macroLoading:''}},'매크로 근거를 읽는 중입니다'));
  if(MACRO.state==='failed')return box(h('p',{class:'pending',dataset:{macroFailed:MACRO.reason}},'매크로 근거를 읽지 못했습니다 ('+MACRO.reason+')'),
   btn('macro-retry','다시 읽기',()=>{MACRO={state:'idle',reason:null,payload:null};render();}));
+ // Nothing collected yet (the file is readable, its state is NOT_AVAILABLE): the family counts and the event count are
+ // unknown, never 0 (seen on the published site 12/5; the same rule as 뉴스·공시).
+ if(MACRO.payload.state==='NOT_AVAILABLE')return box(h('p',{class:'reason',dataset:{macroScope:''}},(MACRO.payload.labels.scope||'탐색 화면 전용')+' · 규칙 '+(MACRO.payload.labels.rule||'v0 · 미검증')),
+  h('p',{class:'pending',dataset:{macroNone:''}},'근거 지표가 아직 수집되지 않았습니다 · 계열 요약과 사건 건수를 확인할 수 없습니다'));
  const E=W.MacroEvidence,p=MACRO.payload,cycle=V.macroCycle,ind=new Map(p.indicators.map(i=>[i.id,i]));
  const inCycle=p.indicators.filter(i=>i.cycles.includes(cycle)),sum=E.summary(p,cycle);
  // A family is shown by the names of its published indicators in this cycle (the file's own names; no name is made here).
