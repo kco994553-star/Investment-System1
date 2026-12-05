@@ -173,7 +173,7 @@ def collect(gdelt, ir, counts):
         try:
             body, acquired = gdelt.get(nf.gdelt_url(cid), accept='application/json')
             rows = nf.parse_gdelt(body)
-        except (nf.NewsFetchError, ValueError) as error:
+        except Exception as error:  # one company's failure only: a fixed code, never a value; the others continue
             code = _code(error)
             if code == 'RETRY_AFTER_EXCEEDED':
                 # The server's Retry-After reaches past MAX_RETRY_AFTER: this company was not requested, and neither is
@@ -202,7 +202,7 @@ def collect(gdelt, ir, counts):
         try:
             body, acquired = ir.get(ns.IR_FEEDS[cid]['url'], accept='application/rss+xml, application/atom+xml, application/xml')
             rows = nf.parse_feed(body)
-        except (nf.NewsFetchError, ValueError) as error:
+        except Exception as error:  # one feed's failure only (Codex #646, 12/5): the other feeds and GDELT are kept
             code = _code(error)
             failures.append(('IR', index, 'NOT_RUN_' + code if code == 'RETRY_AFTER_EXCEEDED' else code))
             continue

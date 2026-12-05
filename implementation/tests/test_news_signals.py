@@ -967,3 +967,41 @@ def test_every_failure_keeps_its_own_reason():
         assert tool._code(nf.NewsFetchError(code)) == code
     assert tool._code(nf.NewsFetchError('HTTP_42')) == 'NEWS_SOURCE_FAILED'
     assert tool._code(nf.NewsFetchError('SOMETHING_ELSE')) == 'NEWS_SOURCE_FAILED'
+
+
+def test_one_ir_feed_with_an_unknown_encoding_fails_only_that_feed(tmp_path, capsys, monkeypatch):
+    # Codex #646 (12/5): an XML declaration naming an encoding the parser does not know raised LookupError, which
+    # collect() did not catch, so the run recorded GDELT and IR as one ALL / NEWS_SOURCE_FAILED and dropped what it had
+    # already collected. Now the second IR feed alone fails with a fixed code and the rest are kept.
+    second = sorted(ns.IR_FEEDS)[1]
+    for encoding in ('x-unknown-encoding', 'Windows-31J'):
+        table = routes()
+        table[ns.IR_FEEDS[second]['url']] = (f'<?xml version="1.0" encoding="{encoding}"?>'
+                                             '<rss version="2.0"><channel></channel></rss>').encode()
+        code, out, transport, _ = run_tool(tmp_path, capsys, transport=Transport(table))
+        assert code == 0, encoding
+        assert 'source=ALL' not in out
+        assert [line for line in out.splitlines() if line.startswith('NEWS_SIGNALS_FAILURE')] == [
+            'NEWS_SIGNALS_FAILURE source=IR company_index=2 code=IR_FEED_INVALID']
+        p = ns.require_news_signals(json.loads((tmp_path / ns.FILENAME).read_text()))
+        assert p['refresh']['sources']['GDELT']['companies'] == {'succeeded': 19, 'failed': 0, 'not_run': 0}
+        assert p['refresh']['sources']['IR']['companies'] == {'succeeded': 9, 'failed': 1, 'not_run': 0}
+        assert p['sources']['IR'][second]['last_result_code'] == 'IR_FEED_INVALID'
+        (tmp_path / ns.FILENAME).unlink()
+
+    # Any other unexpected error inside one feed's step is that feed's NEWS_SOURCE_FAILED; the next feed still runs.
+    real = nf.parse_feed
+    calls = []
+
+    def flaky(body):
+        calls.append(1)
+        if len(calls) == 3:
+            raise KeyError('a value that must never be printed')
+        return real(body)
+    monkeypatch.setattr(nf, 'parse_feed', flaky)
+    code, out, _, _ = run_tool(tmp_path, capsys)
+    assert code == 0 and 'source=ALL' not in out and 'must never' not in out
+    assert 'NEWS_SIGNALS_FAILURE source=IR company_index=3 code=NEWS_SOURCE_FAILED' in out
+    p = ns.require_news_signals(json.loads((tmp_path / ns.FILENAME).read_text()))
+    assert p['refresh']['sources']['IR']['companies'] == {'succeeded': 9, 'failed': 1, 'not_run': 0}
+    assert p['refresh']['sources']['GDELT']['companies']['succeeded'] == 19

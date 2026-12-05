@@ -281,7 +281,9 @@ def parse_feed(body):
         raise ValueError('IR_FEED_INVALID')
     try:
         root = ElementTree.fromstring(body)
-    except (ElementTree.ParseError, ValueError, RecursionError):
+    except (ElementTree.ParseError, ValueError, LookupError, RecursionError):
+        # LookupError: an XML declaration naming an encoding the parser does not know (Codex #646, 12/5). It is this
+        # feed's IR_FEED_INVALID, never a failure of the whole run.
         raise ValueError('IR_FEED_INVALID') from None
     rows = []
     if _local(root.tag) == 'rss':
