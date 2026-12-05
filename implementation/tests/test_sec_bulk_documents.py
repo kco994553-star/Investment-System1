@@ -44,11 +44,19 @@ def subs(cik):
 
 
 def bundle(members):
+    # A fixed member time: writestr(name, ...) stamps the current clock, so two calls that cross a 2-second step built
+    # different bytes and the source_sha256 check failed by chance (base build of #665, 12/5).
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, 'w', zipfile.ZIP_DEFLATED) as archive:
         for name, data in members:
-            archive.writestr(name, data)
+            archive.writestr(zipfile.ZipInfo(name, date_time=(2026, 1, 2, 3, 4, 6)), data, compress_type=zipfile.ZIP_DEFLATED)
     return buffer.getvalue()
+
+
+def test_the_synthetic_bundle_is_the_same_bytes_at_any_time(monkeypatch):
+    first = bundle([('CIK9990000001.json', b'{}')])
+    monkeypatch.setattr('time.localtime', lambda *a: __import__('time').struct_time((2030, 6, 7, 8, 9, 10, 0, 0, 0)))
+    assert bundle([('CIK9990000001.json', b'{}')]) == first
 
 
 class FakeSec(HTTPSHandler):
