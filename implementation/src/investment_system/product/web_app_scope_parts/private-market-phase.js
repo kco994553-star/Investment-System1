@@ -41,7 +41,14 @@ function market(snapshot, cutoff) {
   const level = closes.at(-1) - mean, delta = rising - priorRising;
   if (!level || !delta) return unavailable('ON_BOUNDARY',{...coverage,rising,priorRising});
   const phase = level > 0 ? (delta > 0 ? 'RISING' : 'TOPPING') : (delta > 0 ? 'BOTTOMING' : 'FALLING');
-  return {status:'ESTIMATED',phase, ...coverage,rising,priorRising,above_sma200:level>0};
+  const levelFraction = level / mean;
+  const breadthChange = delta / eligible;
+  const movement = Math.abs(levelFraction) + Math.abs(breadthChange);
+  const entryAxis = Math.sign(levelFraction) === Math.sign(breadthChange) ? levelFraction : breadthChange;
+  const progress = Math.abs(entryAxis) / movement;
+  const stage = progress < 1 / 3 ? 'EARLY' : progress < 2 / 3 ? 'MIDDLE' : 'LATE';
+  return {status:'ESTIMATED',phase,stage,...coverage,rising,priorRising,above_sma200:level>0,
+    distance_from_sma200_pct:100 * levelFraction, breadth_change_pp:100 * breadthChange};
 }
 function rel(snapshot, sector, end, horizon, cutoff) {
   const a = value(snapshot,sector,end,cutoff), b = value(snapshot,sector,end-horizon,cutoff);

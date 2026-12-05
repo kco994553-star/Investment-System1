@@ -45,3 +45,15 @@ test('excess axes, two distinct leaders, ties and an absent sector',()=>{
   delete s.sectors.UTILITIES;
   assert.equal(calculate('PRIVATE',s).rotation.reason,'GROUP_COVERAGE');
 });
+test('market stage uses dimensionless level and direction and exposes both explanation values', () => {
+  for (const [price, stage] of [[105, 'EARLY'], [120, 'MIDDLE'], [180, 'LATE']]) {
+    const snapshot = fixture();
+    snapshot.market[snapshot.session_day].close = price;
+    snapshot.members[0].prices[snapshot.session_day].close = 120;
+    const market = calculate('PRIVATE', snapshot).market;
+    assert.equal(market.phase, 'RISING');
+    assert.equal(market.stage, stage);
+    assert.equal(market.breadth_change_pp, 20);
+    assert.ok(Math.abs(market.distance_from_sma200_pct - 100 * (price / ((19900 + price)/200) - 1)) < 1e-10);
+  }
+});
