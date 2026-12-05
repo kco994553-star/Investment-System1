@@ -1,0 +1,620 @@
+'use strict';
+// Stage-0 scope screen preview (SCREEN_SPEC_20261129.md §10-§11; owner 11/30, published by PR-C). Builds the real Pages
+// artifact with the deploy CLI (tools/build_pages_cockpit.py, which writes the three files since PR-C), checks them against an
+// explicitly preview-off build and their pins, runs the Pages guard on it, serves it and walks the §11 public-zone
+// path in Chromium at 390 and 1440 (and checks 320 for overflow):
+//   전체 시장 → 정보기술 → 반도체·전자부품 → QGV 필터 적용 → 같은 범위에서 QGV 설정 미리보기 → 비공개로 바꾸면 「로그인 필요」
+// plus 「그 밖 (분류 전)」, the single-sub-industry skip, row preview / open, the bottom sheet and keyboard use. At every step:
+// no horizontal overflow, tap targets of 44 px, yellow on the current tab only, a 「예시 자료」 chip on every card, NA in grey.
+// Network: every request is one of the page's own static files or, since the owner's 12/4 public-zone connection, one of the two
+// same-origin public files the site's own readers name (central publication, company names); no Worker, Google, KIS or other
+// host, also after the switch to 비공개; no CSP violation, no console or page error; device storage is never read or written.
+// Two data cases: the walk below runs with the central publication not published (404: the band says so and the example data
+// stays, every card 「예시 자료」); liveWalk serves the synthetic central publication of qgv_official_fixture.js and a synthetic
+// names table and checks the connected tabs (리더보드, QGV 설정 at 전체 시장) on real-data rules: the publication's own ranks,
+// scores and reasons, the real basis day instead of 「예시 자료」, no sector card before the public classification file, and
+// 「예시 자료」 kept on the tabs that are not connected.
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const site = require('./web_app_test_site');
+const { ROOT } = require('./web_app_reuse');
+
+const OWN = new Set(['app-scope.html', 'app.css', 'app-scope.css', 'core.js', 'parts.js', 'qgv-v2.js', 'type-config-defaults.js',
+  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
+const OFFICIAL_FILE = 'qgv-official.json', NAMES_FILE = 'company-names-ko.json', DATA = new Set([OFFICIAL_FILE, NAMES_FILE]);
+const O = require('./qgv_official_fixture.js');
+// Chromium logs a fetch answered 404 as a console error; only that line, for the two data files, is expected.
+const notFound = (t) => /Failed to load resource: the server responded with a status of 404/.test(t);
+const SCOPE_FILES = ['app-scope.html', 'app-scope.js', 'app-scope.css'];
+const YELLOW = /rgba?\(255, 228, 92/;
+
+function buildPages() {
+  // The deploy CLI as the workflows run it: since PR-C (SCOPE_PREVIEW_PUBLISH True) it writes the three files itself.
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'web-app-scope-'));
+  fs.rmSync(out, { recursive: true });
+  execFileSync('python3', [path.join(ROOT, 'implementation/tools/build_pages_cockpit.py'), '--out', out], { stdio: ['ignore', 'ignore', 'inherit'] });
+  const built = fs.readdirSync(out);
+  for (const f of SCOPE_FILES) assert.ok(built.includes(f), `published: the deploy build writes ${f}`);
+  // The same build with the preview explicitly off, in its own directory: it differs by exactly the three files.
+  const off = fs.mkdtempSync(path.join(os.tmpdir(), 'web-app-scope-off-'));
+  fs.rmSync(off, { recursive: true });
+  execFileSync('python3', ['-c', 'import sys; sys.path.insert(0, sys.argv[1]); import build_pages_cockpit as b; b.build_public_cockpit(sys.argv[2], scope_preview=False)',
+    path.join(ROOT, 'implementation/tools'), off], { stdio: ['ignore', 'ignore', 'inherit'] });
+  same(built.filter((f) => !fs.readdirSync(off).includes(f)).sort(), [...SCOPE_FILES].sort(), 'the preview adds exactly the three files');
+  // Pinned bytes: the three files and the two existing entry points equal their APPROVED_SHA256 pins.
+  const pins = JSON.parse(execFileSync('python3', ['-c', 'import json, sys; sys.path.insert(0, sys.argv[1]); import pages_artifact_guard as g; '
+    + 'print(json.dumps({n: g.APPROVED_SHA256[n] for n in sys.argv[2:]}))', path.join(ROOT, 'implementation/tools'), ...SCOPE_FILES, 'app.html', 'index.html'], { encoding: 'utf8' }));
+  const crypto = require('node:crypto');
+  for (const [name, pin] of Object.entries(pins)) same(crypto.createHash('sha256').update(fs.readFileSync(path.join(out, name))).digest('hex'), pin, name + ' pinned bytes');
+  fs.rmSync(off, { recursive: true, force: true });
+  const receipt = JSON.parse(execFileSync('python3', [path.join(ROOT, 'implementation/tools/pages_artifact_guard.py'), '--artifact-dir', out], { encoding: 'utf8' }));
+  assert.equal(receipt.pages_artifact_guard, 'PASS', JSON.stringify(receipt));
+  assert.equal(receipt.files_scanned, built.length);
+  return out;
+}
+
+// Counts every touch of device storage (the getters themselves), and CSP violations.
+function trap() {
+  window.__storage = 0; window.__csp = 0;
+  for (const name of ['localStorage', 'sessionStorage', 'indexedDB']) {
+    const owner = Object.getOwnPropertyDescriptor(window, name) ? window : Object.getPrototypeOf(window);
+    const d = Object.getOwnPropertyDescriptor(owner, name) || Object.getOwnPropertyDescriptor(Window.prototype, name);
+    if (d && d.get) Object.defineProperty(window, name, { configurable: true, get() { window.__storage++; return d.get.call(window); } });
+  }
+  document.addEventListener('securitypolicyviolation', () => { window.__csp++; });
+}
+
+let phase = 'START', checks = 0;
+const ok = (v, m) => { assert.ok(v, m); checks++; };
+const same = (a, b, m) => { assert.deepEqual(a, b, m); checks++; };
+
+async function invariants(page, label) {
+  const r = await page.evaluate(() => {
+    const vis = (el) => { const b = el.getBoundingClientRect(); const s = getComputedStyle(el); return b.width > 0 && b.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
+    const yellow = [];
+    for (const el of document.querySelectorAll('body *')) {
+      const s = getComputedStyle(el);
+      const v = [s.backgroundColor, s.backgroundImage, s.borderTopColor, s.borderBottomColor, s.borderLeftColor, s.borderRightColor, s.color, s.boxShadow, s.outlineColor].join(' ');
+      if (/rgba?\(255, 228, 92/.test(v)) yellow.push(el.className || el.tagName);
+    }
+    // Owner 12/5 (DC-107): 44 px touch targets on a finger device at any width; only where a mouse points (pointer: fine) the
+    // 시안's small chips, at least the 24 px target of WCAG 2.2 (2.5.8).
+    const min = matchMedia('(pointer: fine)').matches ? 24 : 44, small = [];
+    for (const el of document.querySelectorAll('button, a[href], select, input:not([type=checkbox]):not([type=radio]), [role=tab]')) {
+      if (!vis(el)) continue;
+      const b = el.getBoundingClientRect();
+      if (b.height < min - 0.5 || b.width < min - 0.5) small.push((el.dataset.k || el.textContent).slice(0, 30) + ' ' + Math.round(b.width) + 'x' + Math.round(b.height));
+    }
+    for (const el of document.querySelectorAll('input[type=checkbox], input[type=radio]')) {
+      const l = el.closest('label');
+      if (vis(el) && (!l || l.getBoundingClientRect().height < min - 0.5)) small.push('checkbox ' + (el.dataset.k || ''));
+    }
+    // Short labels (a 3-letter path step such as 에너지) must not depend on the font for their width: the control itself
+    // keeps a minimum width at the target size (Codex #664 review, 40x44 under another font).
+    for (const el of document.querySelectorAll('.sc-crumb, .sc-zone button, .sc-tab, .sc-seg button, .chip, .btn, .sc-fab')) {
+      if (vis(el) && !(parseFloat(getComputedStyle(el).minWidth) >= min - 0.5)) small.push('min-width ' + (el.dataset.k || el.textContent).slice(0, 30));
+    }
+    // No label cut off inside a joined switch (owner 12/5: 「값 범위」, 「중앙값 이하」 on PC).
+    const clipped = [...document.querySelectorAll('.sc-seg button')].filter((b) => vis(b) && (b.scrollWidth > b.clientWidth + 0.5 || b.scrollHeight > b.clientHeight + 0.5)).map((b) => b.textContent);
+    const cards = [...document.querySelectorAll('[data-card]')];
+    const nas = [...document.querySelectorAll('[data-na]')];
+    return {
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+      bodyOverflow: document.body.scrollWidth - window.innerWidth,
+      yellow, current: document.querySelectorAll('.sc-tab-on').length, small, clipped,
+      cardsWithoutChip: cards.filter((c) => !c.querySelector(':scope [data-example-chip], :scope [data-basis-chip]')).map((c) => c.dataset.card),
+      naBad: nas.filter((n) => n.textContent !== 'NA' || getComputedStyle(n).color !== 'rgb(92, 92, 92)').length,
+      zero: nas.length, storage: window.__storage, csp: window.__csp,
+    };
+  });
+  ok(r.overflow <= 0 && r.bodyOverflow <= 0, `${label}: horizontal overflow ${r.overflow}/${r.bodyOverflow}`);
+  same(r.yellow, ['sc-tab sc-tab-on'], `${label}: yellow only on the current tab`);
+  same(r.current, 1, `${label}: one current tab`);
+  same(r.small, [], `${label}: tap targets under the minimum`);
+  same(r.clipped, [], `${label}: joined switch labels shown in full`);
+  same(r.cardsWithoutChip, [], `${label}: every card has a 예시 자료 or basis-day chip`);
+  same(r.naBad, 0, `${label}: NA is grey NA`);
+  same([r.storage, r.csp], [0, 0], `${label}: no storage touch, no CSP violation`);
+}
+const crumbs = (page) => page.$$eval('.sc-crumbs li', (l) => l.map((x) => (x.querySelector('[data-crumb]') || x).textContent.trim()));
+// Cell texts without the small code line under the name (owner 12/5); codeLines reads that line (code · QG 참고 n).
+const tableRows = (page) => page.$$eval('[data-rank-table] tbody tr', (rs) => rs.map((r) => [...r.cells].map((c) => {
+  const x = c.cloneNode(true); for (const e of x.querySelectorAll('[data-code]')) e.remove(); return x.textContent.trim(); })));
+const codeLines = (page) => page.$$eval('[data-rank-table] tbody tr', (rs) => rs.map((r) => { const e = r.querySelector('[data-code]'); return e ? e.textContent : ''; }));
+// Group score (axes as columns, mean and median as rows): [axis, mean, median, valid / members] of one axis.
+const stat = (page, k) => page.evaluate((k) => [document.querySelector(`[data-stats] thead th:nth-child(${['total', 'q', 'g', 'v'].indexOf(k) + 2})`).textContent.trim(),
+  ...['mean', 'median'].map((r) => document.querySelector(`[data-stat-row=${r}] [data-stat=${k}]`).textContent.trim()),
+  document.querySelector(`[data-valid=${k}]`).textContent.trim() + ' / ' + document.querySelector('[data-members]').textContent.trim()], k);
+const heads = (page) => page.$$eval('[data-rank-table] thead th', (h) => h.map((x) => x.textContent.trim()));
+const counts = (page, sel = '[data-table-counts]') => page.$eval(sel, (e) => e.textContent.trim());
+
+async function enterSmall(page, name, pc) {
+  const card = page.locator(`[data-small="${name}"] .sc-small-btn`);
+  if (pc) { await card.click(); return; }
+  await card.click();
+  ok(await page.locator(`[data-small="${name}"] .sc-small-btn`).getAttribute('aria-expanded') === 'true', `${name}: opens in place`);
+  ok(await page.locator(`[data-small="${name}"] .sc-top5`).count() <= 1, 'top 5 list');
+  await page.locator(`[data-small="${name}"] [data-k$="-enter"]`).click();
+}
+async function openFilter(page, pc) {
+  if (pc) return page.locator('[data-filter=side]');
+  await page.click('[data-k=fab]');
+  await page.waitForFunction(() => { const s = document.querySelector('[data-sheet]'); return s && s.classList.contains('sc-sheet-up') && Math.abs(s.getBoundingClientRect().bottom - innerHeight) < 1; });
+  const g = await page.$eval('[data-sheet]', (s) => { const b = s.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, role: s.getAttribute('role'), modal: s.getAttribute('aria-modal'), h: innerHeight }; });
+  ok(g.role === 'dialog' && g.modal === 'true' && g.top > 0 && Math.abs(g.bottom - g.h) < 1, 'filter sheet rises from the bottom');
+  return page.locator('[data-sheet]');
+}
+
+async function walk(browser, server, width, height) {
+  const pc = width >= 1024;
+  // A phone is a finger device (pointer: coarse); PC is a mouse (pointer: fine).
+  const context = await browser.newContext({ viewport: { width, height }, hasTouch: width < 1024 }), page = await context.newPage();
+  await page.addInitScript(trap);
+  const seen = { requests: [], errors: [] };
+  page.on('request', (r) => seen.requests.push(r.url()));
+  page.on('console', (m) => { if (m.type() === 'error' || /Content Security Policy/i.test(m.text())) seen.errors.push(m.text()); });
+  page.on('pageerror', (e) => seen.errors.push(String(e)));
+  const L = (s) => `${width} ${s}`;
+
+  await context.route('**/' + OFFICIAL_FILE + '*', (r) => r.fulfill({ status: 404, contentType: 'text/plain', body: '' }));
+  phase = L('market');
+  await page.goto(server.base + 'app-scope.html');
+  await page.locator('[data-card=big]').waitFor();
+  same(await page.$eval('[data-band]', (b) => b.textContent.startsWith('예시 자료 · 실제 기업과 숫자가 아님')), true, 'band');
+  same(await page.$eval('[data-live-failed]', (b) => b.dataset.liveFailed), 'OFFICIAL_NOT_PUBLISHED', 'no central publication: the band says why, example data stays');
+  same(await page.$eval('[data-k=zone-public]', (b) => b.getAttribute('aria-pressed')), 'true', 'opens public');
+  same(await page.$eval('[role=tab][aria-selected=true]', (b) => b.dataset.tab), 'leaderboard', 'opens on 리더보드');
+  same((await crumbs(page))[0], '전체 시장', 'path starts at 전체 시장');
+  same(await stat(page, 'total'), ['종합', '48.6', '48', '117 / 120'], 'group score: Codex median 48, 117 of 120');
+  same((await tableRows(page)).length, 20, 'the first 20 rows');
+  await page.click('[data-k=more]');
+  const market = await tableRows(page);
+  same(market.length, 120, '더 보기: all 120 example companies');
+  ok(market.every((r) => r[1].startsWith('예시')), 'names start with 예시');
+  same(market.slice(-3).map((r) => r.slice(0, 3)), [['NA', '예시 기업 113', 'NA'], ['NA', '예시 기업 112', 'NA'], ['NA', '예시 기업 111', 'NA']],
+    'no V: NA rank and NA total (never 0), last, in the official QG reference order');
+  same((await codeLines(page)).slice(-3), ['example-113 · QG 참고 1', 'example-112 · QG 참고 2', 'example-111 · QG 참고 3'], 'code small under the name, then the QG reference order');
+  // #643 review 1: the reversed official rank reverses only the 117 ranked rows; the 3 NA stay last in QG order 1, 2, 3.
+  await page.click('[data-k=sort-rank]');
+  const reversed = await tableRows(page);
+  same(await page.$eval('[data-k=sort-rank]', (b) => b.closest('th').getAttribute('aria-sort')), 'descending', 'rank reversed: aria-sort descending');
+  same(reversed.slice(0, 117).map((r) => r[0]), market.slice(0, 117).map((r) => r[0]).reverse(), 'rank reversed: the 117 ranked rows only');
+  same(reversed.slice(-3).map((r) => r.slice(0, 2)), market.slice(-3).map((r) => r.slice(0, 2)), 'rank reversed: NA last, QG 참고 1, 2, 3');
+  // #643 advisory: a score column sorts high to low first and aria-sort says so.
+  await page.click('[data-k=sort-q]');
+  const q = (await tableRows(page)).map((r) => r[3]);
+  same([await page.$eval('[data-k=sort-q]', (b) => b.closest('th').getAttribute('aria-sort')), q.slice(0, 2)], ['descending', ['81', '80']], 'Q first sort: 81 → 80, aria-sort descending');
+  await page.click('[data-k=sort-q]');
+  const qUp = (await tableRows(page)).map((r) => r[3]), qNum = qUp.filter((x) => x !== 'NA').map(Number);
+  same([await page.$eval('[data-k=sort-q]', (b) => b.closest('th').getAttribute('aria-sort')), qNum.every((x, i) => i === 0 || qNum[i - 1] <= x), qUp.indexOf('NA') === -1 || qUp.slice(qUp.indexOf('NA')).every((x) => x === 'NA')],
+    ['ascending', true, true], 'Q second sort: low to high, aria-sort ascending, any NA last');
+  await page.click('[data-k=sort-rank]');
+  same(await tableRows(page), market, 'rank sort restores the official order');
+  // #643 review 4: tapping or pressing NA shows its reason on the screen (not only a hover title), and does not open the row.
+  const naBtn = page.locator('tr[data-row] td:first-child [data-na]').last();
+  await naBtn.click();
+  same([await naBtn.getAttribute('aria-expanded'), await page.$$eval('[data-na-why]', (w) => w.map((x) => x.textContent))], ['true', ['순위 없음']], 'NA tap: reason shown');
+  same([(await crumbs(page)).length, await page.locator('[data-card=preview]').count()], [1, 0], 'NA tap: the row is not selected');
+  await naBtn.focus(); await page.keyboard.press('Enter');
+  same([await naBtn.getAttribute('aria-expanded'), await page.locator('[data-na-why]').count()], ['false', 0], 'NA by keyboard: reason closes');
+  same(await page.$eval('[data-k=crit-sector]', (b) => [b.disabled, b.textContent]), [true, '섹터별 기준 · 준비 중'], '섹터별 기준 준비 중');
+  await invariants(page, L('market'));
+
+  phase = L('정보기술');
+  await enterSmall(page, '정보기술', pc);
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 2);
+  same(await crumbs(page), ['전체 시장', '정보기술'], 'path 2');
+  same(await page.$$eval('[data-small]', (c) => c.map((x) => x.dataset.small)), ['컴퓨팅·통신장비', '반도체·전자부품', '소프트웨어·정보서비스', '그 밖 (분류 전)'], 'sub-industry cards + 그 밖 last');
+  await invariants(page, L('sector'));
+
+  phase = L('반도체·전자부품');
+  await enterSmall(page, '반도체·전자부품', pc);
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 3);
+  same(await crumbs(page), ['전체 시장', '정보기술', '반도체·전자부품'], 'path 3');
+  same((await heads(page))[0], '하위 산업 안 순위', 'in-scope rank');
+  same((await tableRows(page)).length, 14, 'industry table');
+  same((await tableRows(page)).slice(0, 2).map((r) => r.slice(0, 2)), [['1', '예시 기업 081'], ['2', '예시 기업 079']], 'in-scope ranks from the file');
+  await invariants(page, L('industry'));
+
+  phase = L('QGV filter');
+  const panel = await openFilter(page, pc);
+  const sideCounts = pc ? '[data-filter=side] [data-counts]' : '[data-sheet-counts]';
+  // Deciles (14 valid values): 상위 30% = D8~D10 = Codex's buckets example-079, 080, 081.
+  await panel.locator('[data-k=f-mode-decile]').click();
+  await panel.locator('[data-k=f-top30]').click();
+  await panel.locator('[data-k=f-add]').click();
+  same(await counts(page, sideCounts), '충족 3 / 평가 가능 14 / 전체 14', 'decile condition');
+  await panel.locator('[data-cond=decile] .sc-x').click();
+  await panel.locator('[data-k=f-mode-median]').click();
+  await panel.locator('[data-k=f-le]').click();
+  same(await panel.locator('[data-k=f-add]').isDisabled(), false, 'condition can be added');
+  await panel.locator('[data-k=f-add]').click();
+  same(await counts(page, sideCounts), '충족 9 / 평가 가능 14 / 전체 14', 'met / evaluable / all');
+  if (!pc) {
+    await invariants(page, L('sheet open'));
+    await page.click('[data-k=sheet-show]');
+    await page.waitForFunction(() => !document.querySelector('[data-sheet]'));
+  }
+  same((await tableRows(page)).slice(0, 2).map((r) => r.slice(0, 3)), [['6', '예시 기업 089', '40'], ['7', '예시 기업 090', '40']], 'filter narrows the list, ranks stay (6, 7 …)');
+  same(await counts(page), '충족 9 / 평가 가능 14 / 전체 14', 'table counts');
+  await invariants(page, L('filtered'));
+  // Moving scope keeps the filter; the median is the new scope's (정보기술: 59).
+  await page.locator('[data-crumb="1"]').click();
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 2);
+  same(await counts(page), '충족 21 / 평가 가능 38 / 전체 38', 'filter kept, judged with the sector median');
+  await enterSmall(page, '반도체·전자부품', pc);
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 3);
+
+  phase = L('QGV settings');
+  await page.click('[data-k=tab-qgv]');
+  await page.locator('[data-card=qgv]').waitFor();
+  same(await crumbs(page), ['전체 시장', '정보기술', '반도체·전자부품'], 'same scope after the tab change');
+  same(await page.$$eval('[data-k^=preset-]', (b) => b.map((x) => x.textContent)), ['균형', '우량 중심', '성장 친화', '가치(관문 켬)'], 'QgvV2.PRESETS names');
+  await page.click('[data-k=preset-growth]');
+  same(await page.$$eval('[data-weight]', (o) => o.map((x) => x.textContent)), ['30%', '50%', '20%'], 'preset weights');
+  await page.locator('[data-k=w-Q]').fill('40');
+  same(await page.$eval('[data-weight-sum]', (b) => b.textContent), '100%', 'sum stays 100');
+  same(await page.$eval('[data-k=w-Q]', (i) => i.value), '40', 'slider moved');
+  same(await page.$eval('[data-compare] caption', (c) => c.textContent), '적용 전후 비교 · 이 범위 기업 14개', 'before/after in this scope');
+  same(await page.$eval('[data-changed]', (c) => c.textContent), '9개', 'ranks that move');
+  same(await page.$eval('[data-mover]', (c) => c.textContent), '예시 기업 081 · 1 → 3', 'the one that moves most');
+  await invariants(page, L('qgv settings'));
+  await page.click('[data-k=my-apply]');
+  const mine = await page.$eval('[data-my-applied]', (e) => { const s = getComputedStyle(e); return [s.borderTopStyle, s.borderTopColor]; });
+  same(mine, ['dashed', 'rgb(122, 76, 194)'], '내 설정 is purple dashed');
+  await page.click('[data-k=tab-leaderboard]');
+  await page.locator('[data-rank-table]').waitFor();
+  same((await heads(page)).slice(-1), ['내 설정'], 'last column only');
+  same((await tableRows(page)).slice(0, 3).map((r) => [r[0], r[1], r[2], r[6]]), [['6', '예시 기업 089', '40', '7'], ['7', '예시 기업 090', '40', '8'], ['8', '예시 기업 088', '40', '6']],
+    'official rank and score unchanged, 내 설정 rank (Q 40 · G 42 · V 18) in the last column');
+  await invariants(page, L('my settings applied'));
+
+  phase = L('private');
+  const before = seen.requests.length;
+  await page.click('[data-k=zone-private]');
+  await page.locator('[data-login]').waitFor();
+  const priv = await page.evaluate(() => ({ text: document.querySelector('.sc-layout').textContent.trim(), cards: document.querySelectorAll('[data-card]').length,
+    table: document.querySelectorAll('[data-rank-table]').length, fab: document.querySelectorAll('[data-k=fab]').length }));
+  same(priv, { text: '비공개로그인 필요', cards: 0, table: 0, fab: 0 }, 'private zone shows 로그인 필요 only');
+  same(await crumbs(page), ['전체 시장', '정보기술', '반도체·전자부품'], 'same place in 비공개');
+  await page.waitForTimeout(300);
+  same(seen.requests.length, before, 'no request after the switch to 비공개');
+  await invariants(page, L('private'));
+  await page.click('[data-k=zone-public]');
+  await page.locator('[data-rank-table]').waitFor();
+  same(await counts(page), '충족 9 / 평가 가능 14 / 전체 14', 'back in 공개: same place, filter kept');
+
+  phase = L('그 밖');
+  await page.locator('[data-crumb="0"]').click();
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 1);
+  await enterSmall(page, '그 밖 (분류 전)', pc);
+  await page.locator('[data-card=big].sc-other').waitFor();
+  same(await page.$eval('[data-card=big] .sc-count', (e) => e.textContent), '기업 3개', '그 밖: count only');
+  same(await page.$$eval('[data-card=big] [data-reasons] li', (l) => l.map((x) => x.textContent)), ['미분류 2', '분류 충돌 1'], '그 밖: reason counts of the card');
+  same(await page.$$eval('[data-card=big] [data-stats]', (x) => x.length), 0, '그 밖: no group statistics');
+  same(await page.$eval('[data-cond=median]', (c) => c.textContent.includes('이 범위에서 쓸 수 없음')), true, 'median condition unusable here');
+  // A carried median condition cannot be judged here: undetermined for every row (never dropped silently, never met).
+  same(await counts(page), '충족 0 / 평가 가능 0 / 전체 3', 'carried median condition: undetermined');
+  same(await page.$$eval('[data-empty]', (x) => x.length), 1, 'empty state with the way out');
+  await page.click('[data-cond=median] .sc-x');
+  same((await heads(page)).slice(0, 2), ['전체 순위', '기업'], 'market 그 밖: whole-market rank only');
+  same((await tableRows(page)).map((r) => r.slice(0, 2)), [['56', '예시 기업 119'], ['57', '예시 기업 120'], ['115', '예시 기업 001분류 충돌']], 'whole-market ranks of the official rows; the conflict company is here');
+  const p2 = await openFilter(page, pc);
+  await p2.locator('[data-k=f-mode-median]').click();
+  same(await p2.locator('[data-unusable=median]').count(), 1, '그 밖: median line unusable');
+  await p2.locator('[data-k=f-mode-decile]').click();
+  same(await p2.locator('[data-unusable=decile]').count(), 1, '그 밖: deciles unusable');
+  await p2.locator('[data-k=f-mode-range]').click();
+  same([await p2.locator('[data-unusable=range]').count(), await p2.locator('[data-k=f-min]').count()], [0, 1], '그 밖: value range usable');
+  if (!pc) {
+    // #643 review 3: while the sheet is open Tab and Shift+Tab stay inside it; Escape closes it and returns to the opener.
+    const inSheet = () => page.evaluate(() => !!document.activeElement.closest('[data-sheet]'));
+    await page.focus('[data-k=sheet-close]');
+    await page.keyboard.press('Shift+Tab');
+    ok(await inSheet(), 'Shift+Tab from 닫기 stays in the sheet');
+    for (let i = 0; i < 40; i++) { await page.keyboard.press('Tab'); if (!(await inSheet())) break; }
+    ok(await inSheet(), 'Tab cycles inside the sheet');
+    same(await page.evaluate(() => [...document.querySelectorAll('body > * > *, body > *')].some((e) => e.inert && e.contains(document.querySelector('[data-k=fab]')))), true, 'behind the sheet is inert');
+    await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('[data-sheet]'));
+    same(await page.evaluate(() => document.activeElement.dataset.k), 'fab', 'Escape closes and focus returns to 필터 열기');
+  }
+  await invariants(page, L('market 그 밖'));
+  // Sector 그 밖: whole-market rank and in-sector rank; value range usable.
+  await page.locator('[data-crumb="0"]').click();
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 1);
+  await enterSmall(page, '정보기술', pc);
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 2);
+  await enterSmall(page, '그 밖 (분류 전)', pc);
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 3);
+  same((await heads(page)).slice(0, 3), ['전체 순위', '섹터 안 순위', '기업'], 'sector 그 밖: market rank + in-sector rank');
+  same((await tableRows(page)).map((r) => r.slice(0, 3)), [['55', '25', '예시 기업 118'], ['70', '29', '예시 기업 117']], 'ranks of the official rows, no new in-group rank');
+  const p3 = await openFilter(page, pc);
+  await p3.locator('[data-k=f-mode-range]').click();
+  await p3.locator('[data-k=f-min]').fill('45');
+  await p3.locator('[data-k=f-add]').click();
+  same(await counts(page, pc ? '[data-filter=side] [data-counts]' : '[data-sheet-counts]'), '충족 1 / 평가 가능 2 / 전체 2', '그 밖: value range filter');
+  await p3.locator('[data-cond=range] .sc-x').click();
+  if (!pc) { await page.click('[data-k=sheet-close]'); await page.waitForFunction(() => !document.querySelector('[data-sheet]')); }
+  await invariants(page, L('sector 그 밖'));
+
+  phase = L('single sub-industry');
+  await page.locator('[data-crumb="0"]').click();
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 1);
+  await enterSmall(page, '에너지', pc);
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 2);
+  same(await crumbs(page), ['전체 시장', '에너지'], 'no sub-industry step in the path');
+  same(await page.$eval('[data-single-tag]', (t) => t.textContent), '석유·가스', 'sub-industry as a tag beside the title');
+  same(await page.$$eval('.sc-center [data-small]', (x) => x.length), 0, 'no sub-industry cards');
+  same((await heads(page))[0], '섹터 안 순위', 'the table comes at once');
+  same((await tableRows(page)).map((r) => r.slice(0, 2)), [['1', '예시 기업 021'], ['2', '예시 기업 019'], ['3', '예시 기업 020']], 'three companies, file ranks');
+  // Deciles need 10 valid values (3 here).
+  const p4 = await openFilter(page, pc);
+  await p4.locator('[data-k=f-mode-decile]').click();
+  same(await p4.locator('[data-unusable=decile]').textContent(), '유효 기업이 10개 미만이라 쓸 수 없습니다 (유효 3개)', 'decile reason');
+  await p4.locator('[data-k=f-mode-median]').click();
+  if (!pc) { await page.click('[data-k=sheet-close]'); await page.waitForFunction(() => !document.querySelector('[data-sheet]')); }
+  await invariants(page, L('energy'));
+
+  phase = L('row');
+  // #643 review 2: any cell of the row selects it (here the total score next to the name), not only the name.
+  await page.click('tr[data-row="example-021"] td:nth-child(3)');
+  if (pc) {
+    await page.locator('[data-card=preview]').waitFor();
+    same(await crumbs(page), ['전체 시장', '에너지'], 'PC first click: preview only');
+    same(await page.$eval('[data-card=preview] .sc-title', (t) => t.textContent), '예시 기업 021', 'preview on the right');
+    const picked = await page.$eval('tr[data-row="example-021"] td', (td) => { const s = getComputedStyle(td); return [s.fontWeight, s.borderTopWidth, s.borderTopColor, s.backgroundColor]; });
+    same(picked, ['700', '3px', 'rgb(22, 22, 22)', 'rgba(0, 0, 0, 0)'], 'picked row: bold ink border and bold text, no fill');
+    await invariants(page, L('preview'));
+    await page.click('[data-k="row-example-021"]');
+  }
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 3);
+  same(await crumbs(page), ['전체 시장', '에너지', '예시 기업 021'], pc ? 'PC second click opens the company' : 'phone: one tap opens the company');
+  same(await page.$eval('[data-card=company] .sc-title', (t) => t.textContent), '예시 기업 021', 'company summary');
+  const focus = await page.$eval('tr.sc-focus td', (td) => { const s = getComputedStyle(td); return [td.parentElement.dataset.row, s.fontWeight, s.borderTopWidth, s.backgroundColor]; });
+  same(focus, ['example-021', '700', '3px', 'rgba(0, 0, 0, 0)'], 'same-industry table highlights the company');
+  await invariants(page, L('company'));
+  // Company home (spec v7 §2.4): summary → the other four analyses → 기업 더 알기 → peer table, in that order; an analysis card
+  // opens its tab with the company kept; the AI 정리 slots say 준비 중 and nothing is requested.
+  same(await page.$$eval('.sc-center [data-card]', (c) => c.map((x) => x.dataset.card)), ['company', 'analysis', 'more', 'table'], 'company home order');
+  same(await page.$$eval('[data-analysis]', (c) => c.map((x) => x.dataset.analysis)), ['technical', 'macro', 'news', 'portfolio'], 'four analysis cards');
+  same(await page.$$eval('[data-ai-slot]', (c) => c.every((x) => x.textContent.includes('준비 중')) && c.length), 4, 'AI 정리 slots are 준비 중');
+  same(await page.$$eval('[data-more]', (c) => c.map((x) => [x.dataset.more, x.open])), [['business', false], ['intangible', false], ['margin', false], ['regions', false]], '기업 더 알기 is folded');
+  await page.click('[data-more=business] > summary');
+  same(await page.$eval('[data-more=business]', (x) => x.open), true, '기업 더 알기 opens');
+  await invariants(page, L('company more'));
+  await page.click('[data-k=an-macro]');
+  await page.locator('[data-card=placeholder]').waitFor();
+  same([await crumbs(page), await page.$eval('.sc-tab-on', (t) => t.textContent.trim())], [['전체 시장', '에너지', '예시 기업 021'], '매크로'], 'analysis card opens its tab, company kept');
+  await page.click('[data-k=tab-leaderboard]');
+  await page.locator('[data-card=company]').waitFor();
+
+  phase = L('NA');
+  // 유무선 통신 (통신서비스, one sub-industry): no V and no total anywhere -> grey NA in the group scores, never 0.
+  await page.locator('[data-crumb="0"]').click();
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 1);
+  await enterSmall(page, '통신서비스', pc);
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 2);
+  same(await stat(page, 'v'), ['V', 'NA', 'NA', '0 / 3'], 'all-NA scope');
+  await invariants(page, L('telecom NA'));
+
+  phase = L('statuses and tags');
+  // Outside the official classification: 전체 시장 › 기업, no peer table. Not-collected country tags: 자료 없음 (not 미상).
+  await page.evaluate(() => { location.hash = '#/leaderboard/c/example-002'; });
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 2 && document.querySelector('[data-card=company]'));
+  same(await crumbs(page), ['전체 시장', '예시 기업 002'], 'outside: market path only');
+  same([await page.$$eval('[data-no-peers]', (x) => x.length), await page.$$eval('[data-rank-table]', (x) => x.length)], [1, 0], 'outside: no peer table');
+  same(await page.$eval('[data-tags]', (p) => p.textContent.includes('분류 대상 밖')), true, 'outside tag');
+  await invariants(page, L('outside company'));
+  // #643 review 3: the company facts give each missing scope rank the reason of that row's own state. Assigned rows with
+  // no total (111-113) say 종합 없음, not 정해지지 않음; truly unclassified, sector-only, outside and conflict rows keep theirs.
+  const factsWhy = async (id) => {
+    await page.evaluate((c) => { location.hash = '#/leaderboard/c/' + c; }, id);
+    await page.waitForFunction((c) => (document.querySelector('[data-card=company] h2, [data-card=company] h1') || {}).textContent === '예시 기업 ' + c.slice(-3), id);
+    const out = {};
+    for (const term of ['하위 산업 안', '섹터 안', '전체']) {
+      const dd = page.locator('[data-card=company] .sc-facts dt', { hasText: new RegExp('^' + term + '$') }).locator('xpath=following-sibling::dd[1]');
+      const b = dd.locator('[data-na]');
+      if (!(await b.count())) { out[term] = (await dd.textContent()).trim(); continue; }
+      await b.click();
+      out[term] = await dd.locator('[data-na-why]').textContent();
+      await b.click();
+    }
+    return out;
+  };
+  for (const id of ['example-111', 'example-112', 'example-113'])
+    same(await factsWhy(id), { '하위 산업 안': '종합 없음 · V 미산출', '섹터 안': '종합 없음 · V 미산출', '전체': '종합 없음' }, `assigned, no total (${id}): 종합 없음, not 정해지지 않음`);
+  same(await factsWhy('example-117'), { '하위 산업 안': '하위 산업이 정해지지 않음', '섹터 안': '29', '전체': '70' }, 'sector only: 하위 산업이 정해지지 않음, sector rank shown');
+  same(await factsWhy('example-119'), { '하위 산업 안': '하위 산업이 정해지지 않음', '섹터 안': '섹터가 정해지지 않음', '전체': '56' }, 'unclassified: 정해지지 않음');
+  same(await factsWhy('example-002'), { '하위 산업 안': '분류 대상 밖 · 섹터와 하위 산업 비교에서 제외', '섹터 안': '분류 대상 밖 · 섹터와 하위 산업 비교에서 제외', '전체': '116' }, 'outside: 분류 대상 밖');
+  same(await factsWhy('example-001'), { '하위 산업 안': '분류 충돌 · 섹터와 하위 산업이 확정되지 않음', '섹터 안': '분류 충돌 · 섹터와 하위 산업이 확정되지 않음', '전체': '115' }, 'conflict: 분류 충돌');
+  await page.evaluate(() => { location.hash = '#/leaderboard/c/example-013'; });
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 4);
+  same(await page.$$eval('[data-tags] .pill', (p) => p.map((x) => x.textContent)), ['본사 소재지 자료 없음', '설립지 자료 없음', '보고 유형 자료 없음'], 'not collected: 자료 없음');
+  // A detail-factor condition (calc 23.1 factor ids) in 반도체·전자부품.
+  await page.evaluate(() => { location.hash = '#/leaderboard/s/INFORMATION_TECHNOLOGY/i/chips_components'; });
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 3 && document.querySelector('[data-rank-table], [data-empty]'));
+  same(await page.$$eval('[data-cond]', (x) => x.length), 0, 'no condition left from earlier steps');
+  const p5 = await openFilter(page, pc);
+  same(await p5.locator('[data-k=f-metric] option').count(), 19, '4 axes + 15 detail factors');
+  await p5.locator('[data-k=f-metric]').selectOption('q_profitability');
+  await p5.locator('[data-k=f-mode-median]').click();
+  await p5.locator('[data-k=f-ge]').click();
+  await p5.locator('[data-k=f-add]').click();
+  same(await counts(page, pc ? '[data-filter=side] [data-counts]' : '[data-sheet-counts]'), '충족 7 / 평가 가능 14 / 전체 14', 'factor condition (median 54.5)');
+  await p5.locator('[data-cond=median] .sc-x').click();
+  if (!pc) { await page.click('[data-k=sheet-close]'); await page.waitForFunction(() => !document.querySelector('[data-sheet]')); }
+  await invariants(page, L('factor filter'));
+
+  phase = L('keyboard');
+  await page.focus('[data-crumb="0"]');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 1);
+  await page.focus('[data-k=tab-technical]');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelector('[role=tab][aria-selected=true]').dataset.tab === 'technical');
+  same(await page.$eval('[data-not-ready]', (p) => p.textContent), '기술적 분석은 비공개 구역 전용입니다 (가격에서 나온 값).', 'technical: public reason line');
+  await invariants(page, L('technical'));
+  for (const t of ['macro', 'news', 'portfolio']) {
+    await page.click(`[data-k=tab-${t}]`);
+    await page.waitForFunction((x) => document.querySelector('[role=tab][aria-selected=true]').dataset.tab === x, t);
+    await invariants(page, L(t));
+  }
+
+  phase = L('network');
+  const stored = await site.storage(page);
+  same([stored.local, stored.session, stored.idb], [0, 0, 0], 'no device storage');
+  const names = seen.requests.map((u) => { const x = new URL(u); return x.origin === server.origin ? decodeURIComponent(x.pathname.slice(1)) : u; });
+  same(names.filter((n) => !OWN.has(n) && n !== OFFICIAL_FILE), [], 'no request beyond the page\'s own static files and the central publication');
+  ok(names.includes('app-scope.js') && names.includes('qgv-v2.js') && names.includes('qgv-official.js'), 'own files loaded');
+  same(seen.errors.filter((t) => !notFound(t)), [], 'no console, CSP or page error');
+  await context.close();
+}
+
+// Synthetic names table (company-names-ko/1, EntitySearch.nameIndex rules) for one code of the synthetic publication.
+const NAMES_BODY = JSON.stringify({ schema: 'company-names-ko/1', records: [{ key: 'NYSE:AFL', key_kind: 'UNIVERSE_CODE', universe_code: 'NYSE:AFL',
+  cik: null, ticker: 'AFL', exchange: 'NYSE', en_name: 'Synthetic Name A', en_source: 'synthetic test', ko_name: '합성 이름 가', ko_status: 'OFFICIAL',
+  ko_source: 'synthetic test', class_label: null, share_class_note: null, aliases: [] }] });
+
+async function liveWalk(browser, server, width, height) {
+  const pc = width >= 1024, L = (x) => `${width} live ${x}`;
+  // A phone is a finger device (pointer: coarse); PC is a mouse (pointer: fine).
+  const context = await browser.newContext({ viewport: { width, height }, hasTouch: width < 1024 }), page = await context.newPage();
+  await page.addInitScript(trap);
+  await O.routeOfficial(context);
+  await context.route('**/' + NAMES_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: NAMES_BODY }));
+  const seen = { requests: [], errors: [] };
+  page.on('request', (r) => seen.requests.push(r.url()));
+  page.on('console', (m) => { if (m.type() === 'error' || /Content Security Policy/i.test(m.text())) seen.errors.push(m.text()); });
+  page.on('pageerror', (e) => seen.errors.push(String(e)));
+  const P = O.PUB, codes = Object.keys(P.rows).filter((k) => !k.startsWith('TARGET:')), day = P.times.price_basis_date;
+  const sym = (k) => k.slice(k.indexOf(':') + 1), title = (k) => (k === 'NYSE:AFL' ? '합성 이름 가 · AFL' : sym(k));
+  const fmt = (x) => (x === null ? 'NA' : Number.isInteger(x) ? String(x) : x.toFixed(1));
+  // Expected order: the publication's ranks, then the rows without a rank in the official QG reference order, then the rest by key.
+  const ranked = codes.filter((k) => Number.isInteger(P.rows[k].rank)).sort((a, b) => P.rows[a].rank - P.rows[b].rank);
+  const qg = codes.filter((k) => !Number.isInteger(P.rows[k].rank) && Number.isInteger(P.rows[k].qg_reference_order)).sort((a, b) => P.rows[a].qg_reference_order - P.rows[b].qg_reference_order);
+  const rest = codes.filter((k) => !ranked.includes(k) && !qg.includes(k)).sort();
+  const order = [...ranked, ...qg, ...rest];
+
+  phase = L('market');
+  await page.goto(server.base + 'app-scope.html');
+  await page.locator('[data-band=live]').waitFor();
+  const band = await page.$eval('[data-band]', (b) => b.textContent);
+  same(band, `공식 게시본 · 운영 ${codes.length} · 기준일 ${day} · 공개 V 갱신 지연 · 섹터·하위 산업은 공개 분류 게시 전`, 'live band: the real basis day, public V 갱신 지연');
+  same(await page.$$eval('[data-example-chip]', (l) => l.length), 0, 'connected tab: no 예시 자료 chip');
+  ok((await page.$$eval('[data-basis-chip]', (l) => l.map((x) => x.textContent))).every((t) => t === '기준일 ' + day), 'connected tab: basis-day chip on every card');
+  same((await crumbs(page))[0], '전체 시장', 'path starts at 전체 시장');
+  same(await page.$eval('.sc-crumb-pop', (e) => e.textContent), ` (운영 ${codes.length} · 기준일 ${day})`, 'population and real basis day in the path');
+  const withTotal = codes.filter((k) => P.rows[k].total !== null).length;
+  same((await stat(page, 'total'))[3], `${withTotal} / ${codes.length}`, 'group score counts from the publication');
+  same(await page.$$eval('[data-no-classification]', (l) => l.length), 1, 'no sector card before the public classification file');
+  same(await page.$$eval('[data-small]', (l) => l.length), 0, 'no sector or 그 밖 card is made up');
+  same((await tableRows(page)).length, Math.min(20, codes.length), 'the first 20 rows');
+  if (codes.length > 20) await page.click('[data-k=more]');
+  const rows = await tableRows(page);
+  same(rows.map((r) => r[1]), order.map((k) => (title(k).endsWith(' · ' + sym(k)) ? title(k).slice(0, -(' · ' + sym(k)).length) : title(k))), 'rows in the publication\'s rank order, then QG reference order (names from the names table without the trailing code, else the ticker)');
+  same(rows.map((r) => r[0]), order.map((k) => (Number.isInteger(P.rows[k].rank) ? String(P.rows[k].rank) : 'NA')), 'ranks exactly as published');
+  same(await codeLines(page), order.map((k) => [title(k) !== sym(k) ? sym(k) : null, !Number.isInteger(P.rows[k].rank) && Number.isInteger(P.rows[k].qg_reference_order) ? 'QG 참고 ' + P.rows[k].qg_reference_order : null].filter(Boolean).join(' · ')),
+    'code under the name (when the name is not the code itself), then the QG reference order exactly as published');
+  same(rows.map((r) => r[2]), order.map((k) => fmt(P.rows[k].total)), 'totals as published (NA never 0)');
+  // Owner 12/5: rank, name and scores on one line (first text line tops within 1.5 px), and a one-line name gives a 시안-height
+  // row (46 px, at most 47) while the name button stays 44 px.
+  const geo = await page.$$eval('[data-rank-table] tbody tr', (rs) => rs.map((r) => {
+    const top = (el) => { const t = document.createRange(); t.selectNodeContents(el); const b = t.getClientRects()[0]; return b ? b.top : null; };
+    const nameEl = r.querySelector('.sc-name-t'), lines = Math.round(nameEl.getBoundingClientRect().height / parseFloat(getComputedStyle(nameEl).lineHeight));
+    const cells = [r.cells[0], nameEl, r.cells[2], r.cells[3]].map((c) => top(c.querySelector('[data-na]') || c));
+    return { lines, h: r.getBoundingClientRect().height, btn: r.querySelector('.sc-name').getBoundingClientRect().height, spread: Math.max(...cells) - Math.min(...cells), status: !!r.querySelector('[data-status]') };
+  }));
+  ok(geo.every((g) => g.spread <= 1.5), `${width} rows: one alignment line ${JSON.stringify(geo.filter((g) => g.spread > 1.5).slice(0, 3))}`);
+  ok(geo.every((g) => g.btn >= 44 - 0.5), `${width} rows: name button 44 px`);
+  ok(geo.filter((g) => g.lines === 1 && !g.status).every((g) => g.h <= 47), `${width} rows: one-line name rows at 46 px ${JSON.stringify(geo.filter((g) => g.lines === 1 && g.h > 47).slice(0, 3))}`);
+  same(rows.map((r) => r[5]), order.map((k) => fmt(P.rows[k].axes.V.score)), 'V as published');
+  const naRow = order.find((k) => P.rows[k].total === null && P.rows[k].total_reason);
+  await page.locator(`[data-row="${naRow}"] td:nth-child(3) [data-na]`).click();
+  same(await page.$eval(`[data-row="${naRow}"] td:nth-child(3) [data-na-why]`, (e) => e.textContent), '사유 ' + P.rows[naRow].total_reason, 'NA keeps the publication\'s reason code');
+  await invariants(page, L('market'));
+
+  phase = L('company');
+  const top = ranked[0];
+  await page.locator(`[data-k="row-${top}"]`).click();
+  if (pc) await page.locator(`[data-k="row-${top}"]`).click();
+  await page.locator('[data-card=company]').waitFor();
+  same(await crumbs(page), ['전체 시장', title(top)], 'company path: 전체 시장 › 기업 (no sector step before the public classification)');
+  same(await page.$$eval('[data-no-peers]', (l) => l.length), 1, 'no peer table before the public classification');
+  same(await page.$eval('[data-v-source]', (e) => e.textContent), `V 출처: 공식 게시본 · 갱신 지연 · 가격 기준일 ${day}`, 'V source and freshness');
+  await page.locator('.sc-facts dd:nth-of-type(6) [data-na]').click();
+  same(await page.$eval('.sc-facts dd:nth-of-type(6) [data-na-why]', (e) => e.textContent), '공개 분류 게시 전 · 섹터와 하위 산업 순위 없음', 'sector rank NA: why');
+  same(await page.$eval('.sc-facts dd:nth-of-type(7)', (e) => e.textContent), String(P.rows[top].rank), 'market rank as published');
+  await invariants(page, L('company'));
+
+  phase = L('qgv');
+  await page.click('[data-crumb="0"]');
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 1);
+  await page.click('[data-k=tab-qgv]');
+  await page.locator('[data-card=qgv]').waitFor();
+  same(await page.$$eval('[data-example-chip]', (l) => l.length), 0, 'QGV 설정 is connected: no 예시 자료 chip');
+  await page.click('[data-k=src-mine]');
+  await page.locator('[data-compare]').waitFor();
+  ok(/^적용 전후 비교 · 이 범위 기업 \d+개$/.test(await page.$eval('[data-compare] caption', (c) => c.textContent)), 'my-settings comparison on real rows');
+  await invariants(page, L('qgv'));
+
+  phase = L('not connected');
+  for (const t of ['technical', 'macro', 'news', 'portfolio']) {
+    await page.click(`[data-k=tab-${t}]`);
+    await page.waitForFunction((x) => document.querySelector('[role=tab][aria-selected=true]').dataset.tab === x, t);
+    same(await page.$$eval('[data-basis-chip]', (l) => l.length), 0, `${t}: not connected, no basis chip`);
+    ok((await page.$$eval('[data-example-chip]', (l) => l.length)) >= 1, `${t}: keeps 예시 자료`);
+    ok((await page.$eval('[data-band]', (b) => b.textContent)).endsWith('이 탭은 아직 연결 전 (예시 자료)'), `${t}: band says not connected`);
+    await invariants(page, L(t));
+  }
+  await page.click('[data-k=zone-private]');
+  await page.locator('[data-login]').waitFor();
+
+  phase = L('network');
+  const names = seen.requests.map((u) => { const x = new URL(u); return x.origin === server.origin ? decodeURIComponent(x.pathname.slice(1)) : u; });
+  same(names.filter((n) => !OWN.has(n) && !DATA.has(n)), [], 'only own static files and the two same-origin public files');
+  same([OFFICIAL_FILE, NAMES_FILE].map((n) => names.filter((x) => x === n).length), [1, 1], 'each public file read once');
+  same(seen.errors, [], 'no console, CSP or page error');
+  await context.close();
+}
+
+(async () => {
+  const out = buildPages();
+  const server = await site.start({ out });
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined });
+  try {
+    for (const [w, h] of [[390, 844], [1440, 1000]]) await walk(browser, server, w, h);
+    for (const [w, h] of [[390, 844], [1440, 1000]]) await liveWalk(browser, server, w, h);
+    phase = '320';
+    const ctx = await browser.newContext({ viewport: { width: 320, height: 700 } }), page = await ctx.newPage();
+    await page.addInitScript(trap);
+    await O.routeOfficial(ctx);
+    await page.goto(server.base + 'app-scope.html');
+    await page.locator('[data-band=live]').waitFor();
+    await page.locator('[data-card=big]').waitFor();
+    await invariants(page, '320 market');
+    await ctx.close();
+    // A finger device at PC width keeps 44 px targets; the filter card then stays one column.
+    phase = '1440 touch';
+    const tctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, hasTouch: true }), tp = await tctx.newPage();
+    await tp.addInitScript(trap);
+    await O.routeOfficial(tctx);
+    await tp.goto(server.base + 'app-scope.html');
+    await tp.locator('[data-band=live]').waitFor();
+    same(await tp.evaluate(() => matchMedia('(pointer: fine)').matches), false, '1440 touch: coarse pointer');
+    await tp.locator('[data-filter=side]').waitFor();
+    await invariants(tp, '1440 touch market');
+    await tctx.close();
+    console.log(`web_app_scope_browser_test: ${checks} checks passed`);
+  } catch (e) {
+    console.error(`web_app_scope_browser_test failed at ${phase}:`, e && e.stack || e);
+    process.exitCode = 1;
+  } finally {
+    await browser.close();
+    await server.close();
+    fs.rmSync(out, { recursive: true, force: true });
+  }
+})();

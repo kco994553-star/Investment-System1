@@ -191,6 +191,11 @@ def test_baseline_records_nothing_and_rebuilds_replay_only():
     payload = fx.runs()[0]
     assert payload['continuity'] == 'BASELINE' and payload['releases'] == [] and payload['events'] == []
     assert payload['replay_events'] and all(set(e) == {'indicator', 'series', 'rule', 'direction', 'period'} for e in payload['replay_events'])
+    curve = next(ind for ind in payload['indicators'] if ind['id'] == 'E09')
+    assert curve['state'] == 'LIVE'
+    source = curve['source']
+    assert (source['agency'], source['publication'], source['collection']) == ('TREASURY', 'PUBLIC', 'REUSED_MACRO_V1_CURVE')
+    assert source['terms_checked_on'] == '2026-12-04' and 'CC0 1.0' in source['terms_note']
     dol = payload['series']['DOL:ETA539:INITIAL_CLAIMS_SA']
     assert dol['state'] == 'LIVE' and dol['reason'] is None and dol['obs'] and dol['history'] == {}  # baseline: no vintages yet
     assert {i['id']: i['reason'] for i in payload['indicators'] if i['state'] != 'LIVE'} == {
@@ -783,6 +788,26 @@ def test_dol_mismatch_keeps_only_tag_names_and_counts(tmp_path):
     assert '215' not in json.dumps(diagnostics) and '11/15' not in json.dumps(diagnostics)
     assert mc.dol_shape(b'<html><body>x</body></html>')['columns'] == 'html:;bad=0'
     assert mc.dol_shape(b'not xml') == {'columns': 'NOT_XML', 'rows': None}
+
+
+def test_e14_non_xml_keeps_last_observations_and_reason(tmp_path):
+    sid = 'DOL:ETA539:INITIAL_CLAIMS_SA'
+    manifest = reused_root(tmp_path)
+    previous = fx.runs()[-1]
+    at = datetime.fromisoformat(previous['generated_at']) + timedelta(days=1)
+    transport = FakeTransport(responses({(mc.DOL_URL, None): (b'service unavailable', {})}))
+    diagnostics = []
+    captures = mc.collect_macro_evidence(tmp_path, manifest, environ={}, year=2026, transport=transport,
+                                         clock=lambda: at, diagnostics=diagnostics)
+    assert captures[sid] == {'reason': 'SOURCE_TEMPORARILY_UNAVAILABLE'}
+    assert next(d for d in diagnostics if d['stage'] == 'DOL_ETA539')['columns'] == 'NOT_XML'
+    assert [call[0] for call in transport.calls].count(mc.DOL_URL) == 1
+    for old, state in [(None, 'NO_LIVE'), (previous, 'LOADED')]:
+        payload = el.build(captures, previous=old, previous_state=state, now=at)
+        row = el.require_macro_evidence(payload)['series'][sid]
+        assert (row['state'], row['reason']) == ('NOT_AVAILABLE', 'SOURCE_TEMPORARILY_UNAVAILABLE')
+        assert row['obs'] == (old['series'][sid]['obs'] if old else [])
+        assert next(v for v in payload['indicators'] if v['id'] == 'E14')['reason'] == row['reason']
 
 
 def test_previous_copy_under_the_earlier_e14_text_is_carried_not_reset():

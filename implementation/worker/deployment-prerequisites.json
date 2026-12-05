@@ -106,7 +106,7 @@
   },
   "operational_constraints": [
     "Manual dispatch on default branch only",
-    "SQLite Durable Object binding stays on Free-compatible new_sqlite_classes migration",
+    "SQLite Durable Object bindings stay on Free-compatible new_sqlite_classes migrations (v1 HistoryRateLimiter, v2 AccountStore); no new token permission",
     "Observability disabled",
     "App feature remains OFF",
     "Anonymous verification never sends authentication or calls a price provider",

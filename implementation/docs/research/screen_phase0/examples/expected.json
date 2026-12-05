@@ -1,0 +1,36 @@
+{
+  "rule": "screen-scope-stats/1",
+  "cases": [
+    {"case": "nine-valid", "pack": "operating", "scope": ["market", "*"], "metric": "total", "members": 10, "valid": 9, "sum": "440", "median": "50", "buckets": null},
+    {"case": "ten-with-tie", "pack": "candidate", "scope": ["market", "*"], "metric": "momentum_6m", "members": 12, "valid": 10, "sum": "535", "median": "55", "buckets": [["EX-01"], ["EX-02"], ["EX-03"], ["EX-04"], ["EX-05"], ["EX-06"], ["EX-07"], ["EX-08"], ["EX-09"], ["EX-11"]]},
+    {"case": "all-missing", "pack": "operating", "scope": ["market", "*"], "metric": "volatility_6m", "members": 10, "valid": 0, "sum": null, "median": null, "buckets": null},
+    {"case": "scope-changed", "pack": "candidate", "scope": ["sector", "B"], "metric": "total", "members": 4, "valid": 4, "sum": "335", "median": "85", "buckets": null},
+    {"case": "single-industry", "pack": "operating", "scope": ["industry", "A1"], "metric": "total", "members": 6, "valid": 6, "sum": "200", "median": "30", "buckets": null},
+    {"case": "population-changed", "pack": "candidate", "scope": ["market", "*"], "metric": "total", "members": 12, "valid": 11, "sum": "600", "median": "60", "buckets": [["EX-01", "EX-02"], ["EX-03"], ["EX-04"], ["EX-05"], ["EX-06"], ["EX-12"], ["EX-07"], ["EX-08"], ["EX-09"], ["EX-11"]]}
+  ],
+  "filtered": {
+    "case": "keep-ranks",
+    "pack": "candidate",
+    "scope": ["market", "*"],
+    "metric": "total",
+    "minimum": "40",
+    "rows": [
+      ["EX-07", 4],
+      ["EX-12", 5],
+      ["EX-06", 6],
+      ["EX-05", 7],
+      ["EX-04", 8]
+    ],
+    "matches": 5,
+    "evaluable": 11,
+    "members": 12,
+    "median": "60",
+    "maximum": "70"
+  },
+  "switch": {"company_id": "EX-09", "operating": {"total": "90", "rank": 1}, "candidate": {"total": "90", "rank": 2}},
+  "rank_tie": {"pack": "operating", "ids": ["EX-02", "EX-03", "EX-01"], "market_ranks": [8, 7, 9]},
+  "official_order": {"input": {"columns": ["rank_symbol", "rank_key", "representative_key", "total", "v", "q", "g"], "rows": [["EX-Y", "EX-A:EX-Y", "EX-A:EX-Y", "7", "3", "2", "1"], ["EX-X", "EX-B:EX-X", "EX-B:EX-X", "7", "2", "2", "1"], ["EX-X", "EX-A:EX-X", "EX-A:EX-X", "7", "2", "2", "1"], ["EX-W", "EX-A:EX-W", "EX-A:EX-Y", "9", "4", "2", "1"]]}, "expected_by_key": {"EX-A:EX-Y": 3, "EX-B:EX-X": 2, "EX-A:EX-X": 1, "EX-A:EX-W": null}},
+  "missing_membership": {"market_pending": "EX-10", "sector_pending": "EX-09", "single_sector": "A", "single_industry": "A1"},
+  "candidate_unavailable": {"selected": "candidate", "available": ["operating"], "result": null},
+  "group_ma": {"scope": ["market", "*"], "tail": ["117", "109.5"]}
+}

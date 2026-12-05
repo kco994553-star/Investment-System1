@@ -367,9 +367,9 @@ class DeploymentDiagnosticTests(unittest.TestCase):
             def __init__(self, index):
                 self.status = 403
                 self.headers = {"Cache-Control": "private, no-store, max-age=0"}
-                if index == 2:
+                if index >= 2:
                     self.headers["Access-Control-Allow-Origin"] = "https://kco994553-star.github.io"
-                self.code = "AUTH_FORBIDDEN" if index == 2 else "ORIGIN_FORBIDDEN"
+                self.code = "AUTH_FORBIDDEN" if index >= 2 else "ORIGIN_FORBIDDEN"
             def __enter__(self): return self
             def __exit__(self, *args): pass
             def read(self, limit):
@@ -382,17 +382,21 @@ class DeploymentDiagnosticTests(unittest.TestCase):
             return Response(len(requests) - 1)
 
         self.assertEqual(self.execute([], "verify", transport), 0)
-        self.assertEqual(len(requests), 3)
+        self.assertEqual(len(requests), 4)
         user_agent = "InvestmentSystem1-DeploymentVerification/1.0"
         expected_headers = [
             {"User-agent": user_agent},
             {"User-agent": user_agent, "Origin": "https://invalid-origin.example"},
             {"User-agent": user_agent, "Origin": helper.ALLOWED_ORIGIN},
+            {"User-agent": user_agent, "Origin": helper.ALLOWED_ORIGIN},
         ]
         self.assertTrue(request_headers == expected_headers,
                         "Anonymous request headers do not match verification contract")
-        self.assertEqual(read_limits, [4097] * 3)
-        self.assertTrue(all(request.full_url == ORIGIN + "/history?symbol=NVDA&range=1mo" for request in requests))
+        self.assertEqual(read_limits, [4097] * 4)
+        self.assertTrue(all(request.full_url == ORIGIN + "/history?symbol=NVDA&range=1mo" for request in requests[:3]))
+        # The account storage route: anonymous GET with the allowed Origin must be refused as AUTH_FORBIDDEN.
+        self.assertEqual(requests[3].full_url, ORIGIN + "/private/data")
+        self.assertIn("ACCOUNT_DATA_NO_AUTH: HTTP 403 AUTH_FORBIDDEN", self.logs)
         self.assertTrue(all(request.get_header("Authorization") is None for request in requests))
         self.assertIn("Google/Yahoo authenticated verification not run", self.summary_text)
         self.assert_private()
@@ -424,9 +428,10 @@ class DeploymentDiagnosticTests(unittest.TestCase):
             return Response(allowed)
         self.assertEqual(self.execute([], "verify", transport), 0)
         self.assertEqual(self.sleeps, [2, 2, 4])
-        self.assertEqual(len(requests), 6)
+        self.assertEqual(len(requests), 7)
         self.assertNotIn("CONFIG_UNAVAILABLE", self.public)
-        self.assertEqual(len(self.logs.splitlines()), 2)
+        self.assertEqual(len(self.logs.splitlines()), 3)
+        self.assertIn("ACCOUNT_DATA_NO_AUTH: HTTP 403 AUTH_FORBIDDEN", self.logs)
         self.assertIn("NO_ORIGIN: HTTP 403 ORIGIN_FORBIDDEN", self.logs)
         self.assertIn("ALLOWED_ORIGIN_NO_AUTH: HTTP 403 AUTH_FORBIDDEN", self.logs)
         self.assertTrue(all(request.get_header("Authorization") is None for request in requests))
@@ -454,6 +459,36 @@ class DeploymentDiagnosticTests(unittest.TestCase):
         self.assertIn("ANONYMOUS_AUTH_CONFIG_CHECK_FAILED", self.public)
         self.assertNotIn("NO_ORIGIN: HTTP", self.logs)
         self.assert_private()
+
+    def test_verify_fails_closed_when_the_account_route_is_not_refused_as_auth_forbidden(self):
+        self.env["WORKER_ORIGIN"] = ORIGIN
+        for status, code, cors in [(404, "ROUTE_NOT_FOUND", True), (200, None, True), (403, "AUTH_FORBIDDEN", False),
+                                   (403, "ORIGIN_FORBIDDEN", True)]:
+            requests = []
+            class Response:
+                def __init__(self, request):
+                    account = request.full_url.endswith("/private/data")
+                    allowed = request.get_header("Origin") == helper.ALLOWED_ORIGIN
+                    self.status = status if account else 403
+                    self.headers = {"Cache-Control": "private, no-store, max-age=0"}
+                    if allowed and (cors or not account):
+                        self.headers["Access-Control-Allow-Origin"] = helper.ALLOWED_ORIGIN
+                    self.code = code if account else "AUTH_FORBIDDEN" if allowed else "ORIGIN_FORBIDDEN"
+                def __enter__(self): return self
+                def __exit__(self, *args): pass
+                def read(self, limit):
+                    return json.dumps({"error": {"code": self.code}} if self.code else {"schema": "x"}).encode()
+            def transport(request, timeout):
+                requests.append(request)
+                return Response(request)
+            self.sleeps.clear()
+            self.summary.write_text("")
+            self.assertEqual(self.execute([], "verify", transport), 1, (status, code, cors))
+            self.assertIn("ANONYMOUS_AUTH_CONFIG_CHECK_FAILED", self.public)
+            self.assertEqual(self.sleeps, [2, 4, 8, 16])
+            self.assertEqual(sum(r.full_url.endswith("/private/data") for r in requests), 5)
+            self.assertTrue(all(r.get_header("Authorization") is None for r in requests))
+            self.assert_private()
 
     def test_anonymous_transport_exception_is_not_echoed(self):
         self.env["WORKER_ORIGIN"] = ORIGIN

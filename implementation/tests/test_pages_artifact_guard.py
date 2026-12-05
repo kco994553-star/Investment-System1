@@ -7,6 +7,7 @@ import importlib.util
 import base64
 import io
 import json
+import re
 import os
 from pathlib import Path
 import shutil
@@ -52,7 +53,7 @@ class PagesArtifactGuardTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         receipt = json.loads(result.stdout)
         self.assertEqual(receipt["pages_artifact_guard"], "PASS")
-        self.assertEqual(receipt["files_scanned"], 179)  # 178 + common-taxonomy.js (owner 2026-11-22, common dictionary reader moved from #526); 176 + the owner-private panels kis-private.js and private-expand-live.js (owner 2026-11-15 narrow Pages guard exception, PAGES_PRIVATE_EXCEPTIONS); 137 + the public preview (DC-51, owner 2026-11-14): app.html, preview-banner.css, app-screen-detail.js and 36 web_app files (tests/test_web_app_preview.py); 136 + qgv-official.js (central V reader, PR-D, owner decision D8 (b)); 133 + three TARGET v1 assets (#248); 129 + self-hosted OFL fonts (IA-11, 2026-10-20): jua/gaegu WOFF2 subsets + jua-OFL.txt/gaegu-OFL.txt; 129 = 126 + macro evidence (#351, owner approval 2026-10-20): macro-evidence.js/.css/.json; 119 (macro-cycle-ring.js/.css; incl. TA P1 modules chart-bars.js, pattern-config-defaults.js, pattern-engine.js, pattern-history.js, 2026-10-20) + chart renderer (P1-7/P1-8, 2026-10-20): chart-renderer.js, chart-workbench.js/.css, vendored lightweight-charts 5.2.1 + LICENSE/NOTICE/third-party notices; before that: 106 - the four removed home-bg-*.svg (2026-10-18) + universe-company.js/.css + doodles.js + ia-screens.js (owner IA 2026-10-18) + company-names-ko.json (KR-NAMES 2026-10-18) + stat-radar.js/.css + v-coverage.js/.css + price-time.js (D10 price time 2026-10-18) + data-refresh.js (2026-10-18)
+        self.assertEqual(receipt["files_scanned"], 182)  # 179 + the stage-0 scope preview app-scope.html/.js/.css (PR-C, owner 12/4 DC-101); 178 + common-taxonomy.js (owner 2026-11-22, common dictionary reader moved from #526); 176 + the owner-private panels kis-private.js and private-expand-live.js (owner 2026-11-15 narrow Pages guard exception, PAGES_PRIVATE_EXCEPTIONS); 137 + the public preview (DC-51, owner 2026-11-14): app.html, preview-banner.css, app-screen-detail.js and 36 web_app files (tests/test_web_app_preview.py); 136 + qgv-official.js (central V reader, PR-D, owner decision D8 (b)); 133 + three TARGET v1 assets (#248); 129 + self-hosted OFL fonts (IA-11, 2026-10-20): jua/gaegu WOFF2 subsets + jua-OFL.txt/gaegu-OFL.txt; 129 = 126 + macro evidence (#351, owner approval 2026-10-20): macro-evidence.js/.css/.json; 119 (macro-cycle-ring.js/.css; incl. TA P1 modules chart-bars.js, pattern-config-defaults.js, pattern-engine.js, pattern-history.js, 2026-10-20) + chart renderer (P1-7/P1-8, 2026-10-20): chart-renderer.js, chart-workbench.js/.css, vendored lightweight-charts 5.2.1 + LICENSE/NOTICE/third-party notices; before that: 106 - the four removed home-bg-*.svg (2026-10-18) + universe-company.js/.css + doodles.js + ia-screens.js (owner IA 2026-10-18) + company-names-ko.json (KR-NAMES 2026-10-18) + stat-radar.js/.css + v-coverage.js/.css + price-time.js (D10 price time 2026-10-18) + data-refresh.js (2026-10-18)
         self.assertEqual(receipt["violations"], {})
         self.assertEqual(result.stderr, "")
 
@@ -342,6 +343,33 @@ class PagesArtifactGuardTests(unittest.TestCase):
                 self.assert_rejected("private_device_schema")
                 (self.site / "data.json").write_bytes(original)
 
+    def test_account_holdings_markers_fail_in_public_build_output(self):
+        # Owner 2026-12-05 (DC-117, ACCOUNT_STORAGE_DESIGN_20261205.md §6.2, §7 item 3): the account holdings schema (any key
+        # spelling, any letter case) and its ownership value USER_ACCOUNT_PRIVATE (any key, nested or in a list) are refused in
+        # published JSON, like the device ledger; nothing else needed.
+        for label, change in (
+                ("schema", lambda data: data.update({"nested": {"schema": "account-actual-holdings/1"}})),
+                ("schema_version", lambda data: data.update({"nested": {"schema_version": "account-actual-holdings/2"}})),
+                ("Schema spelling", lambda data: data.update({"nested": {"Schema": "ACCOUNT_ACTUAL_HOLDINGS/1"}})),
+                ("ownership", lambda data: data.update({"nested": {"ownership": "USER_ACCOUNT_PRIVATE"}})),
+                ("owner.storage", lambda data: data.update({"nested": {"owner": {"role": "USER", "storage": "USER_ACCOUNT_PRIVATE"}}})),
+                ("in a list, any case", lambda data: data.update({"nested": ["x", " user_account_private "]}))):
+            with self.subTest(label=label):
+                original = (self.site / "data.json").read_bytes()
+                self.write_json(change)
+                self.assert_rejected("private_device_schema")
+                violations = Counter()
+                self.guard()._check_payload("data.json", (self.site / "data.json").read_bytes(), violations)
+                self.assertEqual(violations["private_device_schema"], 1)
+                (self.site / "data.json").write_bytes(original)
+        # Narrowing only: the current build still passes, and other values are untouched.
+        guard = self.guard()
+        for value in ({"schema": "account-favorites/1"}, {"ownership": "USER_ACCOUNT"}, {"note": "account actual holdings"}):
+            violations = Counter()
+            guard._inspect_json(value, violations)
+            self.assertNotIn("private_device_schema", violations, value)
+        self.assertEqual(self.scan()["pages_artifact_guard"], "PASS")
+
     def test_secret_injection_in_html_js_css_and_json_fails_without_leaking(self):
         canary = "SYNTHETIC_" + "CANARY_99123_88765_ONLY"
         samples = ('-----BEGIN PRIVATE KEY-----\n' + canary + '\n-----END PRIVATE KEY-----',
@@ -505,7 +533,7 @@ class PagesArtifactGuardTests(unittest.TestCase):
     def test_github_pages_tar_shape_passes_same_guard(self):
         receipt = self.tar_receipt()
         self.assertEqual(receipt["pages_artifact_guard"], "PASS")
-        self.assertEqual(receipt["files_scanned"], 179)  # 178 + common-taxonomy.js (owner 2026-11-22, common dictionary reader moved from #526); 176 + the owner-private panels kis-private.js and private-expand-live.js (owner 2026-11-15 narrow Pages guard exception, PAGES_PRIVATE_EXCEPTIONS); 137 + the public preview (DC-51, owner 2026-11-14): app.html, preview-banner.css, app-screen-detail.js and 36 web_app files (tests/test_web_app_preview.py); 136 + qgv-official.js (central V reader, PR-D, owner decision D8 (b)); 133 + three TARGET v1 assets (#248); 129 + self-hosted OFL fonts (IA-11, 2026-10-20): jua/gaegu WOFF2 subsets + jua-OFL.txt/gaegu-OFL.txt; 129 = 126 + macro evidence (#351, owner approval 2026-10-20): macro-evidence.js/.css/.json; 119 (macro-cycle-ring.js/.css; incl. TA P1 modules chart-bars.js, pattern-config-defaults.js, pattern-engine.js, pattern-history.js, 2026-10-20) + chart renderer (P1-7/P1-8, 2026-10-20): chart-renderer.js, chart-workbench.js/.css, vendored lightweight-charts 5.2.1 + LICENSE/NOTICE/third-party notices; before that: 106 - the four removed home-bg-*.svg (2026-10-18) + universe-company.js/.css + doodles.js + ia-screens.js (owner IA 2026-10-18) + company-names-ko.json (KR-NAMES 2026-10-18) + stat-radar.js/.css + v-coverage.js/.css + price-time.js (D10 price time 2026-10-18) + data-refresh.js (2026-10-18)
+        self.assertEqual(receipt["files_scanned"], 182)  # 179 + the stage-0 scope preview app-scope.html/.js/.css (PR-C, owner 12/4 DC-101); 178 + common-taxonomy.js (owner 2026-11-22, common dictionary reader moved from #526); 176 + the owner-private panels kis-private.js and private-expand-live.js (owner 2026-11-15 narrow Pages guard exception, PAGES_PRIVATE_EXCEPTIONS); 137 + the public preview (DC-51, owner 2026-11-14): app.html, preview-banner.css, app-screen-detail.js and 36 web_app files (tests/test_web_app_preview.py); 136 + qgv-official.js (central V reader, PR-D, owner decision D8 (b)); 133 + three TARGET v1 assets (#248); 129 + self-hosted OFL fonts (IA-11, 2026-10-20): jua/gaegu WOFF2 subsets + jua-OFL.txt/gaegu-OFL.txt; 129 = 126 + macro evidence (#351, owner approval 2026-10-20): macro-evidence.js/.css/.json; 119 (macro-cycle-ring.js/.css; incl. TA P1 modules chart-bars.js, pattern-config-defaults.js, pattern-engine.js, pattern-history.js, 2026-10-20) + chart renderer (P1-7/P1-8, 2026-10-20): chart-renderer.js, chart-workbench.js/.css, vendored lightweight-charts 5.2.1 + LICENSE/NOTICE/third-party notices; before that: 106 - the four removed home-bg-*.svg (2026-10-18) + universe-company.js/.css + doodles.js + ia-screens.js (owner IA 2026-10-18) + company-names-ko.json (KR-NAMES 2026-10-18) + stat-radar.js/.css + v-coverage.js/.css + price-time.js (D10 price time 2026-10-18) + data-refresh.js (2026-10-18)
         self.assertEqual(receipt["violations"], {})
         size = self.make_tar().stat().st_size
         if size > self.guard().ARCHIVE_WARN_BYTES:  # owner decision 2026-10-23: pass, but report the growth
@@ -873,7 +901,11 @@ class PagesArtifactGuardTests(unittest.TestCase):
     # The two paths (owner 2026-11-22: status and stock; the four older per-file routes no panel read are dropped) and the
     # schema names are assembled at run time.
     EXCEPTED = "kis-private.js"
-    KIS_PATHS = tuple("/" + "k" + "is/" + route for route in ("status", "stock"))
+    # Owner 2026-12-05 (DC-117, ACCOUNT_STORAGE_DESIGN_20261205.md §7 item 2): the account data route joins the two KIS routes.
+    ACCOUNT_PATH = "/" + "priv" + "ate/data"
+    KIS_PATHS = tuple("/" + "k" + "is/" + route for route in ("status", "stock")) + (ACCOUNT_PATH,)
+    # The approved bytes of kis-private.js (the account transport, DC-117 step 3).
+    EXCEPTED_SHA256 = "0751caea47a017194d320b3dfb0b94ecaf8d7d3ea8a57ce92a3c392da53d8183"
     KIS_SCHEMAS = tuple("k" + "is-" + name for name in ("bars/1", "bars/1/analysis", "technical-measures/1", "qgv/1", "status/1", "stock-view/1"))
 
     def repinned(self, guard, name, payload, exception=True):
@@ -901,6 +933,7 @@ class PagesArtifactGuardTests(unittest.TestCase):
         self.assertEqual(published, source.read_bytes(), "published byte-identical to the source")
         self.assertEqual(record["sha256"], hashlib.sha256(published).hexdigest())
         self.assertEqual(record["sha256"], guard.APPROVED_SHA256[self.EXCEPTED])
+        self.assertEqual(record["sha256"], self.EXCEPTED_SHA256)
         # Exactly the names in the file: every whole schema-name token the guard's own patterns find is listed, and every
         # listed name is there (no stale entry). Each path is there exactly once as a single-quoted literal.
         text = published.decode("utf-8")
@@ -909,8 +942,10 @@ class PagesArtifactGuardTests(unittest.TestCase):
         self.assertEqual(tokens, set(self.KIS_SCHEMAS))
         for path in self.KIS_PATHS:
             self.assertEqual(text.count("'" + path + "'"), 1, path)
-        # Without the exception the same bytes fail both rules: 2 paths and 11 schema-name hits (the published build passes).
-        self.assertEqual(guard.private_code_paths(text), 2)
+        # Without the exception the same bytes fail both rules: 3 paths and 11 schema-name hits (the published build passes).
+        self.assertEqual(guard.private_code_paths(text), 3)
+        # The account route is named nowhere else in the file (no other spelling, comment or concatenation).
+        self.assertEqual(len(re.findall(r"/priv" + r"ate(?![a-z0-9_.-])", text.casefold())), 1)
         self.assertEqual(guard.private_schema_names(text), 11)
         self.assertEqual(self.check_with(guard, self.EXCEPTED, published), Counter())
         # private-expand-live.js needs no exception: it trips no rule, and only kis-private.js is excepted.
@@ -925,7 +960,7 @@ class PagesArtifactGuardTests(unittest.TestCase):
         published = (self.baseline / self.EXCEPTED).read_bytes()
         for extra, expected in (("f('/" + "k" + "is/news')", 1), ("f('/" + "k" + "is/status/x')", 1), ("'/lab" + "/x'", 1),
                                 ("'/priv" + "ate/x'", 1), ("'/K" + "IS/STATUS'", 1), ('"' + self.KIS_PATHS[0] + '"', 1),
-                                ("'" + self.KIS_PATHS[0] + "'", 3),  # a listed path named twice excuses none of the two
+                                ("'" + self.KIS_PATHS[0] + "'", 4),  # a listed path named twice excuses none of the three
                                 *(("f('/" + "k" + "is/" + old + "')", 1) for old in ("chart", "analysis", "technical", "qgv"))):
             with self.subTest(extra=extra):
                 payload = published + ("\n" + extra + "\n").encode()
@@ -958,7 +993,7 @@ class PagesArtifactGuardTests(unittest.TestCase):
         self.assertNotEqual(changed, published)
         # Neither pin moved: no exception at all, every rule on the whole file, and the hash pin fails.
         guard = self.guard()
-        both = {"private_area_paths": 2, "private_area_schema": 11}
+        both = {"private_area_paths": 3, "private_area_schema": 11}
         self.assertEqual(dict(self.check_with(guard, self.EXCEPTED, changed)), {**both, "unapproved_content": 1})
         (self.site / self.EXCEPTED).write_bytes(changed)
         self.assertEqual(guard.scan_artifact(self.site)["violations"], {**both, "unapproved_content": 1})
@@ -981,19 +1016,34 @@ class PagesArtifactGuardTests(unittest.TestCase):
             with self.subTest(file=name):
                 # The whole excepted file under another published name, re-pinned there: no exception.
                 guard = self.repinned(self.guard(), name, published)
-                self.assertEqual(dict(self.check_with(guard, name, published)), {"private_area_paths": 2, "private_area_schema": 11})
+                self.assertEqual(dict(self.check_with(guard, name, published)), {"private_area_paths": 3, "private_area_schema": 11})
                 # The listed strings alone, appended to that file and re-pinned: each counts (kis-bars/1/analysis holds one hit).
                 payload = (self.baseline / name).read_bytes() + ("\n" + literals + "\n").encode()
                 guard = self.repinned(self.guard(), name, payload)
-                self.assertEqual(dict(self.check_with(guard, name, payload)), {"private_area_paths": 2, "private_area_schema": 6})
+                self.assertEqual(dict(self.check_with(guard, name, payload)), {"private_area_paths": 3, "private_area_schema": 6})
                 (self.site / name).write_bytes(payload)
-                self.assertEqual(guard.scan_artifact(self.site)["violations"], {"private_area_paths": 2, "private_area_schema": 6})
+                self.assertEqual(guard.scan_artifact(self.site)["violations"], {"private_area_paths": 3, "private_area_schema": 6})
                 (self.site / name).write_bytes((self.baseline / name).read_bytes())
         # In JSON there is no exception either.
         data = json.loads((self.baseline / "data.json").read_text(encoding="utf-8"))
         data["nested"] = {"schema": self.KIS_SCHEMAS[3], "link": self.KIS_PATHS[0]}
         violations = self.check("data.json", json.dumps(data).encode())
         self.assertEqual((violations["private_area_schema"], violations["private_area_paths"]), (1, 1))
+
+    def test_account_route_fails_in_every_other_public_file(self):
+        # DC-117: only kis-private.js may name the account data route; any other published file that does is refused, in any
+        # quoting, as a full Worker URL, or as a JSON value.
+        account = self.ACCOUNT_PATH
+        for name in ("private-expand-live.js", "prices.js", "app-scope.js", "app-scope.html", "loader.js", "app.js", "index.html"):
+            for source in ("f('" + account + "')", 'f("' + account + '/favorites")', "f(`" + account + "`)",
+                           "f('https://x.workers.dev" + account + "/holdings')"):
+                with self.subTest(file=name, source=source):
+                    payload = (self.baseline / name).read_bytes() + ("\n" + source + "\n").encode()
+                    guard = self.repinned(self.guard(), name, payload)
+                    self.assertGreaterEqual(self.check_with(guard, name, payload)["private_area_paths"], 1)
+        data = json.loads((self.baseline / "data.json").read_text(encoding="utf-8"))
+        data["nested"] = {"link": account + "/recent"}
+        self.assertEqual(self.check("data.json", json.dumps(data).encode())["private_area_paths"], 1)
 
     def test_pages_private_exception_file_at_another_location_fails(self):
         published = (self.baseline / self.EXCEPTED).read_bytes()
@@ -1026,6 +1076,115 @@ class PagesArtifactGuardTests(unittest.TestCase):
 def random_bytes(size, seed):
     import random
     return random.Random(seed).randbytes(size)
+
+
+class ExamplePreviewGuardTests(unittest.TestCase):
+    """example_preview_boundary (owner 11/30): the stage-0 scope preview's three root files, pinned in APPROVED_SHA256 since
+    PR-C (required). Mutations are re-pinned on a guard copy so each rule is seen on its own."""
+    NAMES = ("app-scope.html", "app-scope.js", "app-scope.css")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.temp.cleanup)
+        cls.site = Path(cls.temp.name) / "site"
+        spec = importlib.util.spec_from_file_location("public_cockpit_builder_scope", GUARD_PATH.with_name("build_pages_cockpit.py"))
+        builder = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(builder)
+        builder.build_public_cockpit(cls.site, scope_preview=True)
+
+    def guard(self):
+        spec = importlib.util.spec_from_file_location("pages_artifact_guard", GUARD_PATH)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def check(self, name, payload, repin=True):
+        guard = self.guard()
+        if repin:
+            guard.APPROVED_SHA256[name] = hashlib.sha256(payload).hexdigest()
+        violations = Counter()
+        guard._check_payload(name, payload, violations)
+        return violations
+
+    def mutated(self, name, old, new, count=1):
+        text = (self.site / name).read_text(encoding="utf-8")
+        self.assertEqual(text.count(old), count, (name, old))
+        return text.replace(old, new).encode("utf-8")
+
+    def test_published_preview_passes_and_is_pinned_and_required(self):
+        guard = self.guard()
+        receipt = guard.scan_artifact(self.site)
+        self.assertEqual(receipt, {"pages_artifact_guard": "PASS", "files_scanned": 182, "violations": {}})
+        self.assertFalse(hasattr(guard, "EXAMPLE_PREVIEW_SHA256"))  # PR-C moved the three pins into APPROVED_SHA256
+        self.assertEqual(guard.EXAMPLE_PREVIEW_FILES, frozenset(self.NAMES))
+        for name in self.NAMES:
+            self.assertEqual(guard.APPROVED_SHA256[name], hashlib.sha256((self.site / name).read_bytes()).hexdigest())
+            self.assertIn(name, guard.ALLOWED_NAMES)
+            self.assertNotIn(name, guard.PAGES_PRIVATE_EXCEPTIONS)  # no private exception
+            self.assertEqual(self.check(name, (self.site / name).read_bytes(), repin=False), Counter())
+        self.assertEqual(guard.MAX_ENTRIES, 192)
+        # Absent: each one is missing_files now that it is required.
+        for name in self.NAMES:
+            (self.site / name).rename(Path(self.temp.name) / name)
+            try:
+                receipt = guard.scan_artifact(self.site)
+                self.assertEqual(receipt["pages_artifact_guard"], "FAIL", name)
+                self.assertEqual(receipt["violations"], {"missing_files": 1}, name)
+            finally:
+                (Path(self.temp.name) / name).rename(self.site / name)
+
+    def test_changed_bytes_without_a_new_pin_are_unapproved(self):
+        payload = (self.site / "app-scope.js").read_bytes() + b"\n"
+        self.assertEqual(self.check("app-scope.js", payload, repin=False), Counter({"unapproved_content": 1}))
+
+    def test_marker_is_required_in_page_and_bundle(self):
+        for name in ("app-scope.html", "app-scope.js"):
+            text = (self.site / name).read_text(encoding="utf-8").replace("예시 자료", "예시")
+            self.assertEqual(self.check(name, text.encode("utf-8"))["example_preview_boundary"], 1, name)
+
+    def test_page_needs_the_fixed_csp_noindex_and_no_inline_script(self):
+        guard = self.guard()
+        csp = guard.EXAMPLE_PREVIEW_CSP
+        # Owner 12/4: connect-src 'self' (this site's own files only); any other host, or none at all, is a different value.
+        self.assertIn("connect-src 'self';", csp)
+        cases = {
+            "weaker csp": self.mutated("app-scope.html", "connect-src 'self'", "connect-src 'self' https://private-investment-history.kco994553.workers.dev"),
+            "old csp": self.mutated("app-scope.html", "connect-src 'self'", "connect-src 'none'"),
+            "no csp": self.mutated("app-scope.html", f'<meta http-equiv="Content-Security-Policy" content="{csp}" />', ""),
+            "two csp": self.mutated("app-scope.html", '<meta name="robots"', f'<meta http-equiv="Content-Security-Policy" content="{csp}" />\n<meta name="robots"'),
+            "no noindex": self.mutated("app-scope.html", '<meta name="robots" content="noindex, nofollow" />', ""),
+            "index allowed": self.mutated("app-scope.html", "noindex, nofollow", "index, follow"),
+            "inline script": self.mutated("app-scope.html", "</body>", "<script>1</script></body>"),
+        }
+        for label, payload in cases.items():
+            self.assertGreaterEqual(self.check("app-scope.html", payload)["example_preview_boundary"], 1, label)
+
+    def test_data_names_exchange_codes_worker_host_and_private_columns_are_refused(self):
+        host = "example." + "workers" + ".dev"
+        for name in self.NAMES:
+            for extra in ("sec-qgv2.json", "qgv-official" + ".json", "NY" + "SE:ABC", "nasdaq" + ": x", host,
+                          "private" + "_rank_market", "momentum" + "_6m", "daily" + "_return_pct", "group" + "_index"):
+                text = (self.site / name).read_text(encoding="utf-8") + "\n/* " + extra + " */\n"
+                self.assertGreaterEqual(self.check(name, text.encode("utf-8"))["example_preview_boundary"], 1, (name, extra))
+
+    def test_every_existing_rule_still_runs_on_the_three_files(self):
+        base = (self.site / "app-scope.js").read_text(encoding="utf-8")
+        cases = {
+            "kis_markers": "korea" + "investment.com",
+            "private_area_paths": "'/" + "kis/status'",
+            "private_area_schema": "'" + "kis-" + "qgv/2'",
+            "secret_patterns": "owner" + "@" + "example.com",
+        }
+        for rule, extra in cases.items():
+            violations = self.check("app-scope.js", (base + "\nconst z=" + extra + ";\n").encode("utf-8"))
+            self.assertGreaterEqual(violations[rule], 1, rule)
+        # A file of the same name inside a folder is an unexpected entry, as for every other name.
+        nested = Path(self.temp.name) / "nested"
+        shutil.copytree(self.site, nested)
+        (nested / "sub").mkdir()
+        shutil.copyfile(self.site / "app-scope.js", nested / "sub" / "app-scope.js")
+        self.assertIn("unexpected_entries", self.guard().scan_artifact(nested)["violations"])
 
 
 if __name__ == "__main__":

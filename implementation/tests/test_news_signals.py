@@ -15,6 +15,7 @@ import sys
 import urllib.error
 
 import pytest
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
@@ -258,7 +259,7 @@ def test_paced_client_interval_budget_retry_and_fixed_urls():
     c = client(transport, clock)
     assert c.get(urls[0], accept='application/json') == (b'{}', NOW)
     assert c.get(urls[1], accept='application/json')[0] == b'{}'
-    with pytest.raises(nf.NewsFetchError, match='HTTP_FAILED'):
+    with pytest.raises(nf.NewsFetchError, match='HTTP_500'):
         c.get(urls[2], accept='application/json')
     assert c.used == 5
     starts = []
@@ -625,18 +626,27 @@ def test_tool_failures_never_block_and_previous_paths(tmp_path, capsys):
     # a carried run that does not reset writes no `resets` key
     code, out, _, _ = run_tool(tmp_path, capsys, previous=opener(200, previous))
     assert code == 0 and 'HISTORY_RESET' not in out and 'resets' not in json.loads((tmp_path / ns.FILENAME).read_text())
-    # GDELT rate limit: remaining GDELT companies are not requested and keep previous rows; IR still runs
+    # Owner 12/4 retest: one rate-limited company does not stop GDELT; the next company is still requested
+    single = routes()
+    single[nf.gdelt_url(ns.GDELT_COMPANIES[1])] = b'Please limit requests to one every 5 seconds or contact us'
+    transport = Transport(single)
+    code, out, transport, _ = run_tool(tmp_path, capsys, previous=opener(200, previous), transport=transport)
+    assert code == 0 and 'NEWS_SIGNALS_FAILURE source=GDELT company_index=2 code=GDELT_RATE_LIMITED' in out
+    assert 'NOT_RUN_GDELT_RATE_LIMITED' not in out
+    assert len([u for u, _ in transport.calls if u.startswith(nf.GDELT_API)]) == len(ns.GDELT_COMPANIES)
+    # GDELT rate limit on GDELT_STOP_AFTER companies in a row: the rest are not requested and keep previous rows; IR still runs
     limited = routes()
-    first = nf.gdelt_url(ns.GDELT_COMPANIES[1])
-    limited[first] = b'Please limit requests to one every 5 seconds or contact us'
+    for cid in ns.GDELT_COMPANIES[1:1 + nf.GDELT_STOP_AFTER]:
+        limited[nf.gdelt_url(cid)] = b'Please limit requests to one every 5 seconds or contact us'
     transport = Transport(limited)
     code, out, transport, _ = run_tool(tmp_path, capsys, previous=opener(200, previous), transport=transport)
     assert code == 0 and 'NEWS_SIGNALS_FAILURE source=GDELT company_index=2 code=GDELT_RATE_LIMITED' in out
-    assert 'company_index=3 code=NOT_RUN_GDELT_RATE_LIMITED' in out
-    assert len([u for u, _ in transport.calls if u.startswith(nf.GDELT_API)]) == 2
+    assert 'NEWS_SIGNALS_FAILURE source=GDELT company_index=3 code=GDELT_RATE_LIMITED' in out
+    assert 'company_index=4 code=NOT_RUN_GDELT_RATE_LIMITED' in out
+    assert len([u for u, _ in transport.calls if u.startswith(nf.GDELT_API)]) == 1 + nf.GDELT_STOP_AFTER
     carried = ns.require_news_signals(json.loads((tmp_path / ns.FILENAME).read_text()))
     assert len(carried['items']) == len(json.loads(previous)['items'])
-    first_ok, limited_id, skipped = ns.GDELT_COMPANIES[0], ns.GDELT_COMPANIES[1], ns.GDELT_COMPANIES[2]
+    first_ok, limited_id, skipped = ns.GDELT_COMPANIES[0], ns.GDELT_COMPANIES[2], ns.GDELT_COMPANIES[3]
     assert carried['sources']['GDELT'][first_ok]['last_result'] == 'NO_NEW_ITEMS'
     assert (carried['sources']['GDELT'][limited_id]['last_result'], carried['sources']['GDELT'][limited_id]['last_result_code']) == (
         'FAILED', 'GDELT_RATE_LIMITED')
@@ -648,7 +658,7 @@ def test_tool_failures_never_block_and_previous_paths(tmp_path, capsys):
     (tmp_path / ns.FILENAME).unlink()
     dead = Transport({})
     code, out, _, _ = run_tool(tmp_path, capsys, transport=dead, sec=False)
-    assert code == 0 and 'ALL_SOURCES_FAILED not_available' in out and 'code=HTTP_FAILED' in out
+    assert code == 0 and 'ALL_SOURCES_FAILED not_available' in out and 'code=HTTP_404' in out
     dead_file = json.loads((tmp_path / ns.FILENAME).read_text())
     assert dead_file['state'] == 'NOT_AVAILABLE' and dead_file['reason_codes'] == ['NO_ELIGIBLE_INPUT', 'REFRESH_FAILED']
     assert dead_file['refresh']['sources']['GDELT']['last_result'] == 'FAILED' and dead_file['refresh']['sources']['GDELT']['last_success_at'] is None
@@ -673,24 +683,27 @@ def test_tool_failures_never_block_and_previous_paths(tmp_path, capsys):
 
 
 def test_tool_observed_429_run_records_failures_and_keeps_previous_items(tmp_path, capsys):
-    # 2026-10-19 shape: GDELT company 1 answers 429 twice (one retry), companies 2-19 not requested; IR feeds fail.
+    # 2026-10-19 shape, owner 12/4 stop rule: GDELT companies 1 and 2 answer 429 twice each (one retry), companies 3-19
+    # not requested; IR feeds fail.
     code, out, _, _ = run_tool(tmp_path, capsys)
     previous = (tmp_path / ns.FILENAME).read_bytes()
     limited = routes()
-    limited[nf.gdelt_url(ns.GDELT_COMPANIES[0])] = (429, b'')
+    for cid in ns.GDELT_COMPANIES[:nf.GDELT_STOP_AFTER]:
+        limited[nf.gdelt_url(cid)] = (429, b'')
     for cid in sorted(ns.IR_FEEDS)[1:]:
         limited[ns.IR_FEEDS[cid]['url']] = (503, b'')
     transport = Transport(limited)
     code, out, transport, clock = run_tool(tmp_path, capsys, previous=opener(200, previous), transport=transport)
     assert code == 0 and 'source=GDELT company_index=1 code=HTTP_429' in out and 'company_index=19 code=NOT_RUN_HTTP_429' in out
-    assert 'gdelt_collected=0 gdelt_requests=2 gdelt_budget=40' in out
-    assert 'refresh=PARTIAL_FAILED gdelt_result=FAILED:HTTP_429 gdelt_added=0 ir_result=PARTIAL_FAILED:HTTP_FAILED ir_added=0' in out
+    assert 'gdelt_collected=0 gdelt_requests=%d gdelt_budget=40' % (2 * nf.GDELT_STOP_AFTER) in out
+    assert clock.sleeps.count(nf.GDELT_RETRY_WAIT) >= nf.GDELT_STOP_AFTER  # the tool's GDELT client waits GDELT_RETRY_WAIT before retrying
+    assert 'refresh=PARTIAL_FAILED gdelt_result=FAILED:HTTP_429 gdelt_added=0 ir_result=PARTIAL_FAILED:HTTP_503 ir_added=0' in out
     assert 'occurrence_new=' in out and ' new=' not in out
     p = ns.require_news_signals(json.loads((tmp_path / ns.FILENAME).read_text()))
     old = json.loads(previous)
     assert [i['link'] for i in p['items']] == [i['link'] for i in old['items']]
     g = p['refresh']['sources']['GDELT']
-    assert (g['last_result'], g['last_result_code'], g['companies']) == ('FAILED', 'HTTP_429', {'succeeded': 0, 'failed': 1, 'not_run': 18})
+    assert (g['last_result'], g['last_result_code'], g['companies']) == ('FAILED', 'HTTP_429', {'succeeded': 0, 'failed': nf.GDELT_STOP_AFTER, 'not_run': len(ns.GDELT_COMPANIES) - nf.GDELT_STOP_AFTER})
     assert g['last_success_at'] == old['refresh']['sources']['GDELT']['last_success_at'] == g['items_carried_from']
     assert p['state'] == 'LIVE' and p['reason_codes'] == ['REFRESH_PARTIAL_FAILED']
 
@@ -702,16 +715,89 @@ def test_retry_after_is_honoured_without_extra_requests():
                                     ('Sun, 11 Oct 2026 22:40:45 GMT', [45.0], 2, True)):
         answers = iter([nf.NewsResponse(429, b'', url, header), nf.NewsResponse(200, b'{}', url)])
         clock = Clock()
-        c = client(lambda u, **kw: next(answers), clock)
+        c = client(lambda u, **kw: next(answers), clock, interval=1.0)
         if ok:
             assert c.get(url, accept='x')[0] == b'{}'
         else:
             with pytest.raises(nf.NewsFetchError, match='HTTP_429'):
                 c.get(url, accept='x')
-        assert [w for w in clock.sleeps if w != nf.GDELT_MIN_INTERVAL] == waits and c.used == used, header
+        assert [w for w in clock.sleeps if w != 1.0] == waits and c.used == used, header
+    # owner 12/4 retest: the GDELT client waits GDELT_RETRY_WAIT before its one retry (a longer Retry-After still wins)
+    for header, waits in ((None, [nf.GDELT_RETRY_WAIT]), ('45', [45.0]), ('3', [nf.GDELT_RETRY_WAIT])):
+        answers = iter([nf.NewsResponse(429, b'', url, header), nf.NewsResponse(200, b'{}', url)])
+        clock = Clock()
+        c = nf.PacedClient(min_interval=1.0, budget=2, transport=lambda u, **kw: next(answers), sleep=clock.sleep,
+                           monotonic=clock.time, now=lambda: NOW, retry_wait=nf.GDELT_RETRY_WAIT)
+        assert c.get(url, accept='x')[0] == b'{}' and [w for w in clock.sleeps if w != 1.0] == waits and c.used == 2, header
+    assert nf.GDELT_RETRY_WAIT <= nf.MAX_RETRY_AFTER and nf.GDELT_STOP_AFTER >= 1
+    assert nf.GDELT_REQUEST_BUDGET >= 2 * len(ns.GDELT_COMPANIES)  # every company can retry once inside the unchanged budget
     assert nf.retry_after_seconds('Sun, 11 Oct 2026 22:39:00 GMT', NOW) == 0.0 and nf.retry_after_seconds('x' * 65, NOW) is None
     # the default transport passes the header through from an HTTP error
     assert 'retry_after' in nf.NewsResponse.__dataclass_fields__ and nf.MAX_RETRY_AFTER <= 60
+
+
+def test_long_retry_after_stops_later_gdelt_requests_and_short_one_paces_the_next_company(tmp_path, capsys):
+    # Codex #646 review: a server Retry-After binds the next company's request, not only the retry of the same URL.
+    # Over MAX_RETRY_AFTER, no further GDELT request is sent in this run and IR (other hosts) continues.
+    def scripted(first_header, last_header):
+        clock = Clock()
+        sent = []
+        base = Transport(routes())
+
+        def transport(url, **kw):
+            if not url.startswith(nf.GDELT_API):
+                return base(url, **kw)
+            sent.append(clock.time())
+            header = first_header if len(sent) == 1 else last_header
+            return nf.NewsResponse(429, b'', url, header)
+        return clock, sent, base, transport
+
+    for first, last in (('120', '120'), (None, '120')):  # long wait on the first answer, or only on the last retry
+        clock, sent, base, transport = scripted(first, last)
+        kwargs = {'transport': transport, 'sleep': clock.sleep, 'monotonic': clock.time, 'now': lambda: NOW}
+        (tmp_path / sd.FILENAME).write_bytes(sd.encode(sec_payload()))
+        code = importlib.import_module('news_signals').run(tmp_path, live=True, preserve_only=False, now=lambda: NOW,
+                                                         gdelt_kwargs=kwargs, ir_kwargs=kwargs, open_previous=opener())
+        out = capsys.readouterr().out
+        first_company = 1 if first == '120' else 2  # a long first answer is not retried
+        assert code == 0 and len(sent) == first_company, (first, last, sent)
+        assert 'source=GDELT company_index=1 code=HTTP_429' in out
+        assert 'source=GDELT company_index=2 code=NOT_RUN_RETRY_AFTER_EXCEEDED' in out
+        assert 'source=GDELT company_index=19 code=NOT_RUN_RETRY_AFTER_EXCEEDED' in out
+        assert sum(u.startswith(tuple(f['url'] for f in ns.IR_FEEDS.values())) for u, _ in base.calls) == len(ns.IR_FEEDS)
+        p = ns.require_news_signals(json.loads((tmp_path / ns.FILENAME).read_text()))
+        g = p['refresh']['sources']['GDELT']
+        assert g['companies'] == {'succeeded': 0, 'failed': 1, 'not_run': len(ns.GDELT_COMPANIES) - 1}
+        (tmp_path / ns.FILENAME).unlink()
+
+    # A Retry-After within MAX_RETRY_AFTER on the last answer: the next company waits for it (not just 15 s).
+    url_a, url_b = nf.gdelt_url('nvda'), nf.gdelt_url('amd')
+    clock, times = Clock(), []
+    answers = iter([nf.NewsResponse(429, b'', url_a, None), nf.NewsResponse(429, b'', url_a, '45'),
+                    nf.NewsResponse(200, b'{}', url_b)])
+
+    def paced(url, **kw):
+        times.append(clock.time())
+        return next(answers)
+    c = nf.PacedClient(min_interval=nf.GDELT_MIN_INTERVAL, budget=4, transport=paced, sleep=clock.sleep,
+                       monotonic=clock.time, now=lambda: NOW, retry_wait=nf.GDELT_RETRY_WAIT)
+    with pytest.raises(nf.NewsFetchError, match='HTTP_429'):
+        c.get(url_a, accept='x')
+    assert c.get(url_b, accept='x')[0] == b'{}'
+    assert times[2] - times[1] >= 45.0 and c.used == 3
+    # A long wait from one host does not hold another host back (IR feeds share one client across hosts).
+    ir_url = ns.IR_FEEDS[sorted(ns.IR_FEEDS)[0]]['url']
+    assert urlsplit(ir_url).netloc != urlsplit(url_a).netloc
+    clock = Clock()
+    answers = iter([nf.NewsResponse(429, b'', url_a, '120'), nf.NewsResponse(200, b'<rss/>', ir_url)])
+    c = nf.PacedClient(min_interval=1.0, budget=4, transport=lambda u, **kw: next(answers), sleep=clock.sleep,
+                       monotonic=clock.time, now=lambda: NOW)
+    with pytest.raises(nf.NewsFetchError, match='HTTP_429'):
+        c.get(url_a, accept='x')
+    assert c.get(ir_url, accept='x')[0] == b'<rss/>' and clock.t < 2.0
+    with pytest.raises(nf.NewsFetchError, match='RETRY_AFTER_EXCEEDED'):
+        c.get(url_b, accept='x')
+    assert c.used == 2  # the refused request was never sent
 
 
 def test_tool_drops_secret_like_rows(tmp_path, capsys):
@@ -850,3 +936,72 @@ def test_reset_log_is_optional_and_checked_the_same_in_python_and_js():
               "for(const[k,v]of Object.entries(c)){try{api.validate(v);out[k]=true;}catch(_){out[k]=false;}}"
               "process.stdout.write(JSON.stringify(out));});") % json.dumps(str(JS))
     assert node(script, {name: p for name, (p, _) in cases.items()}) == expected
+
+
+def test_every_failure_keeps_its_own_reason():
+    """Owner 12/4: a failed feed records why (HTTP status number, timeout, DNS, TLS, connection), so the 5-run retest
+    can be judged per source; nothing collapses into an unexplained code."""
+    import socket
+    import ssl
+    from urllib.error import URLError
+    cases = {
+        URLError(socket.timeout('timed out')): 'TIMEOUT', TimeoutError(): 'TIMEOUT',
+        URLError(socket.gaierror(-2, 'Name or service not known')): 'DNS_FAILED',
+        URLError(ssl.SSLError('bad handshake')): 'TLS_FAILED',
+        URLError(ConnectionRefusedError()): 'CONNECTION_FAILED', ConnectionResetError(): 'CONNECTION_FAILED',
+        URLError('other'): 'TRANSPORT_FAILED', OSError(): 'TRANSPORT_FAILED',
+    }
+    tool = importlib.import_module('news_signals')
+    feeds = sorted(ns.IR_FEEDS)
+    for error, code in cases.items():
+        assert nf.transport_code(error) == code, error
+        url = ns.IR_FEEDS[feeds[0]]['url']
+        clock = Clock()
+        c = client(Transport({url: error}), clock, interval=nf.IR_MIN_INTERVAL, budget=nf.IR_REQUEST_BUDGET)
+        with pytest.raises(nf.NewsFetchError, match='^' + code + '$'):
+            c.get(url, accept='application/rss+xml')
+        assert c.used == nf.MAX_ATTEMPTS  # one retry, then the reason
+        assert tool._code(nf.NewsFetchError(code)) == code
+    for status, code in ((403, 'HTTP_403'), (404, 'HTTP_404'), (503, 'HTTP_503'), (429, 'HTTP_429'), (999, 'HTTP_FAILED')):
+        assert nf.http_code(status) == code
+        assert tool._code(nf.NewsFetchError(code)) == code
+    assert tool._code(nf.NewsFetchError('HTTP_42')) == 'NEWS_SOURCE_FAILED'
+    assert tool._code(nf.NewsFetchError('SOMETHING_ELSE')) == 'NEWS_SOURCE_FAILED'
+
+
+def test_one_ir_feed_with_an_unknown_encoding_fails_only_that_feed(tmp_path, capsys, monkeypatch):
+    # Codex #646 (12/5): an XML declaration naming an encoding the parser does not know raised LookupError, which
+    # collect() did not catch, so the run recorded GDELT and IR as one ALL / NEWS_SOURCE_FAILED and dropped what it had
+    # already collected. Now the second IR feed alone fails with a fixed code and the rest are kept.
+    second = sorted(ns.IR_FEEDS)[1]
+    for encoding in ('x-unknown-encoding', 'Windows-31J'):
+        table = routes()
+        table[ns.IR_FEEDS[second]['url']] = (f'<?xml version="1.0" encoding="{encoding}"?>'
+                                             '<rss version="2.0"><channel></channel></rss>').encode()
+        code, out, transport, _ = run_tool(tmp_path, capsys, transport=Transport(table))
+        assert code == 0, encoding
+        assert 'source=ALL' not in out
+        assert [line for line in out.splitlines() if line.startswith('NEWS_SIGNALS_FAILURE')] == [
+            'NEWS_SIGNALS_FAILURE source=IR company_index=2 code=IR_FEED_INVALID']
+        p = ns.require_news_signals(json.loads((tmp_path / ns.FILENAME).read_text()))
+        assert p['refresh']['sources']['GDELT']['companies'] == {'succeeded': 19, 'failed': 0, 'not_run': 0}
+        assert p['refresh']['sources']['IR']['companies'] == {'succeeded': 9, 'failed': 1, 'not_run': 0}
+        assert p['sources']['IR'][second]['last_result_code'] == 'IR_FEED_INVALID'
+        (tmp_path / ns.FILENAME).unlink()
+
+    # Any other unexpected error inside one feed's step is that feed's NEWS_SOURCE_FAILED; the next feed still runs.
+    real = nf.parse_feed
+    calls = []
+
+    def flaky(body):
+        calls.append(1)
+        if len(calls) == 3:
+            raise KeyError('a value that must never be printed')
+        return real(body)
+    monkeypatch.setattr(nf, 'parse_feed', flaky)
+    code, out, _, _ = run_tool(tmp_path, capsys)
+    assert code == 0 and 'source=ALL' not in out and 'must never' not in out
+    assert 'NEWS_SIGNALS_FAILURE source=IR company_index=3 code=NEWS_SOURCE_FAILED' in out
+    p = ns.require_news_signals(json.loads((tmp_path / ns.FILENAME).read_text()))
+    assert p['refresh']['sources']['IR']['companies'] == {'succeeded': 9, 'failed': 1, 'not_run': 0}
+    assert p['refresh']['sources']['GDELT']['companies']['succeeded'] == 19

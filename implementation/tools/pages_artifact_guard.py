@@ -12,7 +12,7 @@ exception is the official rank at the exact path rows.<code>.rank of `qgv-offici
 Private area (owner approval 2026-10-31, design docs/private_area/PRIVATE_AREA_KIS_DESIGN_20261031.md §7, §18.3, §20.1):
 KIS markers, private-area schema names and private Worker paths fail the build in every public file (added checks only).
 The one narrow exception (owner approval 2026-11-15, design §20.1 "파일 하나·주소 하나로 좁힌 예외"): the owner-private
-reader kis-private.js at the artifact root, at its pinned bytes, may name exactly its six Worker paths and six schema names
+reader kis-private.js at the artifact root, at its pinned bytes, may name exactly its listed Worker paths and schema names
 (PAGES_PRIVATE_EXCEPTIONS below). Every other file, every other path or name, and any other bytes keep every rule unchanged.
 """
 from __future__ import annotations
@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 import hashlib
+from html.parser import HTMLParser
 import io
 import json
 import math
@@ -103,7 +104,7 @@ APPROVED_SHA256 = {
     "engine-preview.js": "4aac27a64e569b7d6b15335384581e7f33fb51163a1bffc4a541270fc075dfa0",
     "profile-defaults.js": "4481bff54856e506f52342beb9e3747eb1dd167639b40a0d7af99290d32af3cc",
     "device-profiles.js": "86004a7abcd88eeeb35fef369cbe070baedddab1890104963049d3c700d5ca74",
-    "public-screens.js": "50cb1a43ab70ee17a4df9a3c18945050790016736b8cee6e5de7b4834c1bf89d",
+    "public-screens.js": "660f0cc08e7ab381c5b7b376cbacffa0d987632f6a38164283ba8d37fe706977",
     "pwa.js": "84f1225bacd8c41fd0a82b65c19d28cc02e0e739ae384614df35a9801da418b0",
     "service-worker.js": "130c082cfd1fd50d68441a05daa9cf41450ea6822f2576dd949adb19561d81d8",
     "icon-512.png": "7a19587556ba133a21622288ec66a48095b933461f10475e96cf7b3a43afee88",
@@ -149,7 +150,7 @@ APPROVED_SHA256 = {
     "playbook-screen.js": "0136e38cfc0e30deea773c2e7fed41314905ad57bf4f043be5b2334627da39aa",
     "news-signals.js": "fc5fe76cb081291cc6d181d0a1e70867a8653e9c3b98bfd87374b947aa0a6248",
     "dart-disclosures.js": "7ea88fa32ffa0be446e28f3b91532532bf2b98073f31d4ec1d62db8e73d7efdf",
-    "macro-lights.js": "5a406856c8ab4b88d519e57aebee6909f6dac671d3064cca1923e0717d9f648e",
+    "macro-lights.js": "a464765abf1322b4ef067e12cd5646f775904eae99774a7440d8674cb532d57b",
     "macro-cycle-ring.js": "cacb0a4a21774e9c18d29c9831d13862b9866a187ebadbe0d71084472232b012",
     "macro-cycle-ring.css": "14567f0ec84436066b814a448efe3c16bc98c8066cf23cd21d40835d049510ca",
     "sec-disclosures.js": "ddabdc5d49cfa2a1691b69f1ba94248ed70a4e516345c663ec47fffb03ab631a",
@@ -168,7 +169,7 @@ APPROVED_SHA256 = {
     "price-time.js": "9b786d04615f3a8907f8f936db78ab3fd477808eadc27814e615ffbb7dddbc0f",
     "data-refresh.js": "ee4d9745536dd0c698518820d1c82be297d3b28f2e0075601c21c5d000a0a76d",
     "v-coverage.css": "185302f9f5aa9542d2caadfa03363f084bf837e8e1ea2998da49fa1db8af9364",
-    "macro-evidence.js": "36b0d9dd52e9a2892fd1b65f7f67ca8cee69b07d8157ccdddc277b2d9158d4d2",
+    "macro-evidence.js": "8474574960d664c2f8b29c13fbb62bdf75c393a695629084e1b573e74f2f0c88",
     "macro-evidence.css": "29cdedcdde166003fb4bac34497fe5d6abcb4bb9e7b8af18349cc9de8f10fc2c",
     # Self-hosted chart renderer (P1-7): lightweight-charts 5.2.1 npm file unmodified, upstream LICENSE/NOTICE, third-party notices.
     "chart-renderer.js": "c6053c2633788813d363d3346833f416fa954fbf8db7e1e18252b191c0dd040b",
@@ -197,23 +198,23 @@ APPROVED_SHA256 = {
     "data.js": "5a06bf6ceb49997b7f2aed31411e9c4a5eebafb0122f1d87eee9c926c6ac51ff",
     "engines.js": "6e3604dfe4c347d29b8e66fce01c8330f7a6f7823481a7132184767112ab27a2",
     "lab.js": "91e1b57ab4face44e07cb3db3ef9f3b243084202160f25082146d6ffe5f3168c",
-    "kis-private.js": "2ecf02cd7e438d695666eda0d0d7ab29a6982519bcae6532f59de54d19bb13de",
+    "kis-private.js": "0751caea47a017194d320b3dfb0b94ecaf8d7d3ea8a57ce92a3c392da53d8183",
     "loader.js": "ecd20ba2cc660d3f7300c6d0df943bfe2a7d6a6b1b6e4b128a9e958ca7f4419a",
     "parts.js": "a694af6901b87c7688ed2ecaff3987a1c1fa3d3ec63d44e5200de7260b241254",
     "preview-banner.css": "c56a62e02c54b684efd456d8b7bf7f1f0d250127705d2d8b7e3954ece5e36e17",
-    "prices.js": "7016abc44f8dfdb7570548e70a7884ea39c74e915dabb47885898d8fe468efe6",
-    "private-expand-live.js": "093f71d8d3eeeefb9a388d76252ad6146278cd2cce990c74a9c3cc8219e99b4f",
+    "prices.js": "62bca0e075eda8ada730a5f29fb823d0cd7d8aab7a82ee60f6badc5dee6273f5",
+    "private-expand-live.js": "dc08ae6be5d53582adeb82d327271632019c444c6964f508bc4640c9d6476c87",
     "private.js": "e37ffe513a4e90db9e5688c8ddcaab2cf4794d2aa0bb81f804142cdf6bbd9c92",
     "qgv.js": "527fee2b8395b721f9d2d8d348fea98a6976ee6f0d66274d6d1a5900c7dec091",
     "screen-lab-live.js": "eeb5d00c6b93108f656dc0ba7da55f0a0d236805d2a0ed06250edf9f070d7d21",
     "screen-lab.js": "87161d829ec4bc32ba8e116b8d9a0933d44d4876d892897b4087f8d063e14f2f",
-    "screen-macro-live.js": "c0f0081a20c17da8a6eac02430de4d9a844f54d7273a066ae83a5e076dc514c1",
+    "screen-macro-live.js": "377f9aa100706318906099a792fc2e1e62fce1097bcaab2a0df8ae64ef728dd9",
     "screen-macro.js": "f03af6c1f929cae00916afb150ef3337db4d13fe285aa24bd023690698add307",
     "screen-menus.js": "f756c079b888546a797a7f9f791e3b089faf42ee08ad2ec5ba536ce21096e7a1",
     "screen-news-live.js": "77bddc7f9d9ea0dc3b5d8f89dd5b6720adebcdadb47d9b0b965985b3148e030f",
     "screen-news.js": "85cb18fd09ad1f232d8763c9a4ae730afb190cd810d9441bcca6ffa663ae07f4",
     "screen-portfolio.js": "5ed50a2eb923c18c110cb1ae2812563b1bcffda8664a9bd1b43b07e3d9728bde",
-    "screen-prompts-live.js": "03580b4471616bf5263bbf85a2025191f17e0121b0a92b1323bd8d055c40655a",
+    "screen-prompts-live.js": "4faf8bd0972b7283000ea047beb10f1b8a838ef575f2d2872e38726fd8a6eaee",
     "screen-prompts.js": "5d8144efad3722565951d595f75f85544b56ed82d4f0d9876b8e23c1ece5105d",
     "screen-qgv-live.js": "99ab35df025df9b5dee75f54e296a3236f60f260d9978429889ea9b85dca1f54",
     "screen-qgv.js": "3bee5fa3560803f7a04e058abe6177dc7101229943f01eeaeeffc0306530a2c1",
@@ -228,7 +229,72 @@ APPROVED_SHA256 = {
     "shell.js": "29b0fc0cf86c0a829ec0d1030f56dfdf88248ab7297a78af6b19bac9bae2a4f2",
     "store.js": "a5784685621fb5248fb1c1ce880cfb0e1800e1654f717be694b9b2fb3fd4294c",
     "tech-screen.js": "663891a183e88355fd7d8a8ac0858aa4ee3fdab2ba4b8282f05c42c6972fce8c",
+    # Scope screen preview (PR-C publishes it; owner 12/4: public zone partly real data, see EXAMPLE_PREVIEW_FILES below).
+    "app-scope.css": "9ad51673ed42b6cb955cfc7c6535ae8f00f60d8710e465936f7ff8c8841e496c",
+    "app-scope.html": "5bf46ef7559a617db9990c7ca54700588f5223de4334f67067e6b96a99f846f7",
+    "app-scope.js": "6c94d9e7ba4f516c9375912a8e61989f7dce4b5b76fb27076e2644868ed5afa3",
 }
+# Stage-0 scope screen preview (owner 11/30; SCREEN_SPEC_20261129.md §10, DC-95): three root files that hold 예시 자료
+# only (tools/build_scope_preview.py). Published since PR-C (build_pages_cockpit.SCOPE_PREVIEW_PUBLISH is True; owner 12/4
+# DC-101: publish after a 0-finding independent review): their pins are in APPROVED_SHA256 above, so they are required like
+# every other approved file (absence is missing_files, other bytes are unapproved_content). On top of every other rule, which
+# runs on them unchanged (KIS markers, private schema names and paths, secret patterns, size, the entry cap), they must pass
+# example_preview_boundary below. They are not PAGES_PRIVATE_EXCEPTIONS.
+EXAMPLE_PREVIEW_FILES = frozenset({"app-scope.css", "app-scope.html", "app-scope.js"})
+if not EXAMPLE_PREVIEW_FILES <= APPROVED_SHA256.keys():
+    raise RuntimeError("every stage-0 preview file must be pinned in APPROVED_SHA256")
+# example_preview_boundary, for these three names only (added checks; nothing else changes):
+# - the 「예시 자료」 marker in the page and the bundle;
+# - the page: exactly one Content-Security-Policy meta equal to EXAMPLE_PREVIEW_CSP (connect-src 'self', owner 12/4: only this
+#   site's own published files; no Worker, KIS, Google or other host), exactly one robots meta equal to EXAMPLE_PREVIEW_ROBOTS,
+#   no inline script;
+# - all three: no data-file name (every public data file is a .json name), no exchange-code shape (NYSE:ABC, any 2-8 capital
+#   letters, a colon and a capital or digit; or a known exchange name and a colon in any case), no Worker host, and none of the
+#   private pack's KIS-rank, price-derived or group-index column names.
+EXAMPLE_PREVIEW_MARKER = "예시 자료"
+EXAMPLE_PREVIEW_MARKED = frozenset({"app-scope.html", "app-scope.js"})
+EXAMPLE_PREVIEW_PAGE = "app-scope.html"
+EXAMPLE_PREVIEW_CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; "
+                       "frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'")
+EXAMPLE_PREVIEW_ROBOTS = "noindex, nofollow"
+EXAMPLE_PREVIEW_REFUSED = (
+    re.compile(r"[A-Za-z0-9_.-]*\.json(?![A-Za-z0-9_])", re.I),
+    re.compile(r"(?<![A-Za-z0-9_.-])[A-Z]{2,8}:[A-Z0-9]"),
+    re.compile(r"(?i)(?<![a-z0-9])(?:nyse|nasdaq|amex|bats|arca|cboe|otc|krx|kospi|kosdaq)\s*:"),
+    re.compile(r"(?i)workers\.dev"),
+    re.compile(r"(?i)private_rank|momentum_\d|volatility_\d|dollar_volume|daily_return|group_index"),
+)
+
+
+class _PreviewPage(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.csp, self.robots, self.inline = [], [], 0
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "meta" and (a.get("http-equiv") or "").casefold() == "content-security-policy":
+            self.csp.append(a.get("content"))
+        elif tag == "meta" and (a.get("name") or "").casefold() == "robots":
+            self.robots.append(a.get("content"))
+        elif tag == "script" and not a.get("src"):
+            self.inline += 1
+
+
+def example_preview_violations(name: str, text: str) -> int:
+    """example_preview_boundary hits in one of the three EXAMPLE_PREVIEW_FILES (see above); 0 for any other name."""
+    if name not in EXAMPLE_PREVIEW_FILES:
+        return 0
+    count = int(name in EXAMPLE_PREVIEW_MARKED and EXAMPLE_PREVIEW_MARKER not in text)
+    count += sum(len(pattern.findall(text)) for pattern in EXAMPLE_PREVIEW_REFUSED)
+    if name == EXAMPLE_PREVIEW_PAGE:
+        page = _PreviewPage()
+        page.feed(text)
+        page.close()
+        count += int(page.csp != [EXAMPLE_PREVIEW_CSP]) + int(page.robots != [EXAMPLE_PREVIEW_ROBOTS]) + page.inline
+    return count
+
+
 # Font exception (IA-11, owner approval 2026-10-20, exact scope): the ONLY binary files besides the two PWA icons are
 # these two names, and only at the artifact root. Both scan modes match the full relative path against ALLOWED_NAMES
 # (the directory scan reads root entries only; a tar member under a directory keeps its directory in the name), so the
@@ -239,7 +305,7 @@ APPROVED_SHA256 = {
 FONT_FILES = frozenset({"jua-regular-ksx1001.woff2", "gaegu-regular-ksx1001.woff2"})
 FONT_MAX_BYTES = 256 * 1024  # pinned subsets are 187,292 and 83,968 bytes; tighter than MAX_FILE_BYTES on purpose
 # The two central QGV files (GSQ-024) are optional: absent before the first publication, never in APPROVED_SHA256.
-ALLOWED_NAMES = frozenset(APPROVED_SHA256) | {SEC_PUBLIC_FILENAME, UNIVERSE_SHARES_FILENAME, UNIVERSE_QG_FILENAME, CLASSIFICATION_FILENAME, FORWARD_LEDGER_FILENAME, UNIVERSE_CODES_FILENAME, COMPANY_NAMES_FILENAME, UNIVERSE_DOMAINS_FILENAME, COMPANY_LOGOS_FILENAME, QGV2_FILENAME, DISCLOSURES_FILENAME, NEWS_SIGNALS_FILENAME, MACRO_EVIDENCE_FILENAME, QGV_OFFICIAL_FILENAME, QGV_OFFICIAL_STATUS_FILENAME} | set(SCREEN_FILENAMES) | set(DART_FILENAMES)
+ALLOWED_NAMES = frozenset(APPROVED_SHA256) | {SEC_PUBLIC_FILENAME, UNIVERSE_SHARES_FILENAME, UNIVERSE_QG_FILENAME, CLASSIFICATION_FILENAME, FORWARD_LEDGER_FILENAME, UNIVERSE_CODES_FILENAME, COMPANY_NAMES_FILENAME, UNIVERSE_DOMAINS_FILENAME, COMPANY_LOGOS_FILENAME, QGV2_FILENAME, DISCLOSURES_FILENAME, NEWS_SIGNALS_FILENAME, MACRO_EVIDENCE_FILENAME, QGV_OFFICIAL_FILENAME, QGV_OFFICIAL_STATUS_FILENAME} | set(SCREEN_FILENAMES) | set(DART_FILENAMES) | EXAMPLE_PREVIEW_FILES
 MAX_FILE_BYTES = 2 * 1024 * 1024
 # 8 MiB (was 4 MiB, owner approval 2026-10-23): the price-free build alone reached about 4.0 MiB as a tar, so screen
 # PRs hit the old ceiling. This limit only applies to the tar mode below (raw artifact.tar checks and tests); the deploy
@@ -365,8 +431,9 @@ _PATH_HINTS = ("/kis", "/lab", "/private")
 # private-expand-live.js (the panel component) needs no exception: it names no private path or schema.
 PAGES_PRIVATE_EXCEPTIONS = {
     "kis-private.js": {
-        "sha256": "2ecf02cd7e438d695666eda0d0d7ab29a6982519bcae6532f59de54d19bb13de",
-        "paths": ("/kis/status", "/kis/stock"),
+        "sha256": "0751caea47a017194d320b3dfb0b94ecaf8d7d3ea8a57ce92a3c392da53d8183",
+        # owner 2026-12-05 (DC-117, docs/frontend_v2/ACCOUNT_STORAGE_DESIGN_20261205.md §7 item 2): the account data route.
+        "paths": ("/kis/status", "/kis/stock", "/private/data"),
         "schemas": ("kis-bars/1", "kis-bars/1/analysis", "kis-technical-measures/1", "kis-qgv/1", "kis-status/1", "kis-stock-view/1"),
     },
 }
@@ -494,6 +561,13 @@ def _reject_constant(_value: str) -> None:
     raise ValueError("nonfinite JSON number")
 
 
+# Account holdings markers (owner 2026-12-05 DC-117, ACCOUNT_STORAGE_DESIGN_20261205.md §6.2, §7 item 3): the account copy of
+# the holdings ledger never lands in public build output, like device-actual-holdings/ (_inspect_json). JSON values only, as for the
+# device ledger: published code may name the schema (the screen converts in memory), never carry a ledger.
+ACCOUNT_HOLDINGS_SCHEMA = re.compile(r"account[-_]actual[-_]holdings(?:/|$)", re.I)
+ACCOUNT_HOLDINGS_OWNERSHIP = "USER_ACCOUNT_PRIVATE"
+
+
 def _populated(value: object) -> bool:
     # Zero and false are populated. Container contents need not be numeric.
     return value is not None and value != "" and value != [] and value != {}
@@ -515,6 +589,10 @@ def _inspect_json(value: object, violations: Counter, depth: int = 0, *, name: s
             if key in {"schema", "schema_version"} and isinstance(child, str):
                 if re.search(r"device[-_]actual[-_](?:holdings|export)(?:/|$)", child, re.I):
                     violations["private_device_schema"] += 1
+            # Account holdings (owner 2026-12-05, ACCOUNT_STORAGE_DESIGN_20261205.md §6.2, §7 item 3; added check only): the
+            # account ledger schema under any spelling of the key.
+            if normalized in {"schema", "schemaversion"} and isinstance(child, str) and ACCOUNT_HOLDINGS_SCHEMA.search(child):
+                violations["private_device_schema"] += 1
             # Private area: a `kis-` / `private-` schema name under any spelling of the key, no exception in JSON.
             if normalized in {"schema", "schemaversion"} and isinstance(child, str) \
                     and child.strip().casefold().startswith(PRIVATE_SCHEMA_PREFIXES):
@@ -526,6 +604,9 @@ def _inspect_json(value: object, violations: Counter, depth: int = 0, *, name: s
         for index, child in enumerate(value):
             _inspect_json(child, violations, depth + 1, name=name, path=path + (index,), strings=strings)
     elif isinstance(value, str):
+        # The account ledger's ownership value, as any string value under any key (design §6.2; added check only).
+        if value.strip().upper() == ACCOUNT_HOLDINGS_OWNERSHIP:
+            violations["private_device_schema"] += 1
         # JSON escapes must not hide a contact address from the raw-text scan.
         if SECRET_PATTERNS[0].search(value):
             violations["secret_patterns"] += 1
@@ -582,6 +663,9 @@ def _check_payload(name: str, payload: bytes, violations: Counter) -> None:
         if not violations["secret_patterns"]:
             del violations["secret_patterns"]
         per_string = _private_area_text(name, text, violations, _pages_private_exception(name, payload))
+        preview = example_preview_violations(name, text)
+        if preview:
+            violations["example_preview_boundary"] += preview
         if name.endswith(".json"):
             value = json.loads(text, object_pairs_hook=_unique_pairs, parse_constant=_reject_constant)
             _inspect_json(value, violations, name=name, strings=per_string)

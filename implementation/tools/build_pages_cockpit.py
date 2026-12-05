@@ -13,8 +13,14 @@ if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parent))
 from investment_system.product.web_mvp import build, repository_bundle
 
+# Stage-0 scope screen preview (app-scope.html, app-scope.js, app-scope.css; tools/build_scope_preview.py, owner 11/30).
+# PUBLISHED (PR-C, owner 12/4 DC-101): the deploy build (this file's CLI, run by cockpit-pages.yml and
+# sec-daily-public-inputs.yml) writes the three files, pinned in pages_artifact_guard.py APPROVED_SHA256. There is no CLI
+# flag or environment switch for it on purpose. Tests may pass scope_preview=False to build the artifact without them.
+SCOPE_PREVIEW_PUBLISH = True
 
-def build_public_cockpit(out: Path, *, sec_m2_candidate=None, preview: bool = True) -> Path:
+
+def build_public_cockpit(out: Path, *, sec_m2_candidate=None, preview: bool = True, scope_preview: bool | None = None) -> Path:
     out = Path(out)
     if out.is_symlink() or (out.exists() and (not out.is_dir() or any(out.iterdir()))):
         raise ValueError('Pages output must be an empty regular directory')
@@ -55,6 +61,10 @@ def build_public_cockpit(out: Path, *, sec_m2_candidate=None, preview: bool = Tr
     if preview:
         from web_app_preview import emit as emit_preview
         emit_preview(out)
+        # Beside it, the stage-0 scope preview: when SCOPE_PREVIEW_PUBLISH is on (PR-C), unless a test asks otherwise.
+        if SCOPE_PREVIEW_PUBLISH if scope_preview is None else scope_preview:
+            from build_scope_preview import emit as emit_scope
+            emit_scope(out)
     return result
 
 

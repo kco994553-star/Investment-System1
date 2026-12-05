@@ -61,7 +61,18 @@ const MAX_BODY_BYTES = 512 * 1024;
 const MAX_BARS = 1500;
 const MIN_SPACING_MS = 5000;
 const WINDOW_MS = 60_000;
-const LEASE_MS = 30_000;
+// After admission, every upstream read of the request (GitHub contents, the release asset API and the asset bytes, Yahoo and its
+// fallbacks) runs inside one deadline (owner 2026-11-28): each call keeps its own timeout, cut to the time left, and at the
+// deadline plus a short grace the request's upstream reads and bodies are aborted. The lease starts when the limiter admits;
+// the Worker's deadline starts when the admit answer arrives, at most LIMITER_TIMEOUT_MS later. So the lease outlives every
+// live request: admit answer (2 s) + deadline (10 s) + grace (0.25 s) + the release call (2 s) = 14.25 s < 15 s. A request
+// the runtime kills (CPU limit, error 1102; no finally, no release) frees the slot LEASE_MS after its admission. Spacing and
+// the per-minute cap are unchanged.
+const LEASE_MS = 15_000;
+const UPSTREAM_DEADLINE_MS = 10_000;
+const UPSTREAM_ABORT_GRACE_MS = 250;
+const LIMITER_TIMEOUT_MS = 2000;
+export const LIMITER_TIMING = Object.freeze({ LEASE_MS, UPSTREAM_DEADLINE_MS, UPSTREAM_ABORT_GRACE_MS, LIMITER_TIMEOUT_MS, MIN_SPACING_MS, WINDOW_MS });
 // Workers fetch throws a TypeError for redirect 'error' and for cache 'no-store' with any cf.cacheTtl other than -1.
 // 'no-store' already bypasses the edge cache. Redirect answers are rejected in upstreamFetch and are never followed.
 const NO_CACHE = { cache: 'no-store', cf: { cacheEverything: false }, redirect: 'manual' };
@@ -372,6 +383,27 @@ export function kisPackMember(shard, root, bucket, symbol) {
   return { asset_id: pack.asset_id, pack_bytes: pack.bytes, offset: e.offset, bytes: e.bytes, sha256: e.sha256 };
 }
 
+// ---------- /kis/pack: one population's prepared screen pack (owner 2026-12-05, DC-109, BUNDLE_A_PRIVATE_READS_20261204.md) ----------
+// GET /kis/pack?population=operating, the query exactly that string. views/screen-packs.json (screen-pack-root/1) on the data branch
+// names one generation and, per population, one release asset (the kis-stock asset entry shape). The Worker reads that pointer
+// (1 GitHub read), the asset API (1) and the one accepted 302 target (1), checks the gzip size and sha256 pins and passes the
+// bytes on as published: it neither inflates, parses nor aggregates the pack (the app's reader in kis-private.js checks it).
+// No pointer (404) or no entry for the population is KIS_SERIES_NOT_FOUND; /kis/stock never reads this pointer. The candidate
+// population is not served (it needs its own approval after a CPU measurement).
+const KIS_SCREEN_PACK_ROUTE = '/kis/pack';
+const KIS_SCREEN_PACK_QUERY = '?population=operating';
+const KIS_SCREEN_PACK_ROOT_PATH = 'views/screen-packs.json';
+
+// The pointer's top level and the one population entry a request needs: the entry, 'MISSING' or 'INVALID'.
+export function screenPackEntry(value, population) {
+  if (!exactKeys(value, ['schema', ...GENERATION_KEYS, 'populations']) || value.schema !== 'screen-pack-root/1'
+    || value.publication_scope !== 'OWNER_PRIVATE_ONLY' || calendarDate(value.evaluation_day) === null
+    || typeof value.release_tag !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value.release_tag)
+    || !hex64(value.generation_sha256) || !plainObject(value.populations)) return 'INVALID';
+  if (!Object.hasOwn(value.populations, population)) return 'MISSING';
+  return kisAssetEntryValid(value.populations[population], false) ? value.populations[population] : 'INVALID';
+}
+
 // A Range answer is accepted only as 206 with exactly 'bytes <first>-<last>/<bundle size>' for the requested member.
 export function kisRangeAnswerOk(response, member) {
   const last = member.offset + member.bytes - 1;
@@ -412,6 +444,20 @@ async function readCapped(stream, limit, overCode, brokenCode, brokenStatus) {
   let offset = 0;
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
   return bytes;
+}
+
+// A pinned body (shard, member): with no Content-Encoding and Content-Length exactly the pin, one native whole-body read (CPU: no
+// per-chunk loop in the isolate); otherwise the capped loop above, so a missing or other Content-Length, or an encoded body
+// (the runtime decodes it, and its Content-Length then counts the encoded bytes, not the bytes read), still reads at most the
+// pin. The caller then checks the size and the sha256 pin as before. A read failure is brokenCode either way.
+async function readPinned(response, pinned, overCode, brokenCode, brokenStatus) {
+  const encoding = response.headers.get('Content-Encoding');
+  if ((encoding === null || encoding === '') && response.headers.get('Content-Length') === String(pinned)) {
+    let buffer;
+    try { buffer = await response.arrayBuffer(); } catch { throw new Failure(brokenCode, brokenStatus); }
+    return new Uint8Array(buffer);
+  }
+  return readCapped(response.body, pinned, overCode, brokenCode, brokenStatus);
 }
 
 async function sha256Hex(bytes) {
@@ -460,7 +506,153 @@ export function kisStockSymbol(url) {
   return url.search.slice('?symbol='.length);
 }
 
-export function createHandler({ fetch: fetchImpl = globalThis.fetch, now = Date.now, setTimeout: schedule = globalThis.setTimeout, clearTimeout: cancel = globalThis.clearTimeout } = {}) {
+// ---------- /private/data: personal data per signed-in account (owner 2026-12-05, ACCOUNT_STORAGE_DESIGN_20261205.md §2-§4) ----------
+// GET /private/data (index), GET /private/data/<kind> and PUT /private/data/<kind>, with no query and no fragment, behind the same
+// Origin check, Google tokeninfo proof and allowed-address comparison as every other route. They never call HistoryRateLimiter:
+// each account has its own SQLite Durable Object (AccountStore), which keeps its own read and write budget in the same
+// transaction as the read or write it decides. The Worker neither parses nor keeps a body: it counts the PUT bytes up to the
+// kind's cap and hands them to the object, which checks the exact shape, the version and the caps. The address is used only
+// to name the object (sha256 of the lower-cased verified address); it is never stored, logged or returned, nor is its hash.
+// Any object or storage failure (a Workers Free limit, a full database) is ACCOUNT_STORE_UNAVAILABLE 503, with no retry.
+const ACCOUNT_ROUTE = '/private/data';
+const ACCOUNT_OBJECT_PREFIX = 'account-store/1:';
+const ACCOUNT_STORE_SCHEMA = 'account-store/1';
+// Per-kind caps (UTF-8 bytes of the stored body, design §3.3) and the account total.
+const ACCOUNT_KIND_BYTES = Object.freeze({
+  favorites: 2048, recent: 2048, holdings: 131072, 'qgv-settings': 65536, 'macro-judgement': 262144, 'prompt-copies': 524288,
+});
+const ACCOUNT_TOTAL_BYTES = 1572864;
+// The PUT envelope around the body: {"schema":"account-put/1","base_version":<n>,"body":…}.
+const ACCOUNT_ENVELOPE_BYTES = 512;
+const ACCOUNT_KIND_SCHEMA = Object.freeze({
+  favorites: 'account-favorites/1', recent: 'account-recent/1', holdings: 'account-actual-holdings/1',
+  'qgv-settings': 'account-qgv-settings/1', 'macro-judgement': 'account-macro-judgement/1', 'prompt-copies': 'account-prompt-copies/1',
+});
+const ACCOUNT_KINDS = Object.freeze(Object.keys(ACCOUNT_KIND_BYTES));
+// Kinds that can be read but not yet written through the Worker. holdings stays closed until the account-actual-holdings/1
+// contract (row hash, catalog and lineage match, time order; design §6.2, §11.2 step 1) is checked before a write (Codex #673).
+const ACCOUNT_WRITE_CLOSED = Object.freeze(['holdings']);
+// Per-account budget (design §4): reads 30 a minute; writes 20 a minute, at least 1 s apart, 500 a UTC day.
+const ACCOUNT_BUDGET = Object.freeze({ READS_PER_MINUTE: 30, WRITES_PER_MINUTE: 20, WRITE_SPACING_MS: 1000, WRITES_PER_DAY: 500 });
+const ACCOUNT_STORE_TIMEOUT_MS = 10_000;
+export const ACCOUNT_LIMITS = Object.freeze({ WRITE_CLOSED: ACCOUNT_WRITE_CLOSED, KIND_BYTES: ACCOUNT_KIND_BYTES, TOTAL_BYTES: ACCOUNT_TOTAL_BYTES,
+  ENVELOPE_BYTES: ACCOUNT_ENVELOPE_BYTES, BUDGET: ACCOUNT_BUDGET, KINDS: ACCOUNT_KINDS });
+
+const COMPANY_KEY = /^COMPANY:[A-Za-z0-9_.:\-]{1,64}$/;
+const DECIMAL_TEXT = /^(?:0|[1-9]\d{0,14})(?:\.\d{1,12})?$/;
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
+const text = (v, max) => typeof v === 'string' && v.length <= max && !/[\x00-\x1f\x7f]/.test(v);
+const optionalText = (v, max) => v === undefined || text(v, max);
+const onlyKeys = (v, keys) => plainObject(v) && Object.keys(v).every((k) => keys.includes(k));
+const isoTime = (v) => typeof v === 'string' && ISO_TIME.test(v) && Number.isFinite(Date.parse(v));
+function sortedJson(value) {
+  if (Array.isArray(value)) return '[' + value.map(sortedJson).join(',') + ']';
+  if (plainObject(value)) return '{' + Object.keys(value).sort().map((k) => JSON.stringify(k) + ':' + sortedJson(value[k])).join(',') + '}';
+  return JSON.stringify(value);
+}
+
+// account-actual-holdings/1 at the level design §6.2 states: the 13 exact top-level keys, the account schema, ownership and
+// owner values, kind ACTUAL, version = base_version + 1, the two ISO times, the four lineage fields' form, rows_sha256's form,
+// and the device /1 theme and row shape copied byte for byte (exact keys, decimal strings, currency, no instrument twice).
+// Left to the holdings contract (Codex) and the screen's DeviceActual.validate: catalog membership and the lineage values,
+// the inner keys of security_reference, time ordering, and recomputing rows_sha256 (its canonical form is that contract's).
+const HOLDINGS_KEYS = ['schema', 'version', 'kind', 'ownership', 'owner', 'effective_at', 'available_at', 'target_root_version',
+  'target_root_sha256', 'identity_map_version', 'identity_map_sha256', 'themes', 'rows_sha256'];
+function holdingsValid(b, baseVersion) {
+  if (!exactKeys(b, HOLDINGS_KEYS) || b.schema !== ACCOUNT_KIND_SCHEMA.holdings || b.kind !== 'ACTUAL'
+    || b.ownership !== 'USER_ACCOUNT_PRIVATE' || !exactKeys(b.owner, ['role', 'storage']) || b.owner.role !== 'USER'
+    || b.owner.storage !== 'USER_ACCOUNT_PRIVATE' || !Number.isSafeInteger(b.version) || b.version !== baseVersion + 1
+    || !isoTime(b.effective_at) || !isoTime(b.available_at)
+    || !text(b.target_root_version, 128) || !b.target_root_version || !text(b.identity_map_version, 128) || !b.identity_map_version
+    || !hex64(b.target_root_sha256) || !hex64(b.identity_map_sha256) || !hex64(b.rows_sha256)
+    || !Array.isArray(b.themes) || b.themes.length < 1 || b.themes.length > 100) return false;
+  const themes = new Set(), rows = new Set();
+  for (const theme of b.themes) {
+    if (!exactKeys(theme, ['theme_id', 'holdings']) || !text(theme.theme_id, 128) || !theme.theme_id || themes.has(theme.theme_id)
+      || !Array.isArray(theme.holdings) || theme.holdings.length > 100) return false;
+    themes.add(theme.theme_id);
+    for (const row of theme.holdings) {
+      if (!exactKeys(row, ['security_reference', 'quantity', 'average_cost', 'currency']) || !plainObject(row.security_reference)
+        || !['USD', 'JPY', 'KRW'].includes(row.currency)
+        || typeof row.quantity !== 'string' || !DECIMAL_TEXT.test(row.quantity)
+        || typeof row.average_cost !== 'string' || !DECIMAL_TEXT.test(row.average_cost)) return false;
+      const id = sortedJson(row.security_reference);
+      if (rows.has(id)) return false;
+      rows.add(id);
+    }
+  }
+  return true;
+}
+
+// device-profile-drafts/2 (device-profiles.js validateV2): exact keys at each level, ids, names, counts. The factor names inside
+// weights.inner are the QGV catalog's (qgv-v2.js validateWeights, run again by the screen); here only their pillar prefix.
+const QGV_PROFILE_KEYS = ['id', 'name', 'version', 'saved_at', 'weights', 'type_weights', 'gate'];
+const weightNumber = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100;
+function qgvSettingsValid(b) {
+  if (!exactKeys(b, ['schema', 'doc']) || b.schema !== ACCOUNT_KIND_SCHEMA['qgv-settings'] || !exactKeys(b.doc, ['schema', 'profiles'])
+    || b.doc.schema !== 'device-profile-drafts/2' || !Array.isArray(b.doc.profiles) || b.doc.profiles.length > 20) return false;
+  const ids = new Set();
+  for (const p of b.doc.profiles) {
+    if (!exactKeys(p, QGV_PROFILE_KEYS) || typeof p.id !== 'string' || !/^qgv2-[a-z0-9-]{1,72}$/.test(p.id) || ids.has(p.id)
+      || !text(p.name, 60) || !p.name.trim() || !Number.isInteger(p.version) || p.version < 1 || p.version > 100000
+      || typeof p.saved_at !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(p.saved_at)
+      || typeof p.type_weights !== 'boolean' || typeof p.gate !== 'boolean'
+      || !exactKeys(p.weights, ['axis', 'inner']) || !exactKeys(p.weights.axis, ['Q', 'G', 'V'])
+      || !exactKeys(p.weights.inner, ['Q', 'G', 'V'])) return false;
+    ids.add(p.id);
+    for (const pillar of ['Q', 'G', 'V']) {
+      const row = p.weights.inner[pillar], prefix = pillar.toLowerCase() + '_';
+      if (!weightNumber(p.weights.axis[pillar]) || !plainObject(row) || Object.keys(row).length < 1 || Object.keys(row).length > 16
+        || !Object.entries(row).every(([k, v]) => k.startsWith(prefix) && /^[a-z][a-z0-9_]{1,63}$/.test(k) && weightNumber(v))) return false;
+    }
+  }
+  return true;
+}
+
+// macro-cycle-user-estimate/2 export (macro-cycle-ring.js parseUserExport / strictEntry): only the fields a record has. The
+// phase names of each cycle model are the screen's (it runs parseUserExport again on what it reads).
+const MACRO_RING_KEY = /^(economy|market|industry:[A-Za-z0-9_.-]{1,64})$/;
+const MACRO_ENTRY_KEYS = ['seq', 'saved_at', 'from', 'to', 'note', 'system'];
+const MACRO_SYSTEM_KEYS = ['state', 'text', 'reason', 'layer', 'model_id', 'as_of'];
+const macroPoint = (r) => exactKeys(r, ['phase', 'part']) && text(r.phase, 40) && !!r.phase && ['초입', '후반'].includes(r.part);
+function macroEntryValid(e) {
+  if (!onlyKeys(e, MACRO_ENTRY_KEYS) || !macroPoint(e.from) || !macroPoint(e.to)
+    || (e.seq !== undefined && !(Number.isSafeInteger(e.seq) && e.seq > 0)) || !optionalText(e.saved_at, 40) || !optionalText(e.note, 200)) return false;
+  if (e.system === undefined) return true;
+  const s = e.system, orNull = (v, max) => v === undefined || v === null || text(v, max);
+  return onlyKeys(s, MACRO_SYSTEM_KEYS) && typeof s.state === 'string' && /^[A-Z_]{1,40}$/.test(s.state) && optionalText(s.text, 200)
+    && orNull(s.reason, 400) && orNull(s.layer, 40) && orNull(s.model_id, 128) && orNull(s.as_of, 40);
+}
+function macroJudgementValid(b) {
+  if (!exactKeys(b, ['schema', 'export']) || b.schema !== ACCOUNT_KIND_SCHEMA['macro-judgement']
+    || !exactKeys(b.export, ['schema', 'exported_at', 'rings']) || b.export.schema !== 'macro-cycle-user-estimate/2'
+    || !text(b.export.exported_at, 40) || !plainObject(b.export.rings)) return false;
+  return Object.entries(b.export.rings).every(([k, list]) => MACRO_RING_KEY.test(k) && Array.isArray(list) && list.every(macroEntryValid));
+}
+
+// The exact body shape of one kind (design §3.3). Prices, FX, KIS values, API keys and sheet settings have no key in any shape,
+// so a body carrying one fails the exact-key rule.
+export function accountDocValid(kind, b, baseVersion) {
+  switch (kind) {
+    case 'favorites':
+      return exactKeys(b, ['schema', 'items']) && b.schema === ACCOUNT_KIND_SCHEMA.favorites && Array.isArray(b.items)
+        && b.items.length <= 8 && b.items.every((x) => typeof x === 'string' && COMPANY_KEY.test(x)) && new Set(b.items).size === b.items.length;
+    case 'recent':
+      return exactKeys(b, ['schema', 'items']) && b.schema === ACCOUNT_KIND_SCHEMA.recent && Array.isArray(b.items)
+        && b.items.length <= 6 && b.items.every((x) => typeof x === 'string' && COMPANY_KEY.test(x));
+    case 'holdings': return holdingsValid(b, baseVersion);
+    case 'qgv-settings': return qgvSettingsValid(b);
+    case 'macro-judgement': return macroJudgementValid(b);
+    case 'prompt-copies':
+      return exactKeys(b, ['schema', 'copies']) && b.schema === ACCOUNT_KIND_SCHEMA['prompt-copies'] && plainObject(b.copies)
+        && Object.keys(b.copies).length <= 100
+        && Object.entries(b.copies).every(([id, copy]) => /^[A-Za-z0-9_.:-]{1,128}$/.test(id) && typeof copy === 'string' && copy.length <= 50000);
+    default: return false;
+  }
+}
+
+export function createHandler({ fetch: fetchImpl = globalThis.fetch, now = Date.now, setTimeout: schedule = globalThis.setTimeout, clearTimeout: cancel = globalThis.clearTimeout,
+  accountWriteClosed = ACCOUNT_WRITE_CLOSED } = {}) {
   async function timed(milliseconds, code, status, operation) {
     const controller = new AbortController();
     let timer;
@@ -469,6 +661,21 @@ export function createHandler({ fetch: fetchImpl = globalThis.fetch, now = Date.
     });
     try { return await Promise.race([operation(controller.signal), deadline]); }
     finally { cancel(timer); }
+  }
+
+  // The post-admission upstream phase of one request: until = its deadline; signal aborts at the deadline plus the grace (a
+  // backstop for a body still streaming); end() at the request's end, before the release.
+  function startPhase() {
+    const controller = new AbortController();
+    const timer = schedule(() => controller.abort(), UPSTREAM_DEADLINE_MS + UPSTREAM_ABORT_GRACE_MS);
+    return { until: now() + UPSTREAM_DEADLINE_MS, signal: controller.signal, end() { cancel(timer); } };
+  }
+  // One upstream call inside the phase: its own timeout cut to the time left (none left: the call's own timeout failure, not
+  // started), and its signal also aborted by the phase.
+  function bounded(phase, milliseconds, code, status, operation) {
+    const left = Math.min(milliseconds, phase.until - now());
+    if (!(left > 0)) return Promise.reject(new Failure(code, status));
+    return timed(left, code, status, (signal) => operation(AbortSignal.any([signal, phase.signal])));
   }
 
   // Every upstream request. A 3xx, an opaque redirect (status 0) or a followed redirect gets the same fixed error
@@ -503,13 +710,15 @@ export function createHandler({ fetch: fetchImpl = globalThis.fetch, now = Date.
     if (!info || info.aud !== env.GOOGLE_CLIENT_ID || info.email !== env.ALLOWED_EMAIL
       || ![true, 'true'].includes(info.email_verified) || positiveInteger(info.expires_in) === null
       || (Object.hasOwn(info, 'exp') && (positiveInteger(info.exp) === null || Number(info.exp) <= Math.floor(now() / 1000)))) throw new Failure('AUTH_FORBIDDEN', 403);
+    // The verified address (equal to ALLOWED_EMAIL above); only the account routes use it, to name their object.
+    return info.email;
   }
 
   async function admit(env) {
     try {
       const namespace = env.HISTORY_RATE_LIMITER;
       const stub = namespace.get(namespace.idFromName('history-owner-v1'));
-      const { status, result } = await timed(2000, 'RATE_LIMIT_UNAVAILABLE', 503, async (signal) => {
+      const { status, result } = await timed(LIMITER_TIMEOUT_MS, 'RATE_LIMIT_UNAVAILABLE', 503, async (signal) => {
         const response = await stub.fetch('https://history-rate.internal/admit', { method: 'POST', signal });
         return { status: response.status, result: await response.json() };
       });
@@ -521,9 +730,9 @@ export function createHandler({ fetch: fetchImpl = globalThis.fetch, now = Date.
     } catch { throw new Failure('RATE_LIMIT_UNAVAILABLE', 503); }
   }
 
-  async function history(symbol, range) {
+  async function history(symbol, range, phase) {
     try {
-      return await timed(10_000, 'YAHOO_TIMEOUT', 504, async (signal) => {
+      return await bounded(phase, 10_000, 'YAHOO_TIMEOUT', 504, async (signal) => {
         const response = await upstreamFetch(`${YAHOO_ROOT}${symbol}?interval=1d&range=${range}`, {
           method: 'GET', signal, headers: { Accept: 'application/json' },
         }, 'YAHOO_UNAVAILABLE', 503);
@@ -539,15 +748,17 @@ export function createHandler({ fetch: fetchImpl = globalThis.fetch, now = Date.
     }
   }
 
-  async function fallbackHistory(symbol, range, env, yahooError) {
+  async function fallbackHistory(symbol, range, env, yahooError, phase) {
     const provider = US_SYMBOLS.includes(symbol) || BENCHMARK_SYMBOLS.includes(symbol) ? 'TIINGO' : symbol === '042700.KS' ? 'KRX' : null;
     const secret = provider && providerSecret(env, provider + '_API_KEY');
     // Existing installs remain Yahoo-only until the corresponding Secret is set.
     if (!secret || !yahooError || !(yahooError.code.startsWith('YAHOO_') || yahooError.code === 'HISTORY_UNAVAILABLE')) throw yahooError;
+    // No upstream time left after Yahoo (the post-admission deadline): Yahoo's own answer, before any fallback check or request.
+    if (!(phase.until - now() > 0)) throw yahooError;
     if (provider === 'KRX' && range !== '1mo') throw new Failure('KRX_RANGE_UNSUPPORTED', 422);
     const readAt = now(), window = dateWindow(range, readAt, MARKETS.get(symbol).timezone);
     try {
-      return await timed(15_000, provider + '_TIMEOUT', 504, async (signal) => {
+      return await bounded(phase, 15_000, provider + '_TIMEOUT', 504, async (signal) => {
         const request = async (url, limit = MAX_BODY_BYTES) => {
           if (signal.aborted) throw new Failure(provider + '_TIMEOUT', 504);
           const response = await upstreamFetch(url, { method: 'GET', signal,
@@ -601,9 +812,9 @@ export function createHandler({ fetch: fetchImpl = globalThis.fetch, now = Date.
 
   // One GET to the private repository with the read token. Redirects are never followed (upstreamFetch keeps redirect
   // 'manual' and turns a 3xx into REPO_MOVED below); network failures and time-outs are UPSTREAM_UNAVAILABLE.
-  async function github(path, env, accept) {
+  async function github(path, env, accept, phase) {
     try {
-      return await timed(8000, 'UPSTREAM_UNAVAILABLE', 503, (signal) => fetchImpl(GITHUB_API + path, {
+      return await bounded(phase, 8000, 'UPSTREAM_UNAVAILABLE', 503, (signal) => fetchImpl(GITHUB_API + path, {
         method: 'GET', signal, ...NO_CACHE,
         headers: { Accept: accept, Authorization: 'Bearer ' + env.PRIVATE_REPO_READ_TOKEN, 'User-Agent': 'investment-system1-private-worker', 'X-GitHub-Api-Version': '2022-11-28' },
       }));
@@ -612,11 +823,11 @@ export function createHandler({ fetch: fetchImpl = globalThis.fetch, now = Date.
   const kisFailure = (state) => new Failure(state.code, state.http);
   const json200 = (value, origin) => new Response(JSON.stringify(value), { status: 200, headers: headers(origin) });
 
-  async function kisStatus(env, origin) {
+  async function kisStatus(env, origin, phase) {
     const date = kisTokenDate(env, now());
     if (date.state === 'UNSET' || date.state === 'EXPIRED') return json200({ schema: 'kis-status/1', ...date }, origin);
     // Contents access is required: Metadata permission alone must not report a usable read token.
-    const response = await github('/repos/' + KIS_REPO + '/contents/status/private-area.json?ref=' + KIS_BRANCH, env, 'application/vnd.github.raw+json');
+    const response = await github('/repos/' + KIS_REPO + '/contents/status/private-area.json?ref=' + KIS_BRANCH, env, 'application/vnd.github.raw+json', phase);
     if (!response) return json200({ schema: 'kis-status/1', ...date, state: 'ERROR', code: 'UPSTREAM_UNAVAILABLE' }, origin);
     const bad = response.status === 404 ? { state: 'REJECTED', code: 'TOKEN_NO_ACCESS' } : kisUpstreamState(response, date);
     if (bad) {
@@ -625,7 +836,7 @@ export function createHandler({ fetch: fetchImpl = globalThis.fetch, now = Date.
     }
     let record;
     try { record = await readJson(response, 16384, 'TOKEN_STATUS_INVALID', 'TOKEN_STATUS_INVALID', 502); }
-    catch { return json200({ schema: 'kis-status/1', ...date, state: 'ERROR', code: 'TOKEN_STATUS_INVALID' }, origin); }
+    catch { return json200({ schema: 'kis-status/1', ...date, state: 'ERROR', code: phase.signal.aborted ? 'UPSTREAM_UNAVAILABLE' : 'TOKEN_STATUS_INVALID' }, origin); }
     const recorded = record?.worker_read_token;
     const captured = typeof record?.run_at === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(record.run_at) ? Date.parse(record.run_at) : NaN;
     if (record?.schema !== 'private-area-status/1' || record.publication_scope !== 'OWNER_PRIVATE_ONLY'
@@ -651,8 +862,8 @@ export function createHandler({ fetch: fetchImpl = globalThis.fetch, now = Date.
   // No Location, token or body ever reaches an error.
   // One release asset (or, with range, one member of a bundle): asset API (read token, redirect 'manual') → the one accepted
   // 302 target (no credentials, redirect 'manual', no second hop) → size and sha256 pins of the bytes.
-  async function kisAssetBytes(entry, env, date, range) {
-    const gzipped = await timed(15_000, 'UPSTREAM_UNAVAILABLE', 503, async (signal) => {
+  async function kisAssetBytes(entry, env, date, range, phase) {
+    const gzipped = await bounded(phase, 15_000, 'UPSTREAM_UNAVAILABLE', 503, async (signal) => {
       let api;
       try {
         api = await fetchImpl(GITHUB_API + '/repos/' + KIS_REPO + '/releases/assets/' + entry.asset_id, {
@@ -684,22 +895,22 @@ export function createHandler({ fetch: fetchImpl = globalThis.fetch, now = Date.
       const advertised = asset.headers.get('Content-Length');
       if (advertised && /^\d+$/.test(advertised) && Number(advertised) > entry.bytes) return closeAndFail(asset, 'KIS_STOCK_PIN', 502);
       if (!asset.body) throw new Failure('KIS_STOCK_PIN', 502);
-      return readCapped(asset.body, entry.bytes, 'KIS_STOCK_PIN', 'UPSTREAM_UNAVAILABLE', 503);
+      return readPinned(asset, entry.bytes, 'KIS_STOCK_PIN', 'UPSTREAM_UNAVAILABLE', 503);
     });
     if (gzipped.byteLength !== entry.bytes || await sha256Hex(gzipped) !== entry.sha256) throw new Failure('KIS_STOCK_PIN', 502);
     return gzipped;
   }
 
   // A pinned JSON file of the data branch: the raw bytes up to limit, then (when pin) their size and sha256, then the parse.
-  async function kisDataFile(path, env, date, limit, pin) {
-    const response = await github('/repos/' + KIS_REPO + '/contents/' + path + '?ref=' + KIS_BRANCH, env, 'application/vnd.github.raw+json');
+  async function kisDataFile(path, env, date, limit, pin, phase) {
+    const response = await github('/repos/' + KIS_REPO + '/contents/' + path + '?ref=' + KIS_BRANCH, env, 'application/vnd.github.raw+json', phase);
     if (!response) throw new Failure('UPSTREAM_UNAVAILABLE', 503);
     if (response.status === 404) { try { await response.body?.cancel(); } catch { /* Not read. */ } return null; }
     const bad = kisUpstreamState(response, date);
     if (bad) return closeAndFail(response, bad.code, bad.http);
     if (!pin) return readJson(response, limit, 'KIS_STOCK_INDEX_INVALID', 'KIS_STOCK_INDEX_INVALID', 502);
     if (!response.body) throw new Failure('KIS_STOCK_INDEX_INVALID', 502);
-    const bytes = await readCapped(response.body, pin.bytes, 'KIS_STOCK_INDEX_INVALID', 'UPSTREAM_UNAVAILABLE', 503);
+    const bytes = await readPinned(response, pin.bytes, 'KIS_STOCK_INDEX_INVALID', 'UPSTREAM_UNAVAILABLE', 503);
     if (bytes.byteLength !== pin.bytes || await sha256Hex(bytes) !== pin.sha256) throw new Failure('KIS_STOCK_INDEX_INVALID', 502);
     try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch { throw new Failure('KIS_STOCK_INDEX_INVALID', 502); }
   }
@@ -709,27 +920,27 @@ export function createHandler({ fetch: fetchImpl = globalThis.fetch, now = Date.
   // the accepted 302 target (1). Without it: the single index (1) → asset API (1) → the whole asset (1), as before.
   // The gzip bytes go out as published, Content-Encoding gzip (no inflate, no parse here; the app checks the content).
   // No Location, token or body ever reaches an error.
-  async function kisStock(symbol, part, env, origin) {
+  async function kisStock(symbol, part, env, origin, phase) {
     const date = kisTokenDate(env, now());
     if (date.state === 'UNSET' || date.state === 'EXPIRED') throw new Failure(date.code, 503);
     let gzipped;
-    const rootValue = await kisDataFile(KIS_PACK_ROOT_PATH, env, date, KIS_STOCK_INDEX_MAX_BYTES, null);
+    const rootValue = await kisDataFile(KIS_PACK_ROOT_PATH, env, date, KIS_STOCK_INDEX_MAX_BYTES, null, phase);
     if (rootValue !== null) {
       const root = kisPackRoot(rootValue);
       if (root === null) throw new Failure('KIS_STOCK_INDEX_INVALID', 502);
-      if (part === 'qgv') gzipped = await kisAssetBytes(root.qgv, env, date, false);
+      if (part === 'qgv') gzipped = await kisAssetBytes(root.qgv, env, date, false, phase);
       else {
         const bucket = await kisPackBucket(symbol), pin = kisPackShardPin(root, bucket);
         if (pin === null) throw new Failure('KIS_STOCK_INDEX_INVALID', 502);
-        const shard = await kisDataFile(KIS_PACK_SHARD_DIR + kisPackShardName(bucket), env, date, KIS_PACK_SHARD_MAX_BYTES, pin);
+        const shard = await kisDataFile(KIS_PACK_SHARD_DIR + kisPackShardName(bucket), env, date, KIS_PACK_SHARD_MAX_BYTES, pin, phase);
         if (shard === null) throw new Failure('KIS_STOCK_INDEX_INVALID', 502);
         const member = kisPackMember(shard, root, bucket, symbol);
         if (member === 'INVALID') throw new Failure('KIS_STOCK_INDEX_INVALID', 502);
         if (member === 'MISSING') throw new Failure('KIS_SERIES_NOT_FOUND', 404);
-        gzipped = await kisAssetBytes(member, env, date, true);
+        gzipped = await kisAssetBytes(member, env, date, true, phase);
       }
     } else {
-      const response = await github('/repos/' + KIS_REPO + '/contents/' + KIS_STOCK_INDEX_PATH + '?ref=' + KIS_BRANCH, env, 'application/vnd.github.raw+json');
+      const response = await github('/repos/' + KIS_REPO + '/contents/' + KIS_STOCK_INDEX_PATH + '?ref=' + KIS_BRANCH, env, 'application/vnd.github.raw+json', phase);
       if (!response) throw new Failure('UPSTREAM_UNAVAILABLE', 503);
       if (response.status === 404) return closeAndFail(response, 'KIS_SERIES_NOT_FOUND', 404);
       const bad = kisUpstreamState(response, date);
@@ -738,15 +949,108 @@ export function createHandler({ fetch: fetchImpl = globalThis.fetch, now = Date.
       const entry = kisStockIndexEntry(index, part === 'qgv' ? null : symbol);
       if (entry === 'INVALID') throw new Failure('KIS_STOCK_INDEX_INVALID', 502);
       if (entry === 'MISSING') throw new Failure('KIS_SERIES_NOT_FOUND', 404);
-      gzipped = await kisAssetBytes(entry, env, date, false);
+      gzipped = await kisAssetBytes(entry, env, date, false, phase);
     }
-    // Light read (owner 2026-11-21, CPU headroom on the free plan): the pinned gzip bytes go out as they are, with
-    // Content-Encoding: gzip; the browser inflates them and the app's reader checks the view (kis-private.js stockParts and
-    // its three readers, or validateQgv). encodeBody 'manual' keeps the runtime from compressing them a second time.
+    return gzipAnswer(gzipped, date, origin);
+  }
+
+  // /kis/pack?population=operating: the pointer (1 GitHub read) → asset API (1) → the one accepted 302 target (1) → pins.
+  async function kisScreenPack(population, env, origin, phase) {
+    const date = kisTokenDate(env, now());
+    if (date.state === 'UNSET' || date.state === 'EXPIRED') throw new Failure(date.code, 503);
+    const root = await kisDataFile(KIS_SCREEN_PACK_ROOT_PATH, env, date, KIS_STOCK_INDEX_MAX_BYTES, null, phase);
+    if (root === null) throw new Failure('KIS_SERIES_NOT_FOUND', 404);
+    const entry = screenPackEntry(root, population);
+    if (entry === 'INVALID') throw new Failure('KIS_STOCK_INDEX_INVALID', 502);
+    if (entry === 'MISSING') throw new Failure('KIS_SERIES_NOT_FOUND', 404);
+    return gzipAnswer(await kisAssetBytes(entry, env, date, false, phase), date, origin);
+  }
+
+  // Light read (owner 2026-11-21, CPU headroom on the free plan): the pinned gzip bytes go out as they are, with
+  // Content-Encoding: gzip; the browser inflates them and the app's reader checks the content (kis-private.js stockParts and
+  // its three readers, validateQgv, or the screen pack reader). encodeBody 'manual' keeps the runtime from compressing them
+  // a second time.
+  function gzipAnswer(gzipped, date, origin) {
     const responseHeaders = headers(origin);
     responseHeaders.set('Content-Encoding', 'gzip');
     if (date.state === 'EXPIRING') { responseHeaders.set('X-Private-Token-Expires-On', date.expires_on); responseHeaders.set('Access-Control-Expose-Headers', 'X-Private-Token-Expires-On'); }
     return new Response(gzipped, { status: 200, headers: responseHeaders, encodeBody: 'manual' });
+  }
+
+  // The PUT body, counted while it is read and never parsed here: over the cap is ACCOUNT_DOC_TOO_LARGE before the object is asked.
+  async function accountBody(request, limit) {
+    const advertised = request.headers.get('Content-Length');
+    if (advertised && /^\d+$/.test(advertised) && Number(advertised) > limit) {
+      try { await request.body?.cancel(); } catch { /* Not read. */ }
+      throw new Failure('ACCOUNT_DOC_TOO_LARGE', 413);
+    }
+    if (!request.body) throw new Failure('REQUEST_INVALID', 400);
+    const reader = request.body.getReader(), chunks = [];
+    let length = 0;
+    try {
+      while (true) {
+        let step;
+        try { step = await reader.read(); } catch { throw new Failure('REQUEST_INVALID', 400); }
+        if (step.done) break;
+        length += step.value.byteLength;
+        if (length > limit) {
+          try { await reader.cancel(); } catch { /* Return only the fixed error. */ }
+          throw new Failure('ACCOUNT_DOC_TOO_LARGE', 413);
+        }
+        chunks.push(step.value);
+      }
+    } finally { try { reader.releaseLock(); } catch { /* Already released. */ } }
+    if (length === 0) throw new Failure('REQUEST_INVALID', 400);
+    const bytes = new Uint8Array(length);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    return bytes;
+  }
+
+  // /private/data and /private/data/<kind> (design §3.1, §3.2). Shape checks that need no data come first (route, method, query,
+  // preflight, Content-Type), then the same Google proof as every route, then the account's own object. HistoryRateLimiter is
+  // never asked: the object keeps the account budget (§4).
+  async function accountData(request, url, env, origin) {
+    const rest = url.pathname === ACCOUNT_ROUTE ? null : url.pathname.slice(ACCOUNT_ROUTE.length + 1);
+    if (rest !== null && !ACCOUNT_KINDS.includes(rest)) throw new Failure('ROUTE_NOT_FOUND', 404);
+    const kind = rest;
+    if (!(request.method === 'GET' || request.method === 'OPTIONS' || (request.method === 'PUT' && kind !== null && !accountWriteClosed.includes(kind)))) throw new Failure('METHOD_NOT_ALLOWED', 405);
+    // url.search and url.hash are '' for a bare '?' or '#', so the raw request URL is checked for either separator.
+    if (url.search || url.hash || request.url.includes('?') || request.url.includes('#')) throw new Failure('REQUEST_INVALID', 400);
+    if (request.method === 'OPTIONS') {
+      const method = request.headers.get('Access-Control-Request-Method');
+      const asked = (request.headers.get('Access-Control-Request-Headers') ?? '').split(',').map((h) => h.trim().toLowerCase()).sort().join(',');
+      const put = method === 'PUT' && kind !== null && !accountWriteClosed.includes(kind) && asked === 'authorization,content-type';
+      if (!put && !(method === 'GET' && asked === 'authorization')) throw new Failure('REQUEST_INVALID', 400);
+      const responseHeaders = headers(origin);
+      responseHeaders.delete('Content-Type');
+      responseHeaders.set('Access-Control-Allow-Methods', method);
+      responseHeaders.set('Access-Control-Allow-Headers', put ? 'Authorization, Content-Type' : 'Authorization');
+      responseHeaders.set('Access-Control-Max-Age', '0');
+      return new Response(null, { status: 204, headers: responseHeaders });
+    }
+    if (request.method === 'PUT' && request.headers.get('Content-Type') !== 'application/json') throw new Failure('CONTENT_TYPE_INVALID', 415);
+    const email = await authenticate(request, env);
+    const body = request.method === 'PUT' ? await accountBody(request, ACCOUNT_KIND_BYTES[kind] + ACCOUNT_ENVELOPE_BYTES) : null;
+    let answer;
+    try {
+      const name = ACCOUNT_OBJECT_PREFIX + await sha256Hex(new TextEncoder().encode(email.toLowerCase()));
+      const namespace = env.ACCOUNT_STORE;
+      const stub = namespace.get(namespace.idFromName(name));
+      const target = 'https://account-store.internal' + (kind === null ? '/index' : '/doc/' + kind);
+      // One call, no retry: a refused or failed call (a Free plan limit included) is the fixed 503 below.
+      answer = await timed(ACCOUNT_STORE_TIMEOUT_MS, 'ACCOUNT_STORE_UNAVAILABLE', 503, (signal) => stub.fetch(target,
+        body === null ? { method: 'GET', signal } : { method: 'PUT', signal, body }));
+    } catch { throw new Failure('ACCOUNT_STORE_UNAVAILABLE', 503); }
+    const status = answer.status, retryAfter = answer.headers.get('Retry-After');
+    if (![200, 400, 409, 413, 429].includes(status) || (status === 429 && !/^[1-9]\d{0,5}$/.test(retryAfter ?? ''))) {
+      try { await answer.body?.cancel(); } catch { /* Never echoed. */ }
+      throw new Failure('ACCOUNT_STORE_UNAVAILABLE', 503);
+    }
+    // Only the object's JSON answer passes, under this Worker's own fixed headers (private, no-store, Vary: Origin).
+    const responseHeaders = headers(origin);
+    if (status === 429) { responseHeaders.set('Retry-After', retryAfter); responseHeaders.set('Access-Control-Expose-Headers', 'Retry-After'); }
+    return new Response(answer.body, { status, headers: responseHeaders });
   }
 
   return async function handle(request, env) {
@@ -754,11 +1058,17 @@ export function createHandler({ fetch: fetchImpl = globalThis.fetch, now = Date.
     if (origin !== ORIGIN) return failureResponse(new Failure('ORIGIN_FORBIDDEN', 403));
     try {
       const url = new URL(request.url);
-      const kis = url.pathname === '/kis/status' || url.pathname === KIS_STOCK_ROUTE;
+      if (url.pathname === ACCOUNT_ROUTE || url.pathname.startsWith(ACCOUNT_ROUTE + '/')) return await accountData(request, url, env, origin);
+      const kis = url.pathname === '/kis/status' || url.pathname === KIS_STOCK_ROUTE || url.pathname === KIS_SCREEN_PACK_ROUTE;
       if (url.pathname !== '/history' && !kis) throw new Failure('ROUTE_NOT_FOUND', 404);
       if (!['GET', 'OPTIONS'].includes(request.method)) throw new Failure('METHOD_NOT_ALLOWED', 405);
-      let symbol = null, range = null, part = null;
+      let symbol = null, range = null, part = null, population = null;
       if (url.pathname === '/kis/status') { if (url.search || url.hash) throw new Failure('REQUEST_INVALID', 400); }
+      else if (url.pathname === KIS_SCREEN_PACK_ROUTE) {
+        // url.hash is '' for a bare trailing '#', so the raw request URL is checked for the separator itself (Codex #665).
+        if (url.search !== KIS_SCREEN_PACK_QUERY || url.hash || request.url.includes('#')) throw new Failure('REQUEST_INVALID', 400);
+        population = 'operating';
+      }
       else if (url.pathname === KIS_STOCK_ROUTE && url.search === KIS_STOCK_QGV_QUERY && !url.hash) part = 'qgv';
       else if (kis) symbol = kisStockSymbol(url);
       else ({ symbol, range } = validateQuery(url));
@@ -776,19 +1086,22 @@ export function createHandler({ fetch: fetchImpl = globalThis.fetch, now = Date.
       const admission = await admit(env);
       if (admission.denied) return failureResponse(new Failure('RATE_LIMITED', 429), origin, { 'Retry-After': String(admission.retryAfter) });
       let response;
+      const phase = startPhase();
       try {
-        if (url.pathname === '/kis/status') response = await kisStatus(env, origin);
-        else if (url.pathname === KIS_STOCK_ROUTE) response = await kisStock(symbol, part, env, origin);
+        if (url.pathname === '/kis/status') response = await kisStatus(env, origin, phase);
+        else if (url.pathname === KIS_STOCK_ROUTE) response = await kisStock(symbol, part, env, origin, phase);
+        else if (url.pathname === KIS_SCREEN_PACK_ROUTE) response = await kisScreenPack(population, env, origin, phase);
         else {
           let result;
-          try { result = await history(symbol, range); }
-          catch (error) { result = await fallbackHistory(symbol, range, env, error); }
+          try { result = await history(symbol, range, phase); }
+          catch (error) { result = await fallbackHistory(symbol, range, env, error, phase); }
           response = new Response(JSON.stringify(result), { status: 200, headers: headers(origin) });
         }
       } catch (error) { response = failureResponse(error instanceof Failure ? error : new Failure(kis ? 'UPSTREAM_UNAVAILABLE' : 'YAHOO_UNAVAILABLE', 503), origin); }
       finally {
+        phase.end();
         try {
-          await timed(2000, 'RATE_LIMIT_UNAVAILABLE', 503, async (signal) => {
+          await timed(LIMITER_TIMEOUT_MS, 'RATE_LIMIT_UNAVAILABLE', 503, async (signal) => {
             const released = await admission.stub.fetch('https://history-rate.internal/release', {
               method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lease: admission.lease }),
             });
@@ -863,5 +1176,188 @@ export class HistoryRateLimiter {
   }
 }
 
+// ---------- AccountStore: one SQLite Durable Object per account (design §2, §3.4, §3.5, §4) ----------
+// Tables exactly as §3.4. Each request is one transactionSync: the budget check and its count, then (for a PUT) the version
+// comparison and the write, so a refused write leaves nothing behind and two devices cannot both write over one version.
+// Nothing here knows the address: the Worker names the object and sends only the kind and the bytes.
+const ACCOUNT_SQL = Object.freeze({
+  DOCS: 'CREATE TABLE IF NOT EXISTS docs (kind TEXT PRIMARY KEY, schema TEXT NOT NULL, version INTEGER NOT NULL, updated_at TEXT NOT NULL, bytes INTEGER NOT NULL, sha256 TEXT NOT NULL, body TEXT)',
+  BUDGET: 'CREATE TABLE IF NOT EXISTS budget (id INTEGER PRIMARY KEY CHECK (id = 1), state TEXT NOT NULL)',
+  META: 'CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)',
+  META_INIT: "INSERT OR IGNORE INTO meta (key, value) VALUES ('store_schema', ?)",
+  META_READ: "SELECT value FROM meta WHERE key = 'store_schema'",
+  BUDGET_READ: 'SELECT state FROM budget WHERE id = 1',
+  BUDGET_WRITE: 'INSERT INTO budget (id, state) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET state = excluded.state',
+  INDEX: 'SELECT kind, version, updated_at, bytes FROM docs',
+  DOC_READ: 'SELECT version, updated_at, bytes, sha256, body FROM docs WHERE kind = ?',
+  OTHER_BYTES: 'SELECT COALESCE(SUM(bytes), 0) AS total FROM docs WHERE kind <> ?',
+  DOC_WRITE: 'INSERT INTO docs (kind, schema, version, updated_at, bytes, sha256, body) VALUES (?, ?, ?, ?, ?, ?, ?) '
+    + 'ON CONFLICT (kind) DO UPDATE SET schema = excluded.schema, version = excluded.version, updated_at = excluded.updated_at, '
+    + 'bytes = excluded.bytes, sha256 = excluded.sha256, body = excluded.body',
+});
+export const ACCOUNT_STORE_SQL = ACCOUNT_SQL;
+
+// The budget row: request times of the last minute and the writes of one UTC day. Anything else fails closed (503).
+function accountBudget(stateText, now) {
+  const today = new Date(now).toISOString().slice(0, 10);
+  if (stateText === null) return { r: [], w: [], day: today, n: 0 };
+  const v = JSON.parse(stateText);
+  const times = (list, max) => Array.isArray(list) && list.length <= max && list.every((t) => Number.isSafeInteger(t) && t >= 0);
+  if (!exactKeys(v, ['r', 'w', 'day', 'n']) || !times(v.r, ACCOUNT_BUDGET.READS_PER_MINUTE) || !times(v.w, ACCOUNT_BUDGET.WRITES_PER_MINUTE)
+    || calendarDate(v.day) === null || !Number.isSafeInteger(v.n) || v.n < 0 || v.n > ACCOUNT_BUDGET.WRITES_PER_DAY) throw new Error();
+  // Only the last minute; a time after now (a clock that stepped back) is dropped, so it can never lock the account out.
+  const recent = (list) => list.filter((t) => t > now - WINDOW_MS && t <= now);
+  return v.day === today ? { r: recent(v.r), w: recent(v.w), day: today, n: v.n } : { r: recent(v.r), w: recent(v.w), day: today, n: 0 };
+}
+
+// Milliseconds until this request may run (0: now).
+function accountBudgetWait(budget, now, write) {
+  if (!write) return budget.r.length >= ACCOUNT_BUDGET.READS_PER_MINUTE ? Math.min(...budget.r) + WINDOW_MS - now : 0;
+  const nextDay = Date.parse(budget.day + 'T00:00:00Z') + DAY_MS;
+  return Math.max(0,
+    budget.w.length ? Math.max(...budget.w) + ACCOUNT_BUDGET.WRITE_SPACING_MS - now : 0,
+    budget.w.length >= ACCOUNT_BUDGET.WRITES_PER_MINUTE ? Math.min(...budget.w) + WINDOW_MS - now : 0,
+    budget.n >= ACCOUNT_BUDGET.WRITES_PER_DAY ? nextDay - now : 0);
+}
+
+function accountAnswer(status, bodyText, extra = {}) {
+  return new Response(bodyText, { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, no-store, max-age=0', ...extra } });
+}
+const accountError = (code, status, extra) => accountAnswer(status, JSON.stringify({ error: { code } }), extra);
+
+export class AccountStore {
+  constructor(state, env, { now = Date.now, totalBytes = ACCOUNT_TOTAL_BYTES } = {}) {
+    this.storage = state.storage; this.env = env; this.now = now; this.totalBytes = totalBytes; this.ready = false;
+  }
+
+  // Inside a transaction: the three tables once per instance, and the store schema mark.
+  prepare(sql) {
+    if (!this.ready) {
+      sql.exec(ACCOUNT_SQL.DOCS); sql.exec(ACCOUNT_SQL.BUDGET); sql.exec(ACCOUNT_SQL.META);
+      sql.exec(ACCOUNT_SQL.META_INIT, ACCOUNT_STORE_SCHEMA);
+      const mark = sql.exec(ACCOUNT_SQL.META_READ).toArray();
+      if (mark.length !== 1 || mark[0].value !== ACCOUNT_STORE_SCHEMA) throw new Error();
+      this.ready = true;
+    }
+  }
+
+  // The budget of this request, counted in the caller's transaction: a wait in ms (nothing counted) or 0 (counted).
+  spend(sql, now, write) {
+    const rows = sql.exec(ACCOUNT_SQL.BUDGET_READ).toArray();
+    if (rows.length > 1 || (rows.length === 1 && typeof rows[0].state !== 'string')) throw new Error();
+    const budget = accountBudget(rows.length ? rows[0].state : null, now);
+    const wait = accountBudgetWait(budget, now, write);
+    if (wait > 0) return wait;
+    if (write) { budget.w.push(now); budget.n += 1; } else budget.r.push(now);
+    sql.exec(ACCOUNT_SQL.BUDGET_WRITE, JSON.stringify(budget));
+    return 0;
+  }
+
+  async fetch(request) {
+    try {
+      const path = new URL(request.url).pathname;
+      const kind = path.startsWith('/doc/') ? path.slice(5) : null;
+      if (!(path === '/index' && request.method === 'GET')
+        && !(kind !== null && ACCOUNT_KINDS.includes(kind) && (request.method === 'GET' || request.method === 'PUT'))) return accountError('REQUEST_INVALID', 400);
+      const now = this.now();
+      if (!Number.isSafeInteger(now) || now < 0) throw new Error();
+      const sql = this.storage.sql;
+      const limited = (wait) => accountError('ACCOUNT_RATE_LIMITED', 429, { 'Retry-After': String(Math.max(1, Math.ceil(wait / 1000))) });
+      if (request.method === 'GET') {
+        return this.storage.transactionSync(() => {
+          this.prepare(sql);
+          const wait = this.spend(sql, now, false);
+          if (wait > 0) return limited(wait);
+          if (kind === null) {
+            const kinds = {};
+            for (const k of ACCOUNT_KINDS) kinds[k] = { version: 0, updated_at: null, bytes: 0 };
+            for (const row of sql.exec(ACCOUNT_SQL.INDEX).toArray()) {
+              if (!ACCOUNT_KINDS.includes(row.kind)) throw new Error();
+              kinds[row.kind] = { version: row.version, updated_at: row.updated_at, bytes: row.bytes };
+            }
+            return accountAnswer(200, JSON.stringify({ schema: 'account-index/1', kinds, limits: { ...ACCOUNT_KIND_BYTES, total: this.totalBytes } }));
+          }
+          const row = this.readDoc(sql, kind);
+          return accountAnswer(200, '{"schema":"account-doc/1","kind":' + JSON.stringify(kind) + ',"version":' + (row ? row.version : 0)
+            + ',"updated_at":' + JSON.stringify(row ? row.updated_at : null) + ',"body":' + (row && row.body !== null ? row.body : 'null') + '}');
+        });
+      }
+      // PUT: the envelope and the exact body shape are checked first (no storage); the outcome, refusals included, is then
+      // decided and counted in one transaction.
+      const raw = new Uint8Array(await request.arrayBuffer());
+      let refusal = null, put = null, bodyText = 'null', bytes = 0;
+      if (raw.byteLength > ACCOUNT_KIND_BYTES[kind] + ACCOUNT_ENVELOPE_BYTES) refusal = ['ACCOUNT_DOC_TOO_LARGE', 413];
+      else {
+        try { put = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw)); } catch { put = null; }
+        if (!exactKeys(put, ['schema', 'base_version', 'body']) || put.schema !== 'account-put/1'
+          || !Number.isSafeInteger(put.base_version) || put.base_version < 0 || put.base_version >= Number.MAX_SAFE_INTEGER) refusal = ['REQUEST_INVALID', 400];
+        else if (put.body !== null && !accountDocValid(kind, put.body, put.base_version)) refusal = ['ACCOUNT_DOC_INVALID', 400];
+        else if (put.body !== null) {
+          bodyText = JSON.stringify(put.body);
+          bytes = new TextEncoder().encode(bodyText).byteLength;
+          if (bytes > ACCOUNT_KIND_BYTES[kind]) refusal = ['ACCOUNT_DOC_TOO_LARGE', 413];
+        }
+      }
+      const sha = refusal ? null : await sha256Hex(new TextEncoder().encode(bodyText));
+      return this.storage.transactionSync(() => {
+        this.prepare(sql);
+        const wait = this.spend(sql, now, true);
+        if (wait > 0) return limited(wait);
+        if (refusal) return accountError(refusal[0], refusal[1]);
+        const remove = put.body === null, row = this.readDoc(sql, kind), current = row ? row.version : 0;
+        const done = (version, updatedAt) => accountAnswer(200, JSON.stringify({ schema: 'account-doc/1', kind, version, updated_at: updatedAt }));
+        // The same content again (a delete of nothing included): no new version.
+        if (row ? row.sha256 === sha : remove) return done(current, row ? row.updated_at : null);
+        if (put.base_version !== current) {
+          return accountAnswer(409, '{"error":{"code":"VERSION_CONFLICT"},"current":{"version":' + current + ',"updated_at":'
+            + JSON.stringify(row ? row.updated_at : null) + ',"body":' + (row && row.body !== null ? row.body : 'null') + '}}');
+        }
+        if (!remove) {
+          const others = sql.exec(ACCOUNT_SQL.OTHER_BYTES, kind).toArray();
+          if (others.length !== 1 || !Number.isSafeInteger(others[0].total)) throw new Error();
+          if (others[0].total + bytes > this.totalBytes) return accountError('ACCOUNT_TOTAL_TOO_LARGE', 413);
+        }
+        // A delete keeps the row with no body and a new version, so a device that saw the old version cannot bring it back.
+        const updatedAt = new Date(now).toISOString();
+        sql.exec(ACCOUNT_SQL.DOC_WRITE, kind, ACCOUNT_KIND_SCHEMA[kind], current + 1, updatedAt, remove ? 0 : bytes, sha, remove ? null : bodyText);
+        return done(current + 1, updatedAt);
+      });
+    } catch {
+      // A storage failure of any kind (a Free plan limit, a full database, a broken row) is the one fixed answer; nothing retries.
+      // A rolled-back transaction may have rolled back the tables too, so the next request prepares them again.
+      this.ready = false;
+      return accountError('ACCOUNT_STORE_UNAVAILABLE', 503);
+    }
+  }
+
+  readDoc(sql, kind) {
+    const rows = sql.exec(ACCOUNT_SQL.DOC_READ, kind).toArray();
+    if (rows.length > 1) throw new Error();
+    if (!rows.length) return null;
+    const row = rows[0];
+    if (!Number.isSafeInteger(row.version) || row.version < 1 || typeof row.updated_at !== 'string' || !hex64(row.sha256)
+      || !Number.isSafeInteger(row.bytes) || (row.body !== null && typeof row.body !== 'string')) throw new Error();
+    return row;
+  }
+}
+
+// Isolate start-up (owner 2026-11-28, CPU on the free plan): the pure checks run once on synthetic constants, so their first-run
+// compile and regexes are paid when the isolate starts instead of inside the first stock read. No I/O, no timers, no crypto;
+// nothing is kept, and a failure here is ignored (a warm-up must never stop the Worker from starting).
+(() => {
+  try {
+    const h = '0'.repeat(64), g = { publication_scope: 'OWNER_PRIVATE_ONLY', evaluation_day: '2000-01-01', release_tag: 'x', generation_sha256: h };
+    const asset = { asset_id: 1, name: 'x', bytes: 1, sha256: h, json_bytes: 1, json_sha256: h };
+    const root = kisPackRoot({ schema: 'kis-stock-pack-root/1', ...g, buckets: KIS_PACK_BUCKETS, bucket_rule: 'sha256(symbol)[0]>>2', qgv: asset,
+      packs: { [h]: { asset_id: 2, bytes: 10 } }, shards: { '00.json': { bytes: 1, sha256: h } } });
+    kisPackShardPin(root, 0);
+    kisPackMember({ schema: 'kis-stock-pack-shard/1', ...g, bucket: 0, stocks: { A: { pack: h, offset: 0, bytes: 1, sha256: h, json_bytes: 1, json_sha256: h } } }, root, 0, 'A');
+    screenPackEntry({ schema: 'screen-pack-root/1', ...g, populations: { operating: asset } }, 'operating');
+    kisTokenDate({ PRIVATE_REPO_READ_TOKEN: 'x', PRIVATE_REPO_READ_TOKEN_EXPIRES_ON: 'NEVER' }, 0);
+    kisTokenDate({ PRIVATE_REPO_READ_TOKEN: 'x', PRIVATE_REPO_READ_TOKEN_EXPIRES_ON: '2000-01-02' }, 0);
+    kisStockSymbol(new URL('https://pre-run.invalid/kis/stock?symbol=A'));
+    positiveInteger('1');
+  } catch { /* A warm-up only. */ }
+})();
 const handle = createHandler();
 export default { fetch(request, env) { return handle(request, env); } };

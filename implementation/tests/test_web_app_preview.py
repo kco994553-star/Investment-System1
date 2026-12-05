@@ -57,8 +57,12 @@ class WebAppPreviewTest(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.builder, cls.preview, cls.guard = load('build_pages_cockpit'), load('web_app_preview'), load('pages_artifact_guard')
         cls.with_preview, cls.without = Path(cls.tmp.name) / 'with', Path(cls.tmp.name) / 'without'
-        cls.builder.build_public_cockpit(cls.with_preview)
+        # The app.html preview on its own (the stage-0 scope preview is checked in tests/test_scope_preview.py).
+        cls.builder.build_public_cockpit(cls.with_preview, scope_preview=False)
         cls.builder.build_public_cockpit(cls.without, preview=False)
+        # The deploy build: PR-C publishes the stage-0 scope preview beside it (SCOPE_PREVIEW_PUBLISH True, owner 12/4 DC-101).
+        cls.with_scope = Path(cls.tmp.name) / 'with-scope'
+        cls.builder.build_public_cockpit(cls.with_scope)
 
     @classmethod
     def tearDownClass(cls):
@@ -93,13 +97,16 @@ class WebAppPreviewTest(unittest.TestCase):
         self.assertEqual(web_app.parse_load_order((self.with_preview / 'loader.js').read_text(encoding='utf-8')), source)
         self.assertEqual(set(self.guard.PAGES_PRIVATE_EXCEPTIONS), {'kis-private.js'})
     def test_guard_passes_and_pins_every_added_file(self):
+        # The app.html preview without the scope preview: since PR-C the three scope files are required (missing_files).
         receipt = self.guard.scan_artifact(self.with_preview)
-        self.assertEqual(receipt['pages_artifact_guard'], 'PASS', receipt)
+        self.assertEqual(receipt, {'pages_artifact_guard': 'FAIL', 'files_scanned': 179, 'violations': {'missing_files': 3}})
         # A real deploy also carries the allowed public data files the offline build lacks (live-only, e.g. sec-qgv2.json):
         # the preview must fit with all of them, so a web_app that grows past the entry limit fails here, not at deploy.
-        live_only = {n for n in self.guard.ALLOWED_NAMES if n.endswith('.json')} - {p.name for p in self.with_preview.iterdir()}
-        self.assertLessEqual(receipt['files_scanned'] + len(live_only), self.guard.MAX_ENTRIES)
-        self.assertEqual((receipt['files_scanned'], len(live_only)), (179, 7))  # 186 of 192 (owner 2026-11-22: + common-taxonomy.js; 2026-11-15: +2)
+        scoped = self.guard.scan_artifact(self.with_scope)
+        self.assertEqual(scoped['pages_artifact_guard'], 'PASS', scoped)
+        live_only = {n for n in self.guard.ALLOWED_NAMES if n.endswith('.json')} - {p.name for p in self.with_scope.iterdir()}
+        self.assertLessEqual(scoped['files_scanned'] + len(live_only), self.guard.MAX_ENTRIES)
+        self.assertEqual((scoped['files_scanned'], len(live_only)), (182, 7))  # 189 of 192 (owner 11/30: + app-scope.html/.js/.css, published by PR-C; 2026-11-22: + common-taxonomy.js; 2026-11-15: +2)
         self.assertEqual(self.guard.MAX_ENTRIES, 192)
         self.assertEqual(self.guard.MAX_FILE_BYTES, 2 * 1024 * 1024)
         for name in self.added():

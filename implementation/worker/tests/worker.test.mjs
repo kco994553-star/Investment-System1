@@ -569,7 +569,9 @@ test('abandoned leases recover only after a bounded lease expiry', async () => {
   const clock = { now: NOW }, ns = rateNamespace(clock);
   const admit = () => ns.limiter.fetch(new Request('https://history-rate.internal/admit', { method: 'POST' }));
   assert.equal((await admit()).status, 200);
-  clock.now += 29_999; assert.equal((await admit()).status, 429);
+  // LEASE_MS (15 s since owner 2026-11-28; it was 30 s) after the admission, never earlier.
+  assert.equal(module.LIMITER_TIMING.LEASE_MS, 15_000);
+  clock.now += module.LIMITER_TIMING.LEASE_MS - 1; assert.equal((await admit()).status, 429);
   clock.now += 1; assert.equal((await admit()).status, 200);
 });
 test('binding and storage failures fail closed before Yahoo', async () => {
@@ -636,5 +638,11 @@ test('Wrangler uses a SQLite DO on Workers Free with previews and observability 
   assert.match(config, /name\s*=\s*"HISTORY_RATE_LIMITER"/);
   assert.match(config, /class_name\s*=\s*"HistoryRateLimiter"/);
   assert.match(config, /new_sqlite_classes\s*=\s*\["HistoryRateLimiter"\]/);
+  // Account storage (ACCOUNT_STORAGE_DESIGN_20261205.md §2, §7): a second SQLite class on its own migration tag.
+  assert.match(config, /name\s*=\s*"ACCOUNT_STORE"\s*class_name\s*=\s*"AccountStore"/);
+  assert.match(config, /tag\s*=\s*"v1"\s*new_sqlite_classes\s*=\s*\["HistoryRateLimiter"\]/);
+  assert.match(config, /tag\s*=\s*"v2"\s*new_sqlite_classes\s*=\s*\["AccountStore"\]/);
+  assert.equal(config.match(/\[\[migrations\]\]/g).length, 2);
+  assert.equal(typeof module.AccountStore, 'function');
   assert.doesNotMatch(config, /new_classes\s*=|ALLOWED_EMAIL\s*=|GOOGLE_CLIENT_ID\s*=/);
 });
