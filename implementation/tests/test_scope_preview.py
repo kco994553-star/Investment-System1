@@ -93,7 +93,7 @@ class ScopePreviewTest(unittest.TestCase):
         self.assertEqual(page.inline, 0)
         self.assertEqual(page.scripts, ['core.js', 'parts.js', 'qgv-v2.js', 'type-config-defaults.js', 'dcf-parameters-defaults.js',
                                         'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'app-scope.js'])
-        self.assertEqual(page.styles, ['app.css', 'app-scope.css'])
+        self.assertEqual(page.styles, ['app-scope.css'])
         self.assertEqual([m['content'] for m in page.metas if m.get('http-equiv') == 'Content-Security-Policy'], [self.tool.CSP])
         self.assertEqual([m['content'] for m in page.metas if m.get('name') == 'robots'], ['noindex, nofollow'])
         # Owner 12/4: this site's own files only (connect-src 'self'), no Worker, Google or other host.
