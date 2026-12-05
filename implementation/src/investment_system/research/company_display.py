@@ -7,7 +7,7 @@ from ..qgv.dcf_parameters import load_default_dcf_parameters
 from ..qgv.device_valuation import device_value_view
 from ..qgv.qgv2_inputs import from_published, symbol_of
 
-TYPE_VERSION = 'company-display-type/2026-12-05.2'
+TYPE_VERSION = 'company-display-type/2026-12-05.3'
 PUBLIC_TYPES = ('quality', 'cyclical', 'defensive')
 RULE_LABEL = '규칙 초안'
 PRIVATE_LABEL = '비공개 구역에서 제공'
@@ -34,7 +34,7 @@ def _display_cyclical(config, metrics):
     subgroup = metrics['sector_subgroup']
     designated = group == 'CYCLICAL' or subgroup in ('semiconductors', 'semi_equipment')
     rank = metrics['revenue_volatility_5y_rank_pct']
-    if (not designated and group is not None and subgroup is not None) or (rank is not None and rank < 0.70):
+    if (not designated and group is not None) or (rank is not None and rank < 0.70):
         return _decision(False, [])
     missing = []
     if not designated:
@@ -94,15 +94,18 @@ def same_type_average(issuer_id, confirmed_types, values, *, display_types=None,
     if group not in ('growth', 'value', 'dividend', 'quality', 'cyclical', 'defensive', 'leader', 'theme'):
         return {'value': None, 'n': 0, 'reason': 'TYPE_UNCONFIRMED'}
 
+    if group == 'value':
+        return {'value': None, 'n': 0, 'reason': 'PRIVATE_ONLY'}
+
     def eligible(other):
         if confirmed_types.get(other) != group:
             return False
-        if group != 'cyclical':
+        if group not in PUBLIC_TYPES:
             return True
         if not display_types or display_types['version'] != TYPE_VERSION or not representative_codes:
             return False
         row = display_types['rows'].get(representative_codes.get(other), {})
-        return row.get('cyclical', {}).get('member') is True
+        return row.get(group, {}).get('member') is True
 
     if not eligible(issuer_id):
         return {'value': None, 'n': 0, 'reason': 'TYPE_UNCONFIRMED'}

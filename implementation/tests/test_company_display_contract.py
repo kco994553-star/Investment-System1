@@ -50,7 +50,7 @@ def test_confirmed_comparison_minimum():
 
 @pytest.mark.parametrize('sic,rank,expected,old', [
     ('3674', 70, True, True), ('3674', 69.99, False, True), ('3674', None, None, True),
-    (None, 85, None, True), (None, 50, False, None), ('6021', 95, None, True), ('7370', 95, False, True),
+    (None, 85, None, True), (None, 50, False, None), ('6021', 95, False, True), ('6021', None, False, None), ('7370', 95, False, True),
 ])
 def test_cyclical_display_and_playbook_rules(sic, rank, expected, old):
     row = {'state': 'LIVE', 'sic': sic, 'metrics': {'revenue_volatility_5y_rank_pct': rank}}
@@ -63,6 +63,14 @@ def test_cyclical_display_and_playbook_rules(sic, rank, expected, old):
     assert decision['badge'] == ('규칙 초안' if expected is True else None)
     assert type_counts({'EX:X': row})['cyclical'] == {
         'matched': int(expected is True), 'unmatched': int(expected is False), 'unknown': int(expected is None)}
+
+
+def test_public_average_withholds_value_membership_and_requires_confirmed_public_badges():
+    values = dict(enumerate(range(6)))
+    for group in ('value', 'quality', 'defensive'):
+        labels = dict.fromkeys(values, group)
+        result = display.same_type_average(0, labels, values)
+        assert result == {'value': None, 'n': 0, 'reason': 'PRIVATE_ONLY' if group == 'value' else 'TYPE_UNCONFIRMED'}
 
 
 def test_cyclical_peers_must_pass_the_current_display_rule():
