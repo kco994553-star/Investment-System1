@@ -290,3 +290,25 @@ td:first-child .sc-na{text-align:left}
 .sc-macro-side{border:2px solid var(--ink);border-radius:12px;padding:10px 12px;background:var(--bg)}
 .sc-macro-side p{margin:4px 0 0;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
 @media (min-width:1024px){.sc-macro-sum{grid-template-columns:repeat(3,minmax(0,1fr))}}
+/* 프롬프트 (owner 12/5): a list of prompts, then one prompt's fields, check and copy. */
+.sc-pr-list{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px}
+.sc-pr-item{display:block;width:100%;min-height:var(--tap);border:2px solid var(--ink);border-radius:12px;padding:10px 12px;background:var(--bg);text-align:left}
+.sc-pr-item b{display:block;overflow-wrap:anywhere}
+.sc-pr-item small{display:block;margin-top:2px;font-size:12px;color:var(--muted)}
+.sc-pr-fields{display:grid;gap:12px;margin:12px 0}
+.sc-pr-field label{display:block;font-weight:700}
+.sc-pr-field label small{font-weight:400;color:var(--muted)}
+.sc-pr-field input,.sc-pr-field select,.sc-pr-field textarea,.sc-pr-preview{display:block;width:100%;box-sizing:border-box;min-height:var(--tap);margin-top:4px;border:2px solid var(--ink);border-radius:10px;padding:8px 10px;font:inherit;background:var(--bg);color:var(--ink)}
+.sc-pr-preview{font-size:13px;line-height:1.5;margin:8px 0}
+.sc-pr-result{margin-top:12px}
+@media (min-width:1024px){.sc-pr-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
+[data-card=ask] .sc-go{border:0;padding:0;min-height:44px;font-weight:700;font-size:14px;text-decoration:underline;text-underline-offset:3px;background:none}
+/* 매크로 경고등 (owner 12/5): the state line, then one row per light. */
+.sc-light-state{margin:8px 0 0;font-size:15px}
+.sc-light-state b{font-family:var(--font-d);font-size:20px}
+.sc-lights{list-style:none;margin:8px 0;padding:0;display:grid;gap:8px}
+.sc-light{border:2px solid var(--ink);border-radius:12px;padding:10px 12px;background:var(--bg)}
+.sc-light b{margin-left:6px}
+.sc-light p{margin:4px 0 0;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.sc-light-none{border-style:dashed}
+@media (min-width:1024px){.sc-lights{grid-template-columns:repeat(2,minmax(0,1fr))}}

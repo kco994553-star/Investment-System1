@@ -92,7 +92,8 @@ class ScopePreviewTest(unittest.TestCase):
         page = self.tool.page_refs(text)
         self.assertEqual(page.inline, 0)
         self.assertEqual(page.scripts, ['core.js', 'parts.js', 'qgv-v2.js', 'type-config-defaults.js', 'dcf-parameters-defaults.js',
-                                        'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'macro-evidence.js',
+                                        'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js',
+                                        'macro-evidence.js', 'screen-prompts-live.js',
                                         'app-scope.js'])
         self.assertEqual(page.styles, ['app-scope.css'])
         self.assertEqual([m['content'] for m in page.metas if m.get('http-equiv') == 'Content-Security-Policy'], [self.tool.CSP])
