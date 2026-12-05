@@ -113,7 +113,10 @@ class BulkSubmissionsClient(SecCollectionClient):
 
     The User-Agent validation, pacing clock and UTC clock are SecCollectionClient's. ``handlers`` are extra urllib
     handlers for offline tests only; _RejectRedirects is always installed first and cannot be removed.
+    _url is the one address requested; only sec_bulk_documents.BulkBundleClient sets another fixed SEC bulk address.
     """
+
+    _url = BUNDLE_URL
 
     def __init__(self, user_agent: str, *, handlers: Iterable = (), deadline: float = DOWNLOAD_DEADLINE,
                  max_bytes: int = MAX_BUNDLE_BYTES, **kwargs) -> None:
@@ -146,7 +149,7 @@ class BulkSubmissionsClient(SecCollectionClient):
             started = self._time()
         except SecCollectionError:
             raise IssuerSicStop('SEC_CLOCK_INVALID') from None
-        request = Request(BUNDLE_URL, headers={'User-Agent': self._user_agent, 'Accept': 'application/zip, */*',
+        request = Request(self._url, headers={'User-Agent': self._user_agent, 'Accept': 'application/zip, */*',
                                                 'Accept-Encoding': 'identity'})
         opener = build_opener(_RejectRedirects(), *self._handlers)
         self.requests += 1
@@ -167,7 +170,7 @@ class BulkSubmissionsClient(SecCollectionClient):
                 if response.status != 200:
                     raise IssuerSicStop(f'SEC_HTTP_{response.status}' if 100 <= response.status <= 599
                                         else 'SEC_HTTP_FAILED')
-                if response.geturl() != BUNDLE_URL:
+                if response.geturl() != self._url:
                     raise IssuerSicStop('SEC_RESPONSE_URL_MISMATCH')
                 header = response.headers.get('Content-Length')
                 expected = int(header) if header is not None and re.fullmatch(r'[0-9]{1,13}', header) else None
