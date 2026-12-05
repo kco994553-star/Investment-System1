@@ -6,7 +6,7 @@ import pytest
 
 from investment_system.prompt_library import catalog
 from investment_system.research import company_display as display
-from investment_system.research.company_display_counts import bulk_counts, type_counts
+from investment_system.research.company_display_counts import bulk_counts, cyclical_rate_check, type_counts
 from tests import test_qgv_official as official
 from tests import test_sec_valuation_inputs as sec
 
@@ -19,7 +19,7 @@ def test_enabling_display_types_preserves_every_official_score_rank_and_weight()
     after, _ = official.build(payload)
     on = display.company_detail_projection(after, payload, official.NOW, enable_display_types=True)
     badges = on['display_types']['rows']
-    assert len(badges) == 504 and any(r['cyclical']['member'] for r in badges.values())
+    assert len(badges) == 504 and all('cyclical' in row for row in badges.values())
     assert all(r['value']['message'] == '비공개 구역에서 제공' for r in badges.values())
     assert on['official'] == off['official']
     assert before['type_scope'] == after['type_scope'] == 'qgv2-type-scope/2026-10-17.1'
@@ -31,7 +31,7 @@ def test_enabling_display_types_preserves_every_official_score_rank_and_weight()
 def test_public_badge_missing_reasons_and_private_discount_boundary():
     r = {'state': 'LIVE', 'sic': '3674', 'metrics': {}}
     decision = display.public_display_types({'EX:ONE': r})['rows']['EX:ONE']
-    assert decision['cyclical'] == {'member': True, 'badge': '규칙 초안', 'reasons': []}
+    assert decision['cyclical'] == {'member': None, 'badge': None, 'reasons': ['REVENUE_VOLATILITY_5Y_RANK_MISSING']}
     assert decision['quality']['member'] is None and decision['quality']['reasons']
     assert decision['defensive']['member'] is False and decision['defensive']['badge'] is None
     assert decision['value']['member'] is None
@@ -40,15 +40,58 @@ def test_public_badge_missing_reasons_and_private_discount_boundary():
     assert display.private_value_type(.19, .1)['member'] is False
 
 
-def test_confirmed_comparison_minimum_and_stricter_counterfactual():
+def test_confirmed_comparison_minimum():
     confirmed = {i: 'growth' for i in range(6)}
     values = {i: i for i in range(8)}
     assert display.same_type_average(0, confirmed, values) == {'value': 3, 'n': 5, 'reason': None}
     confirmed[5] = None
     assert display.same_type_average(0, confirmed, values) == {'value': None, 'n': 4, 'reason': 'PEER_COUNT_LT_5'}
-    records = {'EX:X': {'state': 'LIVE', 'sic': '3674', 'metrics': {'revenue_volatility_5y_rank_pct': 40}}}
-    counts = type_counts(records)
-    assert counts['cyclical']['matched'] == counts['cyclical_and_proposal']['unmatched'] == 1
+
+
+@pytest.mark.parametrize('sic,rank,expected,old', [
+    ('3674', 70, True, True), ('3674', 69.99, False, True), ('3674', None, None, True),
+    (None, 85, None, True), (None, 50, False, None), ('6021', 95, None, True), ('7370', 95, False, True),
+])
+def test_cyclical_display_and_playbook_rules(sic, rank, expected, old):
+    row = {'state': 'LIVE', 'sic': sic, 'metrics': {'revenue_volatility_5y_rank_pct': rank}}
+    cfg = display.playbook.load_config()
+    inputs = display.type_inputs('EX:X', row, cfg)
+    assert display.playbook.classify_types_v0(cfg, inputs)['cyclical']['member'] is old
+    decision = display.public_display_types({'EX:X': row})['rows']['EX:X']['cyclical']
+    assert decision['member'] is expected
+    assert bool(decision['reasons']) == (expected is None)
+    assert decision['badge'] == ('규칙 초안' if expected is True else None)
+    assert type_counts({'EX:X': row})['cyclical'] == {
+        'matched': int(expected is True), 'unmatched': int(expected is False), 'unknown': int(expected is None)}
+
+
+def test_cyclical_peers_must_pass_the_current_display_rule():
+    ranks = [70, 71, 80, 81, 89, 90, 60, None]
+    codes = {i: f'EX:{i}' for i in range(len(ranks))}
+    rows = {codes[i]: {'state': 'LIVE', 'sic': '3674', 'metrics': {'revenue_volatility_5y_rank_pct': rank}}
+            for i, rank in enumerate(ranks)}
+    packet = display.public_display_types(rows)
+    labels = dict.fromkeys(codes, 'cyclical')
+    values = {i: i for i in codes}
+
+    def mean(target, packet):
+        return display.same_type_average(target, labels, values, display_types=packet, representative_codes=codes)
+
+    assert mean(0, packet) == {'n': 5, 'value': 3, 'reason': None}
+    assert mean(6, packet)['reason'] == mean(7, packet)['reason'] == 'TYPE_UNCONFIRMED'
+    assert mean(0, {**packet, 'version': 'old'})['reason'] == 'TYPE_UNCONFIRMED'
+    del values[1]
+    assert mean(0, packet) == {'n': 4, 'value': None, 'reason': 'PEER_COUNT_LT_5'}
+
+
+@pytest.mark.parametrize('matched,decided,expected,alert', [
+    (0, 0, 'NO_DECIDED_CASES', False), (4, 100, 'BELOW_5_PERCENT', True),
+    (5, 100, 'IN_RANGE', False), (30, 100, 'IN_RANGE', False), (31, 100, 'ABOVE_30_PERCENT', True),
+])
+def test_cyclical_receipt_rate_uses_decided_codes(matched, decided, expected, alert):
+    result = cyclical_rate_check(dict(matched=matched, unmatched=decided-matched, unknown=504-decided))
+    assert (result['status'], result['notify_owner'], result['decided']) == (expected, alert, decided)
+    assert result['rate_pct'] == (100 * matched / decided if decided else None)
 
 
 def test_three_scenarios_share_assumptions_and_clip_growth_without_a_quote():
@@ -69,6 +112,8 @@ def test_bulk_receipt_counts_joined_and_missing_once_per_operating_code(tmp_path
     roster['EX:1'] = roster['EX:2'] = sec.IFRS_CIK
     result = bulk_counts(roster, lambda cik: pair, official.NOW, official.NOW)
     assert result['rows'] == 504
+    assert result['type_version'] == display.TYPE_VERSION
+    assert result['cyclical_rate_check'] == cyclical_rate_check(result['types']['cyclical'])
     assert result['dcf_reasons'] == {'POSITIVE_ALL_THREE': 2, 'BULK_PAIR_MISSING': 502}
     assert all(sum(counts.values()) == 504 for counts in result['types'].values())
 

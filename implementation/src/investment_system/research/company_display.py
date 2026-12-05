@@ -7,7 +7,7 @@ from ..qgv.dcf_parameters import load_default_dcf_parameters
 from ..qgv.device_valuation import device_value_view
 from ..qgv.qgv2_inputs import from_published, symbol_of
 
-TYPE_VERSION = 'company-display-type/2026-12-05.1'
+TYPE_VERSION = 'company-display-type/2026-12-05.2'
 PUBLIC_TYPES = ('quality', 'cyclical', 'defensive')
 RULE_LABEL = '규칙 초안'
 PRIVATE_LABEL = '비공개 구역에서 제공'
@@ -17,15 +17,31 @@ def type_inputs(code, record, config):
     sic = record.get('sic')
     metrics = record.get('metrics') or {}
     percentile = metrics.get('revenue_volatility_5y_rank_pct')
+    rank = percentile / 100 if type(percentile) in (int, float) and 0 <= percentile <= 100 else None
     return {**{key: metrics.get(key) for key in ('roic_avg_3y', 'operating_margin_std_5y_pp',
                                                   'net_debt_to_ebitda')}, 'sic': sic,
             'sector_subgroup': playbook.sector_for(config, symbol_of(code), sic=sic)['sector'],
-            'revenue_volatility_5y_rank_pct': percentile / 100 if percentile is not None else None}
+            'revenue_volatility_5y_rank_pct': rank}
 
 
 def _decision(member, reasons):
     return {'member': member, 'badge': RULE_LABEL if member is True else None,
             'reasons': reasons if member is None else []}
+
+
+def _display_cyclical(config, metrics):
+    group = playbook.sic_candidate(config, metrics['sic'])
+    subgroup = metrics['sector_subgroup']
+    designated = group == 'CYCLICAL' or subgroup in ('semiconductors', 'semi_equipment')
+    rank = metrics['revenue_volatility_5y_rank_pct']
+    if (not designated and group is not None and subgroup is not None) or (rank is not None and rank < 0.70):
+        return _decision(False, [])
+    missing = []
+    if not designated:
+        missing.append('DESIGNATED_INDUSTRY_UNKNOWN')
+    if rank is None:
+        missing.append('REVENUE_VOLATILITY_5Y_RANK_MISSING')
+    return _decision(None if missing else True, missing)
 
 
 def public_display_types(records, *, enabled=True):
@@ -35,14 +51,17 @@ def public_display_types(records, *, enabled=True):
     config = playbook.load_config()
     results = {}
     for code, row in records.items():
-        decisions = playbook.classify_types_v0(config, type_inputs(code, row, config))
+        metrics = type_inputs(code, row, config)
+        decisions = playbook.classify_types_v0(config, metrics)
         entries = {}
         for name in PUBLIC_TYPES:
             result = decisions[name]
-            if row['state'] in ('LIVE', 'STALE'):
-                entries[name] = _decision(result['member'], result['missing'])
-            else:
+            if row['state'] not in ('LIVE', 'STALE'):
                 entries[name] = _decision(None, [row['state']])
+            elif name == 'cyclical':
+                entries[name] = _display_cyclical(config, metrics)
+            else:
+                entries[name] = _decision(result['member'], result['missing'])
         entries['value'] = {'member': None, 'badge': None, 'message': PRIVATE_LABEL,
                             'reasons': ['PRIVATE_ONLY']}
         results[code] = entries
@@ -69,13 +88,26 @@ def private_value_type(sector_pe_discount, own_pe_discount):
     return _decision(None if missing else False, missing)
 
 
-def same_type_average(issuer_id, confirmed_types, values):
+def same_type_average(issuer_id, confirmed_types, values, *, display_types=None, representative_codes=None):
     """Inputs keyed by unique issuer at one effective date and for one metric."""
     group = confirmed_types.get(issuer_id)
     if group not in ('growth', 'value', 'dividend', 'quality', 'cyclical', 'defensive', 'leader', 'theme'):
         return {'value': None, 'n': 0, 'reason': 'TYPE_UNCONFIRMED'}
+
+    def eligible(other):
+        if confirmed_types.get(other) != group:
+            return False
+        if group != 'cyclical':
+            return True
+        if not display_types or display_types['version'] != TYPE_VERSION or not representative_codes:
+            return False
+        row = display_types['rows'].get(representative_codes.get(other), {})
+        return row.get('cyclical', {}).get('member') is True
+
+    if not eligible(issuer_id):
+        return {'value': None, 'n': 0, 'reason': 'TYPE_UNCONFIRMED'}
     peers = [value for other, value in values.items() if other != issuer_id and
-             confirmed_types.get(other) == group and type(value) in (int, float) and isfinite(value)]
+             eligible(other) and type(value) in (int, float) and isfinite(value)]
     if len(peers) < 5:
         return {'value': None, 'n': len(peers), 'reason': 'PEER_COUNT_LT_5'}
     return {'value': sum(peers) / len(peers), 'n': len(peers), 'reason': None}
