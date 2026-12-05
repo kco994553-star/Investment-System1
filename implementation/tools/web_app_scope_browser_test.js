@@ -393,7 +393,7 @@ async function walk(browser, server, width, height) {
   await invariants(page, L('company'));
   // Company home (spec v7 §2.4): summary → the other four analyses → 기업 더 알기 → peer table, in that order; an analysis card
   // opens its tab with the company kept; the AI 정리 slots say 준비 중 and nothing is requested.
-  same(await page.$$eval('.sc-center [data-card]', (c) => c.map((x) => x.dataset.card)), ['company', 'analysis', 'more', 'ask', 'table'], 'company home order');
+  same(await page.$$eval('.sc-center [data-card]', (c) => c.map((x) => x.dataset.card)), ['company', 'core', 'analysis', 'more', 'ask', 'table'], 'company home order');
   same(await page.$$eval('[data-analysis]', (c) => c.map((x) => x.dataset.analysis)), ['technical', 'macro', 'news', 'portfolio'], 'four analysis cards');
   same(await page.$$eval('[data-ai-slot]', (c) => c.every((x) => x.textContent.includes('준비 중')) && c.length), 4, 'AI 정리 slots are 준비 중');
   same(await page.$$eval('[data-more]', (c) => c.map((x) => [x.dataset.more, x.open])), [['business', false], ['intangible', false], ['margin', false], ['regions', false]], '기업 더 알기 is folded');
@@ -432,7 +432,7 @@ async function walk(browser, server, width, height) {
     for (const term of ['하위 산업 안', '섹터 안', '전체']) {
       const dd = page.locator('[data-card=company] .sc-facts dt', { hasText: new RegExp('^' + term + '$') }).locator('xpath=following-sibling::dd[1]');
       const b = dd.locator('[data-na]');
-      if (!(await b.count())) { out[term] = (await dd.textContent()).trim(); continue; }
+      if (!(await b.count())) { out[term] = (await dd.textContent()).trim().split(' / ')[0]; continue; }
       await b.click();
       out[term] = await dd.locator('[data-na-why]').textContent();
       await b.click();
@@ -453,8 +453,10 @@ async function walk(browser, server, width, height) {
   await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 3 && document.querySelector('[data-rank-table], [data-empty]'));
   same(await page.$$eval('[data-cond]', (x) => x.length), 0, 'no condition left from earlier steps');
   const p5 = await openFilter(page, pc);
-  same(await p5.locator('[data-k=f-metric] option').count(), 19, '4 axes + 15 detail factors');
-  await p5.locator('[data-k=f-metric]').selectOption('q_profitability');
+  same(await p5.locator('[data-k=f-metric] [data-k^=fm-]').count(), 19, '4 axes + 15 detail factors, as chips (시안)');
+  await p5.locator('[data-k=f-metric] summary').click();
+  await p5.locator('[data-k=fm-q_profitability]').click();
+  same(await p5.locator('[data-k=f-metric]').getAttribute('data-metric'), 'q_profitability', 'detail factor picked by its chip');
   await p5.locator('[data-k=f-mode-median]').click();
   await p5.locator('[data-k=f-ge]').click();
   await p5.locator('[data-k=f-add]').click();
@@ -559,16 +561,27 @@ async function liveWalk(browser, server, width, height) {
   await invariants(page, L('market'));
 
   phase = L('company');
+  const asked = (n) => seen.requests.filter((u) => new URL(u).pathname.endsWith('/' + n)).length;
+  same([asked(SEC_FILE), asked(NEWS_FILE), asked(LIGHTS_FILE), asked(MACRO_FILE)], [0, 0, 0, 0], 'nothing beyond the publication is read before a company home or a tab asks for it');
   const top = ranked[0];
   await page.locator(`[data-k="row-${top}"]`).click();
   if (pc) await page.locator(`[data-k="row-${top}"]`).click();
   await page.locator('[data-card=company]').waitFor();
   same(await crumbs(page), ['전체 시장', title(top)], 'company path: 전체 시장 › 기업 (no sector step before the public classification)');
   same(await page.$$eval('[data-no-peers]', (l) => l.length), 1, 'no peer table before the public classification');
+  // Company home one-line summaries (시안): the readers' values after one read each; the core-chart frame draws no value.
+  await page.waitForFunction(() => /^공개 경고등 /.test(document.querySelector('[data-analysis=macro] .sc-fc-line').textContent) && /^(공시 |이 기업은 아직 수집 범위 밖)/.test(document.querySelector('[data-analysis=news] .sc-fc-line').textContent));
+  same([asked(SEC_FILE), asked(NEWS_FILE), asked(LIGHTS_FILE), asked(MACRO_FILE)], [1, 1, 1, 0], 'company home: each summary file once, the evidence file not at all');
+  ok((await page.$eval('[data-analysis=macro] .sc-fc-line', (e) => e.textContent)).includes('켜짐 2 / 확인 3'), 'company home: lights summary as the reader says');
+  same(await page.$$eval('[data-core-chart]', (l) => l.map((x) => [x.dataset.coreChart, !!x.querySelector('.sc-cc-wait'), x.querySelectorAll('svg, canvas').length])), [['fund', true, 0], ['comp', true, 0], ['price', true, 0], ['guide', true, 0]], 'core charts: four frames in the 시안 order, each says what it waits for, nothing drawn');
+  await page.click('[data-k=fav]');
+  same([await page.$eval('[data-k=fav]', (b) => [b.dataset.fav, b.textContent]), (await page.evaluate(() => window.__storage))], [['true', '★ 즐겨찾기'], 0], '☆ is kept in memory for this visit, nothing is stored');
   same(await page.$eval('[data-v-source]', (e) => e.textContent), `V 출처: 공식 게시본 · 갱신 지연 · 가격 기준일 ${day}`, 'V source and freshness');
-  await page.locator('.sc-facts dd:nth-of-type(6) [data-na]').click();
-  same(await page.$eval('.sc-facts dd:nth-of-type(6) [data-na-why]', (e) => e.textContent), '공개 분류 게시 전 · 섹터와 하위 산업 순위 없음', 'sector rank NA: why');
-  same(await page.$eval('.sc-facts dd:nth-of-type(7)', (e) => e.textContent), String(P.rows[top].rank), 'market rank as published');
+  await page.locator('[data-rank=sector] [data-na]').click();
+  same(await page.$eval('[data-rank=sector] [data-na-why]', (e) => e.textContent), '공개 분류 게시 전 · 섹터와 하위 산업 순위 없음', 'sector rank NA: why');
+  same(await page.$eval('[data-rank=market]', (e) => e.textContent), String(P.rows[top].rank) + ' / ' + ranked.length, 'market rank as published, over the number of ranked companies');
+  same(await page.$$eval('[data-co-scores] [data-score]', (l) => l.map((x) => x.textContent)), ['total', 'Q', 'G', 'V'].map((k) => fmt(k === 'total' ? P.rows[top].total : P.rows[top].axes[k].score)), 'company score table: 공통 기준 row as published');
+  same(await page.$eval('[data-k=co-basis-sector]', (b) => b.disabled), true, '섹터별 기준 is not offered before it is computed');
   await invariants(page, L('company'));
 
   phase = L('qgv');
@@ -583,8 +596,7 @@ async function liveWalk(browser, server, width, height) {
   await invariants(page, L('qgv'));
 
   phase = L('news');
-  const asked = (n) => seen.requests.filter((u) => new URL(u).pathname.endsWith('/' + n)).length;
-  same([asked(SEC_FILE), asked(NEWS_FILE)], [0, 0], 'news: nothing is read before the tab is opened');
+  same([asked(SEC_FILE), asked(NEWS_FILE)], [1, 1], 'news: read once by the company home opened earlier, not again by the tab');
   await page.click('[data-k=tab-news]');
   await page.locator('[data-news-list]').waitFor();
   const rowsAll = NEWS_API.timeline({ sec: SEC, news: NEWS }), covered = new Set([...Object.keys(SEC.companies), ...Object.keys(NEWS.sources.GDELT), ...Object.keys(NEWS.sources.IR)]);
@@ -664,7 +676,7 @@ async function liveWalk(browser, server, width, height) {
   same(await page.$$eval('[data-light=market] p, [data-light=credit] p', (l) => l.map((x) => x.textContent)), Array(2).fill('가격을 쓰는 신호라 비공개 구역에서만 계산합니다'), 'lights: price lights are not shown as missing data');
   same(await page.$eval('[data-light=curve] p', (e) => e.textContent), '2025-12-31 · 10년 4.20% · 3개월 4.50% · 차이 -0.30%p · 역전 25일째', 'lights: curve values as published');
   same(await page.$eval('[data-card=lights] [data-lights-chip]', (e) => e.textContent), '기준 ' + String(lv.as_of).slice(0, 10), 'lights: its own basis chip');
-  same(asked(LIGHTS_FILE), 1, 'lights: the file is read once');
+  same(asked(LIGHTS_FILE), 1, 'lights: the file is read once (by the company home earlier, not again by the tab)');
   await invariants(page, L('macro lights'));
 
   phase = L('prompts from a company');
