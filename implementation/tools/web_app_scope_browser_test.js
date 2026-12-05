@@ -1,13 +1,19 @@
 'use strict';
-// Stage-0 scope screen preview (SCREEN_SPEC_20261129.md v4 §10-§11; owner 11/30). Builds the real Pages artifact
-// (tools/build_pages_cockpit.py; publishing is off, so it must hold none of the three files), adds the preview with
-// tools/build_scope_preview.py emit exactly as PR-C will, runs the Pages guard on it, serves it and walks the §11 public-zone
+// Stage-0 scope screen preview (SCREEN_SPEC_20261129.md §10-§11; owner 11/30, published by PR-C). Builds the real Pages
+// artifact with the deploy CLI (tools/build_pages_cockpit.py, which writes the three files since PR-C), checks them against an
+// explicitly preview-off build and their pins, runs the Pages guard on it, serves it and walks the §11 public-zone
 // path in Chromium at 390 and 1440 (and checks 320 for overflow):
 //   전체 시장 → 정보기술 → 반도체·전자부품 → QGV 필터 적용 → 같은 범위에서 QGV 설정 미리보기 → 비공개로 바꾸면 「로그인 필요」
 // plus 「그 밖 (분류 전)」, the single-sub-industry skip, row preview / open, the bottom sheet and keyboard use. At every step:
 // no horizontal overflow, tap targets of 44 px, yellow on the current tab only, a 「예시 자료」 chip on every card, NA in grey.
-// Network: every request is one of the page's own static files (0 others: no Worker, Google, KIS or data file), also after the
-// switch to 비공개; no CSP violation, no console or page error; device storage is never read or written.
+// Network: every request is one of the page's own static files or, since the owner's 12/4 public-zone connection, one of the two
+// same-origin public files the site's own readers name (central publication, company names); no Worker, Google, KIS or other
+// host, also after the switch to 비공개; no CSP violation, no console or page error; device storage is never read or written.
+// Two data cases: the walk below runs with the central publication not published (404: the band says so and the example data
+// stays, every card 「예시 자료」); liveWalk serves the synthetic central publication of qgv_official_fixture.js and a synthetic
+// names table and checks the connected tabs (리더보드, QGV 설정 at 전체 시장) on real-data rules: the publication's own ranks,
+// scores and reasons, the real basis day instead of 「예시 자료」, no sector card before the public classification file, and
+// 「예시 자료」 kept on the tabs that are not connected.
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -17,20 +23,37 @@ const { execFileSync } = require('node:child_process');
 const site = require('./web_app_test_site');
 const { ROOT } = require('./web_app_reuse');
 
-const OWN = new Set(['app-scope.html', 'app.css', 'app-scope.css', 'core.js', 'parts.js', 'qgv-v2.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
+const OWN = new Set(['app-scope.html', 'app.css', 'app-scope.css', 'core.js', 'parts.js', 'qgv-v2.js', 'type-config-defaults.js',
+  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
+const OFFICIAL_FILE = 'qgv-official.json', NAMES_FILE = 'company-names-ko.json', DATA = new Set([OFFICIAL_FILE, NAMES_FILE]);
+const O = require('./qgv_official_fixture.js');
+// Chromium logs a fetch answered 404 as a console error; only that line, for the two data files, is expected.
+const notFound = (t) => /Failed to load resource: the server responded with a status of 404/.test(t);
 const SCOPE_FILES = ['app-scope.html', 'app-scope.js', 'app-scope.css'];
 const YELLOW = /rgba?\(255, 228, 92/;
 
 function buildPages() {
+  // The deploy CLI as the workflows run it: since PR-C (SCOPE_PREVIEW_PUBLISH True) it writes the three files itself.
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'web-app-scope-'));
   fs.rmSync(out, { recursive: true });
   execFileSync('python3', [path.join(ROOT, 'implementation/tools/build_pages_cockpit.py'), '--out', out], { stdio: ['ignore', 'ignore', 'inherit'] });
-  const before = fs.readdirSync(out);
-  for (const f of SCOPE_FILES) assert.ok(!before.includes(f), `publishing is off: the deploy build must not write ${f}`);
-  execFileSync('python3', [path.join(ROOT, 'implementation/tools/build_scope_preview.py'), 'emit', '--out', out], { stdio: ['ignore', 'ignore', 'inherit'] });
+  const built = fs.readdirSync(out);
+  for (const f of SCOPE_FILES) assert.ok(built.includes(f), `published: the deploy build writes ${f}`);
+  // The same build with the preview explicitly off, in its own directory: it differs by exactly the three files.
+  const off = fs.mkdtempSync(path.join(os.tmpdir(), 'web-app-scope-off-'));
+  fs.rmSync(off, { recursive: true });
+  execFileSync('python3', ['-c', 'import sys; sys.path.insert(0, sys.argv[1]); import build_pages_cockpit as b; b.build_public_cockpit(sys.argv[2], scope_preview=False)',
+    path.join(ROOT, 'implementation/tools'), off], { stdio: ['ignore', 'ignore', 'inherit'] });
+  same(built.filter((f) => !fs.readdirSync(off).includes(f)).sort(), [...SCOPE_FILES].sort(), 'the preview adds exactly the three files');
+  // Pinned bytes: the three files and the two existing entry points equal their APPROVED_SHA256 pins.
+  const pins = JSON.parse(execFileSync('python3', ['-c', 'import json, sys; sys.path.insert(0, sys.argv[1]); import pages_artifact_guard as g; '
+    + 'print(json.dumps({n: g.APPROVED_SHA256[n] for n in sys.argv[2:]}))', path.join(ROOT, 'implementation/tools'), ...SCOPE_FILES, 'app.html', 'index.html'], { encoding: 'utf8' }));
+  const crypto = require('node:crypto');
+  for (const [name, pin] of Object.entries(pins)) same(crypto.createHash('sha256').update(fs.readFileSync(path.join(out, name))).digest('hex'), pin, name + ' pinned bytes');
+  fs.rmSync(off, { recursive: true, force: true });
   const receipt = JSON.parse(execFileSync('python3', [path.join(ROOT, 'implementation/tools/pages_artifact_guard.py'), '--artifact-dir', out], { encoding: 'utf8' }));
   assert.equal(receipt.pages_artifact_guard, 'PASS', JSON.stringify(receipt));
-  assert.equal(receipt.files_scanned, before.length + 3);
+  assert.equal(receipt.files_scanned, built.length);
   return out;
 }
 
@@ -74,7 +97,7 @@ async function invariants(page, label) {
       overflow: document.documentElement.scrollWidth - window.innerWidth,
       bodyOverflow: document.body.scrollWidth - window.innerWidth,
       yellow, current: document.querySelectorAll('.sc-tab-on').length, small,
-      cardsWithoutChip: cards.filter((c) => !c.querySelector(':scope [data-example-chip]')).map((c) => c.dataset.card),
+      cardsWithoutChip: cards.filter((c) => !c.querySelector(':scope [data-example-chip], :scope [data-basis-chip]')).map((c) => c.dataset.card),
       naBad: nas.filter((n) => n.textContent !== 'NA' || getComputedStyle(n).color !== 'rgb(92, 92, 92)').length,
       zero: nas.length, storage: window.__storage, csp: window.__csp,
     };
@@ -83,7 +106,7 @@ async function invariants(page, label) {
   same(r.yellow, ['sc-tab sc-tab-on'], `${label}: yellow only on the current tab`);
   same(r.current, 1, `${label}: one current tab`);
   same(r.small, [], `${label}: tap targets under 44 px`);
-  same(r.cardsWithoutChip, [], `${label}: every card has a 예시 자료 chip`);
+  same(r.cardsWithoutChip, [], `${label}: every card has a 예시 자료 or basis-day chip`);
   same(r.naBad, 0, `${label}: NA is grey NA`);
   same([r.storage, r.csp], [0, 0], `${label}: no storage touch, no CSP violation`);
 }
@@ -119,10 +142,12 @@ async function walk(browser, server, width, height) {
   page.on('pageerror', (e) => seen.errors.push(String(e)));
   const L = (s) => `${width} ${s}`;
 
+  await context.route('**/' + OFFICIAL_FILE + '*', (r) => r.fulfill({ status: 404, contentType: 'text/plain', body: '' }));
   phase = L('market');
   await page.goto(server.base + 'app-scope.html');
   await page.locator('[data-card=big]').waitFor();
   same(await page.$eval('[data-band]', (b) => b.textContent.startsWith('예시 자료 · 실제 기업과 숫자가 아님')), true, 'band');
+  same(await page.$eval('[data-live-failed]', (b) => b.dataset.liveFailed), 'OFFICIAL_NOT_PUBLISHED', 'no central publication: the band says why, example data stays');
   same(await page.$eval('[data-k=zone-public]', (b) => b.getAttribute('aria-pressed')), 'true', 'opens public');
   same(await page.$eval('[role=tab][aria-selected=true]', (b) => b.dataset.tab), 'leaderboard', 'opens on 리더보드');
   same((await crumbs(page))[0], '전체 시장', 'path starts at 전체 시장');
@@ -410,8 +435,101 @@ async function walk(browser, server, width, height) {
   const stored = await site.storage(page);
   same([stored.local, stored.session, stored.idb], [0, 0, 0], 'no device storage');
   const names = seen.requests.map((u) => { const x = new URL(u); return x.origin === server.origin ? decodeURIComponent(x.pathname.slice(1)) : u; });
-  same(names.filter((n) => !OWN.has(n)), [], 'no request beyond the page\'s own static files');
-  ok(names.includes('app-scope.js') && names.includes('qgv-v2.js'), 'own files loaded');
+  same(names.filter((n) => !OWN.has(n) && n !== OFFICIAL_FILE), [], 'no request beyond the page\'s own static files and the central publication');
+  ok(names.includes('app-scope.js') && names.includes('qgv-v2.js') && names.includes('qgv-official.js'), 'own files loaded');
+  same(seen.errors.filter((t) => !notFound(t)), [], 'no console, CSP or page error');
+  await context.close();
+}
+
+// Synthetic names table (company-names-ko/1, EntitySearch.nameIndex rules) for one code of the synthetic publication.
+const NAMES_BODY = JSON.stringify({ schema: 'company-names-ko/1', records: [{ key: 'NYSE:AFL', key_kind: 'UNIVERSE_CODE', universe_code: 'NYSE:AFL',
+  cik: null, ticker: 'AFL', exchange: 'NYSE', en_name: 'Synthetic Name A', en_source: 'synthetic test', ko_name: '합성 이름 가', ko_status: 'OFFICIAL',
+  ko_source: 'synthetic test', class_label: null, share_class_note: null, aliases: [] }] });
+
+async function liveWalk(browser, server, width, height) {
+  const pc = width >= 1024, L = (x) => `${width} live ${x}`;
+  const context = await browser.newContext({ viewport: { width, height } }), page = await context.newPage();
+  await page.addInitScript(trap);
+  await O.routeOfficial(context);
+  await context.route('**/' + NAMES_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: NAMES_BODY }));
+  const seen = { requests: [], errors: [] };
+  page.on('request', (r) => seen.requests.push(r.url()));
+  page.on('console', (m) => { if (m.type() === 'error' || /Content Security Policy/i.test(m.text())) seen.errors.push(m.text()); });
+  page.on('pageerror', (e) => seen.errors.push(String(e)));
+  const P = O.PUB, codes = Object.keys(P.rows).filter((k) => !k.startsWith('TARGET:')), day = P.times.price_basis_date;
+  const sym = (k) => k.slice(k.indexOf(':') + 1), title = (k) => (k === 'NYSE:AFL' ? '합성 이름 가 · AFL' : sym(k));
+  const fmt = (x) => (x === null ? 'NA' : Number.isInteger(x) ? String(x) : x.toFixed(1));
+  // Expected order: the publication's ranks, then the rows without a rank in the official QG reference order, then the rest by key.
+  const ranked = codes.filter((k) => Number.isInteger(P.rows[k].rank)).sort((a, b) => P.rows[a].rank - P.rows[b].rank);
+  const qg = codes.filter((k) => !Number.isInteger(P.rows[k].rank) && Number.isInteger(P.rows[k].qg_reference_order)).sort((a, b) => P.rows[a].qg_reference_order - P.rows[b].qg_reference_order);
+  const rest = codes.filter((k) => !ranked.includes(k) && !qg.includes(k)).sort();
+  const order = [...ranked, ...qg, ...rest];
+
+  phase = L('market');
+  await page.goto(server.base + 'app-scope.html');
+  await page.locator('[data-band=live]').waitFor();
+  const band = await page.$eval('[data-band]', (b) => b.textContent);
+  same(band, `공식 게시본 · 운영 ${codes.length} · 기준일 ${day} · 공개 V 갱신 지연 · 섹터·하위 산업은 공개 분류 게시 전`, 'live band: the real basis day, public V 갱신 지연');
+  same(await page.$$eval('[data-example-chip]', (l) => l.length), 0, 'connected tab: no 예시 자료 chip');
+  ok((await page.$$eval('[data-basis-chip]', (l) => l.map((x) => x.textContent))).every((t) => t === '기준일 ' + day), 'connected tab: basis-day chip on every card');
+  same((await crumbs(page))[0], '전체 시장', 'path starts at 전체 시장');
+  same(await page.$eval('.sc-crumb-pop', (e) => e.textContent), ` (운영 ${codes.length} · 기준일 ${day})`, 'population and real basis day in the path');
+  const withTotal = codes.filter((k) => P.rows[k].total !== null).length;
+  same(await page.$eval('[data-stat=total] td:last-child', (c) => c.textContent.trim()), `${withTotal} / ${codes.length}`, 'group score counts from the publication');
+  same(await page.$$eval('[data-no-classification]', (l) => l.length), 1, 'no sector card before the public classification file');
+  same(await page.$$eval('[data-small]', (l) => l.length), 0, 'no sector or 그 밖 card is made up');
+  same((await tableRows(page)).length, Math.min(20, codes.length), 'the first 20 rows');
+  if (codes.length > 20) await page.click('[data-k=more]');
+  const rows = await tableRows(page);
+  same(rows.map((r) => r[1]), order.map(title), 'rows in the publication\'s rank order, then QG reference order (names from the names table, else the ticker)');
+  same(rows.map((r) => r[0]), order.map((k) => (Number.isInteger(P.rows[k].rank) ? String(P.rows[k].rank) : Number.isInteger(P.rows[k].qg_reference_order) ? 'NA · QG 참고 ' + P.rows[k].qg_reference_order : 'NA')), 'ranks and QG reference order exactly as published');
+  same(rows.map((r) => r[2]), order.map((k) => fmt(P.rows[k].total)), 'totals as published (NA never 0)');
+  same(rows.map((r) => r[5]), order.map((k) => fmt(P.rows[k].axes.V.score)), 'V as published');
+  const naRow = order.find((k) => P.rows[k].total === null && P.rows[k].total_reason);
+  await page.locator(`[data-row="${naRow}"] td:nth-child(3) [data-na]`).click();
+  same(await page.$eval(`[data-row="${naRow}"] td:nth-child(3) [data-na-why]`, (e) => e.textContent), '사유 ' + P.rows[naRow].total_reason, 'NA keeps the publication\'s reason code');
+  await invariants(page, L('market'));
+
+  phase = L('company');
+  const top = ranked[0];
+  await page.locator(`[data-k="row-${top}"]`).click();
+  if (pc) await page.locator(`[data-k="row-${top}"]`).click();
+  await page.locator('[data-card=company]').waitFor();
+  same(await crumbs(page), ['전체 시장', title(top)], 'company path: 전체 시장 › 기업 (no sector step before the public classification)');
+  same(await page.$$eval('[data-no-peers]', (l) => l.length), 1, 'no peer table before the public classification');
+  same(await page.$eval('[data-v-source]', (e) => e.textContent), `V 출처: 공식 게시본 · 갱신 지연 · 가격 기준일 ${day}`, 'V source and freshness');
+  await page.locator('.sc-facts dd:nth-of-type(6) [data-na]').click();
+  same(await page.$eval('.sc-facts dd:nth-of-type(6) [data-na-why]', (e) => e.textContent), '공개 분류 게시 전 · 섹터와 하위 산업 순위 없음', 'sector rank NA: why');
+  same(await page.$eval('.sc-facts dd:nth-of-type(7)', (e) => e.textContent), String(P.rows[top].rank), 'market rank as published');
+  await invariants(page, L('company'));
+
+  phase = L('qgv');
+  await page.click('[data-crumb="0"]');
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 1);
+  await page.click('[data-k=tab-qgv]');
+  await page.locator('[data-card=qgv]').waitFor();
+  same(await page.$$eval('[data-example-chip]', (l) => l.length), 0, 'QGV 설정 is connected: no 예시 자료 chip');
+  await page.click('[data-k=src-mine]');
+  await page.locator('[data-compare]').waitFor();
+  ok(/^적용 전후 비교 · 이 범위 기업 \d+개$/.test(await page.$eval('[data-compare] caption', (c) => c.textContent)), 'my-settings comparison on real rows');
+  await invariants(page, L('qgv'));
+
+  phase = L('not connected');
+  for (const t of ['technical', 'macro', 'news', 'portfolio']) {
+    await page.click(`[data-k=tab-${t}]`);
+    await page.waitForFunction((x) => document.querySelector('[role=tab][aria-selected=true]').dataset.tab === x, t);
+    same(await page.$$eval('[data-basis-chip]', (l) => l.length), 0, `${t}: not connected, no basis chip`);
+    ok((await page.$$eval('[data-example-chip]', (l) => l.length)) >= 1, `${t}: keeps 예시 자료`);
+    ok((await page.$eval('[data-band]', (b) => b.textContent)).endsWith('이 탭은 아직 연결 전 (예시 자료)'), `${t}: band says not connected`);
+    await invariants(page, L(t));
+  }
+  await page.click('[data-k=zone-private]');
+  await page.locator('[data-login]').waitFor();
+
+  phase = L('network');
+  const names = seen.requests.map((u) => { const x = new URL(u); return x.origin === server.origin ? decodeURIComponent(x.pathname.slice(1)) : u; });
+  same(names.filter((n) => !OWN.has(n) && !DATA.has(n)), [], 'only own static files and the two same-origin public files');
+  same([OFFICIAL_FILE, NAMES_FILE].map((n) => names.filter((x) => x === n).length), [1, 1], 'each public file read once');
   same(seen.errors, [], 'no console, CSP or page error');
   await context.close();
 }
@@ -422,10 +540,13 @@ async function walk(browser, server, width, height) {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined });
   try {
     for (const [w, h] of [[390, 844], [1440, 1000]]) await walk(browser, server, w, h);
+    for (const [w, h] of [[390, 844], [1440, 1000]]) await liveWalk(browser, server, w, h);
     phase = '320';
     const ctx = await browser.newContext({ viewport: { width: 320, height: 700 } }), page = await ctx.newPage();
     await page.addInitScript(trap);
+    await O.routeOfficial(ctx);
     await page.goto(server.base + 'app-scope.html');
+    await page.locator('[data-band=live]').waitFor();
     await page.locator('[data-card=big]').waitFor();
     await invariants(page, '320 market');
     await ctx.close();

@@ -7,6 +7,7 @@ from math import isfinite
 from ..qgv import qgv_official as official
 from ..qgv import qgv2_inputs, v2_factors
 from ._private_artifacts import digest
+from .common_classification import intervals
 from .common_classification._core import day
 from .common_classification.subindustry_scope import valid_scope
 
@@ -50,7 +51,15 @@ def ranked_reference(packet, financial, classification, *, packet_sha256, classi
     population = sorted(financial['records'])
     if packet['population'] != population or packet['population_sha256'] != digest(population):
         raise ValueError('PRIVATE_RANK_POPULATION_MISMATCH')
-    by_listing, same_evaluation = _evaluation_bindings(classification, financial, packet['price_basis_date'])
+    if classification['version'] == intervals.VERSION:
+        issuers = {key: financial['records'][key]['cik'] for key in population}
+        by_listing, missing_class = intervals.resolve(classification, issuers, packet['price_basis_date'], packet['calculated_at'])
+        use_assignments = True
+        classification_ref = {'version': intervals.VERSION, 'valuation_date': packet['price_basis_date']}
+    else:
+        by_listing, use_assignments = _evaluation_bindings(classification, financial, packet['price_basis_date'])
+        missing_class = {listing: row['status'] for listing, row in by_listing.items() if row['status'] != 'ASSIGNED'}
+        classification_ref = {k: classification[k] for k in ('version', 'grade', 'valuation_date', 'reviewed_on')}
 
     records = qgv2_inputs.from_published(financial, datetime.fromisoformat(packet['calculated_at']))['records']
     if set(records) != set(packet['rows']):
@@ -69,18 +78,19 @@ def ranked_reference(packet, financial, classification, *, packet_sha256, classi
     results = {key: dict(private_rank_market=row['rank'], private_rank_sector=None, private_rank_industry=None,
                          rank_key=key, rank_symbol=official._symbol(key), representative_key=row['rank_row'])
                for key, row in ranking.items()}
+    for key, row in results.items():
+        row['scope_rank_reason'] = (missing_class.get(official.listing_code(key)) if use_assignments
+                                    else 'EVALUATION_ONLY_DATE_MISMATCH')
     # Filtering an already ordered representative population preserves every official tie break.
     ordered = sorted((row['rank'], key) for key, row in ranking.items() if row['rank'] is not None)
     # EVALUATED assignments are valid for their evaluation day only. Other dates
     # can still use the market rank, which does not depend on classification.
-    for key, result in results.items():
-        group = by_listing.get(official.listing_code(key))
-        result['scope_rank_reason'] = ('EVALUATION_ONLY_DATE_MISMATCH' if not same_evaluation
-                                       else group['status'] if group and group['status'] != 'ASSIGNED' else None)
     sector_counts, industry_counts = Counter(), Counter()
-    if same_evaluation:
+    if use_assignments:
         for _, key in ordered:
             group = by_listing.get(official.listing_code(key))
+            if group is None and classification['version'] == intervals.VERSION:
+                continue
             if group is None or group['issuer_id'] != records[key]['cik']:
                 raise ValueError('PRIVATE_RANK_REPRESENTATIVE_CLASSIFICATION')
             sector, industry = group['sector_id'], group['industry_id']
@@ -93,7 +103,6 @@ def ranked_reference(packet, financial, classification, *, packet_sha256, classi
 
     return dict(packet, schema='kis-qgv/2', rank_policy='official-ticker-key/1',
                 rank_reason=None, rank_source_sha256=packet_sha256,
-                scope_rank_reason=None if same_evaluation else 'EVALUATION_ONLY_DATE_MISMATCH',
-                rank_classification={k: classification[k] for k in ('version', 'grade', 'valuation_date', 'reviewed_on')}
-                | {'sha256': classification_sha256},
+                scope_rank_reason=None if use_assignments else 'EVALUATION_ONLY_DATE_MISMATCH',
+                rank_classification=classification_ref | {'sha256': classification_sha256},
                 rows={key: row | results[key] for key, row in packet['rows'].items()})
