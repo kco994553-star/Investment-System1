@@ -635,6 +635,62 @@ async function liveWalk(browser, server, width, height) {
   await context.close();
 }
 
+// 뉴스·공시 edges (#676 review): an unread file or a company not collected is 「확인 불가」, never 0 and never 「범위 밖」;
+// a refresh failure is said even when the file itself is fresh.
+async function newsEdges(browser, server, width, height) {
+  const L = (x) => `${width} news edges ${x}`, now = Date.now(), SEC = SEC_FIX.payload(now);
+  const open = async (secBody, newsBody) => {
+    const context = await browser.newContext({ viewport: { width, height }, hasTouch: width < 1024 }), page = await context.newPage();
+    await page.addInitScript(trap);
+    await O.routeOfficial(context);
+    await context.route('**/' + NAMES_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: NAMES_BODY }));
+    await context.route('**/' + SEC_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: secBody }));
+    await context.route('**/' + NEWS_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: newsBody }));
+    await page.goto(server.origin + '/app-scope.html');
+    await page.locator('[data-band=live]').waitFor();
+    await page.click('[data-k=tab-news]');
+    await page.locator('[data-card=news] [data-news-cover]').waitFor();
+    return { context, page };
+  };
+  const chips = (page) => page.$$eval('[data-news-state]', (l) => l.map((x) => [x.dataset.k, x.dataset.newsState, x.textContent]));
+  phase = L('disclosure file unread');
+  const NEWS = NEWS_FIX.payload(now, SEC), nAll = NEWS_API.timeline({ sec: null, news: NEWS }).length;
+  let { context, page } = await open('{}', JSON.stringify(NEWS));
+  ok((await page.$eval('[data-news-cover]', (e) => e.textContent)).includes('공시 읽지 못함'), 'cover says the disclosure file was not read');
+  same(await chips(page), [['news-all', 'partial', '전체 ' + nAll + ' · 일부 확인 불가'], ['news-disclosure', 'unread', '공시 확인 불가'], ['news-news', 'known', '뉴스 ' + nAll]], 'market: 공시 is 확인 불가, not 0');
+  same(await page.$eval('[data-news-partial]', (e) => e.textContent), '공시 확인 불가 (파일을 읽지 못함)', 'market: the list says what is missing');
+  await page.locator('[data-k=news-co-amd]').first().click();
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 2);
+  await page.click('[data-k=news-disclosure]');
+  await page.locator('[data-news-unknown]').waitFor();
+  same([await page.$eval('[data-news-unknown]', (e) => [e.dataset.newsUnknown, e.textContent]), await page.$$eval('[data-news-empty]', (l) => l.length)],
+    [['unread', '공시 건수를 확인할 수 없습니다 · 파일을 읽지 못함'], 0], 'company → 공시: 확인 불가 with its reason, never 「없습니다」');
+  await invariants(page, L('unread'));
+  // A company the remaining roster does not list: with one roster missing it is not declared 「범위 밖」.
+  await page.click('[data-crumb="0"]');
+  await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 1);
+  await page.fill('[data-k=search]', 'AFL');
+  await page.locator('[data-hit$=":AFL"]').click();
+  await page.locator('[data-news-unknown]').waitFor();
+  same([await page.$$eval('[data-news-outside]', (l) => l.length), await page.$eval('[data-news-unknown]', (e) => e.dataset.newsUnknown)], [0, 'unread'], 'one roster missing: not 「범위 밖」');
+  await context.close();
+
+  phase = L('company listed, not collected');
+  const pendingSec = JSON.parse(JSON.stringify(SEC));
+  ({ context, page } = await open(JSON.stringify(pendingSec), JSON.stringify(NEWS_FIX.payload(now, SEC))));
+  ok((await page.$eval('[data-news-warn]', (e) => e.textContent)).includes('공시 수집 전 기업 ' + Object.values(SEC.companies).filter((c) => c.acquired_at === null).length + '개'), 'market: companies not collected yet are counted apart');
+  await context.close();
+
+  phase = L('refresh failed, file fresh');
+  const bad = NEWS_FIX.payload(now, SEC, { scenario: 'GDELT_429' }), lines = NEWS_API.refreshStatus(bad, { companyIds: null }).filter((s) => s.kind === 'RECORDED' && s.failed > 0).map((s) => NEWS_API.refreshText(s));
+  ok(lines.length >= 1, 'fixture: a recorded refresh failure');
+  ({ context, page } = await open(JSON.stringify(SEC), JSON.stringify(bad)));
+  const warn = await page.$$eval('[data-news-warn] li', (l) => l.map((x) => x.textContent));
+  ok(lines.every((x) => warn.includes(x)), 'the readers\' own refresh-failure lines are shown although the file is fresh');
+  await invariants(page, L('refresh failed'));
+  await context.close();
+}
+
 (async () => {
   const out = buildPages();
   const server = await site.start({ out });
@@ -642,6 +698,7 @@ async function liveWalk(browser, server, width, height) {
   try {
     for (const [w, h] of [[390, 844], [1440, 1000]]) await walk(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await liveWalk(browser, server, w, h);
+    for (const [w, h] of [[390, 844], [1440, 1000]]) await newsEdges(browser, server, w, h);
     phase = '320';
     const ctx = await browser.newContext({ viewport: { width: 320, height: 700 } }), page = await ctx.newPage();
     await page.addInitScript(trap);
