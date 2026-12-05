@@ -12,7 +12,8 @@ Two jobs, both offline and deterministic:
    The contract is a draft under review (#642, pinned at SOURCE_COMMIT): on a new head, vendor its files byte-identical,
    update SOURCE_COMMIT, rerun `data` and re-pin the guard.
 2. `emit --out DIR`: adds the three files to a finished Pages build (tools/build_pages_cockpit.py output). The page reuses
-   the current site's core.js, parts.js, app.css and qgv-v2.js by name; they must be there byte-identical to their source.
+   the current site's core.js, parts.js and qgv-v2.js by name; they must be there byte-identical to their source. Since the owner's
+   12/5 decision (DC-106) the page has its own style only (app-scope.css, the 시안 look) and no longer links the old app.css.
    A name the build already holds fails instead of being replaced. app.html and index.html are never touched.
 
 Published since PR-C: build_pages_cockpit.SCOPE_PREVIEW_PUBLISH is True, so the deploy build calls emit, and the three
@@ -48,8 +49,9 @@ CSS_SOURCE = 'scope.css'
 REUSED_SCRIPTS = (('core.js', WEB_APP), ('parts.js', WEB_APP), ('qgv-v2.js', WEB_ASSETS), ('type-config-defaults.js', WEB_ASSETS),
                   ('dcf-parameters-defaults.js', WEB_ASSETS), ('forward-validation.js', WEB_ASSETS), ('qgv-official.js', WEB_ASSETS),
                   ('entity-search.js', WEB_ASSETS))
-REUSED_STYLES = (('app.css', WEB_APP),)
-# app.css loads the self-hosted Jua subset by name; it is a current file too.
+# Owner 12/5 (DC-106): no style of the old screen; app-scope.css carries the 시안 style itself.
+REUSED_STYLES: tuple[tuple[str, Path], ...] = ()
+# app-scope.css loads the self-hosted Jua subset by name (the same file the old screen publishes); it is a current file too.
 REUSED_OTHER = (('jua-regular-ksx1001.woff2', WEB_APP),)
 # Owner 12/4: connect-src 'self' (was 'none', owner 11/30) so the public zone reads this site's own published files; still no
 # Worker, KIS, Google or any other host (bundle A asks for those separately).
@@ -267,7 +269,7 @@ def page_bytes() -> bytes:
     if page.scripts != [n for n, _ in REUSED_SCRIPTS] + [SCRIPT]:
         raise ValueError('app-scope.html must load exactly the reused scripts, then app-scope.js')
     if page.styles != [n for n, _ in REUSED_STYLES] + [STYLE]:
-        raise ValueError('app-scope.html must link exactly app.css, then app-scope.css')
+        raise ValueError('app-scope.html must link exactly app-scope.css')
     csp = [m.get('content') for m in page.metas if m.get('http-equiv') == 'Content-Security-Policy']
     robots = [m.get('content') for m in page.metas if m.get('name') == 'robots']
     if csp != [CSP] or robots != [ROBOTS] or MARKER not in text:

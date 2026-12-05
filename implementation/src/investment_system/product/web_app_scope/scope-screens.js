@@ -31,7 +31,7 @@ const official=()=>({...QV.PRESETS[QV.DEFAULT_PRESET].weights});
 const V={zone:'public',tab:'leaderboard',path:ST.EMPTY,conditions:[],
  draft:{metric:'total',mode:'median',side:'ge',deciles:[],min:'',max:''},basis:'headquarters',
  my:{source:'official',preset:QV.DEFAULT_PRESET,weights:official(),locked:null,applied:null},
- sort:{key:'rank',dir:1},more:PAGE,preview:null,expanded:null,sheet:false,notice:null};
+ sort:{key:'rank',dir:1},more:PAGE,q:'',preview:null,expanded:null,sheet:false,notice:null};
 
 /* ---------- small parts ---------- */
 // A connected tab on real data carries the real basis day; every other card keeps 「예시 자료」 (owner 12/4).
@@ -95,10 +95,44 @@ function band(){
  return h('p',{class:'sc-band',role:'note',dataset:{band:'example'}},h('b',null,'예시 자료'),' · 실제 기업과 숫자가 아님 · ',p.name,' · 예시 기준일 ',p.evaluation_day,
   LOAD.state==='failed'?h('span',{dataset:{liveFailed:LOAD.reason}},' · 공식 게시본을 읽지 못함 ('+LOAD.reason+')'):null);
 }
+function seg(label,cls,...buttons){return h('div',{class:'sc-seg'+(cls?' '+cls:''),role:'group','aria-label':label},...buttons);}
+function segBtn(k,label,on,onclick,attrs={}){return h('button',{type:'button','aria-pressed':String(!!on),dataset:{k},onclick,...attrs},label);}
+/* Company search (owner 12/5): the rows already on the screen (name or code), nothing is requested. Typing redraws the result
+   list only, so the caret stays; a result opens the company in the public zone. */
+const codeOf=(r)=>{const id=String(r.company_id),i=id.indexOf(':');return i<0?id:id.slice(i+1);};
+function searchHits(q){
+ const t=q.trim().toLowerCase();if(!t)return null;
+ const hits=M.rows.filter(r=>String(r.display_name).toLowerCase().includes(t)||codeOf(r).toLowerCase().includes(t));
+ const exact=(r)=>codeOf(r).toLowerCase()===t||String(r.display_name).toLowerCase()===t?0:1;
+ return hits.sort((a,b)=>exact(a)-exact(b)||String(a.display_name).localeCompare(String(b.display_name),'ko')||(a.company_id<b.company_id?-1:1));
+}
+function searchList(q){
+ if(V.zone!=='public')return[h('p',{dataset:{searchNone:''}},'비공개 구역은 로그인 필요')];
+ const hits=searchHits(q);if(hits===null)return[];
+ if(!hits.length)return[h('p',{dataset:{searchNone:''}},'찾는 기업이 없습니다')];
+ const list=hits.slice(0,8).map((r,i)=>h('button',{type:'button',dataset:{k:'q-hit-'+i,hit:r.company_id},onclick:()=>{V.q='';openCompany(r.company_id);}},
+  h('b',null,r.display_name),h('small',null,codeOf(r))));
+ return hits.length>list.length?[...list,h('p',null,'결과 '+hits.length+'개 중 '+list.length+'개 · 더 적어 주세요')]:list;
+}
+function search(){
+ const res=h('div',{class:'sc-qres',id:'sc-qres',dataset:{searchResults:''},hidden:true});
+ const show=(q)=>{const kids=searchList(q);res.replaceChildren(...kids);res.hidden=!kids.length;};
+ const input=h('input',{type:'search',id:'sc-q',placeholder:'기업명·코드 검색',autocomplete:'off',enterkeyhint:'search',value:V.q,
+  dataset:{k:'search'},'aria-controls':'sc-qres',
+  oninput:e=>{V.q=e.target.value;show(V.q);},
+  onkeydown:e=>{if(e.key==='Escape'){V.q='';e.target.value='';show('');}
+   else if(e.key==='Enter'){const b=res.querySelector('button');if(b){e.preventDefault();b.click();}}}});
+ input.addEventListener('focus',()=>show(V.q));
+ // A tap on a result keeps the focus in the box (Safari does not focus buttons), so leaving the box is what closes the list.
+ res.addEventListener('pointerdown',e=>e.preventDefault());
+ const box=h('div',{class:'sc-search',role:'search'},h('label',{class:'sr-only',for:'sc-q'},'기업 검색'),input,res);
+ box.addEventListener('focusout',e=>{if(!box.contains(e.relatedTarget))res.hidden=true;});
+ return box;
+}
 function top(){
  return h('header',{class:'sc-top'},
-  h('div',{class:'sc-zone',role:'group','aria-label':'구역'},
-   chip('zone-public','공개',V.zone==='public',()=>zone('public')),chip('zone-private','비공개',V.zone==='private',()=>zone('private'))),
+  seg('구역','sc-zone',segBtn('zone-public','공개',V.zone==='public',()=>zone('public')),segBtn('zone-private','비공개',V.zone==='private',()=>zone('private'))),
+  search(),
   h('nav',{class:'sc-tabs','aria-label':'탭'},h('div',{class:'sc-tabs-row',role:'tablist'},
    ...ST.TABS.map(t=>h('button',{type:'button',role:'tab',class:'sc-tab'+(t.id===V.tab?' sc-tab-on':''),'aria-selected':String(t.id===V.tab),
     dataset:{k:'tab-'+t.id,tab:t.id},onclick:()=>tab(t.id)},t.ko)))));
@@ -113,16 +147,19 @@ function crumbs(){
 
 /* ---------- leaderboard: big card ---------- */
 function criterion(){
- return h('div',{class:'sc-criterion',role:'group','aria-label':'순위 기준'},chip('crit-common','공통 기준',true,()=>{}),
-  off('crit-sector','섹터별 기준 · 준비 중','섹터별 공식 가중치가 아직 없습니다'));
+ return seg('순위 기준','sc-criterion',segBtn('crit-common','공통 기준',true,()=>{}),
+  h('button',{type:'button',disabled:true,'aria-pressed':'false',title:'섹터별 공식 가중치가 아직 없습니다',dataset:{k:'crit-sector',off:''}},'섹터별 기준 · 준비 중'));
 }
+// Axes as columns, mean and median as the two rows (owner 12/5); the valid counts go on one small line under the table.
 function groupStats(rows){
- const list=[['total','종합'],['q','Q'],['g','G'],['v','V']];
- return h('div',{class:'tbl-wrap'},h('table',{class:'tbl sc-stats',dataset:{stats:''}},
+ const list=[['total','종합'],['q','Q'],['g','G'],['v','V']],st=new Map(list.map(([k])=>[k,A.stats(rows,k)]));
+ const line=(id,ko,f)=>h('tr',{dataset:{statRow:id}},h('th',{scope:'row'},ko),...list.map(([k])=>h('td',{dataset:{stat:k}},f(st.get(k)))));
+ return h('div',{class:'tbl-wrap',dataset:{stats:''}},h('table',{class:'tbl sc-stats'},
   h('caption',null,'그룹 점수 · 필터 전 이 범위 전체'),
-  h('thead',null,h('tr',null,h('th',{scope:'col'},'항목'),h('th',{scope:'col'},'평균'),h('th',{scope:'col'},'중앙값'),h('th',{scope:'col'},'산출 가능 / 기업 수'))),
-  h('tbody',null,...list.map(([k,ko])=>{const s=A.stats(rows,k);
-   return h('tr',{dataset:{stat:k}},h('th',{scope:'row',class:k==='total'?null:'ax-'+k},ko),h('td',null,mean(s.mean)),h('td',null,val(s.median,'산출 가능 0')),h('td',null,s.valid+' / '+s.members));}))));
+  h('thead',null,h('tr',null,h('td',null),...list.map(([k,ko])=>h('th',{scope:'col',class:k==='total'?null:'ax-'+k},ko)))),
+  h('tbody',null,line('mean','평균',s=>mean(s.mean)),line('median','중앙값',s=>val(s.median,'산출 가능 0')))),
+  h('p',{class:'sc-valid',dataset:{statValid:''}},'산출 가능 · ',...list.flatMap(([k,ko],i)=>[i?' · ':null,ko+' ',h('span',{dataset:{valid:k}},String(st.get(k).valid))]),
+   ' / 기업 ',h('span',{dataset:{members:''}},String(rows.length))));
 }
 // 「그 밖」 card: company count and the per-reason counts the file gives for that card (pending_reason_counts), nothing else.
 function reasonCounts(sc){
@@ -131,7 +168,14 @@ function reasonCounts(sc){
  return h('div',null,h('p',{class:'sc-sub-title'},'분류 전인 이유별 건수'),
   h('ul',{class:'sc-reasons',dataset:{reasons:''}},...Object.entries(counts).map(([k,n])=>h('li',null,k+' '+n))));
 }
-const qgRef=(r)=>r[ST.rankColumn(scope())||'rank_market']===null&&r.qg_reference_order!==null?h('span',{class:'sc-qg',dataset:{qgRef:''}},' · QG 참고 '+r.qg_reference_order):null;
+const qgRef=(r)=>r[ST.rankColumn(scope())||'rank_market']===null&&r.qg_reference_order!==null?h('span',{class:'sc-qg',dataset:{qgRef:''}},'QG 참고 '+r.qg_reference_order):null;
+// The name cell (owner 12/5): the name in bold (two lines at most), the code small underneath, then the QG reference order.
+function nameCell(r){
+ const code=codeOf(r),ref=qgRef(r),sub=[code!==r.display_name?code:null,ref].filter(Boolean);
+ return h('td',{class:'sc-nm'},h('button',{type:'button',class:'sc-name',dataset:{k:'row-'+r.company_id},title:r.display_name},r.display_name),
+  sub.length?h('span',{class:'sc-code',dataset:{code:''}},...sub.flatMap((x,i)=>i?[' · ',x]:[x])):null,
+  STATUS_TAG[r.classification_status]?h('span',{class:'pill sc-status',dataset:{status:r.classification_status}},STATUS_TAG[r.classification_status]):null);
+}
 function bigCard(){
  const sc=scope(),rows=rowsOf(sc),single=V.path.sector!==null&&ST.single(M,V.path.sector)&&!V.path.other?M.sectors.get(V.path.sector).industries[0].name:null;
  if(sc.kind==='other'){
@@ -142,7 +186,7 @@ function bigCard(){
  }
  return card('big',{label:ST.title(M,V.path)},head(ST.title(M,V.path),single?h('span',{class:'pill sc-tag',dataset:{singleTag:''}},single):null),
   criterion(),
-  reason('그룹 지수와 차트 두 개는 가격에서 나온 값이라 비공개 구역에만 있습니다.'),
+  reason('그룹 지수·차트: 비공개 구역 전용 (가격 값)'),
   groupStats(rows));
 }
 
@@ -159,7 +203,7 @@ function smallCards(pc){
  return h('div',{class:'sc-smalls'+(pc?' sc-smalls-pc':''),dataset:{smalls:''}},...list.map((c,i)=>{
   const rows=rowsOf(c.scope),st=c.other?null:A.stats(rows,'total'),key='small-'+i,open=!pc&&V.expanded===key;
   const nums=h('span',{class:'sc-small-nums'},h('b',{class:'sc-small-name'},c.name),
-   h('span',null,'기업 '+rows.length),st?h('span',null,'종합 중앙값 ',val(st.median,'산출 가능 0')):null,
+   h('span',null,'기업 '+rows.length),st?h('span',null,'종합 중앙값 ',st.median===null||st.median===undefined?h('span',{class:'na',title:'산출 가능 0'},'NA'):num(st.median)):null,
    c.single?h('span',{class:'sc-small-tag'},c.single):null);
   const enter=()=>go(c.path);
   return h('div',{class:'sk sc-card sc-small'+(c.other?' sc-other':'')+(open?' sc-open':''),dataset:{card:'small',small:c.name}},
@@ -223,7 +267,7 @@ function qgvBuilder(){
  const typed=(k)=>(e)=>{d[k]=e.target.value.trim();for(const b of root.querySelectorAll('[data-k=f-add]'))b.disabled=!ready();};
  let body;
  if(d.mode==='median'){
-  body=usableMedian.ok?h('div',{class:'sc-mode-body'},h('div',{class:'sc-row'},chip('f-ge','중앙값 이상',d.side==='ge',()=>{d.side='ge';render();}),chip('f-le','중앙값 이하',d.side==='le',()=>{d.side='le';render();})),
+  body=usableMedian.ok?h('div',{class:'sc-mode-body'},seg('기준선 방향',null,segBtn('f-ge','중앙값 이상',d.side==='ge',()=>{d.side='ge';render();}),segBtn('f-le','중앙값 이하',d.side==='le',()=>{d.side='le';render();})),
    h('p',{class:'reason'},'이 범위 '+m.ko+' 중앙값 ',val(st.median),' · 산출 가능 '+st.valid+' / '+st.members))
    :h('p',{class:'pending',dataset:{unusable:'median'}},why(usableMedian));
  }else if(d.mode==='decile'){
@@ -248,7 +292,7 @@ function qgvBuilder(){
  };
  return h('fieldset',{class:'sc-group',dataset:{group:'qgv'}},h('legend',null,'QGV'),
   h('label',{class:'sc-field'},'지표 ',h('select',{dataset:{k:'f-metric'},onchange:e=>{d.metric=e.target.value;render();}},...METRICS.map(x=>h('option',{value:x.id,selected:x.id===d.metric},x.ko)))),
-  h('div',{class:'sc-row',role:'group','aria-label':'조건 방식'},...modes.map(([k,ko])=>chip('f-mode-'+k,ko,d.mode===k,()=>{d.mode=k;render();}))),
+  seg('조건 방식',null,...modes.map(([k,ko])=>segBtn('f-mode-'+k,ko,d.mode===k,()=>{d.mode=k;render();}))),
   body,
   h('button',{type:'button',class:'btn solid sc-btn',dataset:{k:'f-add'},disabled:!ready(),onclick:add},'조건 걸기'));
 }
@@ -265,7 +309,7 @@ function classGroup(){
  return h('fieldset',{class:'sc-group',dataset:{group:'class'}},h('legend',null,'분류'),
   scopeChips.length?h('div',{class:'sc-sub'},h('p',{class:'sc-sub-title'},sc.kind==='market'?'섹터':'하위 산업'),h('div',{class:'sc-row'},...scopeChips)):null,
   h('div',{class:'sc-sub'},h('p',{class:'sc-sub-title'},'나라'),
-   h('div',{class:'sc-row',role:'group','aria-label':'나라 기준'},chip('f-basis-hq','본사 소재지',V.basis==='headquarters',()=>setBasis('headquarters')),chip('f-basis-inc','설립지',V.basis==='incorporation',()=>setBasis('incorporation'))),
+   seg('나라 기준',null,segBtn('f-basis-hq','본사 소재지',V.basis==='headquarters',()=>setBasis('headquarters')),segBtn('f-basis-inc','설립지',V.basis==='incorporation',()=>setBasis('incorporation'))),
    h('div',{class:'sc-row'},...codes.map(code=>chip('f-country-'+(code===''?'none':code==='*'?'uncollected':code),[COUNTRY_KO[code]||M.countries.get(code),' ',h('span',{class:'sc-n'},String(ct.get(code)||0))],has('country','codes',code),()=>toggleList('country','codes',code,{basis:V.basis}))))),
   h('div',{class:'sc-sub'},h('p',{class:'sc-sub-title'},'보고 유형'),
    h('div',{class:'sc-row'},...['domestic','foreign','other','','*'].map(g=>chip('f-form-'+(g===''?'none':g==='*'?'uncollected':g),[FORM_KO[g],' ',h('span',{class:'sc-n'},String(ft.get(g)||0))],has('form','groups',g),()=>toggleList('form','groups',g))))),
@@ -276,9 +320,9 @@ function filterPanel(inSheet){
  const{f}=result();
  return h('div',{class:'sc-filter',dataset:{filter:inSheet?'sheet':'side'}},
   inSheet?null:h('h2',{class:'sc-title'},'필터'),
-  qgvBuilder(),
-  h('fieldset',{class:'sc-group',dataset:{group:'technical'}},h('legend',null,'기술적 분석'),
-   h('p',{class:'pending',dataset:{unusable:'technical'}},'기술적 분석 조건은 비공개 구역 전용입니다 (가격에서 나온 값)')),
+  h('div',{class:'sc-f2'},qgvBuilder(),
+   h('fieldset',{class:'sc-group',dataset:{group:'technical'}},h('legend',null,'기술적 분석'),
+    h('p',{class:'pending',dataset:{unusable:'technical'}},'기술적 분석 조건은 비공개 구역 전용입니다 (가격에서 나온 값)'))),
   classGroup(),
   h('p',{class:'sc-counts',role:'status',dataset:{counts:''}},counts(f)),
   condChips());
@@ -324,17 +368,17 @@ function rankTable({rows,sc,focus=null,title=null}){
  // opens on one tap. The name button is the row's keyboard target; another control in a cell (NA reason) keeps its action.
  const pick=(id)=>(e)=>{const c=e.target.closest('button, a, input, select, label');if(c&&!c.classList.contains('sc-name'))return;click(id)();};
  const tr=(r)=>h('tr',{dataset:{row:r.company_id},onclick:pick(r.company_id),class:(focus===r.company_id?'sc-focus':'')+(V.preview===r.company_id?' sc-picked':'')||null,'aria-current':focus===r.company_id?'true':null},
-  ...(other?[h('td',null,val(r.rank_market,'순위 없음')),sc.sector?h('td',null,val(r.rank_sector,'순위 없음')):null]:[h('td',null,val(r[col],'순위 없음'),qgRef(r))]),
-  h('td',null,h('button',{type:'button',class:'sc-name',dataset:{k:'row-'+r.company_id}},r.display_name),STATUS_TAG[r.classification_status]?h('span',{class:'pill sc-status',dataset:{status:r.classification_status}},STATUS_TAG[r.classification_status]):null),
-  h('td',null,val(r.total,why(r,'total'))),h('td',{class:'ax-q'},val(r.q,why(r,'q'))),h('td',{class:'ax-g'},val(r.g,why(r,'g'))),h('td',{class:'ax-v'},val(r.v,why(r,'v'))),
+  ...(other?[h('td',null,val(r.rank_market,'순위 없음')),sc.sector?h('td',null,val(r.rank_sector,'순위 없음')):null]:[h('td',null,val(r[col],'순위 없음'))]),
+  nameCell(r),
+  h('td',{class:'sc-total'},val(r.total,why(r,'total'))),h('td',{class:'ax-q'},val(r.q,why(r,'q'))),h('td',{class:'ax-g'},val(r.g,why(r,'g'))),h('td',{class:'ax-v'},val(r.v,why(r,'v'))),
   my?h('td',{class:'sc-my',dataset:{my:''}},my.has(r.company_id)?String(my.get(r.company_id)):na('내 설정으로 종합을 계산할 수 없음')):null);
  const caption=[title||(M.population.name+dayWord()+M.population.evaluation_day+' · '+ST.title(M,V.path)+(other?' · 묶음 안 새 순위 없음':''))];
  const empty=!shown.length?h('div',{class:'sc-empty',dataset:{empty:''}},P.mascot('plain'),h('p',null,h('b',null,'조건을 충족하는 기업이 없습니다'),' · 칩의 ×로 조건을 하나씩 풀 수 있습니다')):null;
  return card('table',{label:'기업 순위표'},h('div',{class:'sc-card-head'},h('h2',{class:'sc-title'},title?'같은 산업 순위표':'기업 순위표'),ex()),
   focus?null:h('p',{class:'sc-counts',dataset:{tableCounts:''}},counts(f)),focus?null:condChips(),
   h('p',{class:'reason sc-caption',dataset:{caption:''}},...caption),
-  empty||h('div',{class:'tbl-wrap'},h('table',{class:'tbl sc-tbl',dataset:{rankTable:''}},h('caption',{class:'sr-only'},...caption),
-   h('thead',null,h('tr',null,...rankHeads,th('name','기업'),th('total','종합'),th('q','Q','ax-q'),th('g','G','ax-g'),th('v','V','ax-v'),
+  empty||h('div',{class:'tbl-wrap'},h('table',{class:'tbl sc-tbl'+((other&&sc.sector?1:0)+(my?1:0)?' sc-tbl-7':''),dataset:{rankTable:''}},h('caption',{class:'sr-only'},...caption),
+   h('thead',null,h('tr',null,...rankHeads,th('name','기업','sc-nm'),th('total','종합'),th('q','Q','ax-q'),th('g','G','ax-g'),th('v','V','ax-v'),
     my?th('my',V.zone==='private'?'내 설정 · 공식 V 기준':'내 설정','sc-my'):null)),
    h('tbody',null,...visible.map(tr)))),
   !focus&&sorted.length>visible.length?btn('more','더 보기 ('+visible.length+' / '+sorted.length+')',()=>{V.more=sorted.length;render();}):null);
@@ -389,7 +433,7 @@ function qgvCard(){
  const cmp=mine?A.compare(rows,w,ST.rankColumn(sc)||'rank_market'):null,topName=cmp&&cmp.top?M.byId.get(cmp.top.id).display_name:null;
  return card('qgv',{label:'QGV 설정'},head('QGV 설정 · '+ST.title(M,V.path)),
   V.my.applied?h('p',{class:'mine sc-mine-on',dataset:{myApplied:''}},'내 설정 적용 중 · Q '+V.my.applied.Q+' · G '+V.my.applied.G+' · V '+V.my.applied.V+' · 이 방문에만'):null,
-  h('div',{class:'sc-row',role:'group','aria-label':'설정 출처'},chip('src-official','공식 기본값',!mine,()=>{V.my.source='official';render();}),chip('src-mine','내 설정',mine,()=>{V.my.source='mine';render();})),
+  seg('설정 출처',null,segBtn('src-official','공식 기본값',!mine,()=>{V.my.source='official';render();}),segBtn('src-mine','내 설정',mine,()=>{V.my.source='mine';render();})),
   h('div',{class:'sc-sub'},h('p',{class:'sc-sub-title'},'묶음 (QGV 가중치 프리셋)'),
    h('div',{class:'sc-row'},...presets.map(([id,p])=>chip('preset-'+id,p.name,mine&&V.my.preset===id,()=>{V.my.source='mine';V.my.preset=id;V.my.weights={...p.weights};V.my.locked=null;render();})))),
   h('div',{class:'sc-sub'},h('p',{class:'sc-sub-title'},'축 비중 · 합계 ',h('b',{dataset:{weightSum:''}},String(A.AXES.reduce((t,a)=>t+w[a],0))+'%')),...A.AXES.map(slider)),
@@ -425,7 +469,8 @@ function login(){
 }
 function layout(center,left,right){
  if(!PC.matches)return h('div',{class:'sc-layout'},h('div',{class:'sc-center'},...center));
- return h('div',{class:'sc-layout sc-pc'},h('aside',{class:'sc-left','aria-label':'아래 범위'},left),h('div',{class:'sc-center'},...center),h('aside',{class:'sc-right','aria-label':'필터와 미리보기'},...right));
+ const rs=right.filter(Boolean);
+ return h('div',{class:'sc-layout sc-pc'+(rs.length?'':' sc-no-right')},h('aside',{class:'sc-left','aria-label':'아래 범위'},left),h('div',{class:'sc-center'},...center),rs.length?h('aside',{class:'sc-right','aria-label':'필터와 미리보기'},...rs):null);
 }
 function screen(){
  if(V.zone==='private')return h('div',{class:'sc-layout'},login());
@@ -449,9 +494,12 @@ function screen(){
  }
  return layout([placeholder(V.tab)],smallCards(true),[]);
 }
+// Phone: the 필터 button sits in its own bottom bar (owner 12/5: it must not cover card text); the page ends above the bar.
 function fab(){
  if(PC.matches||V.zone!=='public'||V.tab!=='leaderboard'||V.path.company!==null)return null;
- return h('button',{type:'button',class:'btn solid sc-fab',dataset:{k:'fab'},'aria-haspopup':'dialog',onclick:()=>{V.sheet=true;render();focusSheet();}},'필터'+(V.conditions.length?' · '+V.conditions.length:''));
+ const{f}=result();
+ return h('div',{class:'sc-fabbar',dataset:{fabbar:''}},h('span',{class:'sc-fab-counts'},counts(f)),
+  h('button',{type:'button',class:'btn solid sc-fab',dataset:{k:'fab'},'aria-haspopup':'dialog',onclick:()=>{V.sheet=true;render();focusSheet();}},'필터'+(V.conditions.length?' · '+V.conditions.length:'')));
 }
 
 /* The open filter sheet is modal (#643 review 3): Tab and Shift+Tab cycle inside it, Escape closes it and returns the focus
