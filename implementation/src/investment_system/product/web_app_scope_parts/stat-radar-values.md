@@ -10,4 +10,6 @@
 
 `stat-radar-values.test.js`의 fixture()가 합성 예시입니다. 같은 디렉터리에서 `node stat-radar-values.test.js`로 확인합니다.
 
-레이더와 포트폴리오의 네 집단 대표값은 같은 유효 동료 기준의 산술평균(MEAN)으로 비교한다. 레이더는 축별 산술평균, 포트폴리오는 비교 지표별 산술평균이며 계정 자체의 비중 가중 점수 계산과 구별한다.
+12/6 결정에 따라 새 레이더는 반환값 `lines`의 회사·시장·섹터·하위 산업 네 선을 그립니다. 생산자는 회사명 `companyName`과 세 집단 각각의 `comparisons[scope].median = {name, members, axes}`를 제공합니다. name은 평가일 분류 체계의 실제 표시 이름, members는 대상 자신을 제외한 고유 비교 발행사 수, 각 축의 n은 그중 해당 축에 유효한 수입니다. 범례는 scope·name·members, 축 상세는 value·n·reason을 사용합니다. 회사선은 COMPANY, 세 비교선의 statistic은 모두 MEDIAN입니다. 중앙값과 기존 평균은 같은 축별 유효 집합을 사용합니다. 5곳 미만인 축만 PEER_COUNT_LT_5로 비웁니다.
+
+기존 호출자가 쓰는 `comparisons`와 same_type은 축별 산술평균 계약입니다. 중앙값 표가 없는 이전 팩에서 새 선은 MEDIAN_NOT_PUBLISHED이며 평균으로 채우지 않습니다. 분류 미확정선은 원 사유와 null입니다. 포트폴리오의 지표별 동료 평균은 자체 계약을 따릅니다.

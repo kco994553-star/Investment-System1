@@ -63,7 +63,23 @@
       comparisons[group] = { key: entry.key, axes: values, reason: null };
       if (group === 'same_type') comparisons[group].version = typeVersion;
     }
-    return { state: record.state, companyId, asOf: record.asOf, axes: company, comparisons };
+    const lines = [{ scope:'company', key:companyId, name:record.companyName ?? null, members:1,
+      statistic:'COMPANY', axes:company, reason:null }];
+    if (record.companyName != null && (typeof record.companyName !== 'string' || !record.companyName.trim())) return invalid();
+    for (const scope of ['market','sector','subindustry']) {
+      const comparison = comparisons[scope], median = record.comparisons?.[scope]?.median;
+      const line = {scope, key:comparison.key, name:null, members:null, statistic:'MEDIAN',
+        axes:null, reason:comparison.reason ?? 'MEDIAN_NOT_PUBLISHED'};
+      if (median !== undefined) {
+        if (!median || comparison.key === null || typeof median.name !== 'string' || !median.name.trim() ||
+            !Number.isSafeInteger(median.members) || median.members < 0) return invalid();
+        const points = series(median.axes,true);
+        if (!points || points.some((p,i) => p.n > median.members || p.n !== comparison.axes[i].n)) return invalid();
+        Object.assign(line,{name:median.name, members:median.members, axes:points, reason:null});
+      }
+      lines.push(line);
+    }
+    return { state: record.state, companyId, asOf: record.asOf, axes: company, comparisons, lines };
   }
 
   async function load(view) {
