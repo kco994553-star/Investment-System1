@@ -43,14 +43,20 @@
       return Object.fromEntries(names.map((key, i) => [key, row[i]]));
     });
   }
-  function decode(doc) {
+  function decode(doc, rosterPin) {
     const fields = ['schema', 'as_of', 'roster_as_of', 'roster_sha256', 'window_days', 'security_columns',
       'issuer_columns', 'event_columns', 'securities', 'issuers', 'events'];
+    if (doc && Object.hasOwn(doc, 'roster_size')) fields.push('roster_size');
     need(doc && fields.length === Object.keys(doc).length && fields.every(k => Object.hasOwn(doc, k)));
     need(doc.schema === 'sec-disclosures-operating/1' && doc.window_days === 90);
     const asOf = instant(doc.as_of), end = day(doc.as_of.slice(0, 10));
     need(day(doc.roster_as_of) <= end && /^[a-f0-9]{64}$/.test(doc.roster_sha256));
-    need(Array.isArray(doc.securities) && doc.securities.length === 504 && Array.isArray(doc.events) && doc.events.length <= 3000);
+    // The operating roster changes between dated snapshots. A separately supplied pin
+    // binds the size of legacy #677 files which carry only the roster digest.
+    const size = Object.hasOwn(doc, 'roster_size') ? doc.roster_size : rosterPin?.roster_size;
+    need(integer(size) && size > 0 && Array.isArray(doc.securities) && doc.securities.length === size);
+    if (rosterPin !== null) need(rosterPin.roster_sha256 === doc.roster_sha256 && rosterPin.roster_size === size);
+    need(Array.isArray(doc.events) && doc.events.length <= 3000);
     const securities = new Map(), issuers = new Map(), linked = new Set();
     for (const row of table(doc, 'security', doc.securities)) {
       need(typeof row.security_key === 'string' && /^[A-Z0-9._-]+:[A-Z0-9._-]+$/.test(row.security_key) && !securities.has(row.security_key));
@@ -112,14 +118,14 @@
     return { asOf: doc.as_of, rosterAsOf: doc.roster_as_of, rosterHash: doc.roster_sha256, securities, issuers, rows };
   }
 
-  async function load(view) {
+  async function load(view, rosterPin = null) {
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 20000);
     try {
       const response = await view.fetch(filename, { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error', signal: controller.signal });
       if (!response.ok || Number(response.headers?.get('content-length')) > maxBytes) return null;
       const bytes = await response.arrayBuffer();
       if (bytes.byteLength > maxBytes) return null;
-      return decode(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
+      return decode(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)), rosterPin);
     } catch (_) {
       return null;
     } finally {

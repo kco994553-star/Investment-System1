@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { filename, load, select } = require('./operating-disclosures.js');
 
-function sample() {
+function sample(size = 504) {
   const cik = '0000000001', asOf = '2026-12-05T23:00:00Z';
   function filing(n, amended = false) {
     const accession = '0000000099-26-' + String(n).padStart(6, '0');
@@ -12,20 +12,20 @@ function sample() {
       null, ['2.02'], 'RESULTS', amended ? '0000000099-26-000001' : null, url];
   }
   return {
-    schema: 'sec-disclosures-operating/1', as_of: asOf, roster_as_of: '2026-12-05', roster_sha256: 'a'.repeat(64), window_days: 90,
+    schema: 'sec-disclosures-operating/1', as_of: asOf, roster_as_of: '2026-12-05', roster_sha256: 'a'.repeat(64), window_days: 90, roster_size: size,
     security_columns: ['security_key','issuer_cik','reason'],
-    securities: Array.from({ length: 504 }, (_, i) => ['TEST:S' + i, i < 2 ? cik : i === 2 ? '0000000002' : null, i > 2 ? 'CIK_UNKNOWN' : null]),
+    securities: Array.from({ length: size }, (_, i) => ['TEST:S' + i, i < 2 ? cik : i === 2 ? '0000000002' : null, i > 2 ? 'CIK_UNKNOWN' : null]),
     issuer_columns: ['issuer_cik','state','reason','acquired_at','eligible_count','omitted_count'],
     issuers: [[cik,'LIVE',null,asOf,3,1],['0000000002','LIVE',null,asOf,0,0]],
     event_columns: ['issuer_cik','accession','form','filing_date','accepted_at','event_date','items','classification','amends','filing_url'],
     events: [filing(2, true),filing(1)]
   };
 }
-const read = data => load({ fetch: async (name, options) => {
+const read = (data, pin = null) => load({ fetch: async (name, options) => {
   assert.equal(name, filename);
   assert.equal(options.credentials, 'omit');
   return new Response(JSON.stringify(data));
-} });
+} }, pin);
 
 test('dual class, actual zero, unknown CIK, outside coverage, retained and omitted counts', async () => {
   const data = await read(sample());
@@ -92,4 +92,19 @@ test('valid 20 per issuer, 21 per issuer refused, file-wide 3001 refused', async
   assert.equal(await read(doc),null);
   doc.events=many(3001);
   assert.equal(await read(doc),null);
+});
+
+test('dated roster may shrink or expand; the size and hash must agree with the applicable pin', async () => {
+  for (const size of [503, 505]) {
+    const doc = sample(size), pin = {roster_size:size, roster_sha256:doc.roster_sha256};
+    assert.equal((await read(doc)).securities.size, size);
+    assert.equal((await read(doc,pin)).securities.size, size);
+    assert.equal(await read(doc,{...pin,roster_size:size+1}),null);
+    assert.equal(await read(doc,{...pin,roster_sha256:'b'.repeat(64)}),null);
+    delete doc.roster_size;
+    assert.equal(await read(doc),null);
+    assert.equal((await read(doc,pin)).securities.size, size);
+    doc.securities.pop();
+    assert.equal(await read(doc,pin),null);
+  }
 });
