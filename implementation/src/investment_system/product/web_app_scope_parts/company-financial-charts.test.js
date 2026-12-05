@@ -60,3 +60,91 @@ test('failed, over-budget, broken UTF-8 and malformed responses return null',asy
   }
   assert.equal(await load({fetch:async()=>{throw Error('offline');}}),null);
 });
+
+function withGrowth() {
+  const d = fixture();
+  const issuer = d.issuers[0];
+  for (let i = 2; i <= 8; i++) {
+    d.issuers.push({...issuer, issuer_id:String(i).padStart(10,'0'), guidance:{status:'NOT_COLLECTED',reason:'PENDING',rows:[]}});
+  }
+  const c = (key, n, median, mean) => ({key, n, eligible:n,
+    mean, median, reason:n < 5 ? 'PEER_COUNT_LT_5' : null});
+  issuer.growth = {status:'READY', reason:null, rows:['revenue','diluted_eps','operating_income','fcf'].map(metric => ({
+    metric, value:0, reason:null, source:'SEC_FY_CAGR_3Y', valuation_date:d.roster_day, type_version:'company-display-type/2026-12-05.3',
+    comparisons:{subindustry:c('fixture-industry',4,null,null), sector:c('fixture-sector',5,-10,4),
+      market:c('operating',7,0,3), same_type:c('quality',5,4,90)}
+  }))};
+  return d;
+}
+test('four SEC growth metrics retain separate sector, industry, market and confirmed-type cohorts', async () => {
+  const d=withGrowth(), g=company(await read(d),d.issuers[0].issuer_id).growth;
+  assert.deepEqual(g.rows.map(r=>r.metric),['revenue','diluted_eps','operating_income','fcf']);
+  assert.deepEqual(Object.values(g.rows[0].comparisons).map(c=>[c.value,c.n]),[[null,4],[-10,5],[0,7],[4,5]]);
+  assert.equal(company(await read(d),d.issuers[1].issuer_id).growth.reason,'GROWTH_COMPARISON_PENDING');
+});
+test('public growth rejects a price-based comparison, a wrong scope, denominator or period, and an extra field',async () => {
+  for (const edit of [r=>{r.source='PRICE_CAGR';},r=>{r.comparisons.same_type.key='value';},
+    r=>{r.comparisons.market.key='SPY';},r=>{r.comparisons.market.eligible=8;},
+    r=>{r.comparisons.subindustry.mean=1;},r=>{r.valuation_date='2026-04-15';},r=>{r.price=5;},
+    r=>{r.comparisons.market.raw=5;}]) {
+    const d=withGrowth(); edit(d.issuers[0].growth.rows[0]); assert.equal(await read(d),null);
+  }
+  const d=withGrowth();
+  d.issuers[0].growth.rows[0].comparisons.same_type = {
+    key:null,median:null,mean:null,n:null,eligible:null,reason:'PRIVATE_ONLY'
+  };
+  assert.equal(company(await read(d),d.issuers[0].issuer_id).growth.rows[0].comparisons.same_type.reason,'PRIVATE_ONLY');
+});
+
+test('one growth statistic applies to all cohorts and metrics, including a skewed same-type cohort',async () => {
+  const d=withGrowth(), parsed=await read(d), id=d.issuers[0].issuer_id;
+  for (const [stat, expected] of [['MEAN',[null,4,3,90]],['MEDIAN',[null,-10,0,4]]]) {
+    const growth=company(parsed,id,stat).growth;
+    for (const row of growth.rows) {
+      assert.deepEqual(Object.values(row.comparisons).map(c=>[c.statistic,c.value]),expected.map(value=>[stat,value]));
+    }
+  }
+  assert.equal(company(parsed,id).growth.statistic,'MEDIAN');
+  assert.equal(company(parsed,id,'INVALID').status,'UNAVAILABLE');
+  delete d.issuers[0].growth.rows[0].comparisons.market.median;
+  assert.equal(await read(d),null);
+});
+
+function withAnnual() {
+  const doc = withGrowth(), issuer=doc.issuers[0];
+  for (const row of issuer.growth.rows) {
+    const line = (key,name,values,n) => ({key,name,points:values.map((value,i) => ({
+      n,value,period_end:value===null?null:(2022+i)+'-12-30',reason:value===null?'PEER_COUNT_LT_5':null,known_at:value===null?null:(2022+i)+'-12-31T22:00:00Z'
+    }))});
+    row.annual={years:[2022,2023,2024,2025],lines:{
+      company:line(issuer.issuer_id,'합성 회사',[100,0,-4,100],1),
+      subindustry:line('fixture-industry','합성 하위 산업',[null,null,null,null],4),
+      sector:line('fixture-sector','합성 섹터',[100,103,94,98],5),
+      market:line('operating','운영 시장',[100,97,103,104],7)}};
+  }
+  return doc;
+}
+test('four annual indexed lines retain names, signed intermediate values, counts and matched median CAGR',async()=>{
+  const doc=withAnnual(), id=doc.issuers[0].issuer_id, api=require('./company-financial-charts.js');
+  const chart=api.annualGrowth(await read(doc),id);
+  assert.equal(chart.rows.length,4);
+  for(const row of chart.rows) {
+    assert.deepEqual(row.years,[2022,2023,2024,2025]);
+    assert.deepEqual(row.lines.map(x=>x.scope),['company','subindustry','sector','market']);
+    assert.deepEqual(row.lines.map(x=>[x.name,x.cagr,x.cagrN]),[['합성 회사',0,1],['합성 하위 산업',null,4],['합성 섹터',-10,5],['운영 시장',0,7]]);
+    assert.deepEqual(row.lines[0].points.map(x=>x.value),[100,0,-4,100]);
+    assert.deepEqual(row.lines[1].points.map(x=>[x.n,x.reason]),Array(4).fill([4,'PEER_COUNT_LT_5']));
+  }
+  assert.equal(api.annualGrowth(await read(withGrowth()),id).rows[0].reason,'ANNUAL_GROWTH_PENDING');
+});
+test('annual points reject future source evidence, invalid membership, fiscal gaps and invented baselines',async()=>{
+  for(const edit of [a=>{a.years[2]++;},a=>{a.lines.market.points[1].known_at='2026-04-16T00:01:00Z';},
+    a=>{a.lines.company.points[0].value=-100;},a=>{a.lines.sector.key='other';},a=>{a.lines.market.name='';},
+    a=>{a.lines.sector.points[2].n=4;},a=>{a.lines.sector.points[2].known_at='2000-01-01T00:00:00Z';},
+    a=>{a.lines.company.points[0]={value:null,n:0,reason:'NONPOSITIVE_BASE',known_at:null,period_end:null};}]) {
+    const doc=withAnnual(); edit(doc.issuers[0].growth.rows[0].annual); assert.equal(await read(doc),null);
+  }
+  const doc=withAnnual(), line=doc.issuers[0].growth.rows[0].annual.lines.company;
+  line.points=line.points.map(()=>({value:null,n:0,reason:'NONPOSITIVE_BASE',known_at:null,period_end:null}));
+  assert.ok(await read(doc));
+});

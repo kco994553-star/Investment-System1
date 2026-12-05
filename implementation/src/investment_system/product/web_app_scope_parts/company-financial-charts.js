@@ -53,6 +53,84 @@
     if (s.status === 'READY') return s.reason === null && s.rows.every(validate);
     return ['NOT_COLLECTED', 'UNAVAILABLE'].includes(s.status) && text(s.reason) && s.rows.length === 0;
   }
+  const growthMetrics = ['revenue', 'diluted_eps', 'operating_income', 'fcf'];
+  const growthGroups = ['subindustry','sector','market','same_type'];
+  const publicTypes = ['growth', 'dividend', 'quality', 'cyclical', 'defensive', 'leader', 'theme'];
+  const typeVersion = 'company-display-type/2026-12-05.3';
+  const pendingGrowth = () => ({status:'NOT_COLLECTED', reason:'GROWTH_COMPARISON_PENDING', rows:[]});
+  const exactKeys = (obj, names) => obj && typeof obj === 'object' &&
+    Object.keys(obj).length === names.length && names.every(key => Object.hasOwn(obj, key));
+  const reasonCode = value => typeof value === 'string' && /^[A-Z][A-Z0-9_]{0,79}$/.test(value);
+  const growthValue = value => Number.isFinite(value) && value >= -100;
+  function peer(cell, group, maxPeers) {
+    if (!exactKeys(cell, ['key','mean','median','n','eligible','reason'])) return false;
+    if (cell.key === null) {
+      return group !== 'market' && cell.mean === null && cell.median === null && cell.n === null && cell.eligible === null &&
+        reasonCode(cell.reason);
+    }
+    if (!text(cell.key) || (group === 'market' && cell.key !== 'operating') ||
+        (group === 'same_type' && !publicTypes.includes(cell.key))) return false;
+    if (!Number.isSafeInteger(cell.eligible) || cell.eligible < 0 || cell.eligible > maxPeers ||
+        !Number.isSafeInteger(cell.n) || cell.n < 0 || cell.n > cell.eligible) return false;
+    if (cell.n < 5) return cell.mean === null && cell.median === null && cell.reason === 'PEER_COUNT_LT_5';
+    return growthValue(cell.mean) && growthValue(cell.median) && cell.reason === null;
+  }
+  const chartScopes = ['company','subindustry','sector','market'];
+  function annualSeries(annual, row, id, doc) {
+    if (!exactKeys(annual,['years','lines']) || !Array.isArray(annual.years) || annual.years.length !== 4 ||
+        !exactKeys(annual.lines,chartScopes)) return false;
+    const years = annual.years, lastYear = Number(doc.as_of.slice(0,4));
+    if (!years.every((y,i) => Number.isSafeInteger(y) && y >= 1900 && y <= lastYear && y === years[0]+i)) return false;
+    for (const scope of chartScopes) {
+      const line = annual.lines[scope], own = scope === 'company', group = row.comparisons[scope];
+      if (!exactKeys(line,['key','name','points']) || line.key !== (own ? id : group.key) ||
+          (line.key === null ? line.name !== null : !text(line.name)) ||
+          !Array.isArray(line.points) || line.points.length !== years.length) return false;
+      for (const [i, point] of line.points.entries()) {
+        if (!exactKeys(point,['value','reason','n','known_at','period_end'])) return false;
+        if (line.key === null) {
+          if (point.n !== null || point.value !== null || point.reason !== group.reason || point.known_at !== null || point.period_end !== null) return false;
+          continue;
+        }
+        if (!Number.isSafeInteger(point.n) || point.n < 0 || point.n > (own ? 1 : group.eligible)) return false;
+        if (point.n < (own ? 1 : 5)) {
+          if (point.value !== null || point.known_at !== null || point.period_end !== null || !reasonCode(point.reason) ||
+              (!own && point.reason !== 'PEER_COUNT_LT_5')) return false;
+        } else if (!Number.isFinite(point.value) || (i === 0 && point.value !== 100) || point.reason !== null ||
+                   !by(point.known_at,doc.as_of) || !day(point.period_end) || Number(point.period_end.slice(0,4)) !== years[i] ||
+                   point.period_end > point.known_at.slice(0,10)) return false;
+        if (own && i > 0 && line.points[0].value === null && point.value !== null) return false;
+      }
+    }
+    return true;
+  }
+  function growth(sectionValue, doc, id) {
+    if (sectionValue === undefined) return true;
+    if (!exactKeys(sectionValue,['status','reason','rows'])) return false;
+    if (sectionValue.status !== 'READY') {
+      return ['NOT_COLLECTED','UNAVAILABLE'].includes(sectionValue.status) && reasonCode(sectionValue.reason) &&
+        Array.isArray(sectionValue.rows) && sectionValue.rows.length === 0;
+    }
+    if (sectionValue.reason !== null || !Array.isArray(sectionValue.rows) || sectionValue.rows.length !== growthMetrics.length ||
+        doc.population_id !== 'operating') return false;
+    const metrics = new Set();
+    for (const row of sectionValue.rows) {
+      const fields = ['metric','value','reason','source','valuation_date','type_version','comparisons'];
+      if (row && Object.hasOwn(row,'annual')) fields.push('annual');
+      if (!exactKeys(row,fields) ||
+          !growthMetrics.includes(row.metric) || metrics.has(row.metric) || row.source !== 'SEC_FY_CAGR_3Y' ||
+          !day(row.valuation_date) || row.valuation_date !== doc.roster_day || row.type_version !== typeVersion ||
+          !(row.value === null ? reasonCode(row.reason) : growthValue(row.value) && row.reason === null) ||
+          !exactKeys(row.comparisons,growthGroups)) return false;
+      for (const group of growthGroups) {
+        if (!peer(row.comparisons[group],group,doc.issuers.length - 1)) return false;
+        if (row.comparisons[group].eligible > row.comparisons.market.eligible) return false;
+      }
+      if (Object.hasOwn(row,'annual') && !annualSeries(row.annual,row,id,doc)) return false;
+      metrics.add(row.metric);
+    }
+    return true;
+  }
   function parse(doc) {
     if (!doc || doc.schema !== 'company-financial-charts/1' || !instant(doc.as_of)
         || !text(doc.population_id) || !text(doc.population_version) || !day(doc.roster_day)
@@ -60,6 +138,7 @@
     const ids = new Set();
     for (const company of doc.issuers) {
       if (!company || !cik(company.issuer_id) || ids.has(company.issuer_id)
+          || !growth(company.growth,doc,company.issuer_id)
           || !section(company.trends, r => trend(r, doc.as_of))
           || !section(company.guidance, r => guidance(r, doc.as_of, company.issuer_id))) return null;
       const revisions = new Set();
@@ -93,11 +172,40 @@
     } catch { return null; }
     finally { clearTimeout(timer); }
   }
-  function company(doc, issuerId) {
-    if (!doc || !cik(issuerId)) return {status:'UNAVAILABLE'};
+  // Select once for the whole chart so a valid row cannot mix means and medians.
+  function growthForChart(section, statistic) {
+    if (section.status !== 'READY') return section;
+    return {...section, statistic, rows:section.rows.map(row => {
+      const comparisons = {};
+      for (const group of growthGroups) {
+        const {key, n, eligible, reason} = row.comparisons[group];
+        comparisons[group] = {key, n, eligible, reason, statistic,
+          value:row.comparisons[group][statistic === 'MEAN' ? 'mean' : 'median']};
+      }
+      return {...row, comparisons};
+    })};
+  }
+  function company(doc, issuerId, statistic = 'MEDIAN') {
+    if (!doc || !cik(issuerId) || !['MEAN','MEDIAN'].includes(statistic)) return {status:'UNAVAILABLE'};
     const issuer = doc.issuers.find(i => i.issuer_id === issuerId);
     if (!issuer) return {status:'OUT_OF_SCOPE'};
-    return {status:'READY', as_of:doc.as_of, trends:issuer.trends, guidance:issuer.guidance};
+    return {status:'READY', as_of:doc.as_of, trends:issuer.trends, guidance:issuer.guidance,
+      growth:growthForChart(issuer.growth || pendingGrowth(), statistic)};
   }
-  return Object.freeze({load, company});
+  // The annual chart has one median legend per peer line even if a separate summary selected means.
+  function annualGrowth(doc, id) {
+    const current = company(doc,id);
+    if (current.status !== 'READY') return {status:current.status, rows:[]};
+    if (current.growth.status !== 'READY') return current.growth;
+    return {status:'READY', rows:current.growth.rows.map(row => {
+      if (!row.annual) return {metric:row.metric, status:'NOT_COLLECTED', reason:'ANNUAL_GROWTH_PENDING', lines:[]};
+      return {metric:row.metric, status:'READY', years:row.annual.years,
+        lines:chartScopes.map(scope => {
+          const own = scope === 'company', cagr = own ? row : row.comparisons[scope];
+          return {...row.annual.lines[scope], scope, cagr:cagr.value, cagrReason:cagr.reason,
+            cagrN:own ? (cagr.value === null ? 0 : 1) : cagr.n};
+        })};
+    })};
+  }
+  return Object.freeze({load, company, annualGrowth});
 });
