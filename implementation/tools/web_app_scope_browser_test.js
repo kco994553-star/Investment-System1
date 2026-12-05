@@ -377,6 +377,20 @@ async function walk(browser, server, width, height) {
   const focus = await page.$eval('tr.sc-focus td', (td) => { const s = getComputedStyle(td); return [td.parentElement.dataset.row, s.fontWeight, s.borderTopWidth, s.backgroundColor]; });
   same(focus, ['example-021', '700', '3px', 'rgba(0, 0, 0, 0)'], 'same-industry table highlights the company');
   await invariants(page, L('company'));
+  // Company home (spec v7 §2.4): summary → the other four analyses → 기업 더 알기 → peer table, in that order; an analysis card
+  // opens its tab with the company kept; the AI 정리 slots say 준비 중 and nothing is requested.
+  same(await page.$$eval('.sc-center [data-card]', (c) => c.map((x) => x.dataset.card)), ['company', 'analysis', 'more', 'table'], 'company home order');
+  same(await page.$$eval('[data-analysis]', (c) => c.map((x) => x.dataset.analysis)), ['technical', 'macro', 'news', 'portfolio'], 'four analysis cards');
+  same(await page.$$eval('[data-ai-slot]', (c) => c.every((x) => x.textContent.includes('준비 중')) && c.length), 4, 'AI 정리 slots are 준비 중');
+  same(await page.$$eval('[data-more]', (c) => c.map((x) => [x.dataset.more, x.open])), [['business', false], ['intangible', false], ['margin', false], ['regions', false]], '기업 더 알기 is folded');
+  await page.click('[data-more=business] > summary');
+  same(await page.$eval('[data-more=business]', (x) => x.open), true, '기업 더 알기 opens');
+  await invariants(page, L('company more'));
+  await page.click('[data-k=an-macro]');
+  await page.locator('[data-card=placeholder]').waitFor();
+  same([await crumbs(page), await page.$eval('.sc-tab-on', (t) => t.textContent.trim())], [['전체 시장', '에너지', '예시 기업 021'], '매크로'], 'analysis card opens its tab, company kept');
+  await page.click('[data-k=tab-leaderboard]');
+  await page.locator('[data-card=company]').waitFor();
 
   phase = L('NA');
   // 유무선 통신 (통신서비스, one sub-industry): no V and no total anywhere -> grey NA in the group scores, never 0.
