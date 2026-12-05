@@ -1,0 +1,99 @@
+/* Public zone, real data (owner 12/4: connect the new screen's public zone; CSP connect-src 'self', same-origin public files only,
+   no Worker and no other host). Connected tabs: 리더보드 and QGV 설정, at the 전체 시장 scope.
+   - Source: the central publication the site already serves, read by the current site's own reader QgvOfficial.load
+     (web_assets/qgv-official.js, loaded by name; it names its file and validates it strictly), and the reviewed company names read
+     by EntitySearch.loadNames (web_assets/entity-search.js, loaded by name). This bundle names no data file itself.
+   - Every request goes through sameOrigin(): a bare file name only (no path, scheme or query), credentials omitted, no cache,
+     redirects refused, no referrer. Nothing is stored and nothing is sent anywhere else.
+   - fromOfficial() turns a validated publication into the screen model's data shape (live:true). Rows are the Universe codes
+     (TARGET rows are not part of the population). Scores, ranks and the QG reference order are the publication's own values,
+     never recomputed; a missing value stays null with its reason (NA is never 0). The spec's sector and sub-industry
+     classification is not public yet, so every row is 'unpublished' (no sector, no sub-industry, no scope rank) until the
+     public classification file is published; nothing is borrowed from another classification.
+   - The public V shows its own freshness: 갱신 지연 when more completed New York sessions than the reader's FRESH_SESSIONS follow
+     the price basis day (QgvOfficial.sessionsAfter, the same rule the old screens use).
+   Pure parts are node-requirable: IS2Scope.live. */
+(function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else{const S=root.IS2Scope=root.IS2Scope||{};S.live=api;}})(typeof globalThis==='object'?globalThis:this,function(){
+'use strict';
+const FACTORS=Object.freeze(['q_profitability','q_moat_proxy','q_earnings_quality','q_financial_safety','q_capital_allocation',
+ 'g_revenue_growth','g_per_share_growth','g_growth_efficiency','g_consistency','g_recent_acceleration',
+ 'v_earnings_yield','v_fcf_yield','v_vs_industry','v_vs_own_history','v_expectation_check']);
+const COLUMNS=Object.freeze(['company_id','display_name','sector_id','industry_id','classification_status','country_tags_available',
+ 'incorporation_code','headquarters_code','reporting_form','total','q','g','v','rank_market','rank_sector','rank_industry',
+ 'official_tie_order','qg_reference_order',...FACTORS,'reason_total','reason_q','reason_g','reason_v']);
+const CONNECTED=Object.freeze(['leaderboard','qgv']);
+const TARGET='TARGET:';
+const UNPUBLISHED='unpublished';
+const BARE=/^[a-z0-9][a-z0-9._-]{0,80}$/;
+
+/* A finite number as a plain decimal string (the aggregate rules read decimals as strings); null stays null. */
+function decimal(x){
+ if(x===null||x===undefined)return null;
+ if(typeof x!=='number'||!Number.isFinite(x))throw Error('LIVE_SCORE_INVALID');
+ let s=String(x);
+ if(/e/i.test(s))s=x.toFixed(12).replace(/\.?0+$/,'');
+ if(s==='-0')s='0';
+ return s;
+}
+const symbolOf=(code)=>{const i=code.indexOf(':');return i<0?code:code.slice(i+1);};
+const axis=(row,a)=>row.axes&&row.axes[a]?row.axes[a]:null;
+
+/* fromOfficial(payload, names, {sessions, freshSessions}) -> data (live:true) for IS2Scope.state.model.
+   names: EntitySearch name index (get(code)) or null; companyTitle: EntitySearch.companyTitle or null. */
+function fromOfficial(payload,{names=null,companyTitle=null,sessions=null,freshSessions=null}={}){
+ if(!payload||typeof payload!=='object'||!payload.rows||!payload.times||!payload.population)throw Error('LIVE_PAYLOAD_INVALID');
+ const codes=Object.keys(payload.rows).filter(k=>!k.startsWith(TARGET));
+ if(!codes.length)throw Error('LIVE_PAYLOAD_EMPTY');
+ // The official tie rule (ticker, then row key) as one order over the population, for the screen's own preview ranks only.
+ const tie=new Map([...codes].sort((a,b)=>{const x=symbolOf(a),y=symbolOf(b);return x<y?-1:x>y?1:a<b?-1:a>b?1:0;}).map((k,i)=>[k,i+1]));
+ const rows=codes.map(code=>{
+  const r=payload.rows[code],rec=names&&typeof names.get==='function'?names.get(code):null;
+  const title=companyTitle&&rec?companyTitle(rec,symbolOf(code),'ko-KR'):null;
+  const ax={Q:axis(r,'Q'),G:axis(r,'G'),V:axis(r,'V')};
+  const factor=(f)=>r.factors&&r.factors[f]?decimal(r.factors[f].score):null;
+  const out={company_id:code,display_name:title||symbolOf(code),sector_id:null,industry_id:null,classification_status:UNPUBLISHED,
+   country_tags_available:false,incorporation_code:null,headquarters_code:null,reporting_form:null,
+   total:decimal(r.total),q:ax.Q?decimal(ax.Q.score):null,g:ax.G?decimal(ax.G.score):null,v:ax.V?decimal(ax.V.score):null,
+   rank_market:Number.isInteger(r.rank)?r.rank:null,rank_sector:null,rank_industry:null,official_tie_order:tie.get(code),
+   qg_reference_order:Number.isInteger(r.qg_reference_order)?r.qg_reference_order:null,
+   reason_total:r.total_reason||null,reason_q:ax.Q?ax.Q.reason||null:null,reason_g:ax.G?ax.G.reason||null:null,reason_v:ax.V?ax.V.reason||null:null};
+  for(const f of FACTORS)out[f]=factor(f);
+  return COLUMNS.map(c=>out[c]);
+ });
+ const basis=payload.times.price_basis_date,stale=sessions===null||freshSessions===null||sessions>freshSessions;
+ return{live:true,example:false,
+  source:{kind:'OFFICIAL_PUBLICATION',publication_id:payload.publication_id||null,calc_version:payload.calc_version||null,
+   price_basis_date:basis,generated_at:payload.times.generated_at||null,verified_at:payload.times.verified_at||null},
+  population:{id:'operating',name:'운영 '+codes.length,evaluation_day:basis,classification_version:null},
+  v_status:{stale,sessions,label:stale?'갱신 지연':'최신'},
+  names_loaded:!!names,
+  sectors:[],countries:[],other_reasons:null,factors:[...FACTORS],columns:[...COLUMNS],rows};
+}
+
+/* sameOrigin(fetchImpl) -> fetch for the readers: a bare file name of this site only, with the fixed options. */
+function sameOrigin(fetchImpl){
+ return function(name,opts={}){
+  if(typeof name!=='string'||!BARE.test(name))return Promise.reject(Error('LIVE_NAME_REFUSED'));
+  return fetchImpl(name,{...opts,method:'GET',mode:'same-origin',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
+ };
+}
+
+/* load(globals) -> {ok:true,data} | {ok:false,reason}: never throws. globals: {QgvOfficial, EntitySearch, fetch}. */
+async function load(g){
+ const O=g&&g.QgvOfficial,E=g&&g.EntitySearch;
+ if(!O||typeof O.load!=='function'||typeof g.fetch!=='function')return{ok:false,reason:'LIVE_READER_MISSING'};
+ const get=sameOrigin(g.fetch);
+ let got;
+ try{got=await O.load(get);}catch(e){return{ok:false,reason:typeof O.reasonOf==='function'?O.reasonOf(e):'OFFICIAL_UNAVAILABLE'};}
+ if(!got||got.state!=='OFFICIAL')return{ok:false,reason:'OFFICIAL_NOT_PUBLISHED'};
+ let names=null;
+ if(E&&typeof E.loadNames==='function'){try{names=await E.loadNames({fetch:get});}catch(_){names=null;}}
+ let sessions=null;
+ try{const today=typeof O.nyToday==='function'?O.nyToday():null;sessions=typeof O.sessionsAfter==='function'?O.sessionsAfter(got.payload.times.price_basis_date,today):null;}catch(_){sessions=null;}
+ try{
+  return{ok:true,data:fromOfficial(got.payload,{names,companyTitle:E&&typeof E.companyTitle==='function'?E.companyTitle:null,sessions,freshSessions:O.FRESH_SESSIONS??null})};
+ }catch(e){return{ok:false,reason:e&&/^LIVE_[A-Z_]+$/.test(e.message)?e.message:'LIVE_PAYLOAD_INVALID'};}
+}
+
+return Object.freeze({FACTORS,COLUMNS,CONNECTED,UNPUBLISHED,decimal,fromOfficial,sameOrigin,load});
+});

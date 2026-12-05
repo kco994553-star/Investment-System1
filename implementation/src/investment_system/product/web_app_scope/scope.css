@@ -62,7 +62,7 @@
 .sc-tbl th{font-size:15px}
 .sc-tbl td.ax-q,.sc-tbl td.ax-g,.sc-tbl td.ax-v{background:none}
 .sc-sort{min-height:44px;min-width:44px;padding:0 4px;border:0;background:none;font:inherit;color:inherit;cursor:pointer;text-align:left}
-.sc-name{min-height:44px;padding:0 2px;border:0;background:none;text-align:left;text-decoration:underline;text-underline-offset:3px;cursor:pointer;font-size:15px;word-break:keep-all}
+.sc-name{min-height:44px;min-width:44px;padding:0 2px;border:0;background:none;text-align:left;text-decoration:underline;text-underline-offset:3px;cursor:pointer;font-size:15px;word-break:keep-all}
 .sc-tbl tr.sc-focus td,.sc-tbl tr.sc-picked td{font-weight:700;border-top:3px solid var(--ink);border-bottom:3px solid var(--ink)}
 .sc-tbl tr.sc-focus td:first-child,.sc-tbl tr.sc-picked td:first-child{border-left:3px solid var(--ink)}
 .sc-tbl tr.sc-focus td:last-child,.sc-tbl tr.sc-picked td:last-child{border-right:3px solid var(--ink)}
