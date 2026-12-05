@@ -367,6 +367,42 @@ def test_all_sector_phase_cli_accepts_null_type_and_writes_counts_only(tmp_path,
     assert (rows[0]["total"] is not None) == (phase == "QGV")
 
 
+@pytest.mark.parametrize("all_sectors", [False, True])
+@pytest.mark.parametrize("peer_template", ["BANK", "INSURANCE"])
+def test_expired_display_mapping_rejects_confirmed_reference(all_sectors, peer_template):
+    data, cohort = fixture(n=2)
+    data["rows"][0]["mapping"]["valid_to"] = data["valuation_date"]
+    ref, _ = fixture(n=20)
+    ref["universe_id"] = "market"
+    for peer in ref["rows"]:
+        peer["template_status"] = "CONFIRMED"
+    ref["rows"][0]["accounting_template"] = peer_template
+    cohort.update(snapshot_hash=digest(data), display_members_sha256=digest(sorted(data["members"])),
+                  display_count=2, display_financial_count=2)
+    pin = {key: ref[key] for key in ("universe_id", "universe_version", "valuation_date", "as_of")}
+    with pytest.raises(ValueError, match="REFERENCE_CLASSIFICATION_CONFLICT"):
+        financial_cohort(data, cohort, "expired-display", expected_count=2, reference=ref,
+                         reference_contract=dict(pin, sha256=digest(ref)),
+                         all_sectors=all_sectors, phase="QG" if all_sectors else None)
+
+
+def test_unresolved_issuer_can_omit_the_display_binding_identifier():
+    data, cohort = fixture(n=2)
+    data["rows"][0]["issuer_id"] = None
+    entry = cohort["rows"][0]
+    del entry["issuer_id"]
+    entry.update(accounting_template=None, reason="ISSUER_UNRESOLVED")
+    ref, _ = fixture(n=20)
+    ref["universe_id"] = "market"
+    for peer in ref["rows"]:
+        peer["template_status"] = "CONFIRMED"
+    cohort.update(snapshot_hash=digest(data), display_members_sha256=digest(sorted(data["members"])), display_count=2)
+    pin = {key: ref[key] for key in ("universe_id", "universe_version", "valuation_date", "as_of")}
+    result = financial_cohort(data, cohort, "missing-issuer", expected_count=2, reference=ref,
+                              reference_contract=dict(pin, sha256=digest(ref)), all_sectors=True, phase="QG")
+    assert result["rows"][0]["primary_reason"]["Q"] == "ISSUER_UNRESOLVED"
+
+
 @pytest.mark.parametrize("expanded", [True, False])
 def test_shared_issuer_conflicts_and_strict20(expanded):
     data, cohort = fixture(n=2)
