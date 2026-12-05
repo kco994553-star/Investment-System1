@@ -223,9 +223,9 @@ meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)                       -- store_s
 ### 6.3 변환
 
 - 올리기(「계정으로 올리기」, 기기 → 계정): 기기 사본을 `DeviceActual.validate`(`device-actual.js:751` 공개 함수)로 먼저 검증 → 실패면 올리지 않고 「기기 장부를 읽을 수 없음」. 통과하면 `schema`·`ownership`·`owner`를 바꾸고, `version = 계정 버전 + 1`(계정이 비었으면 1), `themes`와 계보 칸은 그대로, `rows_sha256` 계산. **`effective_at`(보유 기준일)과 `available_at`(그 장부를 안 시각)은 바꾸지 않는다** (Codex #671 판정 차단 2 반영). 올린 시각은 계정 쪽 `updated_at`(3.4)에만 남는다. 이유: 지금 화면은 Holdings 탭 사본과 저장 장부 가운데 기준일이 늦은 것, 같은 날이면 늦게 안 것(`read_at` 대 `available_at`)을 고른다(`device-actual.js:328-347`). 올릴 때 `available_at`을 지금으로 바꾸면, 그 사이 Holdings 탭으로 같은 날짜를 정정한 사본보다 옛 기기 장부가 이겨 정정이 사라진다. IndexedDB의 `market`·`api-settings`·`google-sheet-settings`는 읽지 않는다.
-- 멱등: 계정의 `rows_sha256`과 계보 칸이 같으면 쓰지 않는다(「이미 같음」). 같은 올리기를 두 번 눌러도 두 번째는 409 또는 「이미 같음」이고, 데이터는 한 벌이다.
+- 멱등: 계정의 `rows_sha256`, 계보 칸, `effective_at`, `available_at`이 **모두** 같을 때만 쓰지 않는다(「이미 같음」). 행이 같아도 두 시각 중 하나가 다르면 새 장부로 보고 올린다(Holdings 탭과의 우선순위가 이 두 시각으로 정해지므로, Codex #671 지적). 같은 올리기를 두 번 눌러도 두 번째는 409 또는 「이미 같음」이고, 데이터는 한 벌이다.
 - 거절: 계보 칸이 지금 공개 카탈로그와 다름(`INCOMPATIBLE`), 같은 종목 두 행, 수량이 10진 문자열이 아님(NA 포함) → 올리지 않는다. 고쳐서 넣지 않는다.
-- 내리기(「계정 것 쓰기」): 기본은 기기에 **쓰지 않는다**(로그인 중 메모리에서 계정 사본을 쓴다). 화면은 계정 사본을 역변환(`schema`/`ownership`/`owner`를 기기 값으로, `rows_sha256` 제거)한 메모리 객체를 `DeviceActual.validate`로 검증해 쓴다. 기기에 내려 저장하는 것은 「이 기기에도 저장」 단추를 누를 때만, 기존 `restoreHoldings`(`device-actual.js:698-707`, `prepareImport`가 기기 버전을 올림 `:136-141`)로 한다.
+- 내리기(「계정 것 쓰기」): 기본은 기기에 **쓰지 않는다**(로그인 중 메모리에서 계정 사본을 쓴다). 화면은 계정 사본을 역변환(`schema`/`ownership`/`owner`를 기기 값으로, `rows_sha256` 제거)한 메모리 객체를 `DeviceActual.validate`로 검증해 쓴다. 기기에 내려 저장하는 것은 「이 기기에도 저장」 단추를 누를 때만 한다. 기존 `restoreHoldings`(`device-actual.js:698-707`)는 쓰지 않는다: 그 안의 `prepareImport`(`:136-141`)가 `available_at`을 지금으로 바꿔, 같은 날 더 늦게 읽은 Holdings 탭 정정을 덮기 때문이다(Codex #671 지적). 새 함수 `storeAccountCopy`(같은 파일, 공개 함수 하나 추가)를 둔다: 역변환한 사본을 `validate`로 검증하고, 기기 `version`만 `max(사본, 기기 + 1)`로 올리며, `effective_at`·`available_at`·`themes`·계보 칸은 바이트 그대로 둔 채 같은 키(`KEY`)에 쓴다. 기존 `restoreHoldings`와 `prepareImport`는 바꾸지 않는다.
 - 계산 경로 (Codex #671 지적 1 반영): 지금 `ramView(view, catalog)`(`device-actual.js:708-716`)는 IndexedDB에서 장부를 다시 읽고 `effectiveSnapshot`으로 기기 장부나 Holdings 탭 사본을 고른다. 계정 사본을 받는 인자가 없다. 그대로 쓰면 계정 행을 보이면서 비중·가중점수는 기기 장부 기준이 되거나 `NO_ACTUAL`이 된다.
   - 그래서 `ramView`에 선택 인자 `{snapshot}`을 더한다. 주어지면 장부 키(`KEY`)만 읽지 않고, 주어진 사본을 검증(`validate`)한 뒤 **기기 장부 자리에 넣어 `effectiveSnapshot(view, catalog, 계정 사본)`을 그대로 거친다**. 그래서 Holdings 탭에서 더 늦은 기준일로, 또는 같은 날 더 늦게 정정한 사본은 기기 장부일 때와 똑같이 계정 사본을 이긴다(Codex #671 판정 차단 2 반영. 처음 판의 「`effectiveSnapshot`을 거치지 않음」은 이 정정을 무시했다). 시세 키(`MARKET_KEY`)와 RAM 덮개는 지금처럼 읽는다. 인자가 없으면 동작은 지금과 바이트 단위로 같다.
   - 로그인 중이고 계정 사본을 쓰는 동안 화면은 항상 역변환한 계정 사본을 이 인자로 넘긴다. 기기에는 쓰지 않는다. 로그아웃하면 인자 없이 부른다(기기 장부).
@@ -247,7 +247,9 @@ meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)                       -- store_s
   - 보유 기준일과 정정 (Codex #671 판정 차단 2): 기기 장부(기준일 D, `available_at` T0)를 시각 T2에 계정으로 올린다. 그 사이 T1(T0<T1<T2)에 Holdings 탭으로 같은 날 D의 정정 사본을 읽었다. → 올리기 전(기기)과 뒤(계정) 모두 `effective.source === 'HOLDINGS_TAB'`이고 행·분모·비중·가중점수가 정정 사본 기준으로 같음. 계정 사본의 `effective_at`·`available_at`이 기기 사본과 바이트 그대로임.
   - 더 늦은 기준일의 Holdings 탭 사본(D+1) → 전후 모두 탭 사본이 이김. 더 이른 기준일(D−1) → 전후 모두 계정·기기 장부가 이김. 표시 「기준일」(`as_of`, `:749`)이 전후 같음.
   - 로그인 중 계정 사본을 직접 고치면(행 수정) 새 `available_at`은 고친 시각, `effective_at`은 사용자가 정한 기준일이다. 이 규칙은 기기 장부 고치기와 같다.
-- 경로: (a) 기기 → 올리기 → 계정 읽기 → 역변환; (b) 기기 → 백업 /4·/5 → 복원; (c) 계정 → 「이 기기에도 저장」 → 기기 읽기. 셋 다 위 세 비교를 통과해야 한다.
+- 경로: (a) 기기 → 올리기 → 계정 읽기 → 역변환; (b) 기기 → 백업 /4·/5 → 복원; (c) 계정 → 「이 기기에도 저장」(`storeAccountCopy`) → 기기 읽기. 셋 다 위 세 비교를 통과해야 한다.
+- 기준일·정정 시험(위 「보유 기준일과 정정」 세 경우)은 (a)와 (c)에 적용한다. (c)에서는 저장 뒤 기기 사본의 `effective_at`·`available_at`이 계정 사본과 바이트 그대로이고, 같은 날 더 늦게 읽은 Holdings 탭 정정이 저장 전후 모두 이긴다. (b) 파일 복원은 지금 규칙(복원한 시각을 `available_at`으로 삼음, `prepareImport`)을 바꾸지 않는다. 이 설계가 바꾸는 경로가 아니므로 정정 시험에서 뺀다. 바꾸려면 따로 정한다.
+- 멱등 시험: 행·계보가 같고 `effective_at`이나 `available_at`만 다른 기기 장부를 올리면 「이미 같음」이 아니라 새 버전으로 쓰이고, 계정 사본의 두 시각이 기기 것과 같아진다. 네 값이 모두 같으면 쓰지 않는다.
 
 ---
 
