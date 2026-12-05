@@ -127,8 +127,8 @@ th.ax-q{background:var(--q-bg);color:var(--q)}th.ax-g{background:var(--g-bg);col
 .sc-card[data-card=table]{padding:14px 10px}
 .sc-sort{min-height:var(--tap);min-width:var(--tap);padding:0 2px;font-weight:700;white-space:normal;line-height:1.15;text-align:inherit}
 .sc-tbl td.sc-total{font-weight:700}
-.sc-name{display:block;width:100%;min-height:var(--tap);font-weight:700;line-height:1.25;text-align:left;padding:3px 0;
- overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.sc-name{display:flex;align-items:flex-end;width:100%;min-height:var(--tap);font-weight:700;line-height:1.25;text-align:left;padding-top:4px}
+.sc-name-t{overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;max-height:2.5em}
 .sc-code{display:block;font-size:11.5px;color:var(--muted);font-weight:400;line-height:1.2;padding-bottom:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sc-tbl td.sc-my,.sc-tbl th.sc-my{color:var(--mine)}
 .sc-tbl tr.sc-focus td,.sc-tbl tr.sc-picked td{font-weight:700;border-top:3px solid var(--ink);border-bottom:3px solid var(--ink);background:transparent}
@@ -188,9 +188,10 @@ td:first-child .sc-na{text-align:left}
 .sc-facts dd{text-align:right;font-variant-numeric:tabular-nums;font-weight:700}
 .sc-tags{display:flex;flex-wrap:wrap;gap:4px 6px}
 .sc-slider{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center;border-top:1px solid var(--hair);padding-top:6px}
-.sc-slider .sc-field{display:grid;grid-template-columns:auto auto;gap:4px 8px;font-size:14px}
-.sc-slider input[type=range]{grid-column:1/-1;width:100%;min-height:var(--tap);accent-color:var(--ink);margin:0}
-.sc-slider output{font-weight:700;font-variant-numeric:tabular-nums}
+.sc-slider .sc-field{display:grid;grid-template-columns:72px minmax(0,1fr) 48px;grid-template-areas:"lab rng out";gap:4px 8px;font-size:14px}
+.sc-slider .sc-field b{grid-area:lab}
+.sc-slider input[type=range]{grid-area:rng;width:100%;min-height:var(--tap);accent-color:var(--ink);margin:0}
+.sc-slider output{grid-area:out;text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
 .sc-compare th,.sc-compare td{padding:5px 6px;text-align:right;font-size:13.5px;border-bottom:1px solid var(--hair)}
 .sc-compare tbody th{text-align:left;font-weight:400;color:var(--muted)}
 .sc-compare .sc-my{color:var(--mine);font-weight:700}
@@ -227,6 +228,7 @@ td:first-child .sc-na{text-align:left}
  .sc-tbl th,.sc-tbl td{padding:0 8px}
  .sc-tbl td:not(.sc-nm):not(:first-child){min-width:64px}
  .sc-card[data-card=big] .sc-stats{max-width:560px}
+ .sc-card[data-card=qgv]{max-width:760px}
  .sc-right .sc-seg button{min-height:30px;padding:0 8px;font-size:12.5px;flex:1 1 auto}
  .sc-small{min-height:0}
  .sc-right .sc-filter{border:2px solid var(--ink);border-radius:16px;padding:14px}

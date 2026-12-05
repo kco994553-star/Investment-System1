@@ -230,9 +230,9 @@ APPROVED_SHA256 = {
     "store.js": "a5784685621fb5248fb1c1ce880cfb0e1800e1654f717be694b9b2fb3fd4294c",
     "tech-screen.js": "663891a183e88355fd7d8a8ac0858aa4ee3fdab2ba4b8282f05c42c6972fce8c",
     # Scope screen preview (PR-C publishes it; owner 12/4: public zone partly real data, see EXAMPLE_PREVIEW_FILES below).
-    "app-scope.css": "4cdd95eae864cf0bcc3e4d2b7c1f19b0d0d40098f5445d20b8af3e931892d322",
+    "app-scope.css": "84b8e2cf81aa78260954d41bf9ae070a52da032fecf9abbdc6967674a8dfee81",
     "app-scope.html": "5bf46ef7559a617db9990c7ca54700588f5223de4334f67067e6b96a99f846f7",
-    "app-scope.js": "f66a340e2577209caab2870fc2c80d6b84abe7247fac9c65608ce8060bc04756",
+    "app-scope.js": "7729d55e476e1567ffe835081aa97127947438dd0e0838229af33ca2f47cf041",
 }
 # Stage-0 scope screen preview (owner 11/30; SCREEN_SPEC_20261129.md §10, DC-95): three root files that hold 예시 자료
 # only (tools/build_scope_preview.py). Published since PR-C (build_pages_cockpit.SCOPE_PREVIEW_PUBLISH is True; owner 12/4

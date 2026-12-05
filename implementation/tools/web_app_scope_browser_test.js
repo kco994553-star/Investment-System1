@@ -491,7 +491,7 @@ async function liveWalk(browser, server, width, height) {
   same((await tableRows(page)).length, Math.min(20, codes.length), 'the first 20 rows');
   if (codes.length > 20) await page.click('[data-k=more]');
   const rows = await tableRows(page);
-  same(rows.map((r) => r[1]), order.map(title), 'rows in the publication\'s rank order, then QG reference order (names from the names table, else the ticker)');
+  same(rows.map((r) => r[1]), order.map((k) => (title(k).endsWith(' · ' + sym(k)) ? title(k).slice(0, -(' · ' + sym(k)).length) : title(k))), 'rows in the publication\'s rank order, then QG reference order (names from the names table without the trailing code, else the ticker)');
   same(rows.map((r) => r[0]), order.map((k) => (Number.isInteger(P.rows[k].rank) ? String(P.rows[k].rank) : 'NA')), 'ranks exactly as published');
   same(await codeLines(page), order.map((k) => [title(k) !== sym(k) ? sym(k) : null, !Number.isInteger(P.rows[k].rank) && Number.isInteger(P.rows[k].qg_reference_order) ? 'QG 참고 ' + P.rows[k].qg_reference_order : null].filter(Boolean).join(' · ')),
     'code under the name (when the name is not the code itself), then the QG reference order exactly as published');

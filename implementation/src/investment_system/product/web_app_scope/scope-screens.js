@@ -170,9 +170,11 @@ function reasonCounts(sc){
 }
 const qgRef=(r)=>r[ST.rankColumn(scope())||'rank_market']===null&&r.qg_reference_order!==null?h('span',{class:'sc-qg',dataset:{qgRef:''}},'QG 참고 '+r.qg_reference_order):null;
 // The name cell (owner 12/5): the name in bold (two lines at most), the code small underneath, then the QG reference order.
+// A real-data title ends with 「 · code」 (EntitySearch.companyTitle); the table shows that code on the small line instead.
+const shortName=(r)=>{const n=String(r.display_name),tail=' · '+codeOf(r);return n.endsWith(tail)&&n.length>tail.length?n.slice(0,-tail.length):n;};
 function nameCell(r){
- const code=codeOf(r),ref=qgRef(r),sub=[code!==r.display_name?code:null,ref].filter(Boolean);
- return h('td',{class:'sc-nm'},h('button',{type:'button',class:'sc-name',dataset:{k:'row-'+r.company_id},title:r.display_name},r.display_name),
+ const code=codeOf(r),name=shortName(r),ref=qgRef(r),sub=[code!==name?code:null,ref].filter(Boolean);
+ return h('td',{class:'sc-nm'},h('button',{type:'button',class:'sc-name',dataset:{k:'row-'+r.company_id},title:r.display_name},h('span',{class:'sc-name-t'},name)),
   sub.length?h('span',{class:'sc-code',dataset:{code:''}},...sub.flatMap((x,i)=>i?[' · ',x]:[x])):null,
   STATUS_TAG[r.classification_status]?h('span',{class:'pill sc-status',dataset:{status:r.classification_status}},STATUS_TAG[r.classification_status]):null);
 }
