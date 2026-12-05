@@ -24,9 +24,12 @@ const site = require('./web_app_test_site');
 const { ROOT } = require('./web_app_reuse');
 
 const OWN = new Set(['app-scope.html', 'app.css', 'app-scope.css', 'core.js', 'parts.js', 'qgv-v2.js', 'type-config-defaults.js',
-  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
+  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'macro-evidence.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
 const OFFICIAL_FILE = 'qgv-official.json', NAMES_FILE = 'company-names-ko.json', SEC_FILE = 'sec-disclosures.json', NEWS_FILE = 'news-signals.json',
-  DATA = new Set([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE]);
+  MACRO_FILE = 'macro-evidence.json',
+  DATA = new Set([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE, MACRO_FILE]);
+const MACRO_TEXT = fs.readFileSync(path.join(__dirname, '../tests/fixtures/macro_evidence/browser_payload.json'), 'utf8'), MACRO_FIX = JSON.parse(MACRO_TEXT),
+  MACRO_API = require(path.join(__dirname, '../src/investment_system/product/web_assets/macro-evidence.js'));
 const SEC_FIX = require('./sec_disclosures_fixture.js'), NEWS_FIX = require('./news_signals_fixture.js'), NEWS_API = require(path.join(__dirname, '../src/investment_system/product/web_assets/news-signals.js'));
 const O = require('./qgv_official_fixture.js');
 // Chromium logs a fetch answered 404 as a console error; only that line, for the two data files, is expected.
@@ -492,6 +495,7 @@ async function liveWalk(browser, server, width, height) {
   const SEC = SEC_FIX.payload(), NEWS = NEWS_FIX.payload();
   await context.route('**/' + SEC_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(SEC) }));
   await context.route('**/' + NEWS_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(NEWS) }));
+  await context.route('**/' + MACRO_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: MACRO_TEXT }));
   const seen = { requests: [], errors: [] };
   page.on('request', (r) => seen.requests.push(r.url()));
   page.on('console', (m) => { if (m.type() === 'error' || /Content Security Policy/i.test(m.text())) seen.errors.push(m.text()); });
@@ -615,8 +619,32 @@ async function liveWalk(browser, server, width, height) {
   await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 1);
   same([asked(SEC_FILE), asked(NEWS_FILE)], [1, 1], 'news: each file read once');
 
+  phase = L('macro');
+  same(asked(MACRO_FILE), 0, 'macro: nothing is read before the tab is opened');
+  await page.click('[data-k=tab-macro]');
+  await page.locator('[data-macro-summary]').waitFor();
+  ok((await page.$eval('[data-band]', (b) => b.textContent)).endsWith('매크로는 근거선만 연결 (경고등은 연결 전)'), 'macro: band says what is connected');
+  same(await page.$$eval('[data-example-chip]', (l) => l.length), 0, 'macro: real data, no 예시 자료 chip');
+  same(await page.$eval('[data-macro-scope]', (e) => e.textContent), MACRO_FIX.labels.scope + ' · 규칙 ' + MACRO_FIX.labels.rule, 'macro: exploration-only and unvalidated-rule labels as published');
+  same(await page.$eval('[data-macro-state]', (e) => e.dataset.macroState), MACRO_FIX.state, 'macro: partial collection is said');
+  for (const [c] of MACRO_API.TABS) {
+    await page.click(`[data-k=macro-${c}]`);
+    await page.waitForFunction((x) => document.querySelector('[data-macro-summary]').dataset.macroSummary === x, c);
+    const sum = MACRO_API.summary(MACRO_FIX, c), ev = MACRO_API.events({ cycle: c }, MACRO_FIX);
+    same(await page.$$eval('[data-macro-side]', (l) => l.map((x) => [x.dataset.macroSide, Number(x.dataset.count)])), [['warning', sum.warning.length], ['improving', sum.improving.length], ['mixed', sum.mixed.length]], `macro ${c}: family counts as published`);
+    if (ev.length) {
+      same(await page.$eval('[data-macro-list]', (e) => Number(e.dataset.macroList)), ev.length, `macro ${c}: every realtime event`);
+      same(await page.$$eval('[data-macro-list] > li', (l) => l.map((x) => x.dataset.macroEvent)), ev.slice(0, 10).map((e) => e.indicator), `macro ${c}: newest first, the reader's order`);
+      const byId = new Map(MACRO_FIX.indicators.map((i) => [i.id, i]));
+      same(await page.$$eval('[data-macro-list] [data-macro-cand]', (l) => l.map((x) => x.dataset.macroCand)), ev.slice(0, 10).map((e) => { const g = byId.get(e.indicator).edges[e.direction]; return g && typeof g.candidate === 'string' ? g.candidate : 'NONE'; }), `macro ${c}: 경고/개선 is the published candidate, not the direction`);
+    } else same(await page.$$eval('[data-macro-empty]', (l) => l.length), 1, `macro ${c}: no event is said`);
+    await invariants(page, L('macro ' + c));
+  }
+  same(await page.$$eval('[data-macro-not]', (l) => l.length), 1, 'macro: lights and 내 판단 are said to be not connected');
+  same(asked(MACRO_FILE), 1, 'macro: the file is read once');
+
   phase = L('not connected');
-  for (const t of ['technical', 'macro', 'portfolio']) {
+  for (const t of ['technical', 'portfolio']) {
     await page.click(`[data-k=tab-${t}]`);
     await page.waitForFunction((x) => document.querySelector('[role=tab][aria-selected=true]').dataset.tab === x, t);
     same(await page.$$eval('[data-basis-chip]', (l) => l.length), 0, `${t}: not connected, no basis chip`);
@@ -630,7 +658,7 @@ async function liveWalk(browser, server, width, height) {
   phase = L('network');
   const names = seen.requests.map((u) => { const x = new URL(u); return x.origin === server.origin ? decodeURIComponent(x.pathname.slice(1)) : u; });
   same(names.filter((n) => !OWN.has(n) && !DATA.has(n)), [], 'only own static files and the two same-origin public files');
-  same([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE].map((n) => names.filter((x) => x === n).length), [1, 1, 1, 1], 'each public file read once');
+  same([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE, MACRO_FILE].map((n) => names.filter((x) => x === n).length), [1, 1, 1, 1, 1], 'each public file read once');
   same(seen.errors, [], 'no console, CSP or page error');
   await context.close();
 }

@@ -110,5 +110,16 @@ async function loadNews(g){
 /* newsKey(company_id): the readers' company key for a population row (the code after the exchange prefix, lower case). */
 const newsKey=(id)=>typeof id==='string'?symbolOf(id).toLowerCase():null;
 
-return Object.freeze({FACTORS,COLUMNS,CONNECTED,UNPUBLISHED,decimal,fromOfficial,sameOrigin,load,loadNews,newsKey});
+/* loadMacro(globals) -> {ok:true, payload} | {ok:false, reason}: never throws. 매크로 tab, evidence lines only (owner 12/5):
+   the site's own reader MacroEvidence.read names and validates its file and changes no state of that reader. Government
+   statistics only; an exploration view that reaches no official judgement, probability, gate or score. */
+async function loadMacro(g){
+ const E=g&&g.MacroEvidence;
+ if(!E||typeof E.read!=='function'||typeof E.summary!=='function'||typeof E.events!=='function'||typeof g.fetch!=='function')return{ok:false,reason:'MACRO_READER_MISSING'};
+ let r=null;try{r=await E.read({fetch:sameOrigin(g.fetch)});}catch(_){r=null;}
+ if(!r||!r.payload)return{ok:false,reason:r&&typeof r.status==='string'&&/^[A-Z_]{3,40}$/.test(r.status)?'MACRO_'+r.status:'MACRO_UNAVAILABLE'};
+ return{ok:true,payload:r.payload};
+}
+
+return Object.freeze({FACTORS,COLUMNS,CONNECTED,UNPUBLISHED,decimal,fromOfficial,sameOrigin,load,loadNews,newsKey,loadMacro});
 });
