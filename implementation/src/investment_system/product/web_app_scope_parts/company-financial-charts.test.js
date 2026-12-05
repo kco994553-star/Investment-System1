@@ -67,12 +67,12 @@ function withGrowth() {
   for (let i = 2; i <= 8; i++) {
     d.issuers.push({...issuer, issuer_id:String(i).padStart(10,'0'), guidance:{status:'NOT_COLLECTED',reason:'PENDING',rows:[]}});
   }
-  const c = (key, statistic, n, value) => ({key, statistic, n, eligible:n,
-    value, reason:n < 5 ? 'PEER_COUNT_LT_5' : null});
+  const c = (key, n, median, mean) => ({key, n, eligible:n,
+    mean, median, reason:n < 5 ? 'PEER_COUNT_LT_5' : null});
   issuer.growth = {status:'READY', reason:null, rows:['revenue','diluted_eps','operating_income','fcf'].map(metric => ({
     metric, value:0, reason:null, source:'SEC_FY_CAGR_3Y', valuation_date:d.roster_day, type_version:'company-display-type/2026-12-05.3',
-    comparisons:{subindustry:c('fixture-industry','MEDIAN',4,null), sector:c('fixture-sector','MEDIAN',5,-10),
-      market:c('operating','MEAN',7,0), same_type:c('quality','MEAN',5,4)}
+    comparisons:{subindustry:c('fixture-industry',4,null,null), sector:c('fixture-sector',5,-10,4),
+      market:c('operating',7,0,3), same_type:c('quality',5,4,90)}
   }))};
   return d;
 }
@@ -85,13 +85,27 @@ test('four SEC growth metrics retain separate sector, industry, market and confi
 test('public growth rejects a price-based comparison, a wrong scope, denominator or period, and an extra field',async () => {
   for (const edit of [r=>{r.source='PRICE_CAGR';},r=>{r.comparisons.same_type.key='value';},
     r=>{r.comparisons.market.key='SPY';},r=>{r.comparisons.market.eligible=8;},
-    r=>{r.comparisons.subindustry.value=1;},r=>{r.valuation_date='2026-04-15';},r=>{r.price=5;},
+    r=>{r.comparisons.subindustry.mean=1;},r=>{r.valuation_date='2026-04-15';},r=>{r.price=5;},
     r=>{r.comparisons.market.raw=5;}]) {
     const d=withGrowth(); edit(d.issuers[0].growth.rows[0]); assert.equal(await read(d),null);
   }
   const d=withGrowth();
   d.issuers[0].growth.rows[0].comparisons.same_type = {
-    key:null,statistic:'MEAN',n:null,eligible:null,value:null,reason:'PRIVATE_ONLY'
+    key:null,median:null,mean:null,n:null,eligible:null,reason:'PRIVATE_ONLY'
   };
   assert.equal(company(await read(d),d.issuers[0].issuer_id).growth.rows[0].comparisons.same_type.reason,'PRIVATE_ONLY');
+});
+
+test('one growth statistic applies to all cohorts and metrics, including a skewed same-type cohort',async () => {
+  const d=withGrowth(), parsed=await read(d), id=d.issuers[0].issuer_id;
+  for (const [stat, expected] of [['MEAN',[null,4,3,90]],['MEDIAN',[null,-10,0,4]]]) {
+    const growth=company(parsed,id,stat).growth;
+    for (const row of growth.rows) {
+      assert.deepEqual(Object.values(row.comparisons).map(c=>[c.statistic,c.value]),expected.map(value=>[stat,value]));
+    }
+  }
+  assert.equal(company(parsed,id).growth.statistic,'MEDIAN');
+  assert.equal(company(parsed,id,'INVALID').status,'UNAVAILABLE');
+  delete d.issuers[0].growth.rows[0].comparisons.market.median;
+  assert.equal(await read(d),null);
 });

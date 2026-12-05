@@ -54,7 +54,7 @@
     return ['NOT_COLLECTED', 'UNAVAILABLE'].includes(s.status) && text(s.reason) && s.rows.length === 0;
   }
   const growthMetrics = ['revenue', 'diluted_eps', 'operating_income', 'fcf'];
-  const growthGroups = {subindustry:'MEDIAN', sector:'MEDIAN', market:'MEAN', same_type:'MEAN'};
+  const growthGroups = ['subindustry','sector','market','same_type'];
   const publicTypes = ['growth', 'dividend', 'quality', 'cyclical', 'defensive', 'leader', 'theme'];
   const typeVersion = 'company-display-type/2026-12-05.3';
   const pendingGrowth = () => ({status:'NOT_COLLECTED', reason:'GROWTH_COMPARISON_PENDING', rows:[]});
@@ -63,18 +63,17 @@
   const reasonCode = value => typeof value === 'string' && /^[A-Z][A-Z0-9_]{0,79}$/.test(value);
   const growthValue = value => Number.isFinite(value) && value >= -100;
   function peer(cell, group, maxPeers) {
-    if (!exactKeys(cell, ['key','statistic','value','n','eligible','reason']) ||
-        cell.statistic !== growthGroups[group]) return false;
+    if (!exactKeys(cell, ['key','mean','median','n','eligible','reason'])) return false;
     if (cell.key === null) {
-      return group !== 'market' && cell.value === null && cell.n === null && cell.eligible === null &&
+      return group !== 'market' && cell.mean === null && cell.median === null && cell.n === null && cell.eligible === null &&
         reasonCode(cell.reason);
     }
     if (!text(cell.key) || (group === 'market' && cell.key !== 'operating') ||
         (group === 'same_type' && !publicTypes.includes(cell.key))) return false;
     if (!Number.isSafeInteger(cell.eligible) || cell.eligible < 0 || cell.eligible > maxPeers ||
         !Number.isSafeInteger(cell.n) || cell.n < 0 || cell.n > cell.eligible) return false;
-    if (cell.n < 5) return cell.value === null && cell.reason === 'PEER_COUNT_LT_5';
-    return growthValue(cell.value) && cell.reason === null;
+    if (cell.n < 5) return cell.mean === null && cell.median === null && cell.reason === 'PEER_COUNT_LT_5';
+    return growthValue(cell.mean) && growthValue(cell.median) && cell.reason === null;
   }
   function growth(sectionValue, doc) {
     if (sectionValue === undefined) return true;
@@ -91,8 +90,8 @@
           !growthMetrics.includes(row.metric) || metrics.has(row.metric) || row.source !== 'SEC_FY_CAGR_3Y' ||
           !day(row.valuation_date) || row.valuation_date !== doc.roster_day || row.type_version !== typeVersion ||
           !(row.value === null ? reasonCode(row.reason) : growthValue(row.value) && row.reason === null) ||
-          !exactKeys(row.comparisons,Object.keys(growthGroups))) return false;
-      for (const group of Object.keys(growthGroups)) {
+          !exactKeys(row.comparisons,growthGroups)) return false;
+      for (const group of growthGroups) {
         if (!peer(row.comparisons[group],group,doc.issuers.length - 1)) return false;
         if (row.comparisons[group].eligible > row.comparisons.market.eligible) return false;
       }
@@ -141,12 +140,25 @@
     } catch { return null; }
     finally { clearTimeout(timer); }
   }
-  function company(doc, issuerId) {
-    if (!doc || !cik(issuerId)) return {status:'UNAVAILABLE'};
+  // Select once for the whole chart so a valid row cannot mix means and medians.
+  function growthForChart(section, statistic) {
+    if (section.status !== 'READY') return section;
+    return {...section, statistic, rows:section.rows.map(row => {
+      const comparisons = {};
+      for (const group of growthGroups) {
+        const {key, n, eligible, reason} = row.comparisons[group];
+        comparisons[group] = {key, n, eligible, reason, statistic,
+          value:row.comparisons[group][statistic === 'MEAN' ? 'mean' : 'median']};
+      }
+      return {...row, comparisons};
+    })};
+  }
+  function company(doc, issuerId, statistic = 'MEDIAN') {
+    if (!doc || !cik(issuerId) || !['MEAN','MEDIAN'].includes(statistic)) return {status:'UNAVAILABLE'};
     const issuer = doc.issuers.find(i => i.issuer_id === issuerId);
     if (!issuer) return {status:'OUT_OF_SCOPE'};
     return {status:'READY', as_of:doc.as_of, trends:issuer.trends, guidance:issuer.guidance,
-      growth:issuer.growth || pendingGrowth()};
+      growth:growthForChart(issuer.growth || pendingGrowth(), statistic)};
   }
   return Object.freeze({load, company});
 });

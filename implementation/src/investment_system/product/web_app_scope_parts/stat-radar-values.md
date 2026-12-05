@@ -9,3 +9,5 @@
 - 명부 밖은 OUT_OF_SCOPE, 수집 전은 NOT_COLLECTED, 판독 실패는 UNAVAILABLE입니다. 처음 두 상태는 판독기가 명시해야 합니다. 회사 키 불일치나 형식 오류는 UNAVAILABLE이며 오류 원문을 내보내지 않습니다. 스탯창 비교 표 확장 전에는 수집 전이 확인된 경우만 NOT_COLLECTED를 씁니다.
 
 `stat-radar-values.test.js`의 fixture()가 합성 예시입니다. 같은 디렉터리에서 `node stat-radar-values.test.js`로 확인합니다.
+
+레이더와 포트폴리오의 네 집단 대표값은 같은 유효 동료 기준의 산술평균(MEAN)으로 비교한다. 레이더는 축별 산술평균, 포트폴리오는 비교 지표별 산술평균이며 계정 자체의 비중 가중 점수 계산과 구별한다.
