@@ -27,3 +27,26 @@ def test_current_members_only_for_display_and_gap_handling():
     prices["one"][dates[1]] = 0
     with pytest.raises(ValueError, match="CLOSE_INVALID"):
         compute()
+
+
+def test_market_pack_uses_all_current_members_and_consecutive_session_means():
+    from datetime import date, timedelta
+    from decimal import Decimal
+    from investment_system.research.current_group_index import screen_group_index
+    days = [(date(2026, 8, 1) + timedelta(days=i)).isoformat() for i in range(100)
+            if (date(2026, 8, 1) + timedelta(days=i)).weekday() < 5][-61:]
+    prices = {"a": dict.fromkeys(days, 100), "b": dict.fromkeys(days, 100)}
+    for security in prices:
+        prices[security][days[-4]] = None
+    prices["a"][days[-2]] = 110
+    prices["b"][days[-2]] = 110
+    result = screen_group_index(public_history([], []), {"a": ["one", "a"], "b": ["two", "b"]},
+                                days[-1], days[-1]+"T20:00:00Z", days, prices, close_basis="test/1")
+    rows = [dict(zip(result["columns"], r)) for r in result["rows"]]
+    assert len(rows) == 60 and all((r["scope"], r["scope_id"], r["member_count"]) == ("market", "*", 2) for r in rows)
+    assert rows[0]["base_day"] == days[1] and rows[0]["up_count"] is None
+    assert rows[4]["ma5"] == rows[19]["ma20"] == "100"
+    assert rows[-4]["level"] is None and rows[-3]["level"] == "100"
+    assert rows[-3]["daily_return_pct"] is None and rows[-3]["evaluable_count"] == 0
+    assert rows[-2]["up_count"] == 2 and Decimal(rows[-2]["daily_return_pct"]) == 10
+    assert rows[-1]["ma5"] is None
