@@ -7,6 +7,7 @@
 const TABS=Object.freeze([
  {id:'leaderboard',ko:'리더보드'},{id:'qgv',ko:'QGV 설정'},{id:'technical',ko:'기술적 분석'},
  {id:'macro',ko:'매크로'},{id:'news',ko:'뉴스·공시·관계망'},{id:'portfolio',ko:'포트폴리오'},
+ {id:'prompts',ko:'프롬프트'},
 ].map(Object.freeze));
 const OTHER_NAME='그 밖 (분류 전)';
 const MARKET_ONLY=new Set(['outside','unpublished']);
