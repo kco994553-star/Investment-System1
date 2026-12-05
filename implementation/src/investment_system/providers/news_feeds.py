@@ -15,21 +15,25 @@ import html
 import json
 import math
 import re
+import socket
+import ssl
 import time
 from typing import Callable
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from xml.etree import ElementTree
 
 from ..product.news_signals import IR_FEEDS, MATCH, QUERY_DAYS
 
 GDELT_API = 'https://api.gdeltproject.org/api/v2/doc/doc'
-GDELT_MIN_INTERVAL = 5.5  # GDELT asks for at most one request every 5 seconds
+GDELT_MIN_INTERVAL = 15.0  # GDELT asks for at most one request every 5 seconds; owner 12/4 retest: wider spacing (was 5.5)
+GDELT_RETRY_WAIT = 30.0  # owner 12/4 retest: a GDELT 429 waits 30 s (or a longer Retry-After up to MAX_RETRY_AFTER) before its one retry
+GDELT_STOP_AFTER = 2  # owner 12/4 retest: stop GDELT for the run after this many companies in a row end rate-limited
 GDELT_MAX_RECORDS = 75
 GDELT_KEEP_PER_COMPANY = 15
 GDELT_REQUEST_BUDGET = 40
-IR_MIN_INTERVAL = 1.0
+IR_MIN_INTERVAL = 5.0  # owner 12/4 retest: wider spacing (was 1.0)
 IR_REQUEST_BUDGET = 20
 IR_KEEP_PER_FEED = 20
 MAX_BODY_BYTES = 1024 * 1024
@@ -104,31 +108,59 @@ def default_transport(url, *, headers, timeout, max_body_bytes):
         return NewsResponse(error.code, b'', error.geturl(), header if isinstance(header, str) else None)
 
 
+def transport_code(error) -> str:
+    """A network failure's own reason (owner 12/4: every failure keeps a reason, so the 5-run retest can be judged).
+    URLError carries the underlying error in .reason."""
+    cause = getattr(error, 'reason', error) if isinstance(error, URLError) else error
+    if isinstance(cause, (socket.timeout, TimeoutError)):
+        return 'TIMEOUT'
+    if isinstance(cause, ssl.SSLError):
+        return 'TLS_FAILED'
+    if isinstance(cause, socket.gaierror):
+        return 'DNS_FAILED'
+    if isinstance(cause, ConnectionError):
+        return 'CONNECTION_FAILED'
+    return 'TRANSPORT_FAILED'
+
+
+def http_code(status) -> str:
+    """HTTP_429 stays the rate-limit code; any other final status keeps its number (HTTP_403, HTTP_503, ...)."""
+    return f'HTTP_{status}' if type(status) is int and 100 <= status <= 599 else 'HTTP_FAILED'
+
+
 class PacedClient:
     """Serial GET of allowed URLs with a minimum interval, a per-run request budget and one retry."""
 
     def __init__(self, *, min_interval, budget, transport: Callable = default_transport, sleep: Callable = time.sleep,
-                 monotonic: Callable = time.monotonic, now: Callable = lambda: datetime.now(timezone.utc)):
+                 monotonic: Callable = time.monotonic, now: Callable = lambda: datetime.now(timezone.utc), retry_wait=RETRY_WAIT):
         self._interval, self._budget, self._transport = float(min_interval), int(budget), transport
+        self._retry_wait = float(retry_wait)
         self._sleep, self._time, self._now = sleep, monotonic, now
         self._last = None
+        self._not_before = {}  # host -> monotonic time the server's last Retry-After allows the next request
         self.used = 0
 
-    def _pace(self):
-        if self._last is not None:
-            wait = self._last + self._interval - self._time()
-            if wait > 0:
-                self._sleep(wait)
+    def _pace(self, host):
+        # A Retry-After binds every later request to the same host in this run, not only the retry of the same URL.
+        # When it reaches past MAX_RETRY_AFTER the request is not sent (no request, no budget used).
+        now = self._time()
+        until = self._not_before.get(host)
+        if until is not None and until - now > MAX_RETRY_AFTER:
+            raise NewsFetchError('RETRY_AFTER_EXCEEDED')
+        target = max(t for t in (now, until, None if self._last is None else self._last + self._interval) if t is not None)
+        if target > now:
+            self._sleep(target - now)
         self._last = self._time()
 
     def get(self, url, *, accept):
         """Body bytes and the UTC acquisition time; NewsFetchError(code) otherwise."""
         if url not in ALLOWED_URLS:
             raise NewsFetchError('URL_NOT_ALLOWED')
+        host = urlsplit(url).netloc
         for attempt in range(MAX_ATTEMPTS):
             if self.used >= self._budget:
                 raise NewsFetchError('BUDGET_EXHAUSTED')
-            self._pace()
+            self._pace(host)
             self.used += 1
             try:
                 response = self._transport(url, headers={'User-Agent': USER_AGENT, 'Accept': accept},
@@ -137,9 +169,9 @@ class PacedClient:
                 code = error.args[0] if error.args else 'TRANSPORT_FAILED'
                 raise NewsFetchError(code if code in ('REDIRECT_REJECTED', 'RESPONSE_TOO_LARGE', 'URL_NOT_ALLOWED',
                                                       'CONFIG_INVALID') else 'TRANSPORT_FAILED') from None
-            except (URLError, OSError):
+            except (URLError, OSError) as error:
                 if attempt == MAX_ATTEMPTS - 1:
-                    raise NewsFetchError('TRANSPORT_FAILED') from None
+                    raise NewsFetchError(transport_code(error)) from None
                 self._sleep(RETRY_WAIT)
                 continue
             except Exception:
@@ -152,12 +184,14 @@ class PacedClient:
                 if not isinstance(at, datetime) or at.utcoffset() is None:
                     raise NewsFetchError('CLOCK_INVALID')
                 return response.body, at.astimezone(timezone.utc)
+            asked = retry_after_seconds(response.retry_after, self._now())
+            if asked is not None:
+                self._not_before[host] = max(self._not_before.get(host, 0.0), self._time() + asked)
             if response.status in (429, 500, 502, 503, 504) and attempt < MAX_ATTEMPTS - 1:
-                asked = retry_after_seconds(response.retry_after, self._now())
                 if asked is None or asked <= MAX_RETRY_AFTER:
-                    self._sleep(max(RETRY_WAIT, asked or 0.0))
+                    self._sleep(max(self._retry_wait, asked or 0.0))
                     continue
-            raise NewsFetchError('HTTP_429' if response.status == 429 else 'HTTP_FAILED')
+            raise NewsFetchError(http_code(response.status))
         raise NewsFetchError('TRANSPORT_FAILED')
 
 
@@ -247,7 +281,9 @@ def parse_feed(body):
         raise ValueError('IR_FEED_INVALID')
     try:
         root = ElementTree.fromstring(body)
-    except (ElementTree.ParseError, ValueError, RecursionError):
+    except (ElementTree.ParseError, ValueError, LookupError, RecursionError):
+        # LookupError: an XML declaration naming an encoding the parser does not know (Codex #646, 12/5). It is this
+        # feed's IR_FEED_INVALID, never a failure of the whole run.
         raise ValueError('IR_FEED_INVALID') from None
     rows = []
     if _local(root.tag) == 'rss':

@@ -12,7 +12,7 @@
 ### GDELT DOC 2.0 (artlist, JSON)
 
 - 회사마다 1회: `https://api.gdeltproject.org/api/v2/doc/doc?query=<표의 query> sourcelang:english&mode=artlist&format=json&maxrecords=75&timespan=7d&sort=hybridrel`.
-- 간격 5.5초 이상(GDELT 요청: 5초에 1회 이하), 실행당 요청 상한 40(19개사 = 19회, 재시도 1회 포함 상한 안). 429·속도 제한 문구를 받으면 남은 회사는 요청하지 않는다(`NOT_RUN_…`, 직전 행 유지). 재시도 정책은 아래 '429 재시도 정책'.
+- 간격 15초 이상(GDELT 요청: 5초에 1회 이하; 오너 12/4 재시험으로 5.5초에서 넓힘), 실행당 요청 상한 40(19개사 = 19회, 회사마다 재시도 1회까지 상한 안). 429·속도 제한 문구로 끝난 회사가 2곳 연속이면 남은 회사는 요청하지 않는다(`NOT_RUN_…`, 직전 행 유지). 재시도 정책은 아래 '429 재시도 정책'.
 - 기사에서 `url`·`title`·`seendate`만 읽는다(이미지·도메인·국가는 버림). 시각은 GDELT가 처음 본 시각(`seendate`, UTC).
 - 관련성 통과 행 중 GDELT 순서(관련도+최신) 앞 15개만 남긴다.
 
@@ -65,6 +65,8 @@
 - Q4 플랫폼 IR 사이트의 `/rss/news-releases.xml` 경로는 회사 도메인의 공식 경로로 알고 있으나, 회사별 실재 여부는 첫 실행 전까지 확인되지 않았다.
 - 안전한 파싱: 1MiB 상한, `<!DOCTYPE`·`<!ENTITY`가 있으면 파싱 전에 거부(외부 엔티티·엔티티 확장 차단), RSS 2.0 `item`/Atom `entry`의 제목·링크·날짜만 읽고 설명·본문은 버린다. 피드당 최근 20개, 실행당 요청 상한 20.
 
+- 실패 사유(오너 12/4): 실패마다 자기 사유를 남긴다. HTTP 응답은 상태 번호 그대로(`HTTP_403`, `HTTP_404`, `HTTP_503` 등, 요청 제한은 `HTTP_429`), 네트워크 실패는 `TIMEOUT`, `DNS_FAILED`, `TLS_FAILED`, `CONNECTION_FAILED`, 그 밖은 `TRANSPORT_FAILED`. 공식 피드가 등록되지 않은 기업은 요청하지 않고 `NO_OFFICIAL_FEED_KNOWN`으로 둔다(실패가 아님). 5회 판정은 출처별 성공 수와 이 사유 분포로 한다.
+
 ## 중복 제거·묶음 규칙 (v0, Python == JS)
 
 1. 링크 정규화: scheme·host 소문자, 사용자 정보 거부, `#` 이하 제거, `utm_*` 매개변수 제거. ASCII http(s)만.
@@ -85,16 +87,16 @@
 | PRODUCT | 제품·서비스 | launch(es/ed), unveil(s/ed), introduce(s/d), rolls out, debut(s), release(s/d), product(s), platform |
 | OTHER | 기타 | 그 밖 |
 
-## 429 재시도 정책 (2026-10-19 확인)
+## 429 재시도 정책 (2026-10-19 확인, 2026-12-04 재시험으로 개정)
 
 관측(10/19 정기 실행): GDELT 1번 회사가 HTTP 429 → 10초 뒤 1회 재시도도 429 → `HTTP_429`로 GDELT 중단, 2~19번은 `NOT_RUN_HTTP_429`. 그래서 `gdelt_requests=2`다(예산 40 중 2). 같은 실행에서 IR 9개 피드도 실패(`HTTP_FAILED`, `REDIRECT_REJECTED`), 1개만 응답(새 항목 0).
 
 | 항목 | 현재(이 변경 후) |
 | --- | --- |
-| 간격 | 요청 사이 5.5초 이상(직렬, 병렬 없음) |
-| 재시도 | 429·5xx·전송 실패에 1회만(`MAX_ATTEMPTS=2`). 기본 대기 10초 |
-| Retry-After | 응답에 있으면 따른다. 대기 = max(10초, Retry-After). 60초(`MAX_RETRY_AFTER`)를 넘으면 이번 실행에서는 재시도하지 않는다(요청 추가 없음). 초·HTTP 날짜 형식 모두 읽고, 못 읽으면 기본 10초 |
-| 429 뒤 | 그 회사는 `FAILED HTTP_429`, 남은 GDELT 회사는 요청하지 않고 `NOT_RUN HTTP_429`. IR은 별도 호스트라 계속 |
+| 간격 | GDELT 요청 사이 15초 이상, IR 요청 사이 5초 이상(직렬, 병렬 없음). 오너 12/4 재시험으로 5.5초·1초에서 넓힘 |
+| 재시도 | 429·5xx·전송 실패에 1회만(`MAX_ATTEMPTS=2`). 기본 대기 GDELT 30초(`GDELT_RETRY_WAIT`), IR 10초 |
+| Retry-After | 응답에 있으면 따른다. 대기 = max(기본 대기, Retry-After). 같은 호스트의 **다음 회사 요청도** 그 시각 전에는 보내지 않는다. 60초(`MAX_RETRY_AFTER`)를 넘으면 이번 실행에서는 재시도하지 않고, 그 호스트의 남은 요청도 보내지 않는다(GDELT는 남은 회사 전부 `NOT_RUN` · `RETRY_AFTER_EXCEEDED`, IR은 다른 호스트라 계속). 초·HTTP 날짜 형식 모두 읽고, 못 읽으면 기본 대기 |
+| 429 뒤 | 그 회사는 `FAILED HTTP_429`(또는 `GDELT_RATE_LIMITED`). 이렇게 끝난 회사가 2곳 연속(`GDELT_STOP_AFTER`)이면 남은 GDELT 회사는 요청하지 않고 `NOT_RUN …`. 한 곳만 제한이면 다음 회사를 계속 요청. 예산이 다 되면 바로 멈춤. IR은 별도 호스트라 계속 |
 | 바꾸지 않은 것 | 요청 예산(GDELT 40, IR 20), 시도 횟수, 직렬 실행, 같은 User-Agent·같은 엔드포인트. 주소·신원 교체, 병렬화, 우회는 하지 않는다 |
 
 근거: 저장소에 있는 GDELT 쪽 지침은 응답 문구 'Please limit requests to one every 5 seconds'(→ 5초 1회)뿐이다(`providers/news_feeds.py` `GDELT_MIN_INTERVAL`, `parse_gdelt`). GDELT의 429·Retry-After·일일 한도에 대한 문서는 저장소에 없다(**미확인**). 그래서 예산은 그대로 둔다. GitHub Actions 실행기는 IP를 여럿이 함께 쓰므로, 첫 요청부터 429면 우리 요청량과 무관하게 제한일 수 있다. 권고(결정 필요, 미구현): 실행 시각 조정, 또는 회사 질의를 묶어 요청 수를 줄이는 방안(매칭 규칙 변경이 따름).
@@ -162,3 +164,7 @@ S07 뉴스 탭(뉴스 영역 밖 카드, 뉴스 탭에서만)과 S15 관심 기�
 - IR 피드 10개 주소는 첫 실행 확인 전까지 UNVERIFIED_URL. 공개 재배포 약관(제목·링크만)은 회사별로 사용자가 확인 필요(`NEWS_SOURCE_CANDIDATES_V1.md`는 '확인 전 기기 전용'을 권고했으나 이번 결정은 공개).
 - 매칭 v0의 오탐 허용 수준(Eaton·Intel 단독 언급), 한국어·일본어 GDELT 질의 추가 여부.
 - 규칙 B(일반적 EX-99.1 제목일 때 실적 보도자료만 시각으로 연결)의 채택 여부.
+
+## 오너 12/4 재시험
+
+GDELT와 IR 피드를 없애기 전에, 무료 범위 안에서 요청 간격을 벌려 다시 시험한다(기록 #640 61번). 바꾼 것은 위 표의 간격·GDELT 재시도 대기·멈춤 조건뿐이고, 요청 예산(GDELT 40, IR 20)·시도 횟수·엔드포인트·User-Agent는 그대로다. 정기 실행 5번을 보고 출처마다 「성공」 횟수를 센다. 성공은 그 실행에서 그 출처의 대상 회사(피드) 절반 이상이 `UPDATED` 또는 `NO_NEW_ITEMS`인 경우다. 5번 중 3번 미만이면 11/28 방침대로 정리한다(GDELT 제거, IR은 「공식 피드 없음」).

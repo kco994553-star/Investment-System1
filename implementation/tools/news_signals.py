@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Daily news signals for the TARGET companies -> public `news-signals.json` ('뉴스·신호', never a score input).
 
-GDELT DOC 2.0 (one paced query per company, >= 5.5 s apart, at most 40 requests) and the official
+GDELT DOC 2.0 (one paced query per company, >= 15 s apart, at most 40 requests) and the official
 IR press-release feeds in product.news_signals.IR_FEEDS (at most 20 requests). Title, link and time
 only. The `sec-disclosures.json` already written to --out (previous workflow step) is read to link IR
 releases that repeat an 8-K Exhibit 99.1. The previous Pages copy is carried forward:
@@ -26,6 +26,7 @@ import argparse
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import re
 import sys
 import tempfile
 import urllib.error
@@ -41,7 +42,9 @@ from investment_system.providers import news_feeds as nf
 SOURCE = 'https://kco994553-star.github.io/Investment-System1/' + ns.FILENAME
 FIXED_CODES = frozenset({'REDIRECT_REJECTED', 'RESPONSE_TOO_LARGE', 'URL_NOT_ALLOWED', 'CONFIG_INVALID', 'TRANSPORT_FAILED',
                          'RESPONSE_INVALID', 'HTTP_429', 'HTTP_FAILED', 'BUDGET_EXHAUSTED', 'CLOCK_INVALID',
-                         'GDELT_RESPONSE_INVALID', 'GDELT_RATE_LIMITED', 'IR_FEED_INVALID'})
+                         'GDELT_RESPONSE_INVALID', 'GDELT_RATE_LIMITED', 'IR_FEED_INVALID',
+                         'TIMEOUT', 'TLS_FAILED', 'DNS_FAILED', 'CONNECTION_FAILED', 'RETRY_AFTER_EXCEEDED'})
+HTTP_STATUS_CODE = re.compile(r'HTTP_[1-5][0-9]{2}')
 STOP_GDELT = frozenset({'BUDGET_EXHAUSTED', 'GDELT_RATE_LIMITED', 'HTTP_429'})
 
 
@@ -62,7 +65,9 @@ def _utc_now():
 
 def _code(error):
     code = error.args[0] if error.args else None
-    return code if code in FIXED_CODES else 'NEWS_SOURCE_FAILED'
+    if code in FIXED_CODES or (isinstance(code, str) and HTTP_STATUS_CODE.fullmatch(code)):
+        return code
+    return 'NEWS_SOURCE_FAILED'
 
 
 def fetch_previous(*, open_response=None):
@@ -160,7 +165,7 @@ def _secret_free(row):
 def collect(gdelt, ir, counts):
     """{'GDELT': {...}, 'IR': {...}} collected this run; failures as (source, company_index, code)."""
     collected, failures = {'GDELT': {}, 'IR': {}}, []
-    stopped = None
+    stopped, limited = None, 0
     for index, cid in enumerate(ns.GDELT_COMPANIES, start=1):
         if stopped is not None:
             failures.append(('GDELT', index, 'NOT_RUN_' + stopped))
@@ -168,12 +173,22 @@ def collect(gdelt, ir, counts):
         try:
             body, acquired = gdelt.get(nf.gdelt_url(cid), accept='application/json')
             rows = nf.parse_gdelt(body)
-        except (nf.NewsFetchError, ValueError) as error:
+        except Exception as error:  # one company's failure only: a fixed code, never a value; the others continue
             code = _code(error)
+            if code == 'RETRY_AFTER_EXCEEDED':
+                # The server's Retry-After reaches past MAX_RETRY_AFTER: this company was not requested, and neither is
+                # the rest of GDELT in this run. IR (other hosts) continues.
+                failures.append(('GDELT', index, 'NOT_RUN_' + code))
+                stopped = code
+                continue
             failures.append(('GDELT', index, code))
-            if code in STOP_GDELT:
+            # Owner 12/4 retest: a rate limit stops GDELT only after GDELT_STOP_AFTER companies in a row; an exhausted
+            # budget stops at once. The per-run request budget is unchanged, so the request count never grows.
+            limited = limited + 1 if code in ('GDELT_RATE_LIMITED', 'HTTP_429') else 0
+            if code == 'BUDGET_EXHAUSTED' or (code in STOP_GDELT and limited >= nf.GDELT_STOP_AFTER):
                 stopped = code
             continue
+        limited = 0
         kept = []
         for row in rows:
             title = ns.clean_title(row['title'])
@@ -187,8 +202,9 @@ def collect(gdelt, ir, counts):
         try:
             body, acquired = ir.get(ns.IR_FEEDS[cid]['url'], accept='application/rss+xml, application/atom+xml, application/xml')
             rows = nf.parse_feed(body)
-        except (nf.NewsFetchError, ValueError) as error:
-            failures.append(('IR', index, _code(error)))
+        except Exception as error:  # one feed's failure only (Codex #646, 12/5): the other feeds and GDELT are kept
+            code = _code(error)
+            failures.append(('IR', index, 'NOT_RUN_' + code if code == 'RETRY_AFTER_EXCEEDED' else code))
             continue
         dated = [r for r in rows if r['published_at'] is not None]
         counts['invalid'] = counts.get('invalid', 0) + len(rows) - len(dated)
@@ -259,7 +275,8 @@ def run(out, *, live, preserve_only=False, now=_utc_now, gdelt_kwargs=None, ir_k
         print('NEWS_SIGNALS LIVE_OPT_IN_REQUIRED')
         return 1
     counts = {}
-    gdelt = nf.PacedClient(min_interval=nf.GDELT_MIN_INTERVAL, budget=nf.GDELT_REQUEST_BUDGET, **(gdelt_kwargs or {}))
+    gdelt = nf.PacedClient(min_interval=nf.GDELT_MIN_INTERVAL, budget=nf.GDELT_REQUEST_BUDGET, retry_wait=nf.GDELT_RETRY_WAIT,
+                           **(gdelt_kwargs or {}))
     ir = nf.PacedClient(min_interval=nf.IR_MIN_INTERVAL, budget=nf.IR_REQUEST_BUDGET, **(ir_kwargs or {}))
     try:
         collected, failures = collect(gdelt, ir, counts)
