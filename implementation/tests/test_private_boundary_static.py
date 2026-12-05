@@ -14,11 +14,13 @@ is checked before it is committed; a plain walk if git is unavailable), `.gz` me
   anything from the private_area package;
 - the public web app and web_assets sources request no private Worker path (/kis/, /lab/, /private/). One narrow exception
   (owner 2026-11-05, answer "좁은 예외 승인"; the owner-private area integration of 2026-11-15 keeps five of those routes, and the owner 2026-11-20 묶음 adds stock for the timing button;
-  owner 2026-11-22: the four older per-file routes no panel reads are dropped, status and stock remain):
-  web_app/kis-private.js may name exactly the two owner-checked routes below, each once as a single-quoted literal; any other
+  owner 2026-11-22: the four older per-file routes no panel reads are dropped, status and stock remain; owner 2026-12-05 DC-117
+  adds the account data route, ACCOUNT_STORAGE_DESIGN_20261205.md §7 item 2):
+  web_app/kis-private.js may name exactly the three owner-checked routes below, each once as a single-quoted literal; any other
   private path there, or any private path in any other web file, still fails. The Pages guard has its own matching narrow
   exception (owner 2026-11-15, tools/pages_artifact_guard.py PAGES_PRIVATE_EXCEPTIONS: the same file at the artifact root,
-  pinned bytes, the same two routes and its schema names), so the public preview publishes it.
+  pinned bytes, the same three routes and its schema names), so the public preview publishes it. The scope screen
+  (web_app_scope/) is checked like web_app/.
 - the two KIS Secret names (any spelling, GUARD.KIS_SECRET_NAME) appear in no public code, config, workflow or data file:
   the KIS keys live only in the private repository investment-system1-kis-private (owner 2026-10-31); only Markdown
   documentation may name them.
@@ -65,7 +67,10 @@ FUTURE_MARKER_FILES = {
 }
 COLLECTOR_MODULE = "kis_collector"
 WEB_SOURCE_DIRS = ("implementation/src/investment_system/product/web_app/",
-                   "implementation/src/investment_system/product/web_assets/")
+                   "implementation/src/investment_system/product/web_assets/",
+                   # The scope screen (owner 2026-12-05 DC-117, ACCOUNT_STORAGE_DESIGN_20261205.md §7 item 2: its sync logic names
+                   # no Worker path; kis-private.js stays the one web file that does). An added check only.
+                   "implementation/src/investment_system/product/web_app_scope/")
 WEB_SOURCE_FILES = ("implementation/src/investment_system/product/web_mvp.py",)
 WEB_TEXT_SUFFIXES = (".js", ".mjs", ".cjs", ".html", ".css", ".json", ".txt", ".webmanifest", ".svg")
 MAX_GZIP_BYTES = 64 * 1024 * 1024
@@ -236,11 +241,11 @@ def workflow_findings(pairs) -> list:
 
 
 PRIVATE_READER_FILE = "implementation/src/investment_system/product/web_app/kis-private.js"
-PRIVATE_READER_ROUTES = tuple("'/" + "k" + "is/" + r + "'" for r in ("status", "stock"))
+PRIVATE_READER_ROUTES = tuple("'/" + "k" + "is/" + r + "'" for r in ("status", "stock")) + ("'/" + "priv" + "ate/data'",)
 
 
 def private_reader_rest(text: str) -> str:
-    """The reader's text without its two allowed route literals; each must be there exactly once."""
+    """The reader's text without its three allowed route literals; each must be there exactly once."""
     for literal in PRIVATE_READER_ROUTES:
         if text.count(literal) != 1:
             return text                          # missing or repeated: nothing is excused
@@ -330,7 +335,7 @@ def test_push_workflow_runs_only_this_test_with_no_secret():
 
 
 def test_private_reader_exception_is_exact():
-    assert len(PRIVATE_READER_ROUTES) == len(set(PRIVATE_READER_ROUTES)) == 2, "exactly two routes, each distinct"
+    assert len(PRIVATE_READER_ROUTES) == len(set(PRIVATE_READER_ROUTES)) == 3, "exactly three routes, each distinct"
     ok = "const R={a:" + ",b:".join(PRIVATE_READER_ROUTES) + "};"
     assert web_private_path_files([(PRIVATE_READER_FILE, ok)]) == []
     extra = ok + "f('/" + "k" + "is/other')"
@@ -349,6 +354,27 @@ def test_private_reader_exception_is_exact():
     assert web_private_path_files([(PRIVATE_READER_FILE, twice)]) == [PRIVATE_READER_FILE], "a route named twice"
     other = "implementation/src/investment_system/product/web_app/screen-qgv-live.js"
     assert web_private_path_files([(other, ok)]) == [other], "the same literals anywhere else"
+    # The account data route (DC-117): another account path, or the route in another spelling, is not excused there.
+    account = PRIVATE_READER_ROUTES[2]
+    for extra in ("f('/" + "priv" + "ate/data/favorites')", "f('/" + "priv" + "ate/other')", "f(\"/" + "priv" + "ate/data\")",
+                  "f('/" + "priv" + "ate')", "f(`/" + "priv" + "ate/data`)"):
+        assert web_private_path_files([(PRIVATE_READER_FILE, ok + extra)]) == [PRIVATE_READER_FILE], extra
+    assert web_private_path_files([(PRIVATE_READER_FILE, ok + account)]) == [PRIVATE_READER_FILE], "the account route twice"
+
+
+@pytest.mark.parametrize("name", ["implementation/src/investment_system/product/web_app/prices.js",
+                                  "implementation/src/investment_system/product/web_app/private-expand-live.js",
+                                  "implementation/src/investment_system/product/web_app/app-config.js",
+                                  "implementation/src/investment_system/product/web_app_scope/scope-state.js",
+                                  "implementation/src/investment_system/product/web_app_scope/index.html",
+                                  "implementation/src/investment_system/product/web_assets/app.js",
+                                  "implementation/src/investment_system/product/web_mvp.py"])
+def test_account_route_fails_in_every_other_public_file(name):
+    # DC-117: only kis-private.js may name the account data route; any other public web source that does fails, however quoted.
+    route = "/" + "priv" + "ate/data"
+    for source in ("f('" + route + "')", 'f("' + route + '/recent")', "f(`" + route + "`)", "W + '" + route + "/holdings'",
+                   "fetch('https://x.workers.dev" + route + "')"):
+        assert web_private_path_files([(name, source)]) == [name], (name, source)
 
 
 def test_public_web_sources_request_no_private_worker_path(files):
