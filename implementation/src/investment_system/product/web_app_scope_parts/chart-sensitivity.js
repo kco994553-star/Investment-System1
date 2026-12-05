@@ -1,21 +1,21 @@
 // Display/exploration only. The caller supplies an already-authorized series in RAM.
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(require('../web_assets/pattern-engine.js'), require('../web_assets/pattern-config-defaults.js'));
+    module.exports = factory(require('../web_assets/pattern-engine.js'), require('../web_assets/pattern-config-defaults.js'), require('./indicator-settings.json'));
   } else {
-    (root.IS2ScopeParts ||= {}).chartSensitivity = factory(root.PatternEngine, root.PatternConfigDefaults);
+    (root.IS2ScopeParts ||= {}).chartSensitivity = factory(root.PatternEngine, root.PatternConfigDefaults, root.IS2ScopeParts.indicatorSettings);
   }
-})(globalThis, function (engine, defaults) {
+})(globalThis, function (engine, defaults, indicatorSettings) {
   'use strict';
   const version = 'company-chart-sensitivity/1';
   const edition = 'item-chart-exploration/1';
   const profiles = {
     sensitive: { sma: [10, 30, 60], bollinger: [10, 2], rsi: 7, macd: [6, 13, 5],
-      returnMonths: [1, 3, 6], volatilityMonths: 3, relativeSessions: 63, volumeBars: {D:10, W:5}, pivot: {D:2, W:1} },
+      pivot: {D:2, W:1} },
     standard: { sma: [20, 60, 120], bollinger: [20, 2], rsi: 14, macd: [12, 26, 9],
-      returnMonths: [3, 6, 12], volatilityMonths: 6, relativeSessions: 126, volumeBars: {D:20, W:10}, pivot: {D:3, W:2} },
+      pivot: {D:3, W:2} },
     smooth: { sma: [30, 90, 180], bollinger: [30, 2], rsi: 21, macd: [18, 39, 14],
-      returnMonths: [6, 12, 24], volatilityMonths: 12, relativeSessions: 252, volumeBars: {D:50, W:20}, pivot: {D:5, W:3} },
+      pivot: {D:5, W:3} },
   };
   const patterns = {
     zone: ['SUPPORT_RESISTANCE_ZONE'],
@@ -38,12 +38,17 @@
       if (!supplied || ![Object.prototype, null].includes(Object.getPrototypeOf(supplied)) ||
           Object.keys(supplied).some(key => !items.includes(key)) ||
           typeof all !== 'string' || !Object.hasOwn(profiles, all)) return { state: 'UNAVAILABLE', reason: 'UNKNOWN_PROFILE' };
+      if (indicatorSettings?.version !== 'indicator-settings/1') return {state:'UNAVAILABLE',reason:'INDICATOR_SETTINGS_UNAVAILABLE'};
       const settings = {};
       for (const key of items) {
         const profile = Object.hasOwn(supplied, key) ? supplied[key] : all;
         if (typeof profile !== 'string' || !Object.hasOwn(profiles, profile)) return { state: 'UNAVAILABLE', reason: 'UNKNOWN_PROFILE' };
         const field = Object.hasOwn(patterns, key) ? 'pivot' : key;
-        settings[key] = {profile, value: structuredClone(profiles[profile][field])};
+        const shared = indicatorSettings.profiles[profile];
+        const source = Object.hasOwn(profiles[profile], field) ? profiles[profile] : shared;
+        if (!Object.hasOwn(source, field)) return {state:'UNAVAILABLE',reason:'INDICATOR_SETTINGS_UNAVAILABLE'};
+        settings[key] = {profile, value: structuredClone(source[field])};
+        if (key === 'returnMonths') settings[key].returnSmoothingSessions = shared.returnSmoothingSessions;
       }
       if (!engine || defaults?.rule_version !== 'pattern-rules/1' || defaults.params_sha256 !== basePin) {
         return { state: 'UNAVAILABLE', reason: 'RULE_EDITION_UNAVAILABLE' };
@@ -74,7 +79,7 @@
       const end = series.bars.findLast(bar => bar.state === 'COMPLETE');
       const evaluationDay = end ? (series.timeframe === 'D' ? end.session_date : end.known_at) : null;
       const metadata = {
-        version, pattern_edition: edition, settings, pattern_rules: patternRules,
+        version, indicator_settings_version: indicatorSettings.version, pattern_edition: edition, settings, pattern_rules: patternRules,
         input_sha256: await digest({series, actions}), symbol: series.symbol, timeframe: series.timeframe,
         basis: series.basis, evaluation_day: evaluationDay, read_at: series.read_at, run_mode: official ? 'OFFICIAL' : 'USER_SETTINGS',
       };

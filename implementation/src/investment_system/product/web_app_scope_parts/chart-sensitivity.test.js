@@ -84,7 +84,8 @@ test('each setting has an independent identity and keeps all ten other defaults'
     for (const other of keys) {
       const item = changed.metadata.settings[other];
       assert.equal(item.profile, other === key ? 'sensitive' : 'standard');
-      if (other === key) assert.notDeepEqual(item.value, plain.metadata.settings[key].value);
+      if (other === key && key === 'returnMonths') assert.notEqual(item.returnSmoothingSessions, plain.metadata.settings[key].returnSmoothingSessions);
+      else if (other === key) assert.notDeepEqual(item.value, plain.metadata.settings[key].value);
       else assert.deepEqual(item, plain.metadata.settings[other]);
     }
   }
@@ -118,4 +119,23 @@ test('mixed group settings only return the requested family from its selected en
     }
   }
   for (const n of Object.values(counts)) assert.ok(n > 0, JSON.stringify(counts));
+});
+
+test('chart and comparisons use the same canonical periods; browser bundle supplies config without a request', async () => {
+  const vm = require('node:vm'), fs = require('node:fs');
+  const config = require('./indicator-settings.json');
+  const browser = {PatternEngine: engine, PatternConfigDefaults: defaults, crypto, TextEncoder, structuredClone,
+    IS2ScopeParts: {indicatorSettings: config}, fetch: () => assert.fail('unexpected fetch')};
+  vm.runInNewContext(fs.readFileSync(require.resolve('./chart-sensitivity'), 'utf8'), browser);
+  for (const name of Object.keys(config.profiles)) {
+    const run = await read(name);
+    const chosen = run.metadata.settings, shared = config.profiles[name];
+    for (const key of ['returnMonths','volatilityMonths','relativeSessions','volumeBars']) {
+      assert.deepEqual(chosen[key].value, shared[key]);
+    }
+    assert.equal(chosen.returnMonths.returnSmoothingSessions, shared.returnSmoothingSessions);
+    const browserResult = await browser.IS2ScopeParts.chartSensitivity.load({profile:name,
+      readBars: () => ({state:'LIVE',series:daySeries,actions:source.actions})});
+    assert.equal(browserResult.settings_id, run.settings_id);
+  }
 });
