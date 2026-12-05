@@ -8,9 +8,9 @@ from investment_system.research import valuation_multiple_view as v
 from tests import test_qgv_official as official
 
 
-def example(audience='PUBLIC'):
+def example(audience='PRIVATE'):
     day = '2026-09-01'
-    basis = dict(audience=audience, currency='USD', price_day=day, cutoff=day+'T22:00:00Z', price_receipt='a'*64)
+    basis = dict(synthetic_fixture=True, audience=audience, currency='USD', price_day=day, cutoff=day+'T22:00:00Z', price_receipt='a'*64)
     snapshot = dict(issuer_id='test-only', share_basis='split-and-class-A', fields={})
     inputs = dict(price='20', eps_ttm_diluted='2', common_bps='4', issuer_mcap='1000', revenue='500',
                   enterprise_value='1200', ebit='80', da='20', cfo='70', capex='20', eps_growth_3y='0.2',
@@ -65,7 +65,7 @@ def test_zero_dividend_and_public_private_isolation():
     assert v.display_row(s,private)['metrics']['per']['value']=='10'
     public = dict(private, audience='PUBLIC')
     assert all(row['value'] is None for row in v.display_row(s,public)['metrics'].values())
-    assert all(row['value'] is None for row in v.display_row(example()[0],private)['metrics'].values())
+    assert all(row['value'] is None for row in v.display_row(example('PUBLIC')[0],private)['metrics'].values())
 
 
 def test_display_options_leave_official_231_scores_ranks_and_gates_identical():
@@ -83,3 +83,64 @@ def test_display_options_leave_official_231_scores_ranks_and_gates_identical():
     assert snapshot == saved
     assert before['calc_version'] == 'qgv2-calc/2026-10-23.1' and before['coverage']['ranked']>0
     assert before == after
+
+
+def test_personal_replacements_and_public_price_boundary():
+    import json
+    from pathlib import Path
+    from investment_system.qgv.type_config import load_official_type_config
+    from investment_system.qgv.dcf_parameters import load_default_dcf_parameters
+
+    snap, basis = example('PRIVATE')
+    basis.update(population='operating-504', roster_version='fixture/1')
+    fixture = Path(__file__).resolve().parents[1] / 'fixtures/qgv_v2_vectors_v1.json'
+    source = json.loads(fixture.read_text())['cases'][0]['input']
+    companies, quotes = source['companies'], source['synthetic_market']
+    snapshots = {}
+    for index, (key, company) in enumerate(companies.items()):
+        issuer = str(index + 1).zfill(10)
+        company.update(cik=issuer, in_cross_section=True, industry_group='synthetic-industry')
+        data = deepcopy(snap)
+        data['issuer_id'] = issuer
+        for field in data['fields'].values():
+            field['issuer_id'] = issuer
+        if index > 1:
+            data['fields']['price']['value'] = str(20 + index)
+        snapshots[key] = data
+        if key in quotes and quotes[key] is not None:
+            quotes[key].update(source='KIS', receipt=basis['price_receipt'], price_day=basis['price_day'],
+                               issuer_id=issuer, currency='USD', price=int(data['fields']['price']['value']))
+    opts = dict(type_config=load_official_type_config().to_dict(), parameters=load_default_dcf_parameters())
+    def score(slot, metric):
+        return v.score_personal_multiples(companies, quotes, snapshots, basis, slot, metric, **opts)
+    before = v.qgv_v2.score_universe(companies, quotes, **opts)
+    first, second = list(companies)[:2]
+    expected = {'per': D('.1'), 'ev_ebitda': D(1)/12, 'peg': D(2), 'p_fcf': D('.05'),
+                'pbr': D('.2'), 'psr': D('.5'), 'dividend_yield': D(5)}
+    for slot, choices in v.SLOTS.items():
+        for metric in choices:
+            out = score(slot, metric)
+            row = out['rows'][first]
+            assert D(row['signal']) == expected[metric]
+            assert row['percentile'] == out['rows'][second]['percentile']
+            assert row['valid_issuers'] == len(companies)
+            assert row['gate'] == before[first]['value_trap_gate']
+            assert any(x['personal_v']['score'] != before[k]['axes']['V']['score'] for k,x in out['rows'].items())
+            assert any(x['personal_total'] != before[k]['total'] for k,x in out['rows'].items())
+    assert before == v.qgv_v2.score_universe(companies, quotes, **opts)
+    snapshots[first]['fields']['common_dps_ttm']['value'] = '0'
+    assert score('shareholder_return','dividend_yield')['rows'][first]['percentile'] == 0
+    for key in list(companies)[7:]:
+        snapshots[key]['fields']['eps_ttm_diluted']['value'] = '-1'
+    rows = score('earnings', 'per')['rows']
+    assert (rows[first]['valid_issuers'], rows[first]['reason']) == (7, 'INSUFFICIENT_COHORT')
+    assert rows[list(companies)[7]]['percentile'] is None
+    companies[second]['cik'] = companies[first]['cik']
+    with pytest.raises(ValueError, match='DUPLICATE_REPRESENTATIVE'):
+        score('earnings', 'per')
+    basis['audience'] = 'PUBLIC'
+    with pytest.raises(ValueError, match='PRIVATE_PRICE_REQUIRED'):
+        score('earnings', 'per')
+    public, pb = example('PUBLIC')
+    del pb['synthetic_fixture']
+    assert {m['reason'] for m in v.display_row(public,pb)['metrics'].values()} == {'PUBLIC_PRICE_NOT_APPROVED'}

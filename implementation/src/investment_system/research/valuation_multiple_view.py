@@ -1,7 +1,9 @@
-"""Offline raw display values over a pinned snapshot. No provider, score or publication writer."""
+"""Offline display multiples and optional private personal scoring on pinned observations."""
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation, localcontext
 import re
+
+from investment_system.qgv import qgv_v2
 
 from .sector_qgv_registry import CATALOG
 
@@ -97,6 +99,8 @@ def display_row(snapshot, basis):
         try:
             with localcontext() as ctx:
                 ctx.prec = 28
+                if basis['audience'] == 'PUBLIC':
+                    raise Missing('PUBLIC_PRICE_NOT_APPROVED')
                 specs = CATALOG[variant]['inputs']
                 values = {s['field']: read_field(s, snapshot, basis) for s in specs}
                 ttm_periods = {(snapshot['fields'][s['field']]['period_start'],
@@ -117,5 +121,96 @@ def display_row(snapshot, basis):
 def select_personal(slot, metric):
     if metric not in SLOTS.get(slot, ()):
         raise ValueError('INVALID_DISPLAY_SELECTION')
-    return {'schema': SCHEMA, 'scope': 'PERSONAL_DISPLAY_ONLY', 'official': False,
+    return {'schema': SCHEMA, 'scope': 'PERSONAL_PREVIEW', 'official': False,
             'label': '내 설정 · 공식 아님', 'slot': slot, 'metric': metric}
+
+
+REPLACEMENTS = {'earnings': 'v_earnings_yield', 'cash_flow': 'v_fcf_yield',
+                'industry_value': 'v_vs_industry', 'shareholder_return': 'v_expectation_check'}
+
+
+def personal_signal(metric, observation):
+    if observation['value'] is None:
+        return None
+    raw = Decimal(observation['value'])
+    return raw if metric == 'dividend_yield' else Decimal(1) / raw
+
+
+def score_personal_multiples(companies, quotes, snapshots, basis, slot, metric, **engine_options):
+    """Evaluate an explicit personal selection on one pinned, unfiltered issuer roster in RAM."""
+    selection = select_personal(slot, metric)
+    if basis.get('audience') != 'PRIVATE':
+        raise ValueError('PRIVATE_PRICE_REQUIRED')
+    if (basis.get('population') != 'operating-504' or not basis.get('roster_version')
+            or (len(companies) != 504 and basis.get('synthetic_fixture') is not True)
+            or set(snapshots) - set(companies) or set(quotes) - set(companies)):
+        raise ValueError('INVALID_POPULATION')
+    reference = {}
+    for key, company in companies.items():
+        issuer = company.get('cik')
+        if not isinstance(issuer, str) or not issuer:
+            raise ValueError('INVALID_ISSUER')
+        if company.get('in_cross_section') is not False:
+            if issuer in reference:
+                raise ValueError('DUPLICATE_REPRESENTATIVE')
+            reference[issuer] = key
+    for key, quote in quotes.items():
+        if quote is None:
+            continue
+        if (quote.get('source') != 'KIS' or quote.get('receipt') != basis['price_receipt']
+                or quote.get('price_day') != basis['price_day'] or quote.get('issuer_id') != companies[key]['cik']
+                or quote.get('currency') != basis['currency']):
+            raise ValueError('QUOTE_BASIS_MISMATCH')
+        price = (snapshots.get(key) or {}).get('fields', {}).get('price', {}).get('value')
+        if price is not None and quote.get('price') is not None and Decimal(str(quote['price'])) != Decimal(price):
+            raise ValueError('QUOTE_PRICE_MISMATCH')
+    baseline = qgv_v2.score_universe(companies, quotes, **engine_options)
+    signals, reasons, groups, populations = {}, {}, {}, {}
+    for key, company in companies.items():
+        snapshot = snapshots.get(key)
+        group = company.get('industry_group') if slot == 'industry_value' else 'operating-504'
+        groups[key] = group
+        reason = None
+        signal = None
+        if key != reference.get(company['cik']):
+            reason = 'NOT_REPRESENTATIVE'
+        elif not group:
+            reason = 'INDUSTRY_MISSING'
+        elif snapshot is None:
+            reason = 'INPUT_MISSING'
+        elif snapshot['issuer_id'] != company['cik']:
+            reason = 'ISSUER_MISMATCH'
+        else:
+            observation = display_row(snapshot, basis)['metrics'][metric]
+            signal = personal_signal(metric, observation)
+            reason = observation['reason']
+        signals[key], reasons[key] = signal, reason
+        if signal is not None:
+            populations.setdefault(group, []).append(signal)
+    rows = {}
+    target = REPLACEMENTS[slot]
+    inner = (engine_options.get('weights') or {}).get('inner', {}).get('V')
+    for key, base in baseline.items():
+        pool = populations.get(groups[key], [])
+        reason = reasons[key]
+        if reason is None and len(pool) < qgv_v2.MIN_UNIVERSE:
+            reason = 'INSUFFICIENT_COHORT'
+        factor = None if reason else qgv_v2.percentile(signals[key], pool)
+        factors = {f: base['factors'][f]['score'] for f in qgv_v2.WEIGHTS['V']}
+        factors[target] = factor
+        v = qgv_v2.axis_score(factors, 'V', inner)
+        axes = {a: base['axes'][a]['score'] for a in ('Q', 'G')}
+        axes['V'] = v['score']
+        available = [a for a in axes if axes[a] is not None]
+        included = [a for a in available if a != 'V' or not base['value_trap_gate']]
+        weights = base['weights']
+        denominator = sum(weights[a] for a in included)
+        total = None
+        if denominator and sum(weights[a] for a in available) >= 100 * qgv_v2.MIN_AXIS_WEIGHT:
+            total = sum(weights[a] * axes[a] for a in included) / denominator
+        rows[key] = {'cohort': groups[key], 'valid_issuers': len(pool), 'signal': str(signals[key])
+                     if signals[key] is not None else None, 'reason': reason, 'percentile': factor,
+                     'personal_v': v, 'personal_total': total, 'gate': base['value_trap_gate']}
+    return {'selection': selection, 'replaced_factor': target, 'rows': rows,
+            'price_receipt': basis['price_receipt'], 'price_day': basis['price_day'],
+            'cutoff': basis['cutoff'], 'roster_version': basis['roster_version']}
