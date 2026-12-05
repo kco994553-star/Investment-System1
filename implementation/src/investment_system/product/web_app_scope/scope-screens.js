@@ -507,7 +507,7 @@ function askNews(){
  const done=(r)=>{NEWS=r&&r.ok?{state:'ready',reason:null,sec:r.sec,news:r.news}:{state:'failed',reason:r&&r.reason?r.reason:'NEWS_UNAVAILABLE',sec:null,news:null};if(V.tab==='news')render();};
  S.live.loadNews({SecDisclosures:W.SecDisclosures,NewsSignals:W.NewsSignals,fetch:W.fetch.bind(W)}).then(done,()=>done(null));
 }
-const outLink=(url,text,k)=>typeof url==='string'&&/^https:\/\/[^\s<>"']+$/.test(url)?h('a',{class:'sc-news-link',href:url,target:'_blank',rel:'noopener noreferrer',dataset:{newsLink:k}},text,' ↗'):h('span',null,text);
+const outLink=(url,text,k)=>typeof url==='string'&&/^https?:\/\/[^\s<>"']+$/.test(url)?h('a',{class:'sc-news-link',href:url,target:'_blank',rel:'noopener noreferrer',dataset:{newsLink:k}},text,' ↗'):h('span',null,text);
 function newsRow(row,byKey){
  const D=W.SecDisclosures,N=W.NewsSignals,c=byKey.get(row.company_id);
  const who=c?btn('news-co-'+row.company_id,c.display_name,()=>openCompany(c.company_id),{class:'sc-news-co'}):h('span',{class:'sc-news-co-out'},String(row.company_id).toUpperCase());
@@ -545,10 +545,14 @@ function newsCard(){
  /* What is known per kind (#676 review): a count only when its file was read and, for one company, that company was
     collected. 'unread' (file not read), 'pending' (listed, not collected yet) and 'outside' (file read, company not listed)
     are never shown as 0. */
- const collected=(src)=>!!src&&src[key]&&src[key].acquired_at!==null&&src[key].acquired_at!==undefined;
- const stateD=!sec?'unread':!company?'known':!secIds.has(key)?'outside':collected(sec.companies)?'known':'pending';
- const stateN=!news?'unread':!company?'known':!newsIds.has(key)?'outside':collected(news.sources.GDELT)||collected(news.sources.IR)?'known':'pending';
- const WHY={unread:'파일을 읽지 못함',pending:'이 기업은 수집 전',outside:'이 기업은 수집 범위 밖'};
+ const got=(src,id)=>!!src&&!!src[id]&&src[id].acquired_at!==null&&src[id].acquired_at!==undefined;
+ // In a scope (no company): known only when at least one company in view was collected; a file of uncollected companies
+ // has not established an empty period (#676 review 2).
+ const inView=(set)=>ids?ids.filter(id=>set.has(id)):[...set];
+ const anyD=sec?inView(secIds).some(id=>got(sec.companies,id)):false,anyN=news?inView(newsIds).some(id=>got(news.sources.GDELT,id)||got(news.sources.IR,id)):false;
+ const stateD=!sec?'unread':!company?(anyD?'known':'pending'):!secIds.has(key)?'outside':got(sec.companies,key)?'known':'pending';
+ const stateN=!news?'unread':!company?(anyN?'known':'pending'):!newsIds.has(key)?'outside':got(news.sources.GDELT,key)||got(news.sources.IR,key)?'known':'pending';
+ const WHY={unread:'파일을 읽지 못함',pending:company?'이 기업은 수집 전':'수집된 기업 없음',outside:'이 기업은 수집 범위 밖'};
  if(company&&stateD==='outside'&&stateN==='outside')return box(cover,h('p',{class:'pending',dataset:{newsOutside:''}},'이 기업은 아직 수집 범위 밖입니다 · 소식이 없다는 뜻이 아닙니다'));
  const all=N.timeline({sec,news},{companyIds:ids}).filter(r=>r.channel==='NEWS'||r.source==='SEC');
  const nD=all.filter(r=>r.channel==='DISCLOSURE').length,nN=all.length-nD;
