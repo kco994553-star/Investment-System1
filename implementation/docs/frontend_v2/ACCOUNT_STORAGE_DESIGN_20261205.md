@@ -2,7 +2,7 @@
 
 - 작성: Main, 2026-12-05. 오너 12/5 결정(0절)에 따른 설계. 이 문서는 설계만 담는다. 코드·Worker·워크플로·가드·CSP는 바꾸지 않는다. 승인은 10절 목록으로 한 번에 받고, 구현은 승인 뒤 항목별 PR로 나눈다.
 - 기준: 공개 저장소 `9c39029f`(묶음 A Worker 경로 `/kis/pack` #665 병합 뒤), 명세 v7(`origin/claude/spec-v7-20261205`의 `SCREEN_SPEC_20261129.md`), 묶음 A 문서 `BUNDLE_A_PRIVATE_READS_20261204.md`(DC-109).
-- 표시: **[확인]** 코드·파일에서 직접 확인한 사실, **[가정]** 추정이나 제안, **확인 필요** 이 저장소 밖의 숫자(Cloudflare 무료 한도 등)라 배포 전에 다시 확인할 것.
+- 표시: **[확인]** 코드·파일에서 직접 확인한 사실, **[확인: Cloudflare 문서]** 12/5에 Cloudflare 공식 문서에서 다시 확인한 숫자(문서와 수정일을 함께 적음), **[가정]** 추정이나 제안, **확인 필요** 아직 확인하지 않은 것.
 
 ---
 
@@ -67,14 +67,18 @@
 |---|---|---|---|
 | 일관성 | 최종 일관(전파 최대 약 60초) | 강한 일관(주 DB) | 객체 하나 안에서 강한 일관, 요청이 차례로 처리됨 |
 | 버전 비교 후 쓰기 | 믿을 수 없음(동시 쓰기·지연 읽기) | `UPDATE … WHERE version=?`로 가능 | 트랜잭션 안에서 읽고 비교하고 씀 |
-| 무료 쓰기 한도 | 하루 1,000회, 같은 키 초당 1회 (확인 필요) | 하루 10만 행 (확인 필요) | 하루 10만 행 (확인 필요) |
+| 무료 쓰기 한도 | 하루 1,000회, 같은 키 초당 1회 (고르지 않은 방식이라 다시 확인하지 않음) | 하루 10만 행 (고르지 않은 방식이라 다시 확인하지 않음) | SQLite 행 쓰기 하루 100,000 [확인: Cloudflare 문서, DO Pricing 2026-11-13] |
 | 이 저장소에서 더 필요한 것 | 새 리소스, 시험 고정(`worker.test.mjs:630`) 수정 | 새 DB 생성, 토큰에 D1 권한 추가(지금 목록에 없음), 시험 고정 수정 | 클래스 하나와 이전(migration) 한 줄. 이미 쓰는 방식, 토큰 권한 추가 없음 |
 
 - 결정: **새 SQLite DO 클래스 `AccountStore`, 바인딩 `ACCOUNT_STORE`, 이전 태그 `v2` `new_sqlite_classes = ["AccountStore"]`**. 계정마다 객체 하나(`idFromName('account-store/1:' + sha256hex(검증된 이메일 소문자))`). 원래 이메일은 키·응답·기록 어디에도 쓰지 않는다.
 - 무료 요금제에서 SQLite DO를 쓸 수 있다는 것은 이 저장소가 이미 기대고 있다 [확인: `wrangler.toml:17-19`, `deployment-prerequisites.json:109`].
-- 기대는 무료 한도(모두 **확인 필요**, 배포 PR에서 Cloudflare 문서로 다시 적는다): Workers 하루 10만 요청·요청당 CPU 10 ms; DO 하루 10만 요청, 지속 시간 하루 13,000 GB-s, SQLite 행 읽기 하루 500만·쓰기 10만, 저장 합계 5 GB, 값(행) 하나 2 MB.
+- 무료 한도 [확인: Cloudflare 문서, 12/5 확인]:
+  - Durable Objects **Pricing** 문서(2026-11-13 수정), Workers Free 요금제: 요청 하루 100,000, 지속 시간(duration) 하루 13,000 GB-s, SQLite 행 읽기 하루 5,000,000, 행 쓰기 하루 100,000, 저장 합계 5 GB. 「If you exceed any one of the free tier limits, further operations of that type will fail with an error」(한도 하나라도 넘으면 그 종류의 작업은 오류로 실패). 하루 한도는 00:00 UTC에 다시 찬다. Free 요금제는 SQLite 저장 DO만 만들 수 있다.
+  - Durable Objects **Limits** 문서(2026-11-13): 객체 하나의 저장 1 GB(Free, Paid는 10 GB), 키+값 하나 8 MB 이하, 요청당 CPU 기본 30초.
+  - Workers **Limits** 문서(2026-11-25): Free 요청 하루 100,000, HTTP 요청당 CPU 10 ms.
+  - 앞 판의 「값(행) 하나 2 MB」는 틀렸다. 문서 값은 키+값 8 MB다. 이 설계에서 가장 큰 행(프롬프트 사본 512 KiB)은 그 안에 든다.
 - 예상 사용 [가정]: 오너 한 명, 하루 읽기 ≤300·쓰기 ≤500(4절 상한) → 행 쓰기 ≤ 약 1,500(문서 + 예산 행) = 무료의 약 1.5%. 저장 ≤ 1.5 MiB.
-- 유료 기능은 쓰지 않는다. 한도를 넘으면 Cloudflare가 요청을 거절할 뿐 과금되지 않는다(무료 요금제, 확인 필요).
+- 한도를 넘으면: 그 작업은 실패하고 과금되지 않는다(Workers Free, 위 Pricing 문서). 계정 경로는 DO·저장 실패(한도 오류, `SQLITE_FULL` 포함)를 모두 503 `ACCOUNT_STORE_UNAVAILABLE`로 답하고 다시 시도하지 않는다. 유료 요금제로 올리거나 지출 설정을 켜지 않는다. 배포 기록에는 배포 전 직전 Worker 버전 ID를 적는다(오너 조건 3, 8절).
 
 ---
 
@@ -98,7 +102,7 @@
 
 - 출처 검사, `tokeninfo` 인증, `Cache-Control: private, no-store, max-age=0`, `Vary: Origin`은 지금과 같다. 허용 이메일 비교(`index.js:564`)는 바꾸지 않는다.
 - 사전 요청: `/private/data*`에서만 `Access-Control-Request-Method`가 `GET`(헤더 `authorization`) 또는 `PUT`(헤더 `authorization, content-type`)일 때 허용. 기존 `/kis/*`, `/history`의 사전 요청 규칙은 그대로.
-- PUT: `Content-Type: application/json`만. Worker는 본문을 **읽으며 바이트만 센다**(상한 넘으면 즉시 413). 해석하지 않고 바이트 그대로 DO에 넘긴다. 해석·검사·저장은 DO가 한다. Worker CPU(무료 10 ms)를 아끼고, DO는 따로 CPU를 쓴다(DO CPU 한도는 확인 필요).
+- PUT: `Content-Type: application/json`만. Worker는 본문을 **읽으며 바이트만 센다**(상한 넘으면 즉시 413). 해석하지 않고 바이트 그대로 DO에 넘긴다. 해석·검사·저장은 DO가 한다. Worker CPU(무료 10 ms)를 아끼고, DO는 따로 CPU를 쓴다(DO 요청당 CPU 기본 30초 [확인: Cloudflare 문서, DO Limits 2026-11-13]).
 - 모양 검사(DO): 모든 단계에서 정해진 키만(남는 키·빠진 키는 400), 문자열 길이, 배열 수, 숫자 모양. 깊은 의미 검사는 화면이 기존 검증기로 다시 한다(받은 계정 사본이 검증에 실패하면 쓰지 않고 알림).
 - 기록: `console`을 쓰지 않는 지금 규칙(`worker.test.mjs:630`)을 유지한다. 관측도 끈 채로 둔다. 본문·이메일·해시는 응답 헤더·오류에 넣지 않는다.
 - 공개 저장소·Pages·Actions로 가는 길 없음: 배포 워크플로는 DO를 읽지 않고, 내보내기 작업을 만들지 않으며, 시험은 합성 자료만 쓴다.
@@ -270,7 +274,7 @@ meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)                       -- store_s
 
 - 배포 전 지금 Worker 버전 ID를 기록한다(DC-109와 같음).
 - 1순위: 화면 스위치 `accountStorage: false` → 계정 경로 호출 0, 기기 동작은 그대로. 계정 자료는 남는다.
-- 2순위: 경로만 닫는 Worker 배포(`/private/data*` → `ROUTE_NOT_FOUND`). `AccountStore` 클래스와 바인딩은 남긴다. DO 이전이 있는 배포는 이전 버전으로 바로 되돌리기가 막힐 수 있다(확인 필요). 그래서 「경로 닫기」 배포를 기본 방법으로 둔다.
+- 2순위: 경로만 닫는 Worker 배포(`/private/data*` → `ROUTE_NOT_FOUND`). `AccountStore` 클래스와 바인딩은 남긴다. Cloudflare 버전 되돌리기(Rollbacks) 문서: 「Rollbacks cannot cross a lifecycle change」 — DO 클래스 내보내기·이전(migration)이 바뀐 배포를 건너 그 앞 버전으로 되돌릴 수 없다 [확인: Cloudflare 문서, 12/5 확인]. `v2` 이전이 그런 변경이므로 이 배포 뒤에는 버전 되돌리기가 막힌다. 그래서 「경로 닫기」 배포를 기본 되돌리기 방법으로 둔다.
 - 종류 하나 지우기: 화면의 「계정에서 지우기」 → `PUT body:null`(본문 삭제, 버전 흔적만).
 - 모두 지우기: 여섯 종류를 차례로 지운다. 저장소 자체를 없애는 `deleted_classes = ["AccountStore"]` 이전은 되돌릴 수 없으므로 따로 오너 승인을 받는다.
 
@@ -326,7 +330,7 @@ meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)                       -- store_s
 | 10 | 「계정 것 쓰기」 때 기기에 내려 저장 | 기본은 안 함, 「이 기기에도 저장」 단추로만 | 묻지 않고 덮지 않음 |
 | 11 | 계정 사본 파일 내려받기 | 1단계는 안 함, 기기 백업만 | 기존 백업 유지, 경계 최소 |
 | 12 | 프롬프트 ★(사본 아님) | 대상 아님, 기기에만 | 오너 목록에 없음 |
-| 13 | Cloudflare 화면에서 DO 내용 보기 | 계정 관리자만 볼 수 있음을 알림 | 무료 한도·대시보드 동작은 확인 필요 |
+| 13 | Cloudflare 화면에서 DO 내용 보기 | 계정 관리자만 볼 수 있음을 알림 | 무료 한도는 2절에 확인함. 대시보드에서 DO 내용이 보이는 방식은 확인 필요(배포 뒤 오너 화면에서) |
 | 14 | 차트 노트를 계정에 저장할지 | **1단계는 저장하지 않음(이 기기에만, 파일 백업 유지)** | 노트 좌표가 KIS 종가와 같을 수 있어 「가격과 KIS 값은 저장하지 않는다」와 2026-10-20 저장 정책 6항(이 브라우저에만)에 걸린다(3.3). 오너가 계정 저장을 고르면 정확한 칸 검사로 `chart-notes`를 다시 넣는다 |
 
 ### 11.1 시험 계획
@@ -343,3 +347,11 @@ meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)                       -- store_s
 2. Main: Worker 경로·DO·시험 → 배포(버전 기록, 오너 Approve).
 3. Main: 가드 예외·차단 확장, `kis-private.js` 전송 함수와 그 계약(#437에 알림). 자문 세션(DC-116): `web_app_scope/`의 동기화·묻기 창·충돌 창·문구(스위치 꺼짐으로 병합, Main이 3시간 확인에서 병합).
 4. 시험 통과 뒤 스위치 켬. 각 PR은 검토 0건 + 모든 검사 통과 뒤 병합(DC-101).
+
+---
+
+## 12. 구현 메모 (11.2의 2단계 Worker, 12/5)
+
+- 브랜치 `claude/account-store-worker`: `implementation/worker/src/index.js`(경로·`AccountStore`), `wrangler.toml`(`ACCOUNT_STORE`, 이전 `v2`), 시험 `worker/tests/account-store.test.mjs`, 배포 익명 확인에 `GET /private/data`. 배포하지 않았다.
+- 설계와 다르게 둔 것: (1) 보유 장부의 `rows_sha256`은 형식(64자리 16진)만 본다. 「정규 JSON」의 정확한 정의는 Codex의 `account-actual-holdings/1` 계약이 정하므로, 다시 계산해 대조하는 것은 그 계약과 함께 넣는다. 카탈로그 소속·계보 값 일치·`security_reference` 안쪽 키·시각 순서도 같은 이유로 화면(`DeviceActual.validate`)과 그 계약에 둔다. (2) 쓰기 예산은 DO에 닿은 PUT을 모두 센다(400·409·413 포함). 같은 트랜잭션에서 세고 결정한다. (3) 종류별 상한의 합(964 KiB)이 계정 합계(1.5 MiB)보다 작아 지금은 합계 413이 나올 수 없다. 상한을 늘릴 때를 위한 안전장치로 두고, 시험은 작은 합계로 확인한다.
+
