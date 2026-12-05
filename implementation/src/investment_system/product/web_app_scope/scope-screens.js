@@ -36,7 +36,7 @@ const official=()=>({...QV.PRESETS[QV.DEFAULT_PRESET].weights});
 const V={zone:'public',tab:'leaderboard',path:ST.EMPTY,conditions:[],
  draft:{metric:'total',mode:'median',side:'ge',deciles:[],min:'',max:''},basis:'headquarters',
  my:{source:'official',preset:QV.DEFAULT_PRESET,weights:official(),locked:null,applied:null},
- sort:{key:'rank',dir:1},more:PAGE,newsKind:'all',newsMore:30,metricOpen:false,favs:new Set(),macroCycle:'economy',macroMore:10,pr:{scope:null,domain:'',starter:false,more:12,open:null,vals:Object.create(null),checked:false,confirmed:null},q:'',preview:null,expanded:null,sheet:false,notice:null};
+ sort:{key:'rank',dir:1},more:PAGE,newsKind:'all',newsMore:30,metricOpen:false,favs:new Set(),recent:[],deviceNote:null,macroCycle:'economy',macroMore:10,pr:{scope:null,domain:'',starter:false,more:12,open:null,vals:Object.create(null),checked:false,confirmed:null},q:'',preview:null,expanded:null,sheet:false,notice:null};
 
 /* ---------- small parts ---------- */
 // A connected tab on real data carries the real basis day; every other card keeps 「예시 자료」 (owner 12/4).
@@ -110,6 +110,31 @@ function segBtn(k,label,on,onclick,attrs={}){return h('button',{type:'button','a
 /* Company search (owner 12/5): the rows already on the screen (name or code), nothing is requested. Typing redraws the result
    list only, so the caret stays; a result opens the company in the public zone. */
 const codeOf=(r)=>{const id=String(r.company_id),i=id.indexOf(':');return i<0?id:id.slice(i+1);};
+/* This device's recent searches (6) and ★ favourites (8) through the current site's device store (IS2.store over the action gate:
+   a write runs inside the trusted click that asked for it). Only COMPANY:<id> keys are stored, never a query, a score or a price.
+   Without the store, or when a write is refused, the screen keeps the choice for this visit and says so. */
+const FAV_MAX=8,RECENT_MAX=6,CKEY=/^COMPANY:[A-Za-z0-9_.:\-]{1,64}$/,ckey=id=>'COMPANY:'+id,cid=k=>k.slice(8);
+function deviceStore(){const I=globalThis.IS2,s=I&&I.store;return s&&typeof s.favorites==='function'&&typeof s.recent==='function'?s:null;}
+function loadDevice(){
+ const s=deviceStore();if(!s)return;
+ try{V.favs=new Set(s.favorites().filter(k=>CKEY.test(k)).map(cid));V.recent=s.recent().filter(k=>CKEY.test(k)).map(cid);}catch(_){V.deviceNote='이 기기 저장소를 읽지 못했습니다';}
+}
+function deviceWrite(event,method,id,fallback){
+ const s=deviceStore(),key=ckey(id);
+ if(s&&CKEY.test(key)){try{s[method](event,key);V.deviceNote=null;loadDevice();return;}catch(_){}}
+ fallback();V.deviceNote=s?'이 기기에 저장하지 못해 이번 방문에만 기억합니다':'이번 방문에만 기억합니다';
+}
+function remember(event,id){deviceWrite(event,'pushRecent',id,()=>{V.recent=[id,...V.recent.filter(x=>x!==id)].slice(0,RECENT_MAX);});}
+function deviceList(){
+ const known=ids=>ids.map(id=>M.byId.get(id)).filter(Boolean);
+ const row=(r,k)=>h('button',{type:'button',dataset:{k,hit:r.company_id},onclick:e=>{remember(e,r.company_id);V.q='';openCompany(r.company_id);}},h('b',null,r.display_name),h('small',null,codeOf(r)));
+ const rec=known(V.recent).slice(0,RECENT_MAX),fav=known([...V.favs]).slice(0,FAV_MAX),out=[];
+ if(rec.length)out.push(h('h5',{dataset:{recentHead:''}},'최근 검색'),...rec.map((r,i)=>row(r,'q-recent-'+i)));
+ if(fav.length)out.push(h('h5',{dataset:{favHead:''}},'★ 즐겨찾기'),...fav.map((r,i)=>row(r,'q-fav-'+i)));
+ if(!out.length)out.push(h('p',{dataset:{deviceEmpty:''}},'검색해서 연 기업과 ★ 즐겨찾기가 여기에 나옵니다'));
+ out.push(h('p',{class:'sc-qnote',dataset:{deviceNote:''}},V.deviceNote||(deviceStore()?'이 기기에만 남습니다 · 기업 이름표만 저장':'이번 방문에만 기억합니다')));
+ return out;
+}
 function searchHits(q){
  const t=q.trim().toLowerCase();if(!t)return null;
  const hits=M.rows.filter(r=>String(r.display_name).toLowerCase().includes(t)||codeOf(r).toLowerCase().includes(t));
@@ -118,9 +143,9 @@ function searchHits(q){
 }
 function searchList(q){
  if(V.zone!=='public')return[h('p',{dataset:{searchNone:''}},'비공개 구역은 로그인 필요')];
- const hits=searchHits(q);if(hits===null)return[];
+ const hits=searchHits(q);if(hits===null)return deviceList();
  if(!hits.length)return[h('p',{dataset:{searchNone:''}},'찾는 기업이 없습니다')];
- const list=hits.slice(0,8).map((r,i)=>h('button',{type:'button',dataset:{k:'q-hit-'+i,hit:r.company_id},onclick:()=>{V.q='';openCompany(r.company_id);}},
+ const list=hits.slice(0,8).map((r,i)=>h('button',{type:'button',dataset:{k:'q-hit-'+i,hit:r.company_id},onclick:e=>{remember(e,r.company_id);V.q='';openCompany(r.company_id);}},
   h('b',null,r.display_name),h('small',null,codeOf(r))));
  return hits.length>list.length?[...list,h('p',null,'결과 '+hits.length+'개 중 '+list.length+'개 · 더 적어 주세요')]:list;
 }
@@ -131,7 +156,8 @@ function search(){
   dataset:{k:'search'},'aria-controls':'sc-qres',
   oninput:e=>{V.q=e.target.value;show(V.q);},
   onkeydown:e=>{if(e.key==='Escape'){V.q='';e.target.value='';show('');}
-   else if(e.key==='Enter'){const b=res.querySelector('button');if(b){e.preventDefault();b.click();}}}});
+   // Enter opens the first row with the key press itself as the gesture (a script's click would not be one, and the store would refuse it).
+   else if(e.key==='Enter'&&!e.repeat){const b=res.querySelector('button[data-hit]');if(b){e.preventDefault();const id=b.dataset.hit;remember(e,id);V.q='';openCompany(id);}}}});
  input.addEventListener('focus',()=>show(V.q));
  // A tap on a result keeps the focus in the box (Safari does not focus buttons), so leaving the box is what closes the list.
  res.addEventListener('pointerdown',e=>e.preventDefault());
@@ -425,13 +451,12 @@ function facts(r){
   r.total===null&&r.qg_reference_order!==null?h('p',{class:'reason',dataset:{qgRef:''}},'V 미산출 · 공식 QG 참고 순서 '+r.qg_reference_order):null];
 }
 /* Company summary card in the 시안 shape (DC-106, owner 12/5 comparison): name with ☆, tags, the score table by basis
-   (공통 기준 now, 섹터별 기준 when it is computed), then the ranks as n/N. ☆ is kept for this visit only until the device
-   store offers favourites (#437, Main): it says so and nothing is stored. */
-const FAV_MAX=8;
+   (공통 기준 now, 섹터별 기준 when it is computed), then the ranks as n/N. ☆ is stored on this device through the device
+   store (owner DC-42); without it the star is kept for this visit only and says so. */
 function favButton(r){
- const on=V.favs.has(r.company_id),full=!on&&V.favs.size>=FAV_MAX;
- return h('button',{type:'button',class:'btn sc-btn sc-fav'+(on?' on':''),'aria-pressed':String(on),disabled:full,title:full?'즐겨찾기는 '+FAV_MAX+'개까지입니다':'이번 방문에만 기억합니다 (저장은 준비 중)',
-  dataset:{k:'fav',fav:String(on)},onclick:()=>{if(on)V.favs.delete(r.company_id);else if(V.favs.size<FAV_MAX)V.favs.add(r.company_id);render();}},(on?'★':'☆')+' 즐겨찾기');
+ const on=V.favs.has(r.company_id),full=!on&&V.favs.size>=FAV_MAX,stored=!!deviceStore()&&!V.deviceNote;
+ return h('button',{type:'button',class:'btn sc-btn sc-fav'+(on?' on':''),'aria-pressed':String(on),disabled:full,title:full?'즐겨찾기는 '+FAV_MAX+'개까지입니다':stored?'이 기기에만 남습니다':'이번 방문에만 기억합니다',
+  dataset:{k:'fav',fav:String(on),stored:String(stored)},onclick:e=>{deviceWrite(e,'toggleFavorite',r.company_id,()=>{if(on)V.favs.delete(r.company_id);else if(V.favs.size<FAV_MAX)V.favs.add(r.company_id);});render();}},(on?'★':'☆')+' 즐겨찾기');
 }
 function summary(r){
  const rank=(k,why)=>val(r[k],why),of=(k,n)=>r[k]===null||r[k]===undefined?null:' / '+n;
@@ -937,6 +962,7 @@ function start(res){
  if(!M){M=EXAMPLE;LOAD={state:'failed',reason:res&&res.reason?res.reason:'LIVE_FAILED'};}
  fromHash();
 }
+loadDevice();
 render();
 if(S.live&&typeof S.live.load==='function'&&typeof W.fetch==='function')
  S.live.load({QgvOfficial:W.QgvOfficial,EntitySearch:W.EntitySearch,fetch:W.fetch.bind(W)}).then(start,()=>start(null));
