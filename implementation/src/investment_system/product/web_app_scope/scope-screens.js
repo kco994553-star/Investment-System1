@@ -114,6 +114,8 @@ const codeOf=(r)=>{const id=String(r.company_id),i=id.indexOf(':');return i<0?id
    a write runs inside the trusted click that asked for it). Only COMPANY:<id> keys are stored, never a query, a score or a price.
    Without the store, or when a write is refused, the screen keeps the choice for this visit and says so. */
 const FAV_MAX=8,RECENT_MAX=6,CKEY=/^COMPANY:[A-Za-z0-9_.:\-]{1,64}$/,ckey=id=>'COMPANY:'+id,cid=k=>k.slice(8);
+// A chosen company closes the list: the box gives up the focus, so the redraw does not reopen it over the company card (☆).
+function leaveSearch(){const at=document.activeElement;if(at&&at.dataset&&at.dataset.k==='search')at.blur();}
 function deviceStore(){const I=globalThis.IS2,s=I&&I.store;return s&&typeof s.favorites==='function'&&typeof s.recent==='function'?s:null;}
 function loadDevice(){
  const s=deviceStore();if(!s)return;
@@ -127,7 +129,7 @@ function deviceWrite(event,method,id,fallback){
 function remember(event,id){deviceWrite(event,'pushRecent',id,()=>{V.recent=[id,...V.recent.filter(x=>x!==id)].slice(0,RECENT_MAX);});}
 function deviceList(){
  const known=ids=>ids.map(id=>M.byId.get(id)).filter(Boolean);
- const row=(r,k)=>h('button',{type:'button',dataset:{k,hit:r.company_id},onclick:e=>{remember(e,r.company_id);V.q='';openCompany(r.company_id);}},h('b',null,r.display_name),h('small',null,codeOf(r)));
+ const row=(r,k)=>h('button',{type:'button',dataset:{k,hit:r.company_id},onclick:e=>{remember(e,r.company_id);V.q='';leaveSearch();openCompany(r.company_id);}},h('b',null,r.display_name),h('small',null,codeOf(r)));
  const rec=known(V.recent).slice(0,RECENT_MAX),fav=known([...V.favs]).slice(0,FAV_MAX),out=[];
  if(rec.length)out.push(h('h5',{dataset:{recentHead:''}},'최근 검색'),...rec.map((r,i)=>row(r,'q-recent-'+i)));
  if(fav.length)out.push(h('h5',{dataset:{favHead:''}},'★ 즐겨찾기'),...fav.map((r,i)=>row(r,'q-fav-'+i)));
@@ -145,7 +147,7 @@ function searchList(q){
  if(V.zone!=='public')return[h('p',{dataset:{searchNone:''}},'비공개 구역은 로그인 필요')];
  const hits=searchHits(q);if(hits===null)return deviceList();
  if(!hits.length)return[h('p',{dataset:{searchNone:''}},'찾는 기업이 없습니다')];
- const list=hits.slice(0,8).map((r,i)=>h('button',{type:'button',dataset:{k:'q-hit-'+i,hit:r.company_id},onclick:e=>{remember(e,r.company_id);V.q='';openCompany(r.company_id);}},
+ const list=hits.slice(0,8).map((r,i)=>h('button',{type:'button',dataset:{k:'q-hit-'+i,hit:r.company_id},onclick:e=>{remember(e,r.company_id);V.q='';leaveSearch();openCompany(r.company_id);}},
   h('b',null,r.display_name),h('small',null,codeOf(r))));
  return hits.length>list.length?[...list,h('p',null,'결과 '+hits.length+'개 중 '+list.length+'개 · 더 적어 주세요')]:list;
 }
@@ -157,7 +159,7 @@ function search(){
   oninput:e=>{V.q=e.target.value;show(V.q);},
   onkeydown:e=>{if(e.key==='Escape'){V.q='';e.target.value='';show('');}
    // Enter opens the first row with the key press itself as the gesture (a script's click would not be one, and the store would refuse it).
-   else if(e.key==='Enter'&&!e.repeat){const b=res.querySelector('button[data-hit]');if(b){e.preventDefault();const id=b.dataset.hit;remember(e,id);V.q='';openCompany(id);}}}});
+   else if(e.key==='Enter'&&!e.repeat){const b=res.querySelector('button[data-hit]');if(b){e.preventDefault();const id=b.dataset.hit;remember(e,id);V.q='';leaveSearch();openCompany(id);}}}});
  input.addEventListener('focus',()=>show(V.q));
  // A tap on a result keeps the focus in the box (Safari does not focus buttons), so leaving the box is what closes the list.
  res.addEventListener('pointerdown',e=>e.preventDefault());
