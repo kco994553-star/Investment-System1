@@ -273,6 +273,13 @@ table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
 .mc .w1{fill:none;stroke:var(--ink);stroke-width:2} .mc .w2{fill:none;stroke:var(--ink);stroke-width:1.6;stroke-dasharray:5 4}
 .mc .ax{stroke:var(--hair);stroke-width:1} .mc text{font-family:var(--font-b);font-size:11px;fill:var(--muted)} .mc text.k{fill:var(--ink);font-weight:700}
 .mc .me{fill:var(--mine-bg);stroke:var(--mine);stroke-width:2;stroke-dasharray:3 2} .mc .mel{stroke:var(--mine);stroke-width:1.5;stroke-dasharray:4 3} .mc text.met{fill:var(--mine);font-weight:700}
+.mc .bd{fill:var(--ink);opacity:.04}.mc .bd.on{opacity:.13}.mc .hitb{fill:transparent;cursor:pointer}.mc .sep{stroke:var(--hair);stroke-width:1}
+.mc .tr{fill:var(--bg);stroke:var(--ink);stroke-width:1.5}.mc .trl{fill:none;stroke:var(--ink);stroke-width:1;stroke-dasharray:2 3;opacity:.7}.mc .now{fill:var(--ink);stroke:var(--bg);stroke-width:2}
+.mc text.on{fill:var(--ink);font-weight:700}.mc .seg4{fill:var(--bg);stroke:var(--ink);stroke-width:2;cursor:pointer}.mc .seg4.cur{fill:var(--ink)}.mc .seg4.prev{stroke-dasharray:5 4}.mc .seg4.sel{stroke-width:3.5}.mc text.inv{fill:var(--bg);font-weight:700}.mc text.big{font-size:13px;fill:var(--ink);font-weight:700}
+.lanes{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:4px 16px;align-items:start}.mc svg{max-width:640px;margin-inline:auto}.lane{margin-top:10px;min-width:0}.lane>p{margin:0 0 2px}.mcx{border:1.5px solid var(--ink);border-radius:12px;padding:10px 12px;margin-top:10px;display:grid;gap:4px}.mcx p{margin:0}.mcx.lock{border-style:dashed;color:var(--muted)}
+.lampg{display:grid;grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:6px;margin-top:8px}
+.lampb{min-height:40px;border:1.5px solid var(--hair);border-radius:10px;padding:4px 8px;text-align:left;font-size:13px;display:flex;gap:6px;align-items:center;min-width:0}.lampb span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lampb[aria-pressed=true]{border:2px solid var(--ink);font-weight:700}
+.lsp{display:block;width:100%;height:40px}.lsp polyline{fill:none;stroke:var(--ink);stroke-width:1.5;vector-effect:non-scaling-stroke}.rotrow small{display:block;color:var(--muted);font-weight:400}.rotrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;border-top:1px solid var(--hair);padding:6px 0;font-size:13.5px}.rotrow.own{font-weight:700}
 .mc .ring{fill:none;stroke:var(--ink);stroke-width:2} .mc .arrow{fill:none;stroke:var(--ink);stroke-width:2}
 .chain{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:13.5px}
 .chain span{border:2px solid var(--ink);border-radius:10px;padding:4px 8px}
@@ -575,7 +582,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 .sheet{border-radius:14px;padding:12px 14px}.sheet h2{font-size:18px}.list{border-radius:14px}
 .rels button{border:1.5px solid var(--hair)}.btn{min-height:36px;padding:0 12px;font-size:13.5px}
 .tag{border-width:1.5px;font-size:11.5px;padding:0 6px;line-height:18px}
-.note{font-size:12.5px;margin-top:10px}.hint{background:var(--bg);opacity:.92}
+.note{font-size:12.5px;margin-top:10px}.sheet{min-height:0}.btn.more{min-height:32px;margin-top:6px;font-size:13px}.hint{background:var(--bg);opacity:.92}
 </style>
 
 <div class="wrap">
@@ -711,7 +718,7 @@ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 /* ───────── 상태 ───────── */
 const newCat=()=>({grp:[],fav:false,held:false,vok:false,diff:false,by:'hq',ctry:[],form:[],pk:null,pd:'both',ps:'both',now:[]});
 const S={zone:'private',tab:'lb',sec:null,ind:null,co:null,filters:{},cat:newCat(),relView:'graph',rel:{d:1,sel:null,edge:null,z:1,k:{hold:true,sub:true,mgr:true,sup:true,comp:true,peer:false}},fui:{tsub:'ind',col:'qgv',m:{qgv:'q',tech:'m6'},mode:{}},sort:{k:'rk',d:1},basisUser:null,rows:20,open:null,pick:null,sheet:false,
-  proto:{open:false,dense:false,macro:'alt',chart0:'daily',pc:false},applied:{},draft:{},lock:{},axo:{},tech:{},mine:{},nkind:'all'};
+  proto:{open:false,dense:false,macro:'alt',chart0:'daily',pc:false},applied:{},draft:{},lock:{},axo:{},tech:{},mine:{},mc:{t:0,sel:null,lamp:null,st:null},nkind:'all'};
 const TABS=[['lb','리더보드'],['qs','QGV 설정'],['ts','기술적 분석'],['mc','매크로'],['nw','뉴스·공시·관계망'],['pf','포트폴리오'],['pr','프롬프트']];
 S.fav={};S.recent=[];S.cc={f:{},g:{},m:'rev',ma:{120:true,240:true}};S.qd={open:null};S.pr={dom:'all',open:null};[COMP[2],COMP[40]].forEach(c=>S.fav[c.id]=true);S.recent=[COMP[7].id,COMP[19].id];
 const READY={lb:'<b>지금</b> 평균·중앙값, 순위표 · <b>2단계</b> 지수, 상승 수, 차트 두 개 · <b>나중</b> 섹터별 기준 순위',qs:'<b>나중</b> 시안에서는 조작감을 확인하는 용도',ts:'<b>2단계</b> 기업 단위부터 · <b>나중</b> 그룹 단위 신호',mc:'<b>지금</b> 경고등, 과거 빈도, 내 판단 기록 · <b>나중</b> 곡선 위 공식 위치',nw:'<b>지금</b> 기업 공시 · <b>나중</b> 범위별 뉴스, 관계망(지분 관계부터)',pf:'<b>나중</b> 같은 틀로 설계만',pr:'<b>3단계</b> 고정본 70개 연결 · <b>나중</b> 추가분과 AI 예약 작업'};
@@ -960,11 +967,64 @@ function mineCard(key){const m=S.mine[key]||{};return '<section class="card"><h3
 function curveCard(key,nm){const m=S.mine[key]||{};return '<section class="card mc"><h3 class="ctitle">'+nm+' 위치</h3>'+wave(m.p!=null?m.p:null)+'<p class="tnote">곡선은 개념도입니다. 위치를 계산하는 공식 모형이 없어 「공식 위치 미산출」로 두고, 내 판단을 고르면 점선으로 표시합니다.</p></section>'+
   '<section class="card mc"><h3 class="ctitle">순환매 위치</h3>'+ringSvg(m.p!=null?m.p:null)+'<div class="scroll"><table class="rank"><thead><tr><th class="nm">근거</th><th>지금</th><th class="nm">판단이 바뀌는 조건</th></tr></thead><tbody><tr><td class="nm">장단기 금리차</td><td>+0.4%p</td><td class="nm">0 아래로 내려가면 하향</td></tr><tr><td class="nm">제조업 신규주문</td><td>49.1</td><td class="nm">50 위로 2개월 이어지면 상향</td></tr><tr><td class="nm">신용 스프레드</td><td>1.3%p</td><td class="nm">2.0%p를 넘으면 하향</td></tr></tbody></table></div><p class="tnote">예시 값입니다.</p></section>'}
 function chainCard(nm){return '<section class="card"><h3 class="ctitle">연쇄 효과</h3><div class="chain"><span>원자재 가격 상승</span>→<span>제조 원가 상승</span>→<span>'+nm+' 마진 압박</span></div><div class="chips"><button class="chip sm" data-act="why" data-a="근거 지표: 생산자물가 · 기준일 11/13 (예시)">근거 지표 보기</button></div><div class="chain"><span>금리 인하</span>→<span>조달 비용 하락</span>→<span>'+nm+' 투자 확대</span></div><div class="chips"><button class="chip sm" data-act="why" data-a="근거 지표: 기준금리 · 기준일 11/06 (예시)">근거 지표 보기</button></div></section>'}
-function mcBig(g){const key=g.key,parts={lamp:g.kind==='mkt'?lampCard():'',curve:curveCard(key,g.kind==='mkt'?'경기와 주식시장의 현재':g.name+' 사이클'),mine:mineCard(key),chain:chainCard(g.kind==='mkt'?'기업':g.name)};
-  const order=S.proto.macro==='alt'?['lamp','mine','curve','chain']:['curve','mine','lamp','chain'];
-  let h='<section class="card big"><div class="chead"><h2 class="ctitle">'+g.name+'</h2><span class="sub">매크로는 공개 자료라 공개·비공개가 같습니다</span></div>'+(g.kind!=='mkt'?'<p class="tnote">프로젝트 분류: '+g.name+' · 원천 SIC 업종군과 따로 확인할 수 있습니다(예시).</p>':'')+'<p>경고등과 과거 빈도를 먼저 보고, 아래에서 내 판단과 개념 곡선을 확인합니다.</p></section>';
-  return h+order.map(k=>parts[k]).join('')}
-function mcMini(g){const m=S.mine[g.key]||{};return '<h3 class="ctitle">'+g.name+'</h3><div class="mc">'+wave(m.p!=null?m.p:null,true)+'</div><p class="mut">'+(m.p!=null?'내 판단 · '+PH[m.p]:'공식 위치 미산출')+'</p>'}
+/* ── 매크로 v2: 위치 추정(예시)과 눌러서 보는 화면 ── */
+const MCT=[[0,'지금'],[3,'3개월 전'],[6,'6개월 전'],[12,'12개월 전']];
+const MCU={e:{0:.56,3:.47,6:.38,12:.22},m:{0:.58,3:.5,6:.4,12:.27}};
+const EB=[['회복',0,.25],['확장',.25,.5],['둔화',.5,.75],['침체',.75,1]],MB=[['바닥권',-.125,.125],['상승',.125,.375],['고점권',.375,.625],['하락',.625,.875]];
+const bandOf=(B,u)=>{for(let i=0;i<B.length;i++)if((u>=B[i][1]&&u<B[i][2])||(u-1>=B[i][1]&&u-1<B[i][2]))return i;return 0};
+const posTxt=(B,u)=>{const i=bandOf(B,u),a=B[i][1],f=((u-a)%1+1)%1/(B[i][2]-a);return B[i][0]+' '+(f<1/3?'초입':f<2/3?'중반':'후반')};
+const EXP={e:[['지표가 평소보다 낮지만 좋아지는 구간','금리 인하 효과가 퍼지고, 줄였던 재고를 다시 쌓기 시작합니다.','금융 · 경기소비재'],['지표가 평소보다 높고 계속 좋아지는 구간','고용과 설비투자가 늘고 이익이 여러 업종으로 퍼집니다.','정보기술 · 산업재 · 통신'],['지표가 아직 높지만 나빠지기 시작한 구간','물가와 금리 부담이 커지고 신규 주문이 줄어듭니다.','에너지 · 소재'],['지표가 평소보다 낮고 더 나빠지는 구간','고용이 줄고 돈 빌리기가 어려워집니다.','필수소비재 · 헬스케어 · 유틸리티']],
+ m:[['지수가 장기 평균선 아래에서 더 내리지 않고 옆으로 가는 구간','오르는 기업 수가 지수보다 먼저 늘어납니다.'],['지수가 장기 평균선 위에서 오르는 구간','오르는 기업이 여러 섹터로 넓게 퍼집니다.'],['지수는 높지만 힘이 빠지는 구간','오르는 기업 수가 줄고 일부 큰 기업만 지수를 끌어올립니다.'],['지수가 장기 평균선 아래로 내려가 계속 내리는 구간','반등이 짧고 내리는 기업이 더 많습니다.']]};
+const EVD={e:{0:[9,8],3:[11,5],6:[10,3],12:[5,3]},m:{0:['+3.1%',61,72],3:['+6.4%',72,74],6:['+7.8%',74,66],12:['+1.2%',58,41]}};
+const ROTS=[['초기','경기가 회복될 때 먼저 오르는 편',['fin','cd']],['중기','경기가 확장될 때 이어받는 편',['it','ind','tel']],['후기','경기가 둔화될 때 강한 편',['en','mat']],['방어','경기가 침체될 때 덜 내리는 편',['cs','hc','ut']]];
+const ROTT={0:{cur:2,prev:1},3:{cur:1,prev:0},6:{cur:null},12:{cur:0,prev:3}};
+const LAMPX=[['+0.4%p','0 아래로 내려가면 경고'],['1.3%p','2.0%p를 넘으면 주의'],['22만 건','4주 평균이 26만 건을 넘으면 주의'],['49.1','50 위로 2개월 이어지면 정상'],['+2.8%','전년 대비 0% 아래면 주의'],['76.2%','78% 위로 돌아오면 주의로 완화'],['−6%','전년 대비 감소가 멈추면 정상'],['98','90 아래면 주의'],['+2.6%','3.5%를 넘으면 주의'],['+3.9%','5%를 넘으면 주의'],['+1.2%','전년 대비 감소하면 주의'],['+3.0%','전년 대비 감소하면 주의'],['+4.1%','전년 대비 감소하면 주의']];
+const LSY={정상:'○',주의:'◐',경고:'●'};
+function mcSt(){return S.mc||(S.mc={t:0,sel:null,lamp:null,st:null})}
+function rotOf(t){const R=ROTT[t],out={};SECT.forEach(s=>{const si=ROTS.findIndex(x=>x[2].includes(s.id));if(si<0)return;const r=rng(s.id.charCodeAt(0)*31+s.id.charCodeAt(1)+t*7),j=()=>(r()-.5)*1.2;let a,b;
+  if(R.cur==null){a=j()*.7;b=j()*.7}else if(si===R.cur){a=2.2+j();b=1.4+j()}else if(si===R.prev){a=-1.3+j();b=2.4+j()}else if(si===(R.cur+1)%4){a=.9+j();b=-1.6+j()}else{a=-1.6+j();b=-2+j()}
+  out[s.id]={si,r1:a,r3:b,st:R.cur==null?'차이 작음':a>0&&b>0?'주도':a>0?'개선':b>0?'약화':'부진'}});return out}
+const rotTxt=t=>{const R=ROTT[t];return R.cur==null?'순환매 뚜렷하지 않음':'순환매 진행 중 · '+ROTS[R.cur][0]+' 묶음 주도'};
+function lane(k,o){const B=k==='e'?EB:MB,U=MCU[k],t=o.t||0,W=340,H=o.small?64:96,top=o.small?6:20,bot=H-8,X=u=>10+u*(W-20),Y=u=>(top+bot)/2+((bot-top)/2-8)*Math.cos(2*Math.PI*u),cur=bandOf(B,U[t]),sel=o.sel;
+  let s='',pts='';B.forEach((b,i)=>{[[b[1],b[2]],[b[1]+1,b[2]+1]].forEach(q=>{const a=Math.max(0,q[0]),z=Math.min(1,q[1]);if(z<=a)return;
+    s+='<rect class="bd'+(i===cur?' on':'')+'" x="'+X(a)+'" y="'+top+'" width="'+(X(z)-X(a))+'" height="'+(bot-top)+'"/>'+(a>0?'<line class="sep" x1="'+X(a)+'" x2="'+X(a)+'" y1="'+top+'" y2="'+bot+'"/>':'');
+    if(!o.small)s+='<text class="'+(i===cur?'on':'')+'" x="'+X((a+z)/2)+'" y="13" text-anchor="middle">'+b[0]+(sel===i?' ▾':'')+'</text>'})});
+  for(let i=0;i<=80;i++)pts+=X(i/80).toFixed(1)+','+Y(i/80).toFixed(1)+' ';s+='<polyline class="'+(k==='e'?'w1':'w2')+'" points="'+pts+'"/>';
+  if(!o.small){s+='<polyline class="trl" points="'+MCT.slice().reverse().map(x=>X(U[x[0]]).toFixed(1)+','+Y(U[x[0]]).toFixed(1)).join(' ')+'"/>';MCT.forEach(x=>{if(x[0]!==t)s+='<circle class="tr" cx="'+X(U[x[0]])+'" cy="'+Y(U[x[0]])+'" r="3.5"/>'})}
+  if(o.mine!=null&&k==='e'){const u=(EB[o.mine][1]+EB[o.mine][2])/2;s+='<circle class="me" cx="'+X(u)+'" cy="'+Y(u)+'" r="9"/>'}
+  const u=U[t];s+=(k==='e'?'<circle class="now" cx="'+X(u)+'" cy="'+Y(u)+'" r="6.5"/>':'<rect class="now" x="'+(X(u)-6)+'" y="'+(Y(u)-6)+'" width="12" height="12" transform="rotate(45 '+X(u)+' '+Y(u)+')"/>');
+  if(!o.small){s+='<text class="big" x="'+(X(u)+(u>.7?-12:12))+'" y="'+(Y(u)+(Y(u)<40?22:-10))+'" text-anchor="'+(u>.7?'end':'start')+'">'+MCT.find(x=>x[0]===t)[1]+'</text>';
+    B.forEach((b,i)=>{[[b[1],b[2]],[b[1]+1,b[2]+1]].forEach(q=>{const a=Math.max(0,q[0]),z=Math.min(1,q[1]);if(z>a)s+='<rect class="hitb" data-act="mcph" data-a="'+k+'" data-b="'+i+'" x="'+X(a)+'" y="0" width="'+(X(z)-X(a))+'" height="'+H+'"><title>'+b[0]+' 설명 보기</title></rect>'})})}
+  return '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+(k==='e'?'경기':'주식시장')+' 위치 추정: '+posTxt(B,u)+'">'+s+'</svg>'}
+function posCard(key,o){o=o||{};const st=mcSt(),t=st.t,m=S.mine[key]||{},pv=priv(),sel=st.sel||['e',bandOf(EB,MCU.e[t])];
+  let h='<section class="card mc"><div class="chead"><h3 class="ctitle">경기와 주식시장의 위치</h3><span class="sub">추정 · 예시 값</span></div><div class="chips" role="group" aria-label="시점">'+MCT.map(x=>'<button class="chip sm" data-act="mct" data-a="'+x[0]+'" aria-pressed="'+(t===x[0])+'">'+x[1]+'</button>').join('')+'</div>';
+  h+='<div class="lanes"><div class="lane"><p class="num"><b>경기</b> ● '+posTxt(EB,MCU.e[t])+(m.p!=null?' <small class="mut">· 점선 원 = 내 판단 '+PH[m.p]+'</small>':'')+'</p>'+lane('e',{t:t,mine:m.p,sel:sel[0]==='e'?sel[1]:null})+'</div>';
+  h+=pv?'<div class="lane"><p class="num"><b>주식시장</b> ◆ '+posTxt(MB,MCU.m[t])+'</p>'+lane('m',{t:t,sel:sel[0]==='m'?sel[1]:null})+'</div>':'<div class="mcx lock"><p><b>주식시장 위치</b> · 공개 구역에서는 표시하지 않습니다</p><p class="tnote">가격 자료가 필요해 비공개 구역에서만 나옵니다.</p></div>';h+='</div>';
+  const B=sel[0]==='e'?EB:MB,x=EXP[sel[0]][sel[1]],isNow=bandOf(B,MCU[sel[0]][t])===sel[1];
+  h+='<div class="mcx" aria-live="polite"><p><b>'+(sel[0]==='e'?'경기 · ':'주식시장 · ')+B[sel[1]][0]+'</b>'+(isNow?' <span class="pill">'+MCT.find(q=>q[0]===t)[1]+' 위치</span>':'')+'</p><p>'+x[0]+'</p><p class="tnote">흔한 모습: '+x[1]+'</p>'+(x[2]?'<p class="tnote">교과서 순서로는 이 구간에 '+x[2]+' 섹터가 강했던 편입니다. 실제와 다를 수 있습니다.</p>':'')+'</div><p class="tnote">구간 이름을 누르면 설명이 바뀝니다. 흰 점은 과거 위치, 채운 표시는 고른 시점입니다. 주식시장은 보통 경기보다 먼저 움직입니다.</p>';
+  if(!o.compact){const e=EVD.e[t],v=EVD.m[t];h+='<details><summary>왜 이 위치인가 · 근거</summary><div><dl class="kv"><dt>경기 수준</dt><dd>평소보다 좋은 지표 '+e[0]+' / 13</dd><dt>경기 방향</dt><dd>3개월 전보다 나빠진 지표 '+e[1]+' / 13</dd>'+(pv?'<dt>시장 수준</dt><dd>지수가 200일 평균선 대비 '+v[0]+'</dd><dt>시장 방향</dt><dd>200일선 위 기업 '+v[1]+'% (3개월 전 '+v[2]+'%)</dd>':'')+'</dl><p class="tnote">수준(높다·낮다)과 방향(좋아진다·나빠진다) 두 가지로 네 구간을 나눕니다. 전망이 아니라 지금까지 나온 자료의 위치입니다. 계산 규칙은 계약 확정 뒤 실제 값으로 바뀝니다.</p></div></details>'}
+  return h+'</section>'}
+function ringSvg2(t,sel){const R=ROTT[t],cx=170,cy=104,r1=80,r0=46,P=(r,a)=>(cx+r*Math.cos(a*Math.PI/180)).toFixed(1)+' '+(cy+r*Math.sin(a*Math.PI/180)).toFixed(1);let s='';
+  ROTS.forEach((x,i)=>{const mid=-90+i*90,a=mid-42,z=mid+42,cls=R.cur===i?' cur':R.cur!=null&&R.prev===i?' prev':'';
+    s+='<path class="seg4'+cls+(sel===i?' sel':'')+'" data-act="rotst" data-a="'+i+'" d="M'+P(r1,a)+' A'+r1+' '+r1+' 0 0 1 '+P(r1,z)+' L'+P(r0,z)+' A'+r0+' '+r0+' 0 0 0 '+P(r0,a)+'Z"><title>'+x[0]+' 묶음 보기</title></path>';
+    const tx=cx+63*Math.cos(mid*Math.PI/180),ty=cy+63*Math.sin(mid*Math.PI/180)+4;s+='<text class="'+(R.cur===i?'inv':'k')+'" x="'+tx.toFixed(1)+'" y="'+ty.toFixed(1)+'" text-anchor="middle" pointer-events="none">'+x[0]+'</text>';
+    const lab=R.cur==null?'':R.cur===i?'지금 주도':R.prev===i?'직전 주도':(R.cur+1)%4===i?'순서상 다음':'';if(lab){const lx=i===1?cx+r1+8:i===3?cx-r1-8:cx,ly=i===0?cy-r1-8:i===2?cy+r1+16:cy+4;s+='<text class="'+(R.cur===i?'big':'')+'" x="'+lx+'" y="'+ly+'" text-anchor="'+(i===1?'start':i===3?'end':'middle')+'">'+lab+'</text>'}});
+  s+='<text class="big" x="'+cx+'" y="'+(cy-2)+'" text-anchor="middle">순환매</text><text x="'+cx+'" y="'+(cy+14)+'" text-anchor="middle">'+(R.cur==null?'뚜렷하지 않음':'진행 중')+'</text>';
+  return '<svg style="max-width:420px" viewBox="0 0 340 208" role="img" aria-label="'+rotTxt(t)+'">'+s+'</svg>'}
+function rotCard(g){const st=mcSt(),t=st.t,R=ROTT[t],own=g.kind==='mkt'?null:(g.key[0]==='s'?g.key.slice(2):g.sec);
+  if(!priv())return '<section class="card mc"><h3 class="ctitle">순환매 위치</h3><div class="mcx lock"><p>공개 구역에서는 표시하지 않습니다</p><p class="tnote">섹터별 가격 자료가 필요해 비공개 구역에서만 나옵니다.</p></div></section>';
+  const ro=rotOf(t),ownSi=own&&ro[own]?ro[own].si:null,sel=st.st!=null?st.st:ownSi!=null?ownSi:R.cur!=null?R.cur:0,f=x=>(x>0?'+':'−')+Math.abs(x).toFixed(1)+'%p';
+  let h='<section class="card mc"><div class="chead"><h3 class="ctitle">순환매 위치</h3><span class="sub">'+MCT.find(q=>q[0]===t)[1]+' · 예시 값</span></div><p class="num"><b>'+rotTxt(t)+'</b>'+(R.cur!=null?' <small class="mut">· 직전 '+ROTS[R.prev][0]+' → 지금 '+ROTS[R.cur][0]+' → 순서상 다음 '+ROTS[(R.cur+1)%4][0]+'</small>':'')+'</p>'+(R.cur==null?'<p class="tnote">섹터 사이 차이가 작아 순환매로 보지 않습니다. 이때는 위치를 표시하지 않습니다.</p>':'')+(own&&ro[own]?'<p class="num">이 범위의 섹터 <b>'+SEC[own].name+'</b> · '+ROTS[ro[own].si][0]+' 묶음 · <span class="pill">'+ro[own].st+'</span></p>':'')+ringSvg2(t,sel);
+  h+='<div class="mcx"><p><b>'+ROTS[sel][0]+' 묶음</b> <small class="mut">'+ROTS[sel][1]+'</small></p>'+ROTS[sel][2].map(id=>{const x=ro[id];return '<div class="rotrow'+(id===own?' own':'')+'"><span>'+SEC[id].name+' <span class="pill">'+x.st+'</span><small class="num">시장 대비 1개월 '+f(x.r1)+' · 3개월 '+f(x.r3)+'</small></span><button class="chip sm" data-act="go" data-a="s:'+id+'">이동</button></div>'}).join('')+'</div>';
+  return h+'<p class="tnote">묶음을 누르면 그 안의 섹터가 나옵니다. 숫자는 시장 대비 수익률 차이입니다. 주도 = 1·3개월 모두 시장보다 강함, 개선 = 최근 1개월만 강함, 약화 = 최근 1개월만 약함, 부진 = 모두 약함. 묶음 순서는 교과서 순서이며 실제 시장은 건너뛰거나 되돌아가기도 합니다.</p></section>'}
+function lampCard2(){const st=mcSt(),cnt={정상:0,주의:0,경고:0};LAMPS.forEach(l=>cnt[l[1]]++);const i=st.lamp;
+  let h='<section class="card"><h3 class="ctitle">경고등</h3><p class="num">지표 13개 · ● 경고 <b>'+cnt.경고+'</b> · ◐ 주의 <b>'+cnt.주의+'</b> · ○ 정상 <b>'+cnt.정상+'</b></p><div class="lampg">'+LAMPS.map((l,k)=>[l,k]).sort((a,b)=>'경고주의정상'.indexOf(a[0][1])-'경고주의정상'.indexOf(b[0][1])).map(q=>'<button class="lampb" data-act="mclamp" data-a="'+q[1]+'" aria-pressed="'+(i===q[1])+'" aria-label="'+q[0][0]+' '+q[0][1]+'">'+LSY[q[0][1]]+' <span>'+q[0][0]+'</span></button>').join('')+'</div>';
+  if(i!=null){const l=LAMPS[i],x=LAMPX[i],r=rng(900+i),ser=[];let v=50;for(let k=0;k<24;k++){v+=(r()-.5)*8;ser.push(v)}h+='<div class="mcx" aria-live="polite"><p><b>'+l[0]+'</b> <span class="pill'+(l[1]==='경고'?' warn':'')+'">'+LSY[l[1]]+' '+l[1]+'</span></p><svg class="lsp" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><polyline points="'+(function(){const lo=Math.min.apply(null,ser),hi=Math.max.apply(null,ser);return ser.map((v,k)=>(k/23*98+1).toFixed(1)+','+(22-(v-lo)/(hi-lo||1)*20).toFixed(1)).join(' ')})()+'"/></svg><dl class="kv"><dt>지금 값</dt><dd class="num">'+x[0]+'</dd><dt>판단이 바뀌는 조건</dt><dd>'+x[1]+'</dd><dt>기준일</dt><dd class="num">'+l[2]+'</dd></dl><p class="tnote">최근 24개월 흐름 · 예시 값</p></div>'}
+  else h+='<p class="tnote">지표를 누르면 지금 값과 판단이 바뀌는 조건이 나옵니다.</p>';
+  return h+'</section><section class="card"><h3 class="ctitle">과거 빈도</h3><p>경고등 조합이 지금과 비슷했던 과거 <b class="num">38</b>개월 가운데, 6개월 뒤 시장이 오른 달은 <b class="num">24</b>개월입니다.</p><div class="bar" aria-hidden="true"><i style="width:63%"></i></div><p class="tnote">과거에 있었던 횟수이며 전망이나 확률이 아닙니다. 예시 숫자입니다.</p></section>'}
+function mcBig(g){const mk=g.kind==='mkt';
+  return '<section class="card big"><div class="chead"><h2 class="ctitle">'+g.name+'</h2><span class="sub">경기 위치와 경고등은 공개·비공개가 같습니다</span></div>'+(!mk?'<p class="tnote">프로젝트 분류: '+g.name+' · 원천 SIC 업종군과 따로 확인할 수 있습니다(예시).</p>':'')+'<p>경기와 주식시장이 지금 어디에 있는지, 순환매가 어느 묶음까지 왔는지 먼저 보고, 아래에서 근거 지표와 내 판단을 확인합니다.</p></section>'+posCard(g.key)+rotCard(g)+(mk?lampCard2():'')+mineCard(g.key)+chainCard(mk?'기업':g.name)}
+function mcMini(g){const m=S.mine[g.key]||{};return '<h3 class="ctitle">'+g.name+'</h3><div class="mc">'+lane('e',{t:0,mine:m.p,small:true})+'</div><p class="mut">'+(function(){const sid=g.key[0]==='s'?g.key.slice(2):g.sec,ro=priv()&&sid?rotOf(0)[sid]:null;return ro?'순환매 '+ROTS[ro.si][0]+' 묶음 · '+ro.st:'경기 '+posTxt(EB,MCU.e[0])})()+(m.p!=null?' · 내 판단 '+PH[m.p]:'')+'</p>'}
 
 /* ───────── 탭: 뉴스·공시·관계망 ───────── */
 const NEWS=[];{const r=rng(77),T=[['공시','8-K 제출: 분기 실적 발표','SEC EDGAR'],['공시','10-Q 제출','SEC EDGAR'],['공시','8-K 제출: 임원 변경','SEC EDGAR'],['공시','자사주 매입 결의','SEC EDGAR'],['뉴스','신제품 발표','회사 IR'],['뉴스','공급 계약 체결','통신사 A'],['뉴스','연간 실적 전망 상향','통신사 B'],['뉴스','규제 심사 통과','통신사 A']];
@@ -1147,8 +1207,9 @@ function techGlance(c){const px=c.px,n=60,a=Array.from(px).slice(-n),lo=Math.min
 function macroGlance(c,g){const cnt={정상:0,주의:0,경고:0};LAMPS.forEach(l=>cnt[l[1]]++);const m=S.mine[g.key]||S.mine.m||{},sh={정상:'ok',주의:'wa',경고:'al'};
   const dots='<div class="lamps7" role="img" aria-label="경고등 '+LAMPS.length+'개: 경고 '+cnt['경고']+', 주의 '+cnt['주의']+', 정상 '+cnt['정상']+'">'+LAMPS.slice().sort((a,b)=>'경고주의정상'.indexOf(a[1])-'경고주의정상'.indexOf(b[1])).map(l=>'<i class="'+sh[l[1]]+'" title="'+l[0]+' · '+l[1]+'"></i>').join('')+'</div>';
   const hot=LAMPS.filter(l=>l[1]!=='정상').slice(0,3).map(l=>'<span class="pill'+(l[1]==='경고'?' warn':'')+'">'+(l[1]==='경고'?'● ':'◐ ')+l[0]+'</span>').join('');
-  const ph='<div class="ph7" role="img" aria-label="경기 국면: '+(m.p!=null?'내 판단 '+PH[m.p]:'공식 위치 미산출')+'">'+PH.map((p,i)=>'<span class="'+(m.p===i?'on':'')+'">'+p+'</span>').join('')+'</div>';
-  return '<p class="num"><b>● 경고 '+cnt['경고']+'</b> · ◐ 주의 '+cnt['주의']+' · ○ 정상 '+cnt['정상']+' <small class="mut">/ 확인 '+LAMPS.length+'</small></p>'+dots+(hot?'<div class="chips">'+hot+'</div>':'')+ph+'<p class="tnote">'+(m.p!=null?'국면은 내 판단입니다(이 기기에만 저장).':'국면의 공식 위치는 아직 계산하지 않습니다. 「내 판단」을 고르면 여기에 표시됩니다.')+' 속한 범위: '+g.name+'</p>'}
+  const strip=(B,u,lab,sy)=>'<p class="num" style="margin:6px 0 2px"><b>'+lab+'</b> '+sy+' '+posTxt(B,u)+'</p><div class="ph7" role="img" aria-label="'+lab+' 위치 '+posTxt(B,u)+'">'+B.map((p,i)=>'<span class="'+(bandOf(B,u)===i?'on':'')+'">'+p[0]+'</span>').join('')+'</div>';
+  const sid=g.kind==='mkt'?null:(g.key[0]==='s'?g.key.slice(2):g.sec),ro=priv()?rotOf(0):null;
+  return strip(EB,MCU.e[0],'경기','●')+(priv()?strip(MB,MCU.m[0],'주식시장','◆')+'<p class="num" style="margin:6px 0 2px"><b>순환매</b> '+rotTxt(0).replace('순환매 ','')+(sid&&ro[sid]?' · '+SEC[sid].name+' <span class="pill">'+ro[sid].st+'</span>':'')+'</p>':'')+'<p class="num" style="margin-top:6px">경고등 ● '+cnt['경고']+' · ◐ '+cnt['주의']+' · ○ '+cnt['정상']+'</p>'+dots+'<p class="tnote">위치는 추정이며 예시 값입니다.'+(m.p!=null?' 내 판단: '+PH[m.p]+'.':'')+'</p>'}
 function fiveCards(c,g){const news=newsOf(g,c.id).slice(0,2),w=HOLD[c.id],go=(t,l)=>'<button class="go" data-act="tab" data-a="'+t+'">→ '+l+'</button>';
   let h='<section class="card" aria-label="다섯 가지 분석"><div class="chead"><h3 class="ctitle">다섯 가지 분석</h3><span class="sub">QGV는 위 요약 카드 · 나머지 네 가지</span></div><div class="five">';
   h+='<div class="fc"><h4>기술적 분석</h4>'+(priv()?techGlance(c):'<p class="why">가격에서 나온 값은 비공개 구역에만 나옵니다.</p>')+go('ts','지표 · 차트 패턴 · 시나리오 · 내 노트')+'</div>';
@@ -1237,13 +1298,13 @@ function bigHtml0(g){const c=S.co!=null?BY[S.co]:null;
     case 'pr':return prMain(g,c);
     case 'qs':return '<section class="card big">'+(c?qsCompany(c):g.etc?etcQs(g):editor(g,{big:true,noCmp:isPc()}))+'</section>'+(c?qgvDetail(c):'');
     case 'ts':if(c)return priv()?'<div id="ta2slot" data-name="'+esc(c.name)+'"></div>':'<section class="card big"><div class="chead"><h2 class="ctitle">'+esc(c.name)+'</h2></div><p class="why">공개 구역에는 가격 자료가 없어 기업의 기술적 분석을 볼 수 없습니다. 비공개 구역에서 열립니다.</p></section>';return '<section class="card big">'+(c?tsPanel(g,{big:true,unit:'가격',noSig:true,key:g.key},c.px,c.name)+'<p class="tnote">지표 조건은 범위 단위로 바꿉니다.</p><div class="acts"><button class="btn" data-act="go" data-a="'+g.key+'">'+g.name+' 설정 열기</button></div>':tsPanel(g,{big:true,edit:true},gidx(g).lv))+'</section>';
-    case 'mc':return c?'<section class="card big"><div class="chead"><h2 class="ctitle">'+esc(c.name)+'</h2><span class="sub">속한 산업: '+g.name+'</span></div><p>이 기업이 속한 산업의 사이클과, 사건이 이 기업에 전달되는 경로입니다.</p></section>'+curveCard(g.key,g.name+' 사이클')+chainCard(esc(c.name)):mcBig(g);
+    case 'mc':return c?'<section class="card big"><div class="chead"><h2 class="ctitle">'+esc(c.name)+'</h2><span class="sub">속한 산업: '+g.name+'</span></div><p>경기와 주식시장의 위치, 이 기업이 속한 섹터의 순환매 상태, 사건이 이 기업에 전달되는 경로입니다.</p></section>'+posCard(g.key,{compact:true})+rotCard(g)+chainCard(esc(c.name)):mcBig(g);
     case 'nw':return c?'<section class="card big"><div class="chead"><h2 class="ctitle">'+esc(c.name)+'</h2><span class="sub">공시·뉴스 · 예시</span></div><div class="seg" role="group" aria-label="종류">'+[['all','전체'],['뉴스','뉴스'],['공시','공시']].map(k=>'<button data-act="nkind" data-a="'+k[0]+'" aria-pressed="'+(S.nkind===k[0])+'">'+k[1]+'</button>').join('')+'</div>'+newsList(newsOf(g,c.id),20)+'</section>'+relCard(c):'<section class="card big">'+nwBig(g)+'</section>'+relSummary(g);
     case 'pf':if(c){const w=HOLD[c.id],s=SC[c.id];return '<section class="card big"><div class="chead"><h2 class="ctitle">'+esc(c.name)+'</h2><span class="sub">예시 장부</span></div><div class="mineb"><p class="num">'+(w?'보유 중 · 비중 <b>'+w.toFixed(1)+'%</b>':'보유하지 않은 기업입니다.')+'</p></div><dl class="kv"><dt>'+BN[BASIS]+'</dt><dd>종합 '+f0(s.t)+' · Q '+f0(s.q)+' · G '+f0(s.g)+' · V '+f0(s.v)+'</dd><dt>'+BN[OB]+'</dt><dd>종합 '+f0(SCO[c.id].t)+' · Q '+f0(SCO[c.id].q)+' · G '+f0(SCO[c.id].g)+' · V '+f0(SCO[c.id].v)+'</dd></dl></section>'}
       return '<section class="card big">'+pfBig(g)+'</section>'}
 }
 function miniHtml(g){return S.tab==='lb'?lbMini(g):S.tab==='qs'?qsMini(g):S.tab==='ts'?tsMini(g):S.tab==='mc'?mcMini(g):S.tab==='nw'?nwMini(g):pfMini(g)}
-function fullHtml(g){return S.tab==='lb'?lbCard(g,{top:true}):S.tab==='qs'?(g.etc?etcQs(g):editor(g,{})):S.tab==='ts'?tsPanel(g,{edit:true},gidx(g).lv):S.tab==='mc'?'<h3 class="ctitle">'+g.name+'</h3><div class="mc">'+wave((S.mine[g.key]||{}).p!=null?S.mine[g.key].p:null)+'</div><p class="tnote">들어가면 이 범위의 판단을 기록할 수 있습니다.</p>':S.tab==='nw'?'<h3 class="ctitle">'+g.name+'</h3>'+newsList(newsOf(g),4):pfBig(g)}
+function fullHtml(g){return S.tab==='lb'?lbCard(g,{top:true}):S.tab==='qs'?(g.etc?etcQs(g):editor(g,{})):S.tab==='ts'?tsPanel(g,{edit:true},gidx(g).lv):S.tab==='mc'?'<h3 class="ctitle">'+g.name+'</h3><div class="mc">'+lane('e',{t:0,mine:(S.mine[g.key]||{}).p,small:true})+'</div><p class="num">경기 '+posTxt(EB,MCU.e[0])+(priv()?' · 시장 '+posTxt(MB,MCU.m[0]):'')+'</p><p class="tnote">들어가면 위치 근거와 순환매를 볼 수 있습니다.</p>':S.tab==='nw'?'<h3 class="ctitle">'+g.name+'</h3>'+newsList(newsOf(g),4):pfBig(g)}
 function kidsHtml(g,inLeft){const ks=kids(g);if(!ks.length)return '';const dense=S.proto.dense&&!inLeft;
   return '<section aria-label="아래 범위"><div class="kids'+(dense?' dense':'')+'">'+ks.map(function(k){const op=dense||(!inLeft&&S.open===k.key);
     if(op)return '<div class="card open'+(k.etc?' etc':'')+'">'+fullHtml(k)+'<div class="acts"><button class="btn pri" data-act="go" data-a="'+k.key+'">'+k.name+' 들어가기 ›</button>'+(dense?'':'<button class="btn" data-act="open" data-a="'+k.key+'">접기</button>')+'</div></div>';
@@ -1771,13 +1832,14 @@ const other=(e,id)=>e.a===id?e.b:e.a;
 function relLine(e,id){const o=N[other(e,id)],dir=e.type==='sup'?(e.a===id?'고객':'공급처'):TYPES[e.type].short;
  return h('li',{},h('button',{onclick:()=>{S.selEdge=e.i;S.sel=null;mark();sheet();}},h('span',{class:'tag'},dir),h('span',{},o.name+' · '+e.label),e.st==='사실'?null:h('span',{class:'tag dash'},e.st)));}
 function sheet(){
- const box=$('sheet');box.replaceChildren();
+ const box=$('sheet');box.replaceChildren();const nt=ROOT.querySelector('.note');if(nt)nt.hidden=!S.more;
+ const tg=()=>h('button',{class:'btn more','aria-expanded':String(!!S.more),onclick:()=>{S.more=!S.more;sheet();}},S.more?'접기 ▴':'펼치기 ▾');
  if(S.selEdge!==null){const e=E[S.selEdge],a=N[e.a],b=N[e.b];
-  box.append(h('h2',{},TYPES[e.type].arrow?a.name+' → '+b.name:a.name+' — '+b.name),h('p',{},h('span',{class:'tag'},TYPES[e.type].ko),' '+e.label+' ',h('span',{class:e.st==='사실'?'tag':'tag dash'},e.st),e.derived?h('span',{class:'tag dash'},'분류에서 나온 보기'):null),
-   h('p',{class:'muted'},'근거: '+e.src),h('div',{class:'act'},h('button',{class:'btn',onclick:()=>pick(e.a)},a.name),h('button',{class:'btn',onclick:()=>pick(e.b)},b.name)));return;}
+  box.append(h('h2',{},TYPES[e.type].arrow?a.name+' → '+b.name:a.name+' — '+b.name),h('p',{},h('span',{class:'tag'},TYPES[e.type].ko),' '+e.label+' ',h('span',{class:e.st==='사실'?'tag':'tag dash'},e.st),e.derived?h('span',{class:'tag dash'},'분류에서 나온 보기'):null),tg());
+  if(S.more)box.append(h('p',{class:'muted'},'근거: '+e.src),h('div',{class:'act'},h('button',{class:'btn',onclick:()=>pick(e.a)},a.name),h('button',{class:'btn',onclick:()=>pick(e.b)},b.name)));return;}
  const id=S.sel===null?S.center:S.sel,n=N[id],rel=V.edges.filter(e=>e.a===id||e.b===id);
- box.append(h('h2',{},n.name),h('p',{class:'muted'},(id===S.center?'지금 가운데 기업':'가운데에서 '+V.dist.get(id)+'단계')+' · 이어진 곳 '+rel.length+'개'+(n.co==null?(n.mgr?' · 운용사':' · 목록 밖 · 기업 화면 없음'):'')+(S.sel===null?' · 점이나 선을 눌러 보세요':'')),
-  h('ul',{class:'rels'},...rel.map(e=>relLine(e,id))),
+ box.append(h('h2',{},n.name),h('p',{class:'muted'},(id===S.center?'지금 가운데 기업':'가운데에서 '+V.dist.get(id)+'단계')+' · 이어진 곳 '+rel.length+'개'+(n.co==null?(n.mgr?' · 운용사':' · 목록 밖 · 기업 화면 없음'):'')),tg());
+ if(S.more)box.append(h('ul',{class:'rels'},...rel.map(e=>relLine(e,id))),
   h('div',{class:'act'},id!==S.center?h('button',{class:'btn solid',onclick:()=>recenter(id)},'여기를 가운데로'):null,n.co!=null&&n.co!==DATA.home?h('button',{class:'btn',onclick:()=>DATA.open(n.co)},'기업 화면 열기'):null));
 }
 /* the same content as a list (for small screens and for reading without the picture) */
@@ -1953,6 +2015,10 @@ function act(el,ev){const a=el.dataset.a,b=el.dataset.b,g=curG();
     case 'tsens':{const p=b.split('|');tdraft(a,G[a])[p[0]].s=+p[1]}break;
     case 'tmom':tdraft(a,G[a]).mom.p=b;break;
     case 'tfilter':S.filters[a]={t:'base',c:'gt0'};toast('리더보드 필터에 「'+MN[a]+' > 0%」를 넣었습니다. 리더보드 탭에서 확인하세요.');break;
+    case 'mct':mcSt().t=+a;mcSt().sel=null;mcSt().st=null;break;
+    case 'mcph':mcSt().sel=[a,+b];break;
+    case 'mclamp':mcSt().lamp=mcSt().lamp===+a?null:+a;break;
+    case 'rotst':mcSt().st=+a;break;
     case 'mph':{const m=S.mine[a]||(S.mine[a]={});m.p=m.p===+b?null:+b}break;
     case 'nkind':S.nkind=a;break;
     default:return}
