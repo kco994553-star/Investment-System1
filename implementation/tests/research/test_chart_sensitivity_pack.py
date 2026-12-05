@@ -8,8 +8,8 @@ import pytest
 
 from investment_system.research.operating_technical_values import digest, fixed_technical_values
 
-PARTS = Path(__file__).resolve().parent
-IMPLEMENTATION = PARTS.parents[3]
+IMPLEMENTATION = Path(__file__).resolve().parents[2]
+PARTS = IMPLEMENTATION / 'src/investment_system/product/web_app_scope_parts'
 
 
 def test_user_exploration_cannot_replace_any_packed_technical_column():
@@ -35,10 +35,10 @@ def test_user_exploration_cannot_replace_any_packed_technical_column():
     """
     result = subprocess.run(['node', '-e', script], cwd=PARTS, capture_output=True, text=True, check=True)
     profiles = json.loads(result.stdout)
-    assert [meta['profile'] for meta in profiles] == ['sensitive', 'smooth']
+    assert [meta['settings']['zone']['profile'] for meta in profiles] == ['sensitive', 'smooth']
     for meta in profiles:
         assert meta['run_mode'] == 'USER_SETTINGS'
-        for changes in [{'settings_version': meta['rule_version']}, {'settings_sha256': meta['params_sha256']}]:
+        for changes in [{'settings_version': meta['pattern_rules']['zone']['rule_version']}, {'settings_sha256': meta['pattern_rules']['zone']['params_sha256']}]:
             with pytest.raises(ValueError, match='TECHNICAL_SETTINGS_MISMATCH'):
                 projection(source | changes)
         assert projection(source) == before

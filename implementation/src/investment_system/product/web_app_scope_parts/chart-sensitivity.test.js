@@ -24,13 +24,13 @@ test('profiles match adopted indicator catalogue and pivot hashes for both timef
       const run = await read(name, series);
       assert.equal(run.state, 'LIVE');
       const s = run.metadata.settings;
-      assert.deepEqual(s.sma, original.moving_average_periods);
-      assert.deepEqual(s.bollinger, [original.bollinger_period, original.bollinger_standard_deviations]);
-      assert.deepEqual(s.macd, [original.macd_fast, original.macd_slow, original.macd_signal]);
-      assert.equal(s.rsi, original.rsi_period);
-      assert.deepEqual(s.pivot, { sensitive: {D:2,W:1}, standard: {D:3,W:2}, smooth: {D:5,W:3} }[name]);
-      const params = { ...defaults.params, PIVOT_K: s.pivot };
-      assert.equal(run.result.params_sha256, hash(params));
+      assert.deepEqual(s.sma.value, original.moving_average_periods);
+      assert.deepEqual(s.bollinger.value, [original.bollinger_period, original.bollinger_standard_deviations]);
+      assert.deepEqual(s.macd.value, [original.macd_fast, original.macd_slow, original.macd_signal]);
+      assert.equal(s.rsi.value, original.rsi_period);
+      assert.deepEqual(s.zone.value, { sensitive: {D:2,W:1}, standard: {D:3,W:2}, smooth: {D:5,W:3} }[name]);
+      const params = { ...defaults.params, PIVOT_K: s.zone.value };
+      assert.equal(run.metadata.pattern_rules.zone.params_sha256, hash(params));
       assert.equal(run.settings_id, hash(run.metadata));
       ids.add(run.settings_id);
     }
@@ -52,7 +52,7 @@ test('official history and adopted leaderboard output stay identical after both 
     const run = await read(name);
     assert.equal(run.result.run_mode, 'USER_SETTINGS');
     assert.equal(boardAPI.validate(run.result).ok, false);
-    assert.notEqual(run.result.params_sha256, official.result.params_sha256);
+    assert.notEqual(run.metadata.pattern_rules.zone.params_sha256, official.result.params_sha256);
     assert.throws(() => book.append(run.result, daySeries.read_at), /HISTORY_USER_SETTINGS_REFUSED/);
     assert.deepEqual(book.historyFor(official.result).records(), before);
     assert.deepEqual(evaluate(), previousFilter);
@@ -68,4 +68,54 @@ test('identity binds the input; unknown profile, missing inputs and read errors 
   assert.equal((await read('other')).reason, 'UNKNOWN_PROFILE');
   for (const state of ['NOT_COLLECTED', 'OUT_OF_SCOPE']) assert.deepEqual(await load({ readBars: () => ({state}) }), {state});
   assert.equal((await load({ readBars: () => { throw Error('fixture'); } })).state, 'UNAVAILABLE');
+});
+
+test('each setting has an independent identity and keeps all ten other defaults', async () => {
+  const readBars = () => ({state:'LIVE', series:daySeries, actions:source.actions});
+  const plain = await load({readBars});
+  const keys = Object.keys(plain.metadata.settings);
+  assert.equal(keys.length, 11);
+  const ids = new Set([plain.settings_id]);
+  for (const key of keys) {
+    const changed = await load({readBars, settings:{[key]:'sensitive'}});
+    assert.equal(changed.label, '내 설정 포함 · 공식 아님');
+    assert.throws(() => history.createBook().append(changed.result, daySeries.read_at), /HISTORY_USER_SETTINGS_REFUSED/);
+    ids.add(changed.settings_id);
+    for (const other of keys) {
+      const item = changed.metadata.settings[other];
+      assert.equal(item.profile, other === key ? 'sensitive' : 'standard');
+      if (other === key) assert.notDeepEqual(item.value, plain.metadata.settings[key].value);
+      else assert.deepEqual(item, plain.metadata.settings[other]);
+    }
+  }
+  assert.equal(ids.size, 12);
+  assert.deepEqual(await read('smooth'), await load({readBars, settings:Object.fromEntries(keys.map(k => [k,'smooth']))}));
+  for (const settings of [{zone:null}, {typo:'smooth'}, [], null]) {
+    assert.deepEqual(await load({settings, readBars}), {state:'UNAVAILABLE',reason:'UNKNOWN_PROFILE'});
+  }
+});
+
+test('mixed group settings only return the requested family from its selected engine run', async () => {
+  const counts = {zone:0,box:0,double:0};
+  const signals = require('../../../../tests/fixtures/pattern_signals_reference_v1.json');
+  const kinds = {zone:['SUPPORT_RESISTANCE_ZONE'], box:['BOX_BREAKOUT_UP','BOX_BREAKDOWN'], double:['DOUBLE_BOTTOM','DOUBLE_TOP']};
+  const settings = {zone:'sensitive', box:'standard', double:'smooth'};
+  for (const c of signals.cases.filter(c => c.operation === 'run' && c.input.timeframe === 'D').slice(0,70)) {
+    const series = bars.normalize(c.input.history);
+    const readBars = () => ({state:'LIVE',series,actions:c.input.actions});
+    const mixed = await load({readBars,settings});
+    assert.equal(mixed.result.run_mode,'USER_SETTINGS');
+    for (const [key, names] of Object.entries(kinds)) {
+      const sourceRules = mixed.metadata.pattern_rules[key];
+      const params = {...defaults.params, PIVOT_K: mixed.metadata.settings[key].value};
+      const rules = settings[key] === 'standard' ? defaults :
+        {...defaults, rule_version:sourceRules.rule_version, params, params_sha256:hash(params)};
+      const result = engine.run(series, rules, c.input.actions);
+      const expected = result.objects.filter(obj => names.includes(obj.pattern));
+      counts[key] += expected.length;
+      assert.deepEqual(mixed.groups[key].objects,expected);
+      assert.deepEqual(mixed.groups[key].transitions,result.transitions.filter(tr => names.includes(tr.pattern)));
+    }
+  }
+  for (const n of Object.values(counts)) assert.ok(n > 0, JSON.stringify(counts));
 });
