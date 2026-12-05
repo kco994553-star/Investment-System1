@@ -116,6 +116,11 @@ eq(A.bucketSizes(23), [3, 3, 3, 2, 2, 2, 2, 2, 2, 2], 'N=23');
 // 6. AND verdict: one false = unmet, all true = met, otherwise undetermined; NA is never 0.
 {
   const rows = packs.operating, sc = { kind: 'market' };
+  { // ★ 즐겨찾기만: the listed companies only; an unknown id matches nothing; an empty list meets nothing.
+    const two = rows.slice(0, 2).map((r) => r.company_id), fc = A.applyFilter(rows, sc, [{ kind: 'company', ids: [...two, 'NOT:THERE'] }]);
+    eq([fc.counts.met, fc.counts.evaluable, rows.filter((r) => fc.verdict.get(r.company_id) === true).map((r) => r.company_id)], [Math.min(2, rows.length), rows.length, two], 'company list condition');
+    eq(A.applyFilter(rows, sc, [{ kind: 'company', ids: [] }]).counts.met, 0, 'empty company list meets nothing');
+  }
   const f = A.applyFilter(rows, sc, [{ kind: 'range', metric: 'total', min: '0', max: null }]);
   eq(f.verdict.get('EX-10'), null, 'a missing total is undetermined, not 0');
   const g = A.applyFilter(rows, sc, [{ kind: 'range', metric: 'total', min: '0', max: null }, { kind: 'sector', ids: ['A'] }]);

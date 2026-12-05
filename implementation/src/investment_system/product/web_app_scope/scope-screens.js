@@ -36,7 +36,7 @@ const official=()=>({...QV.PRESETS[QV.DEFAULT_PRESET].weights});
 const V={zone:'public',tab:'leaderboard',path:ST.EMPTY,conditions:[],
  draft:{metric:'total',mode:'median',side:'ge',deciles:[],min:'',max:''},basis:'headquarters',
  my:{source:'official',preset:QV.DEFAULT_PRESET,weights:official(),locked:null,applied:null},
- sort:{key:'rank',dir:1},more:PAGE,newsKind:'all',newsMore:30,metricOpen:false,favs:new Set(),recent:[],deviceNote:null,macroCycle:'economy',macroMore:10,pr:{scope:null,domain:'',starter:false,more:12,open:null,vals:Object.create(null),checked:false,confirmed:null},q:'',preview:null,expanded:null,sheet:false,notice:null};
+ sort:{key:'rank',dir:1},more:PAGE,newsKind:'all',newsMore:30,metricOpen:false,techSub:'ind',favs:new Set(),recent:[],deviceNote:null,macroCycle:'economy',macroMore:10,pr:{scope:null,domain:'',starter:false,more:12,open:null,vals:Object.create(null),checked:false,confirmed:null},q:'',preview:null,expanded:null,sheet:false,notice:null};
 
 /* ---------- small parts ---------- */
 // A connected tab on real data carries the real basis day; every other card keeps 「예시 자료」 (owner 12/4).
@@ -263,12 +263,15 @@ const condText=(c)=>{
   case'industry':return'하위 산업: '+c.ids.map(id=>M.industries.get(id).name).join('·');
   case'country':return(c.basis==='incorporation'?'설립지: ':'본사 소재지: ')+c.codes.map(x=>COUNTRY_KO[x]||M.countries.get(x)||x).join('·');
   case'form':return'보고 유형: '+c.groups.map(g=>FORM_KO[g]).join('·');
+  case'favorite':return'★ 즐겨찾기만';
   case'v_available':return'V 산출 기업만';
   case'inc_ne_hq':return'설립지와 본사가 다름';
   default:return'';
  }
 };
-function result(){const sc=scope(),rows=rowsOf(sc);return{sc,rows,f:A.applyFilter(rows,sc,V.conditions)};}
+// ★ 즐겨찾기만 is kept as {kind:'favorite'} and judged with this device's list as it is now (a ★ added later counts at once).
+const conds=()=>V.conditions.map(c=>c.kind==='favorite'?{kind:'company',ids:[...V.favs]}:c);
+function result(){const sc=scope(),rows=rowsOf(sc);return{sc,rows,f:A.applyFilter(rows,sc,conds())};}
 function counts(f){return V.conditions.length?'충족 '+f.counts.met+' / 평가 가능 '+f.counts.evaluable+' / 전체 '+f.counts.members:'전체 '+f.counts.members;}
 function condChips(){
  if(!V.conditions.length)return null;
@@ -356,15 +359,22 @@ function classGroup(){
   h('div',{class:'sc-sub'},h('p',{class:'sc-sub-title'},'보고 유형'),
    h('div',{class:'sc-row'},...['domestic','foreign','other','','*'].map(g=>chip('f-form-'+(g===''?'none':g==='*'?'uncollected':g),[FORM_KO[g],' ',h('span',{class:'sc-n'},String(ft.get(g)||0))],has('form','groups',g),()=>toggleList('form','groups',g))))),
   h('div',{class:'sc-sub'},h('p',{class:'sc-sub-title'},'기업 조건'),
-   h('div',{class:'sc-row'},off('f-holdings','보유 종목만 · 쓸 수 없음 · 예시 자료','0단계 예시 화면은 보유 장부를 열지 않습니다'),flag('v_available','V 산출 기업만'),flag('inc_ne_hq','설립지와 본사가 다름'))));
+   h('div',{class:'sc-row'},off('f-holdings','보유 종목만 · 쓸 수 없음 · 예시 자료','0단계 예시 화면은 보유 장부를 열지 않습니다'),flag('favorite',['★ 즐겨찾기만 ',h('span',{class:'sc-n'},String(rows.filter(r=>V.favs.has(r.company_id)).length))]),flag('v_available','V 산출 기업만'),flag('inc_ne_hq','설립지와 본사가 다름'))));
 }
+// The 시안's technical filter lists (owner 12/6): names only, every chip locked in the public zone.
+const TECH_IND=[['추세',['이동평균선 위치','MACD 막대']],['모멘텀',['RSI','3개월 모멘텀','6개월 모멘텀','12개월 모멘텀']],['변동성 · 유동성',['변동성','볼린저 위치','유동성']],['상대강도 · 거래량',['지수 대비 상대강도','거래량 배수']]];
+const TECH_PAT=[['구간',['지금 상태 (지지 · 저항)','추세선·채널','갭']],['돌파·이탈',['박스권 돌파·이탈','되돌림','돌파 실패']],['반전',['이중 바닥·천장','머리어깨','삼중 바닥·천장','원형 바닥','쐐기']],['지속',['삼각 수렴','깃발·페넌트','컵과 손잡이']],['캔들',['장악형','망치형·유성형','도지','샛별·저녁별']]];
 function filterPanel(inSheet){
  const{f}=result();
  return h('div',{class:'sc-filter',dataset:{filter:inSheet?'sheet':'side'}},
   inSheet?null:h('h2',{class:'sc-title'},'필터'),
   h('div',{class:'sc-f2'},qgvBuilder(),
    h('fieldset',{class:'sc-group',dataset:{group:'technical'}},h('legend',null,'기술적 분석'),
-    h('p',{class:'pending',dataset:{unusable:'technical'}},'기술적 분석 조건은 비공개 구역 전용입니다 (가격에서 나온 값)'))),
+    h('p',{class:'pending',dataset:{unusable:'technical'}},'기술적 분석 조건은 비공개 구역 전용입니다 (가격에서 나온 값)'),
+    // 시안 (owner 12/6): the technical column is split into 지표 | 패턴; in the public zone both lists are shown locked.
+    seg('기술적 분석 종류',null,segBtn('f-tech-ind','지표',V.techSub!=='pat',()=>{V.techSub='ind';render();}),segBtn('f-tech-pat','패턴',V.techSub==='pat',()=>{V.techSub='pat';render();})),
+    ...(V.techSub==='pat'?TECH_PAT:TECH_IND).map(([title,items],gi)=>h('div',{class:'sc-sub',dataset:{techLocked:V.techSub==='pat'?'pat':'ind'}},h('p',{class:'sc-sub-title'},title),
+     h('div',{class:'sc-row'},...items.map((x,i)=>off('f-tech-'+(V.techSub==='pat'?'p':'i')+'-'+gi+'-'+i,x,'비공개 구역 전용입니다 (가격에서 나온 값)'))))))),
   classGroup(),
   h('p',{class:'sc-counts',role:'status',dataset:{counts:''}},counts(f)),
   condChips());
@@ -400,7 +410,7 @@ function sortRows(rows,col,my){
 }
 function rankTable({rows,sc,focus=null,title=null}){
  const other=sc.kind==='other',col=ST.rankColumn(sc)||'rank_market',my=other?null:myRanks(rows);
- const f=focus?null:A.applyFilter(rows,sc,V.conditions),shown=focus||!V.conditions.length?rows:rows.filter(r=>f.verdict.get(r.company_id)===true);
+ const f=focus?null:A.applyFilter(rows,sc,conds()),shown=focus||!V.conditions.length?rows:rows.filter(r=>f.verdict.get(r.company_id)===true);
  const sorted=sortRows(shown,col,my),visible=focus?sorted:sorted.slice(0,V.more);
  const th=(key,label,cls)=>h('th',{scope:'col',class:cls||null,'aria-sort':V.sort.key===key?(ascending(key,V.sort.dir)?'ascending':'descending'):null},
   focus?label:h('button',{type:'button',class:'sc-sort',dataset:{k:'sort-'+key},onclick:()=>{V.sort=V.sort.key===key?{key,dir:-V.sort.dir}:{key,dir:1};render();}},label));
