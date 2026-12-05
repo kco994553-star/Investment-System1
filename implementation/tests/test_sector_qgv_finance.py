@@ -223,6 +223,22 @@ def test_market_general_qg_same_sector_and_type_only():
     groups = out["reference_coverage"]["groups"]
     group = next(g for g in groups if g["sector_id"] == "TELECOMMUNICATIONS" and g["accounting_template"] == "GENERAL")
     assert group["factors"]["revenue_cagr_3y"] == {"valid_issuers": 20, "strict20": True}
+    peer = reference["rows"][0]
+    for field, other in (("sector_id", "INDUSTRIALS"), ("accounting_template", "BANK")):
+        previous = peer[field]
+        peer[field] = other
+        with pytest.raises(ValueError, match="REFERENCE_CLASSIFICATION_CONFLICT"):
+            run()
+        peer[field] = previous
+    peer.update(template_status="PENDING", assignment_reason="PRIMARY_ACTIVITY_MIXED")
+    excluded = run()["rows"][0]
+    assert excluded["primary_reason"] == dict.fromkeys(("Q", "G", "V", "total"), "PRIMARY_ACTIVITY_MIXED")
+    assert excluded["universe_rank"] is None
+    peer["template_status"] = "CONFIRMED"
+    peer.pop("assignment_reason")
+    peer["mapping"]["valid_to"] = reference["valuation_date"]
+    assert run()["rows"][0]["primary_reason"]["V"] == "MAPPING_NOT_VALID_AT_VALUATION"
+    peer["mapping"]["valid_to"] = None
     reference["rows"][0]["observations"].pop("revenue_cagr_3y")
     assert run()["coverage"]["G"]["primary_reasons"] == {"PEER_SAMPLE_SMALL": 2}
     with pytest.raises(ValueError, match="FINAL_MARKET_PRICE"):
