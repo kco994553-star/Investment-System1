@@ -43,7 +43,7 @@ def read_field(spec, snapshot, basis):
         raise Missing('ISSUER_MISMATCH')
     if spec['unit'] != 'decimal' and record.get('currency') != basis['currency']:
         raise Missing('CURRENCY_MISMATCH')
-    if spec['unit'] == 'currency/share' and record.get('share_basis') != snapshot['share_basis']:
+    if (spec['unit'] == 'currency/share' or name == 'eps_growth_3y') and record.get('share_basis') != snapshot['share_basis']:
         raise Missing('SHARE_BASIS_MISMATCH')
     if name in PRICE_FIELDS and (record.get('price_source') != PRICE_SOURCES[basis['audience']]
             or record['source_scope'] != basis['audience'] or record.get('price_receipt') != basis['price_receipt']
