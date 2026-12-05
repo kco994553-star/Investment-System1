@@ -57,3 +57,67 @@ test('unreadable official publication and confirmed 404 remain distinct', async 
   assert.equal((await part.load(example({ failure: true }).view)).state, 'UNAVAILABLE');
   assert.equal((await part.load({ QgvOfficial: official, fetch: async () => new Response(null,{status:404}) })).state, 'NOT_COLLECTED');
 });
+
+test('inventory exposes each validated SEC field, official inputs and personal display selection separately', async () => {
+  const {view} = example();
+  const result = await part.load(view);
+  const factors = result.inventory('NASDAQ:ABNB', {q_profitability: ['roic_avg_3y']}).factors;
+  const options = factors.flatMap(f => f.options);
+  const fields = new Set(options.filter(x => ['FACTOR_INPUT','DESCRIPTOR'].includes(x.role)).map(x => x.id));
+  assert.deepEqual(fields, new Set([...sec.METRIC_KEYS,...Object.keys(sec.EXTRA_METRICS)]));
+  const roic = options.find(x => x.id === 'roic');
+  assert.equal(roic.selected, false);
+  assert.equal(roic.officialInput, true);
+  assert.equal(roic.score, null);
+  assert.equal(options.find(x => x.id === 'roic_avg_3y').selected, true);
+  assert.equal(options.find(x => x.id === 'roe').reason, 'NOT_APPLICABLE_PROFILE');
+  assert.equal(options.find(x => x.id === 'per').reason, 'PUBLIC_MULTIPLE_NOT_PUBLISHED');
+  assert.equal(result.detail('NASDAQ:ABNB','v_earnings_yield','per').groups.market.reason, 'PUBLIC_MULTIPLE_NOT_PUBLISHED');
+  assert.equal(result.detail('NASDAQ:ABNB','q_profitability','ebit_estimated_fiscal_years').groups.market.reason, 'NON_NUMERIC_METADATA');
+});
+
+test('detail resolves visible group names, means, medians and counts independently with no further requests', async () => {
+  const {view, requests} = example();
+  const {payload} = await official.load(view);
+  const keys = Object.keys(records).filter(k => records[k].profile === 'GENERAL' && Number.isFinite(records[k].metrics.roic));
+  const five = keys.slice(0,5);
+  const byCompany = Object.fromEntries(five.map((k,i) => [k, {sector:{id:'s',name:'합성 섹터'},
+    industry: i < 4 ? {id:'i',name:'합성 산업'} : null}]));
+  const snapshot = {publicationId:payload.publication_id, evaluationDay:payload.times.price_basis_date, version:'fixture-1',byCompany};
+  const result = await part.load(view,{publication:payload,classification:snapshot});
+  const detail = result.detail(five[0],'q_profitability','roic');
+  const values = five.map(k=>records[k].metrics.roic).sort((a,b)=>a-b);
+  assert.equal(detail.groups.sector.validCount,5);
+  assert.equal(detail.groups.sector.name,'합성 섹터');
+  assert.equal(detail.groups.sector.median,values[2]);
+  assert.ok(Math.abs(detail.groups.sector.mean-values.reduce((a,b)=>a+b)/5)<1e-12);
+  assert.equal(detail.groups.sector.members.length,5);
+  assert.equal(detail.groups.industry.validCount,4);
+  assert.equal(detail.groups.industry.reason,'FEWER_THAN_5_VALID');
+  assert.ok(detail.groups.market.validCount >= 5);
+  assert.ok(detail.groups.market.members.every(m=>!m.companyId.startsWith('TARGET:')));
+  assert.deepEqual(requests, ['qgv-official.json','sec-qgv2.json']);
+  assert.equal(result.detail(five[0],'q_profitability','toString').state,'UNKNOWN_METRIC');
+  const stale=await part.load(view,{publication:payload,classification:{...snapshot,evaluationDay:'1900-01-01'}});
+  assert.equal(stale.detail(five[0],'q_profitability','roic').groups.sector.reason,'CLASSIFICATION_MISSING');
+  assert.equal((await part.load(view,{publication:{}})).state,'UNAVAILABLE');
+});
+
+test('private RAM adapter isolates generations and each comparison group', () => {
+  const expected = {boundary:'SYNTHETIC',publicationId:'verified-generation',priceDay:'2026-12-03'};
+  const rows = Array.from({length:6}, (_,i)=>({...expected,companyId:'EXAMPLE:'+i,
+    sector:{id:'s',name:'합성'},industry:i===0?null:{id:'i',name:'합성산업'},
+    metrics:{per:i===5?{value:null,reason:'NEGATIVE_EARNINGS'}:{value:i,reason:null}}}));
+  const snapshot = {...expected,priceSource:'SYNTHETIC',rows};
+  const run = snap=>part.privateDetail(snap,expected,'EXAMPLE:0','v_earnings_yield','per');
+  const result=run(snapshot);
+  assert.equal(result.metric.value,0);
+  assert.equal(result.groups.market.validCount,5);
+  assert.equal(result.groups.market.median,2);
+  assert.equal(result.groups.sector.mean,2);
+  assert.equal(result.groups.industry.reason,'CLASSIFICATION_MISSING');
+  assert.equal(run({...snapshot,priceSource:'KIS'}).state,'PRIVATE_SOURCE_UNAVAILABLE');
+  assert.equal(run({...snapshot,rows:[{...rows[0],priceDay:'2026-12-02'}]}).state,'PRIVATE_SOURCE_UNAVAILABLE');
+  assert.equal(run({...snapshot,rows:[...rows,rows[0]]}).state,'PRIVATE_SOURCE_UNAVAILABLE');
+  assert.equal(run({...snapshot,publicationId:'stale'}).state,'PRIVATE_SOURCE_UNAVAILABLE');
+});
