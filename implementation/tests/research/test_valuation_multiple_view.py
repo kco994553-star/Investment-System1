@@ -130,8 +130,18 @@ def test_personal_replacements_and_public_price_boundary():
     assert before == v.qgv_v2.score_universe(companies, quotes, **opts)
     snapshots[first]['fields']['common_dps_ttm']['value'] = '0'
     assert score('shareholder_return','dividend_yield')['rows'][first]['percentile'] == 0
-    for key in list(companies)[7:]:
+    positive = score('earnings', 'per')['rows']
+    for key in (first, second):
         snapshots[key]['fields']['eps_ttm_diluted']['value'] = '-1'
+    loss = score('earnings', 'per')['rows']
+    for key in (first, second):
+        assert loss[key]['floor_applied'] and loss[key]['percentile'] == 0
+        assert loss[key]['valid_issuers'] == positive[key]['valid_issuers']
+        assert loss[key]['personal_v']['score'] <= positive[key]['personal_v']['score']
+        assert loss[key]['personal_total'] <= positive[key]['personal_total']
+        assert v.display_row(snapshots[key], basis)['metrics']['per']['value'] is None
+    for key in list(companies)[7:]:
+        snapshots[key]['fields']['eps_ttm_diluted']['value'] = None
     rows = score('earnings', 'per')['rows']
     assert (rows[first]['valid_issuers'], rows[first]['reason']) == (7, 'INSUFFICIENT_COHORT')
     assert rows[list(companies)[7]]['percentile'] is None

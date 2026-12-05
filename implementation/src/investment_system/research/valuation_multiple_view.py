@@ -130,6 +130,9 @@ REPLACEMENTS = {'earnings': 'v_earnings_yield', 'cash_flow': 'v_fcf_yield',
 
 
 def personal_signal(metric, observation):
+    if observation['reason'] in ('NONPOSITIVE_FUNDAMENTAL', 'NONPOSITIVE_EPS_OR_GROWTH'):
+        # Validated capital is positive. Reserve zero as the ranking floor for this multiple.
+        return Decimal(0)
     if observation['value'] is None:
         return None
     raw = Decimal(observation['value'])
@@ -183,7 +186,7 @@ def score_personal_multiples(companies, quotes, snapshots, basis, slot, metric, 
         else:
             observation = display_row(snapshot, basis)['metrics'][metric]
             signal = personal_signal(metric, observation)
-            reason = observation['reason']
+            reason = observation['reason'] if signal is None else None
         signals[key], reasons[key] = signal, reason
         if signal is not None:
             populations.setdefault(group, []).append(signal)
@@ -196,6 +199,8 @@ def score_personal_multiples(companies, quotes, snapshots, basis, slot, metric, 
         if reason is None and len(pool) < qgv_v2.MIN_UNIVERSE:
             reason = 'INSUFFICIENT_COHORT'
         factor = None if reason else qgv_v2.percentile(signals[key], pool)
+        if factor is not None and signals[key] == 0 and metric != 'dividend_yield':
+            factor = 0.0
         factors = {f: base['factors'][f]['score'] for f in qgv_v2.WEIGHTS['V']}
         factors[target] = factor
         v = qgv_v2.axis_score(factors, 'V', inner)
@@ -210,6 +215,7 @@ def score_personal_multiples(companies, quotes, snapshots, basis, slot, metric, 
             total = sum(weights[a] * axes[a] for a in included) / denominator
         rows[key] = {'cohort': groups[key], 'valid_issuers': len(pool), 'signal': str(signals[key])
                      if signals[key] is not None else None, 'reason': reason, 'percentile': factor,
+                     'floor_applied': factor == 0 and signals[key] == 0 and metric != 'dividend_yield',
                      'personal_v': v, 'personal_total': total, 'gate': base['value_trap_gate']}
     return {'selection': selection, 'replaced_factor': target, 'rows': rows,
             'price_receipt': basis['price_receipt'], 'price_day': basis['price_day'],
