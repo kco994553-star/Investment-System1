@@ -16,6 +16,11 @@ from investment_system.research.sector_qgv import (default_config,preview_qgv,co
 from investment_system.research.sector_qgv_held import checked_bytes,build_held_snapshot
 
 
+# Owner-approved display populations (listings). A roster revision needs a new count contract.
+OPERATING_DISPLAY_COUNT = 504
+FINANCE_DISPLAY_COUNT = 68
+
+
 def run(job,output,synthetic=False):
     output=Path(output).resolve();root=Path(__file__).resolve().parents[2]
     if synthetic and job.get('data_kind')!='SYNTHETIC':raise ValueError('SYNTHETIC_LABEL_REQUIRED')
@@ -25,6 +30,38 @@ def run(job,output,synthetic=False):
     if output.exists():raise ValueError('OUTPUT_ALREADY_EXISTS')
     mode=job.get('mode','normalized')
     config=job.get('config',default_config());audit=None
+    if mode == 'sic-review-queue':
+        from investment_system.research.sector_peer_inventory import sic_review_queue
+        return sic_review_queue(json.loads(checked_bytes(job['histogram'])))
+    if mode in ('finance-peer-inventory', 'all-sector-peer-inventory'):
+        from investment_system.research.sector_qgv_finance import peer_inventory
+        return peer_inventory(json.loads(checked_bytes(job['inventory'])), all_sectors=mode == 'all-sector-peer-inventory')
+    if mode in ('finance-cohort', 'all-sector-cohort'):
+        all_sectors = mode == 'all-sector-cohort'
+        from investment_system.research.sector_qgv_finance import financial_cohort
+        snapshot = json.loads(checked_bytes(job['snapshot']))
+        cohort = json.loads(checked_bytes(job['cohort']))
+        if not synthetic and len(snapshot['members']) != OPERATING_DISPLAY_COUNT:
+            raise ValueError('OPERATING_UNIVERSE_COUNT')
+        count = job['expected_count'] if synthetic else (OPERATING_DISPLAY_COUNT if all_sectors else FINANCE_DISPLAY_COUNT)
+        reference = json.loads(checked_bytes(job['reference'])) if 'reference' in job else None
+        clearance = None
+        if all_sectors and job.get('phase') == 'QGV':
+            clearance = json.loads(checked_bytes(job['price_clearance']))
+            for key in ('final_reconciliation', 'market_prices'):
+                spec = job[key]
+                checked_bytes(spec)
+                if spec['sha256'] != clearance.get(key + '_sha256'):
+                    raise ValueError('PRICE_CLEARANCE_HASH_MISMATCH')
+        receipt = financial_cohort(snapshot, cohort, job['request_id'], expected_count=count,
+                                   reference=reference, reference_contract=job.get('reference_population'),
+                                   all_sectors=all_sectors, phase=job.get('phase'), price_clearance=clearance)
+        output.mkdir(parents=True, mode=0o700)
+        path = output / ('sector-receipt.json' if all_sectors else 'finance-receipt.json')
+        with path.open('x', encoding='utf-8') as stream:
+            path.chmod(0o600)
+            json.dump(receipt, stream, ensure_ascii=False, sort_keys=True, allow_nan=False)
+        return {k: receipt[k] for k in ('model_version', 'valuation_date', 'cohort_count', 'coverage')}
     if mode=='held-sec':
         spec=job['sec_snapshot'];sec=json.loads(checked_bytes(spec))
         mappings=json.loads(checked_bytes(job['mapping'])) if job.get('mapping') else {}
