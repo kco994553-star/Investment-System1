@@ -2,7 +2,7 @@
 from collections import Counter, defaultdict
 from bisect import bisect_left, bisect_right
 
-from .sector_qgv import MIN_SAMPLE, aggregate, default_config, digest, effective_weights, preset, preview_qgv
+from .sector_qgv import MIN_SAMPLE, _mapped, aggregate, default_config, digest, effective_weights, preset, preview_qgv
 from .sector_qgv_registry import CATALOG, FINANCIAL, SECTORS, TEMPLATES
 
 
@@ -123,7 +123,6 @@ def check_price_clearance(snapshot, reference, receipt):
 
 
 def market_reference_coverage(reference, pools, phase):
-    from .sector_qgv import _mapped
     issuers = defaultdict(set)
     for row in reference["rows"]:
         issuer = row.get("issuer_id")
@@ -193,6 +192,21 @@ def financial_cohort(snapshot, cohort, request_id, *, expected_count, reference=
               or not entry.get("evidence_refs")):
             raise ValueError("FINANCE_TEMPLATE_MISMATCH")
 
+    if all_sectors:
+        reference_by_issuer = {row.get("issuer_id"): row for row in reference["rows"]}
+        for key, entry in bindings.items():
+            peer = reference_by_issuer.get(entry["issuer_id"])
+            if key in reasons or peer is None:
+                continue
+            if peer.get("template_status") != "CONFIRMED":
+                reasons[key] = peer.get("assignment_reason") or "TYPE_UNCONFIRMED"
+            elif not _mapped(peer, reference):
+                reasons[key] = "MAPPING_NOT_VALID_AT_VALUATION"
+            elif _mapped(records[key], snapshot) and (
+                    records[key]["sector_id"] != peer["sector_id"]
+                    or entry["accounting_template"] != peer["accounting_template"]):
+                raise ValueError("REFERENCE_CLASSIFICATION_CONFLICT")
+
     rows = [dict(row, mapping=None) if row["company_id"] in reasons else row
             for row in snapshot["rows"]]
     if not all_sectors and (phase is not None or price_clearance is not None):
@@ -231,7 +245,7 @@ def financial_cohort(snapshot, cohort, request_id, *, expected_count, reference=
         diagnostics = {}
         for axis, value in (row["axes"] | {"total": row["total"]}).items():
             if value is None:
-                if all_sectors and phase == "QG" and axis in ("V", "total") and not reasons.get(key):
+                if all_sectors and phase == "QG" and axis in ("V", "total") and not reasons.get(key) and row["status"] != "MAPPING_UNRESOLVED":
                     causes = ["PRICE_PHASE_PENDING"]
                 else:
                     causes = _reasons(row, axis, reasons.get(key))

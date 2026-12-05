@@ -40,10 +40,10 @@
 표시 원인 판정에는 동일 평가일의 companyfacts와 수용 가능한 입력을 맞춰야 한다. 예를 들어 보통주자본과 보통주 ROE를 조사할 때는 보관 SEC 자료에서 해당 구성값을 읽도록 만든 기존 입력 연결 수정본을 비교 대상으로 쓸 수 있다. 그 PR의 11/4 회복 건수는 12월의 표시 명부·전체 시장 참조 건수와 기준이 다르다. [기존 입력 연결 수정과 합성 시험](https://github.com/kco994553-star/Investment-System1/pull/527)
 ## 12월 5일 결정 · 전 섹터 참조와 단계별 대사
 
-Main의 비공개 실행기는 운영 명부 전체에 `mode=all-sector-cohort`를 사용한다. 0.2.0의 참조 단위는 평가일에 같은 책 섹터와 회계 유형이 모두 확정된 고유 발행사다. 참조 스냅샷은 고유 발행사당 한 행, 표시 스냅샷은 운영 명부의 증권당 한 행이다. 표시 바인딩에 `display_count`와 `display_members_sha256`을 넣는다. 참조 스냅샷의 식별자·판·평가일·관측 시각·정규 JSON 해시를 `reference_population`에 고정한다. 유형 보류 행에는 `assignment_reason`을 둔다. 분류의 유효 날짜를 지난 배정도 제외한다. 후보 수, 적격 발행사 수, 제외 사유와 요인별 유효 수는 `sector-receipt.json`에서 확인한다. 20곳은 요인별 유효 발행사 수의 하한이다. 순위 대상은 표시 명부다.
+Main의 비공개 실행기는 운영 명부 전체에 `mode=all-sector-cohort`를 사용한다. 0.2.0의 참조 단위는 평가일에 같은 책 섹터와 회계 유형이 모두 확정된 고유 발행사다. 참조 스냅샷은 고유 발행사당 한 행, 표시 스냅샷은 운영 명부의 증권당 한 행이다. 표시 바인딩에 `display_count`와 `display_members_sha256`을 넣는다. 참조 스냅샷의 식별자·판·평가일·관측 시각·정규 JSON 해시를 `reference_population`에 고정한다. 유형 보류 행에는 `assignment_reason`을 둔다. 분류의 유효 날짜를 지난 배정도 제외한다. 후보 수, 적격 발행사 수, 제외 사유와 요인별 유효 수는 `sector-receipt.json`에서 확인한다. 20곳은 요인별 유효 발행사 수의 하한이다. 순위 대상은 표시 명부다. 같은 발행사의 두 유효 배정에서 섹터나 유형이 다르면 REFERENCE_CLASSIFICATION_CONFLICT로 중단한다. 참조 배정이 보류 또는 만료되면 해당 표시 행도 사유와 함께 비운다.
 
-* `phase=QG`는 Q와 G 관측만 읽는다. V·종합·종합 순위는 비워 두고 단계 대기 사유를 기록한다. `issuer_research_inputs`로 보관 SEC 자료에서 발행사별 재고 행과 요인 관측을 함께 얻는다. 원문·관측은 비공개 실행기에 두고 인계는 건수만 한다. `issuer_inventory`의 기존 반환 형식은 동일하다.
-* `phase=QGV`에는 최종 독립 대사와 시장 가격 파일이 필요하다. job의 `final_reconciliation`, `market_prices`, `price_clearance`는 각각 path와 sha256으로 지정한다. Main은 최종 대사 완료 뒤 확인한 영수증에 `status=FINAL_RECONCILED`, 평가일, `display_sha256`, `reference_sha256`, `final_reconciliation_sha256`, `market_prices_sha256`을 고정한다. 작업은 참조·표시 스냅샷과 두 파일의 해시를 대조한다. 가격·주식 기준을 검증할 수 없는 요인은 계속 null이다.
+* `phase=QG`는 Q와 G 관측만 읽는다. V·종합·종합 순위는 비워 두고 단계 대기 사유를 기록한다. `issuer_research_inputs`로 보관 SEC 자료에서 발행사별 재고 행과 요인 관측을 함께 얻는다. 원문·관측은 비공개 실행기에 두고 인계는 건수만 한다. `issuer_inventory`의 기존 반환 형식을 유지한다. 42e7c67d 이후 SIC 39개 코드의 분류와 금융 유형의 보통주 자본 요인 2개가 달라져 고정 판을 바꿀 때 건수를 다시 집계한다.
+* `phase=QGV`에는 최종 독립 대사와 시장 가격 파일이 필요하다. job의 `final_reconciliation`, `market_prices`, `price_clearance`는 각각 path와 sha256으로 지정한다. Main은 최종 대사 완료 뒤 확인한 영수증에 `status=FINAL_RECONCILED`, 평가일, `display_sha256`, `reference_sha256`, `final_reconciliation_sha256`, `market_prices_sha256`을 고정한다. 가격 파일은 증빙 고정에 사용한다. 계산은 스냅샷의 요인 관측을 사용하며 작업은 참조·표시 스냅샷과 두 파일의 해시를 대조한다. 가격·주식 기준을 검증할 수 없는 요인은 계속 null이다.
 
 기존 공개 하위 산업 사전 #637의 정확 SIC 중 일반 회계를 뒷받침하는 39개 코드에 대응을 추가했다. 실제 발행사 증가는 기존 후보 교집합에서 검산한다. `sic-review-queue`는 해시로 고정한 histogram(코드별 sic·issuers와 unreviewed_issuers 합계)을 받아 발행사가 많은 순서로 정렬한다. 같은 건수는 코드 오름차순이다.
 
