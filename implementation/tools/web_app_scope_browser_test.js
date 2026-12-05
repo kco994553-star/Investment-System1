@@ -93,6 +93,11 @@ async function invariants(page, label) {
       const l = el.closest('label');
       if (vis(el) && (!l || l.getBoundingClientRect().height < min - 0.5)) small.push('checkbox ' + (el.dataset.k || ''));
     }
+    // Short labels (a 3-letter path step such as 에너지) must not depend on the font for their width: the control itself
+    // keeps a minimum width at the target size (Codex #664 review, 40x44 under another font).
+    for (const el of document.querySelectorAll('.sc-crumb, .sc-zone button, .sc-tab, .sc-seg button, .chip, .btn, .sc-fab')) {
+      if (vis(el) && !(parseFloat(getComputedStyle(el).minWidth) >= min - 0.5)) small.push('min-width ' + (el.dataset.k || el.textContent).slice(0, 30));
+    }
     // No label cut off inside a joined switch (owner 12/5: 「값 범위」, 「중앙값 이하」 on PC).
     const clipped = [...document.querySelectorAll('.sc-seg button')].filter((b) => vis(b) && (b.scrollWidth > b.clientWidth + 0.5 || b.scrollHeight > b.clientHeight + 0.5)).map((b) => b.textContent);
     const cards = [...document.querySelectorAll('[data-card]')];

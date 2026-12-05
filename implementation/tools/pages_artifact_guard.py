@@ -230,7 +230,7 @@ APPROVED_SHA256 = {
     "store.js": "a5784685621fb5248fb1c1ce880cfb0e1800e1654f717be694b9b2fb3fd4294c",
     "tech-screen.js": "663891a183e88355fd7d8a8ac0858aa4ee3fdab2ba4b8282f05c42c6972fce8c",
     # Scope screen preview (PR-C publishes it; owner 12/4: public zone partly real data, see EXAMPLE_PREVIEW_FILES below).
-    "app-scope.css": "d8525868d2ef5dfac6a0e4a49eed234e0e489e502bdb911221b73d5b63c552b6",
+    "app-scope.css": "cf41078cc8d16e8fff9fc8b238f8bf3d37a32836965579508d780cadb329a736",
     "app-scope.html": "5bf46ef7559a617db9990c7ca54700588f5223de4334f67067e6b96a99f846f7",
     "app-scope.js": "7b5c2f253876d8b846d054acd21917dd2c1dc7f667b09061c1c7512a00520e63",
 }
