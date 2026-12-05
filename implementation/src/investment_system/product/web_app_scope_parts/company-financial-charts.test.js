@@ -109,3 +109,42 @@ test('one growth statistic applies to all cohorts and metrics, including a skewe
   delete d.issuers[0].growth.rows[0].comparisons.market.median;
   assert.equal(await read(d),null);
 });
+
+function withAnnual() {
+  const doc = withGrowth(), issuer=doc.issuers[0];
+  for (const row of issuer.growth.rows) {
+    const line = (key,name,values,n) => ({key,name,points:values.map((value,i) => ({
+      n,value,period_end:value===null?null:(2022+i)+'-12-30',reason:value===null?'PEER_COUNT_LT_5':null,known_at:value===null?null:(2022+i)+'-12-31T22:00:00Z'
+    }))});
+    row.annual={years:[2022,2023,2024,2025],lines:{
+      company:line(issuer.issuer_id,'합성 회사',[100,0,-4,100],1),
+      subindustry:line('fixture-industry','합성 하위 산업',[null,null,null,null],4),
+      sector:line('fixture-sector','합성 섹터',[100,103,94,98],5),
+      market:line('operating','운영 시장',[100,97,103,104],7)}};
+  }
+  return doc;
+}
+test('four annual indexed lines retain names, signed intermediate values, counts and matched median CAGR',async()=>{
+  const doc=withAnnual(), id=doc.issuers[0].issuer_id, api=require('./company-financial-charts.js');
+  const chart=api.annualGrowth(await read(doc),id);
+  assert.equal(chart.rows.length,4);
+  for(const row of chart.rows) {
+    assert.deepEqual(row.years,[2022,2023,2024,2025]);
+    assert.deepEqual(row.lines.map(x=>x.scope),['company','subindustry','sector','market']);
+    assert.deepEqual(row.lines.map(x=>[x.name,x.cagr,x.cagrN]),[['합성 회사',0,1],['합성 하위 산업',null,4],['합성 섹터',-10,5],['운영 시장',0,7]]);
+    assert.deepEqual(row.lines[0].points.map(x=>x.value),[100,0,-4,100]);
+    assert.deepEqual(row.lines[1].points.map(x=>[x.n,x.reason]),Array(4).fill([4,'PEER_COUNT_LT_5']));
+  }
+  assert.equal(api.annualGrowth(await read(withGrowth()),id).rows[0].reason,'ANNUAL_GROWTH_PENDING');
+});
+test('annual points reject future source evidence, invalid membership, fiscal gaps and invented baselines',async()=>{
+  for(const edit of [a=>{a.years[2]++;},a=>{a.lines.market.points[1].known_at='2026-04-16T00:01:00Z';},
+    a=>{a.lines.company.points[0].value=-100;},a=>{a.lines.sector.key='other';},a=>{a.lines.market.name='';},
+    a=>{a.lines.sector.points[2].n=4;},a=>{a.lines.sector.points[2].known_at='2000-01-01T00:00:00Z';},
+    a=>{a.lines.company.points[0]={value:null,n:0,reason:'NONPOSITIVE_BASE',known_at:null,period_end:null};}]) {
+    const doc=withAnnual(); edit(doc.issuers[0].growth.rows[0].annual); assert.equal(await read(doc),null);
+  }
+  const doc=withAnnual(), line=doc.issuers[0].growth.rows[0].annual.lines.company;
+  line.points=line.points.map(()=>({value:null,n:0,reason:'NONPOSITIVE_BASE',known_at:null,period_end:null}));
+  assert.ok(await read(doc));
+});
