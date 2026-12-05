@@ -522,7 +522,9 @@ function install(win){
     h('p',{class:'note'},'다른 화면은 주소 #/prompts/<프롬프트 번호>/<돌아갈 메뉴>로 이 채우기를 엽니다 · 선택 기업은 화면을 옮겨도 이 기기 메모리에 남고 빈 칸만 채웁니다',
      sample?[' · ',h('a',{href:sample,dataset:{promptSample:''}},'1. QGV에서 연 모습 보기')]:null))];
  }
- I.promptsLive=Object.freeze({screen});
+ // The new screen (DC-116 scope app) reads the same frozen catalogue and its pure checks from here: the content and the
+ // functions only, no drawing. Added 2026-12-05 (owner: add-only); screen() and everything it does are unchanged.
+ I.promptsLive=Object.freeze({screen,library,check,filter,fillCompany,todayKST,DOMAINS,SCOPES});
 }
 
 // Generated from the Frozen catalog (see the header; `node implementation/tools/web_app_prompts_node_test.js --print`). Do not edit by hand.
