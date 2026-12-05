@@ -996,7 +996,7 @@ function lane(k,o){const B=k==='e'?EB:MB,U=MCU[k],t=o.t||0,W=340,H=o.small?64:96
   if(!o.small){s+='<text class="big" x="'+(X(u)+(u>.7?-12:12))+'" y="'+(Y(u)+(Y(u)<40?22:-10))+'" text-anchor="'+(u>.7?'end':'start')+'">'+MCT.find(x=>x[0]===t)[1]+'</text>';
     B.forEach((b,i)=>{[[b[1],b[2]],[b[1]+1,b[2]+1]].forEach(q=>{const a=Math.max(0,q[0]),z=Math.min(1,q[1]);if(z>a)s+='<rect class="hitb" data-act="mcph" data-a="'+k+'" data-b="'+i+'" x="'+X(a)+'" y="0" width="'+(X(z)-X(a))+'" height="'+H+'"><title>'+b[0]+' 설명 보기</title></rect>'})})}
   return '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+(k==='e'?'경기':'주식시장')+' 위치 추정: '+posTxt(B,u)+'">'+s+'</svg>'}
-function posCard(key,o){o=o||{};const st=mcSt(),t=st.t,m=S.mine[key]||{},pv=priv(),sel=st.sel||['e',bandOf(EB,MCU.e[t])];
+function posCard(key,o){o=o||{};const st=mcSt(),t=st.t,m=S.mine[key]||{},pv=priv(),sel=(st.sel&&(pv||st.sel[0]==='e'))?st.sel:['e',bandOf(EB,MCU.e[t])];
   let h='<section class="card mc"><div class="chead"><h3 class="ctitle">경기와 주식시장의 위치</h3><span class="sub">추정 · 예시 값</span></div><div class="chips" role="group" aria-label="시점">'+MCT.map(x=>'<button class="chip sm" data-act="mct" data-a="'+x[0]+'" aria-pressed="'+(t===x[0])+'">'+x[1]+'</button>').join('')+'</div>';
   h+='<div class="lanes"><div class="lane"><p class="num"><b>경기</b> ● '+posTxt(EB,MCU.e[t])+(m.p!=null?' <small class="mut">· 점선 원 = 내 판단 '+PH[m.p]+'</small>':'')+'</p>'+lane('e',{t:t,mine:m.p,sel:sel[0]==='e'?sel[1]:null})+'</div>';
   h+=pv?'<div class="lane"><p class="num"><b>주식시장</b> ◆ '+posTxt(MB,MCU.m[t])+'</p>'+lane('m',{t:t,sel:sel[0]==='m'?sel[1]:null})+'</div>':'<div class="mcx lock"><p><b>주식시장 위치</b> · 공개 구역에서는 표시하지 않습니다</p><p class="tnote">가격 자료가 필요해 비공개 구역에서만 나옵니다.</p></div>';h+='</div>';
@@ -2016,7 +2016,7 @@ function act(el,ev){const a=el.dataset.a,b=el.dataset.b,g=curG();
     case 'tmom':tdraft(a,G[a]).mom.p=b;break;
     case 'tfilter':S.filters[a]={t:'base',c:'gt0'};toast('리더보드 필터에 「'+MN[a]+' > 0%」를 넣었습니다. 리더보드 탭에서 확인하세요.');break;
     case 'mct':mcSt().t=+a;mcSt().sel=null;mcSt().st=null;break;
-    case 'mcph':mcSt().sel=[a,+b];break;
+    case 'mcph':if(a==='e'||priv())mcSt().sel=[a,+b];break;
     case 'mclamp':mcSt().lamp=mcSt().lamp===+a?null:+a;break;
     case 'rotst':mcSt().st=+a;break;
     case 'mph':{const m=S.mine[a]||(S.mine[a]={});m.p=m.p===+b?null:+b}break;
