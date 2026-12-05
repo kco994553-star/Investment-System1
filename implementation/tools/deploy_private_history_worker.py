@@ -18,6 +18,8 @@ WRANGLER = ["npx", "--yes", "wrangler@4.149.0"]
 CONFIG = "implementation/worker/wrangler.toml"
 ORIGIN_PATTERN = r"https://private-investment-history\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.workers\.dev"
 ALLOWED_ORIGIN = "https://kco994553-star.github.io"
+HISTORY_PATH = "/history?symbol=NVDA&range=1mo"
+ACCOUNT_DATA_PATH = "/private/data"
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 CONTROL_STRING = re.compile(r"(?:\x1b\]|\x9d)[\s\S]*?(?:\x07|\x1b\\|\x9c|$)|(?:\x1b[P^_X]|[\x90\x98\x9e\x9f])[\s\S]*?(?:\x1b\\|\x9c|$)")
 JSON_ESCAPE = re.compile(r'\\(?:u[0-9a-fA-F]{4}|["\\/bfnrt])')
@@ -189,12 +191,15 @@ def verify(environ: dict[str, str], transport=None, sleep=None) -> int:
         transport = urllib.request.build_opener(NoRedirect()).open
     if sleep is None:
         sleep = time.sleep
-    cases = [("NO_ORIGIN", {}), ("DISALLOWED_ORIGIN", {"Origin": "https://invalid-origin.example"}),
-             ("ALLOWED_ORIGIN_NO_AUTH", {"Origin": ALLOWED_ORIGIN})]
+    # The account storage route (ACCOUNT_STORAGE_DESIGN_20261205.md §7) gets the same anonymous refusal check as /history.
+    cases = [("NO_ORIGIN", HISTORY_PATH, {}),
+             ("DISALLOWED_ORIGIN", HISTORY_PATH, {"Origin": "https://invalid-origin.example"}),
+             ("ALLOWED_ORIGIN_NO_AUTH", HISTORY_PATH, {"Origin": ALLOWED_ORIGIN}),
+             ("ACCOUNT_DATA_NO_AUTH", ACCOUNT_DATA_PATH, {"Origin": ALLOWED_ORIGIN})]
     receipts = []
-    for name, headers in cases:
+    for name, path, headers in cases:
         request = urllib.request.Request(
-            origin + "/history?symbol=NVDA&range=1mo",
+            origin + path,
             headers={"User-Agent": "InvestmentSystem1-DeploymentVerification/1.0", **headers},
         )
         for attempt in range(5):
@@ -218,7 +223,7 @@ def verify(environ: dict[str, str], transport=None, sleep=None) -> int:
                     code = None
                 if cache != "private, no-store, max-age=0":
                     failure = "ANONYMOUS_CHECK_CACHE_FAILED"
-                elif name != "ALLOWED_ORIGIN_NO_AUTH":
+                elif name not in ("ALLOWED_ORIGIN_NO_AUTH", "ACCOUNT_DATA_NO_AUTH"):
                     if status != 403 or code != "ORIGIN_FORBIDDEN" or cors is not None:
                         failure = "ORIGIN_REJECTION_CHECK_FAILED"
                 elif cors != ALLOWED_ORIGIN or (status, code) != (403, "AUTH_FORBIDDEN"):
