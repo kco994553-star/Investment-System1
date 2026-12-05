@@ -24,10 +24,19 @@ const site = require('./web_app_test_site');
 const { ROOT } = require('./web_app_reuse');
 
 const OWN = new Set(['app-scope.html', 'app.css', 'app-scope.css', 'core.js', 'parts.js', 'qgv-v2.js', 'type-config-defaults.js',
-  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'macro-evidence.js', 'screen-prompts-live.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
+  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js', 'macro-evidence.js', 'screen-prompts-live.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
 const OFFICIAL_FILE = 'qgv-official.json', NAMES_FILE = 'company-names-ko.json', SEC_FILE = 'sec-disclosures.json', NEWS_FILE = 'news-signals.json',
-  MACRO_FILE = 'macro-evidence.json',
-  DATA = new Set([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE, MACRO_FILE]);
+  MACRO_FILE = 'macro-evidence.json', LIGHTS_FILE = 'macro-screen.json',
+  DATA = new Set([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE, MACRO_FILE, LIGHTS_FILE]);
+// Synthetic public lights (the shape tools/macro_lights_browser_test.js uses): employment and curve lit, inflation not.
+const LIGHTS_FIX = (() => { const A = 'a'.repeat(64), B = 'b'.repeat(64), AT = '2026-01-01T00:00:00+00:00', p = structuredClone(require('./empty_public_screens.js').EMPTY[LIGHTS_FILE]);
+  p.state = 'LIVE'; p.sources = [{ agency: 'BLS', sha256: A, acquired_at: AT }, { agency: 'TREASURY', sha256: B, acquired_at: AT }];
+  const L = p.data.macro_lights_v1.lights;
+  Object.assign(L.employment, { state: 'LIVE', lit: true, reason: 'LIT', as_of: '2025-12', inputs: [{ sha256: A, acquired_at: AT }], values: { period: '2025-12', avg3: 4.6, low12: 4.0, low12_count: 12, gap: 0.6 } });
+  Object.assign(L.inflation, { state: 'LIVE', lit: false, reason: 'NOT_LIT', as_of: '2025-12', inputs: [{ sha256: A, acquired_at: AT }], values: { period: '2025-12', base_period: '2024-12', yoy: 0.03 } });
+  Object.assign(L.curve, { state: 'LIVE', lit: true, reason: 'LIT', as_of: '2025-12-31', inputs: [{ sha256: B, acquired_at: AT }], values: { date: '2025-12-31', ten_year: 4.2, three_month: 4.5, spread: -0.3, run_days: 25 } });
+  return p; })();
+const LIGHTS_API = require(path.join(__dirname, '../src/investment_system/product/web_assets/macro-lights.js'));
 const MACRO_TEXT = fs.readFileSync(path.join(__dirname, '../tests/fixtures/macro_evidence/browser_payload.json'), 'utf8'), MACRO_FIX = JSON.parse(MACRO_TEXT),
   MACRO_API = require(path.join(__dirname, '../src/investment_system/product/web_assets/macro-evidence.js'));
 const SEC_FIX = require('./sec_disclosures_fixture.js'), NEWS_FIX = require('./news_signals_fixture.js'), NEWS_API = require(path.join(__dirname, '../src/investment_system/product/web_assets/news-signals.js'));
@@ -497,6 +506,7 @@ async function liveWalk(browser, server, width, height) {
   await context.route('**/' + SEC_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(SEC) }));
   await context.route('**/' + NEWS_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(NEWS) }));
   await context.route('**/' + MACRO_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: MACRO_TEXT }));
+  await context.route('**/' + LIGHTS_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(LIGHTS_FIX) }));
   const seen = { requests: [], errors: [] };
   page.on('request', (r) => seen.requests.push(r.url()));
   page.on('console', (m) => { if (m.type() === 'error' || /Content Security Policy/i.test(m.text())) seen.errors.push(m.text()); });
@@ -624,7 +634,7 @@ async function liveWalk(browser, server, width, height) {
   same(asked(MACRO_FILE), 0, 'macro: nothing is read before the tab is opened');
   await page.click('[data-k=tab-macro]');
   await page.locator('[data-macro-summary]').waitFor();
-  ok((await page.$eval('[data-band]', (b) => b.textContent)).endsWith('매크로는 근거선만 연결 (경고등은 연결 전)'), 'macro: band says what is connected');
+  ok((await page.$eval('[data-band]', (b) => b.textContent)).endsWith('매크로는 공개 경고등 3개와 근거선'), 'macro: band says what is connected');
   same(await page.$$eval('[data-example-chip]', (l) => l.length), 0, 'macro: real data, no 예시 자료 chip');
   same(await page.$eval('[data-macro-scope]', (e) => e.textContent), MACRO_FIX.labels.scope + ' · 규칙 ' + MACRO_FIX.labels.rule, 'macro: exploration-only and unvalidated-rule labels as published');
   same(await page.$eval('[data-macro-state]', (e) => e.dataset.macroState), MACRO_FIX.state, 'macro: partial collection is said');
@@ -642,8 +652,20 @@ async function liveWalk(browser, server, width, height) {
     } else same(await page.$$eval('[data-macro-empty]', (l) => l.length), 1, `macro ${c}: no event is said`);
     await invariants(page, L('macro ' + c));
   }
-  same(await page.$$eval('[data-macro-not]', (l) => l.length), 1, 'macro: lights and 내 판단 are said to be not connected');
+  same(await page.$$eval('[data-macro-not]', (l) => l.length), 1, 'macro: the price lights and 내 판단 are said to come with the private zone');
   same(asked(MACRO_FILE), 1, 'macro: the file is read once');
+  // Public warning lights: the reader's own values (never recomputed), the two price lights said to be private.
+  await page.locator('[data-lights-list]').waitFor();
+  const lv = (await LIGHTS_API.load({ fetch: async () => ({ ok: true, status: 200, text: async () => JSON.stringify(LIGHTS_FIX), json: async () => LIGHTS_FIX, headers: { get: () => null } }) })).value;
+  ok(lv && lv.lights, 'lights fixture: the reader validates it');
+  same(await page.$$eval('[data-light]', (l) => l.map((x) => [x.dataset.light, x.dataset.lit])), LIGHTS_API.LIGHTS.map((n) => [n, lv.lights[n].lit === true ? 'on' : lv.lights[n].lit === false ? 'off' : 'none']), 'lights: five rows, lit as the reader says');
+  same(await page.$eval('[data-lights-state]', (e) => [e.dataset.lightsState, e.dataset.lit, e.dataset.available]), [lv.state, '2', '3'], 'lights: the reader\'s state with the counts it rests on');
+  ok((await page.$eval('[data-lights-note]', (e) => e.textContent)).includes(LIGHTS_API.CONFIG.marker) && (await page.$eval('[data-lights-note]', (e) => e.textContent)).includes('시장·신용 신호는 비공개 구역'), 'lights: uncalibrated marker and the private-zone note');
+  same(await page.$$eval('[data-light=market] p, [data-light=credit] p', (l) => l.map((x) => x.textContent)), Array(2).fill('가격을 쓰는 신호라 비공개 구역에서만 계산합니다'), 'lights: price lights are not shown as missing data');
+  same(await page.$eval('[data-light=curve] p', (e) => e.textContent), '2025-12-31 · 10년 4.20% · 3개월 4.50% · 차이 -0.30%p · 역전 25일째', 'lights: curve values as published');
+  same(await page.$eval('[data-card=lights] [data-lights-chip]', (e) => e.textContent), '기준 ' + String(lv.as_of).slice(0, 10), 'lights: its own basis chip');
+  same(asked(LIGHTS_FILE), 1, 'lights: the file is read once');
+  await invariants(page, L('macro lights'));
 
   phase = L('prompts from a company');
   await page.click('[data-k=tab-leaderboard]');
@@ -723,7 +745,7 @@ async function liveWalk(browser, server, width, height) {
   phase = L('network');
   const names = seen.requests.map((u) => { const x = new URL(u); return x.origin === server.origin ? decodeURIComponent(x.pathname.slice(1)) : u; });
   same(names.filter((n) => !OWN.has(n) && !DATA.has(n)), [], 'only own static files and the two same-origin public files');
-  same([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE, MACRO_FILE].map((n) => names.filter((x) => x === n).length), [1, 1, 1, 1, 1], 'each public file read once');
+  same([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE, MACRO_FILE, LIGHTS_FILE].map((n) => names.filter((x) => x === n).length), [1, 1, 1, 1, 1, 1], 'each public file read once');
   same(seen.errors, [], 'no console, CSP or page error');
   await context.close();
 }
@@ -810,6 +832,53 @@ async function promptWalk(page, context, L, company) {
   await page.click('[data-k=tab-leaderboard]');
 }
 
+// 매크로 경고등, mixed freshness (#681 review): the file is LIVE, one light's input arrived late. The row says 갱신 지연,
+// the reader's lit value and the counts stay.
+async function lightsEdges(browser, server, width, height) {
+  const L = (x) => `${width} lights edges ${x}`;
+  phase = L('one stale row');
+  const mixed = structuredClone(LIGHTS_FIX);
+  const OLD = '2025-12-29T00:00:00+00:00';
+  mixed.sources.find((s) => s.agency === 'TREASURY').acquired_at = OLD;
+  Object.assign(mixed.data.macro_lights_v1.lights.curve, { state: 'STALE', inputs: [{ sha256: 'b'.repeat(64), acquired_at: OLD }] });
+  const lv = (await LIGHTS_API.load({ fetch: async () => ({ ok: true, status: 200, text: async () => JSON.stringify(mixed), json: async () => mixed, headers: { get: () => null } }) }));
+  same([lv.status, lv.value && lv.value.lights.curve.state, lv.value && lv.value.lights.curve.lit, lv.value && lv.value.lights.employment.state], ['LOADED', 'STALE', true, 'LIVE'], 'fixture: the reader accepts a LIVE file with one STALE lit row');
+  const context = await browser.newContext({ viewport: { width, height }, hasTouch: width < 1024 }), page = await context.newPage();
+  await page.addInitScript(trap);
+  await O.routeOfficial(context);
+  await context.route('**/' + NAMES_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: NAMES_BODY }));
+  await context.route('**/' + MACRO_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: MACRO_TEXT }));
+  await context.route('**/' + LIGHTS_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(mixed) }));
+  await page.goto(server.origin + '/app-scope.html');
+  await page.locator('[data-band=live]').waitFor();
+  await page.click('[data-k=tab-macro]');
+  await page.locator('[data-lights-list]').waitFor();
+  same(await page.$$eval('[data-light]', (l) => l.map((x) => [x.dataset.light, x.dataset.lit, x.dataset.late])),
+    [['employment', 'on', 'false'], ['inflation', 'off', 'false'], ['curve', 'on', 'true'], ['market', 'none', 'false'], ['credit', 'none', 'false']], 'only the late row is marked, lit values as the reader says');
+  same(await page.$$eval('[data-light-late]', (l) => l.map((x) => x.textContent)), ['갱신 지연'], 'the late row carries 갱신 지연');
+  same(await page.$eval('[data-lights-state]', (e) => [e.dataset.lightsState, e.dataset.lit, e.dataset.available, e.textContent.includes('갱신 지연 1개 포함')]), [lv.value.state, '2', '3', true], 'state and counts stay, the summary says one is late');
+  await invariants(page, L('stale row'));
+  await context.close();
+
+  // Evidence file readable but nothing collected (the published site's state on 12/5): no 0 counts, no empty-period line.
+  phase = L('evidence not collected');
+  const none = require('./empty_public_screens.js').EMPTY[MACRO_FILE];
+  ok(none.state === 'NOT_AVAILABLE' && !!MACRO_API.validate(none), 'fixture: a valid evidence file with nothing collected');
+  const c2 = await browser.newContext({ viewport: { width, height }, hasTouch: width < 1024 }), p2 = await c2.newPage();
+  await p2.addInitScript(trap);
+  await O.routeOfficial(c2);
+  await c2.route('**/' + NAMES_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: NAMES_BODY }));
+  await c2.route('**/' + MACRO_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(none) }));
+  await c2.route('**/' + LIGHTS_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(LIGHTS_FIX) }));
+  await p2.goto(server.origin + '/app-scope.html');
+  await p2.locator('[data-band=live]').waitFor();
+  await p2.click('[data-k=tab-macro]');
+  await p2.locator('[data-macro-none]').waitFor();
+  same([await p2.$$eval('[data-macro-side]', (l) => l.length), await p2.$$eval('[data-macro-empty]', (l) => l.length), await p2.$$eval('[data-macro-list]', (l) => l.length)], [0, 0, 0], 'not collected: no family count, no event count, no empty-period line');
+  await invariants(p2, L('evidence not collected'));
+  await c2.close();
+}
+
 // 뉴스·공시 edges (#676 review): an unread file or a company not collected is 「확인 불가」, never 0 and never 「범위 밖」;
 // a refresh failure is said even when the file itself is fresh.
 async function newsEdges(browser, server, width, height) {
@@ -894,6 +963,7 @@ async function newsEdges(browser, server, width, height) {
     for (const [w, h] of [[390, 844], [1440, 1000]]) await walk(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await liveWalk(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await newsEdges(browser, server, w, h);
+    for (const [w, h] of [[390, 844], [1440, 1000]]) await lightsEdges(browser, server, w, h);
     phase = '320';
     const ctx = await browser.newContext({ viewport: { width: 320, height: 700 } }), page = await ctx.newPage();
     await page.addInitScript(trap);

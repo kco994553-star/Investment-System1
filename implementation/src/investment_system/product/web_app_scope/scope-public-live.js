@@ -129,5 +129,17 @@ async function loadMacro(g){
  return{ok:true,payload:r.payload};
 }
 
-return Object.freeze({FACTORS,COLUMNS,CONNECTED,UNPUBLISHED,decimal,fromOfficial,sameOrigin,load,loadNews,newsKey,loadMacro});
+/* loadLights(globals) -> {ok:true, value} | {ok:false, reason}: never throws. 매크로 tab, public warning lights (owner 12/5):
+   the site's own reader MacroLights.load (through PublicScreens.loadFile; both loaded by name) names, reads and validates its
+   file and leaves the old screen's state alone. value: the reader's merged view with the two device lights not loaded (they
+   use prices and belong to the private zone). Nothing here reaches a score, a rank or a sell decision. */
+async function loadLights(g){
+ const L=g&&g.MacroLights;
+ if(!L||typeof L.load!=='function'||typeof g.fetch!=='function')return{ok:false,reason:'LIGHTS_READER_MISSING'};
+ let r=null;try{r=await L.load({fetch:sameOrigin(g.fetch)},{});}catch(_){r=null;}
+ if(!r||r.status!=='LOADED'||!r.value||!r.value.lights)return{ok:false,reason:r&&typeof r.status==='string'&&/^[A-Z_]{3,40}$/.test(r.status)&&r.status!=='LOADED'?'LIGHTS_'+r.status:'LIGHTS_UNAVAILABLE'};
+ return{ok:true,value:r.value};
+}
+
+return Object.freeze({FACTORS,COLUMNS,CONNECTED,UNPUBLISHED,decimal,fromOfficial,sameOrigin,load,loadNews,newsKey,loadMacro,loadLights});
 });
