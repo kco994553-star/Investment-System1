@@ -199,7 +199,7 @@ APPROVED_SHA256 = {
     "engines.js": "6e3604dfe4c347d29b8e66fce01c8330f7a6f7823481a7132184767112ab27a2",
     "lab.js": "91e1b57ab4face44e07cb3db3ef9f3b243084202160f25082146d6ffe5f3168c",
     "kis-private.js": "0751caea47a017194d320b3dfb0b94ecaf8d7d3ea8a57ce92a3c392da53d8183",
-    "loader.js": "ecd20ba2cc660d3f7300c6d0df943bfe2a7d6a6b1b6e4b128a9e958ca7f4419a",
+    "loader.js": "ce732575e50d641540db36b07bf5df63da09e05806a2c27ee39cfed7b543edbb",
     "parts.js": "a694af6901b87c7688ed2ecaff3987a1c1fa3d3ec63d44e5200de7260b241254",
     "preview-banner.css": "c56a62e02c54b684efd456d8b7bf7f1f0d250127705d2d8b7e3954ece5e36e17",
     "prices.js": "62bca0e075eda8ada730a5f29fb823d0cd7d8aab7a82ee60f6badc5dee6273f5",
@@ -227,7 +227,7 @@ APPROVED_SHA256 = {
     "screen-tree.js": "81b4f21c1236f7b7a4da5693b0b0e75315598b49836147be69e39489971b6e78",
     "search-part-live.js": "1aa817a706778f9e8475ac720224bd5fd4a257fcf5d5b6c78b09ca0b611f4afb",
     "shell.js": "29b0fc0cf86c0a829ec0d1030f56dfdf88248ab7297a78af6b19bac9bae2a4f2",
-    "store.js": "a5784685621fb5248fb1c1ce880cfb0e1800e1654f717be694b9b2fb3fd4294c",
+    "store.js": "3e507e1cb64b27134f8eff1f5698fb3b4608af558191497ba6ca3f9673eca014",
     "tech-screen.js": "663891a183e88355fd7d8a8ac0858aa4ee3fdab2ba4b8282f05c42c6972fce8c",
     # Scope screen preview (PR-C publishes it; owner 12/4: public zone partly real data, see EXAMPLE_PREVIEW_FILES below).
     "app-scope.css": "c8c28454dbae412471fff2cb85c4b1ad7265410f75730d36d2557136edfcc1bb",
