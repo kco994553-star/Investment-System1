@@ -177,6 +177,9 @@ def financial_cohort(snapshot, cohort, request_id, *, expected_count, reference=
         raise ValueError("FINANCE_REFERENCE_PAIR_REQUIRED")
     if reference is not None:
         _check_reference_pin(reference, reference_contract, snapshot)
+        if (cohort.get("display_members_sha256") != digest(sorted(snapshot["members"]))
+                or cohort.get("display_count" if all_sectors else "display_financial_count") != len(bindings)):
+            raise ValueError("FINANCE_DISPLAY_POPULATION_MISMATCH")
     if all_sectors:
         if reference is None or set(bindings) != set(snapshot["members"]):
             raise ValueError("ALL_SECTOR_DISPLAY_OR_REFERENCE_MISSING")
@@ -212,14 +215,14 @@ def financial_cohort(snapshot, cohort, request_id, *, expected_count, reference=
                 by_issuer[peer["issuer_id"]].append(peer)
         for key, entry in bindings.items():
             display_reason = reasons.get(key)
-            for peer in by_issuer.get(entry["issuer_id"], ()):
+            for peer in by_issuer.get(entry.get("issuer_id"), ()):
                 if peer.get("template_status") != "CONFIRMED":
                     reasons.setdefault(key, peer.get("assignment_reason") or "TYPE_UNCONFIRMED")
                 elif not _mapped(peer, reference):
                     reasons.setdefault(key, "MAPPING_NOT_VALID_AT_VALUATION")
-                elif display_reason or (_mapped(records[key], snapshot) and (
-                        records[key]["sector_id"] != peer["sector_id"]
-                        or entry["accounting_template"] != peer["accounting_template"])):
+                elif (display_reason or not _mapped(records[key], snapshot)
+                      or records[key]["sector_id"] != peer["sector_id"]
+                      or entry["accounting_template"] != peer["accounting_template"]):
                     raise ValueError("REFERENCE_CLASSIFICATION_CONFLICT")
 
     rows = [dict(row, mapping=None) if row["company_id"] in reasons else row
@@ -229,9 +232,6 @@ def financial_cohort(snapshot, cohort, request_id, *, expected_count, reference=
     config = default_config()
     preview = preview_qgv(config, dict(snapshot, rows=_phase_rows(rows, phase)), request_id)
     if reference is not None:
-        if (cohort.get("display_members_sha256") != digest(sorted(snapshot["members"]))
-                or cohort.get("display_count" if all_sectors else "display_financial_count") != len(bindings)):
-            raise ValueError("FINANCE_DISPLAY_POPULATION_MISMATCH")
         pools = _market_pools(reference, request_id, all_sectors=all_sectors, phase=phase)
         displayed = [r for r in preview["result_rows"] if r["company_id"] in bindings]
         for r in displayed:
