@@ -35,15 +35,18 @@ const official=()=>({...QV.PRESETS[QV.DEFAULT_PRESET].weights});
 const V={zone:'public',tab:'leaderboard',path:ST.EMPTY,conditions:[],
  draft:{metric:'total',mode:'median',side:'ge',deciles:[],min:'',max:''},basis:'headquarters',
  my:{source:'official',preset:QV.DEFAULT_PRESET,weights:official(),locked:null,applied:null},
- sort:{key:'rank',dir:1},more:PAGE,newsKind:'all',newsMore:30,macroCycle:'economy',macroMore:10,q:'',preview:null,expanded:null,sheet:false,notice:null};
+ sort:{key:'rank',dir:1},more:PAGE,newsKind:'all',newsMore:30,macroCycle:'economy',macroMore:10,pr:{scope:null,domain:'',starter:false,more:12,open:null,vals:Object.create(null),checked:false},q:'',preview:null,expanded:null,sheet:false,notice:null};
 
 /* ---------- small parts ---------- */
 // A connected tab on real data carries the real basis day; every other card keeps 「예시 자료」 (owner 12/4).
 const connected=()=>!!(M&&M.live&&S.live&&S.live.CONNECTED.includes(V.tab));
 const dayWord=()=>M&&M.live?' · 기준일 ':' · 예시 기준일 ';
 const newsLive=()=>!!(M&&M.live&&V.tab==='news'&&S.live&&typeof S.live.loadNews==='function');
+// 프롬프트 (owner 12/5, 7th tab): the frozen library of the site's own reader, the same in every data mode.
+const promptLib=()=>{const P=W.IS2&&W.IS2.promptsLive;if(!P||typeof P.library!=='function'||typeof P.check!=='function')return null;try{const l=P.library();return l&&l.ok?l:null;}catch(_){return null;}};
+const promptTab=()=>V.tab==='prompts';
 const macroLive=()=>!!(M&&M.live&&V.tab==='macro'&&S.live&&typeof S.live.loadMacro==='function');
-const ex=()=>macroLive()?h('span',{class:'sc-ex sc-basis',dataset:{basisChip:'',macroChip:MACRO.state}},macroBasis()):newsLive()?h('span',{class:'sc-ex sc-basis',dataset:{basisChip:'',newsChip:NEWS.state}},newsBasis()):connected()?h('span',{class:'sc-ex sc-basis',dataset:{basisChip:''}},'기준일 '+M.population.evaluation_day):h('span',{class:'sc-ex',dataset:{exampleChip:''}},'예시 자료');
+const ex=()=>promptTab()?h('span',{class:'sc-ex sc-basis',dataset:{basisChip:'',promptChip:''}},promptLib()?'고정본 '+promptLib().prompts.length+'개':'읽지 못함'):macroLive()?h('span',{class:'sc-ex sc-basis',dataset:{basisChip:'',macroChip:MACRO.state}},macroBasis()):newsLive()?h('span',{class:'sc-ex sc-basis',dataset:{basisChip:'',newsChip:NEWS.state}},newsBasis()):connected()?h('span',{class:'sc-ex sc-basis',dataset:{basisChip:''}},'기준일 '+M.population.evaluation_day):h('span',{class:'sc-ex',dataset:{exampleChip:''}},'예시 자료');
 // The row's own NA reason code from the publication (real data only); the example data has none.
 const why=(r,k)=>r&&r['reason_'+k]?'사유 '+r['reason_'+k]:undefined;
 /* NA (spec §7): grey 「NA」, never 0, and its reason readable by touch and keyboard, not only by a hover title. The button
@@ -96,7 +99,7 @@ function band(){
   const v=M.data.v_status;
   return h('p',{class:'sc-band sc-band-live',role:'note',dataset:{band:'live'}},h('b',null,'공식 게시본'),' · ',p.name,' · 기준일 ',p.evaluation_day,
    ' · 공개 V ',h('span',{dataset:{vStatus:v.stale?'stale':'fresh'}},v.label),
-   connected()?' · 섹터·하위 산업은 공개 분류 게시 전':newsLive()?' · 뉴스·공시는 수집 범위 기업만':macroLive()?' · 매크로는 근거선만 연결 (경고등은 연결 전)':' · 이 탭은 아직 연결 전 (예시 자료)');
+   connected()?' · 섹터·하위 산업은 공개 분류 게시 전':newsLive()?' · 뉴스·공시는 수집 범위 기업만':macroLive()?' · 매크로는 근거선만 연결 (경고등은 연결 전)':promptTab()?' · 프롬프트는 고정본 (기업 자료와 무관)':' · 이 탭은 아직 연결 전 (예시 자료)');
  }
  return h('p',{class:'sc-band',role:'note',dataset:{band:'example'}},h('b',null,'예시 자료'),' · 실제 기업과 숫자가 아님 · ',p.name,' · 예시 기준일 ',p.evaluation_day,
   LOAD.state==='failed'?h('span',{dataset:{liveFailed:LOAD.reason}},' · 공식 게시본을 읽지 못함 ('+LOAD.reason+')'):null);
@@ -629,6 +632,83 @@ function macroCard(){
   list.length>V.macroMore?btn('macro-more','더 보기 ('+(list.length-V.macroMore)+'건 남음)',()=>{V.macroMore+=MACRO_PAGE;render();}):null,
   h('p',{class:'reason',dataset:{macroNot:''}},'경고등(고용·물가·금리곡선)과 내 판단 기록은 아직 연결 전입니다 · '+(p.labels.market_price||'가격 기반 근거는 공개하지 않습니다')));
 }
+/* ---------- 프롬프트 (spec v7 §8, owner 12/5; 7th tab): the frozen prompt library read through the site's own reader
+   (IS2.promptsLive: library, check, fillCompany, todayKST; the content and the check rules are that file's, nothing is
+   re-written here). Copy-first: the app calls no AI. The user fills a prompt, checks it and copies it into the AI they use;
+   the answer is theirs to review, never a system result. Typed values live in this visit's memory only (nothing is stored
+   or sent). The current scope picks the default list (a company → company prompts with its name and code filled in). */
+const PROMPT_PAGE=12;
+const PROMPT_WHY=[['placeholder braces','값에 {{ 또는 }}를 넣지 마세요'],['not an ISO date','YYYY-MM-DD 날짜를 입력하세요'],['lies in the future','기준 날짜는 미래일 수 없습니다'],
+ ['strictly before as_of','이전 분석 날짜는 기준 날짜보다 앞서야 합니다'],['not a positive integer','1 이상의 정수를 입력하세요'],['not in SYSTEM_CONTEXT','분석 방식을 고르세요']];
+const promptWhy=(s)=>{const hit=PROMPT_WHY.find(([k])=>s.includes(k));return hit?hit[1]:'입력 형식을 확인하세요';};
+const promptScope=()=>V.pr.scope!==null?V.pr.scope:V.path.company!==null?'COMPANY':V.path.sector!==null?'INDUSTRY':'';
+function promptValues(p){
+ const P=W.IS2.promptsLive;
+ if(!V.pr.vals[p.prompt_id]){
+  const c=V.path.company!==null?M.byId.get(V.path.company):null,v=Object.create(null);
+  // The opened company's name and code as the screen shows them; the user can change both.
+  // (the screen's title is 「이름 · 코드」; the prompt gets the name without the repeated code)
+  if(c&&typeof P.fillCompany==='function'){const code=codeOf(c),full=String(c.display_name),tail=' · '+code;Object.assign(v,P.fillCompany(p,{name:full.endsWith(tail)&&full.length>tail.length?full.slice(0,-tail.length):full,ticker:code}));}
+  if(p.variables.some(x=>x.name==='as_of')&&typeof P.todayKST==='function')v.as_of=P.todayKST(new Date());
+  V.pr.vals[p.prompt_id]=v;
+ }
+ return V.pr.vals[p.prompt_id];
+}
+function promptCopy(text){
+ const done=(ok)=>{V.notice=ok?'복사했습니다 ('+[...text].length+'자) · 쓰는 AI에 붙여 넣으세요':'복사하지 못했습니다 · 아래 미리보기를 길게 눌러 전체를 복사하세요';render();
+  if(!ok){const box=root.querySelector('[data-prompt-preview]');if(box){box.focus();box.select();}}};
+ try{const c=W.navigator&&W.navigator.clipboard;if(!W.isSecureContext||!c||typeof c.writeText!=='function'){done(false);return;}
+  Promise.resolve(c.writeText(text)).then(()=>done(true),()=>done(false));}catch(_){done(false);}
+}
+function promptDetail(lib,p){
+ const P=W.IS2.promptsLive,G=lib.meta.guides,vals=promptValues(p),dom=new Map(P.DOMAINS||[]);
+ const field=(v)=>{
+  const g=G[v.name]||{label:v.name,description:'',placeholder:'',source:''},id='sc-pr-'+v.name,set=(e)=>{vals[v.name]=e.target.value;if(V.pr.checked){V.pr.checked=false;render();}};
+  const common={id,dataset:{k:'pr-f-'+v.name,promptField:v.name},oninput:set,'aria-describedby':id+'-d'};
+  const input=v.kind==='INPUT_MODE'?h('select',{...common,onchange:set},h('option',{value:''},'고르기'),...['SYSTEM_CONTEXT','STANDALONE'].map(m=>h('option',{value:m,selected:vals[v.name]===m},m==='SYSTEM_CONTEXT'?'시스템 결과 읽기':'자료 직접 제공')))
+   :v.kind==='TEXT'&&!/company|ticker|market|period|horizon/.test(v.name)?h('textarea',{...common,rows:3,placeholder:g.placeholder},vals[v.name]||'')
+   :h('input',{...common,type:'text',inputmode:v.kind==='POSITIVE_INT'?'numeric':'text',autocomplete:'off',placeholder:g.placeholder,value:vals[v.name]||''});
+  return h('div',{class:'sc-pr-field',dataset:{promptRow:v.name}},h('label',{for:id},g.label,' ',h('small',null,v.required?'필수':'선택'),v.owner?h('small',{class:'sc-pr-owner'},' · 앱 결과에서 복사'):null),
+   input,h('p',{class:'reason',id:id+'-d'},g.description+(v.owner&&g.source?' · '+g.source:'')));
+ };
+ let result=null;
+ if(V.pr.checked){
+  const r=P.check(p,vals,{nowIso:new Date().toISOString(),notProvided:lib.meta.not_provided||'NOT_PROVIDED'}),label=(n)=>(G[n]&&G[n].label)||n;
+  const problems=[...r.missing.map(n=>label(n)+': 필수 입력입니다'),...r.invalid.map(s=>label(s.split(':')[0])+': '+promptWhy(s))];
+  result=h('div',{class:'sc-pr-result',dataset:{promptResult:r.ready?'ready':'blocked'}},
+   problems.length?h('ul',{class:'sc-news-warn',dataset:{promptProblems:String(problems.length)}},...problems.map(x=>h('li',null,x))):h('p',{class:'reason',dataset:{promptReady:''}},'채우기 완료 · '+[...r.text].length+'자'),
+   h('textarea',{class:'sc-pr-preview',readonly:true,rows:10,'aria-label':'미리보기',dataset:{promptPreview:'',k:'pr-preview'}},r.text),
+   btn('pr-copy','복사',()=>promptCopy(r.text),r.ready?{}:{disabled:true,title:'필수 입력과 형식을 먼저 맞추세요'}));
+ }
+ return[btn('pr-back','← 목록',()=>{V.pr.open=null;V.pr.checked=false;render();}),
+  h('h3',{class:'sc-fc-title',dataset:{promptOpen:p.prompt_id}},p.title),h('p',{class:'reason'},p.prompt_code+' · '+(dom.get(p.domain)||p.domain)),
+  h('div',{class:'sc-pr-fields'},...p.variables.map(field)),
+  btn('pr-check','확인하고 미리보기',()=>{V.pr.checked=true;render();},{class:'btn solid sc-btn'}),result];
+}
+function promptCard(){
+ const lib=promptLib(),box=(...kids)=>card('prompts',{label:'프롬프트'},head('프롬프트 · '+ST.title(M,V.path)),...kids);
+ if(!lib)return box(h('p',{class:'pending',dataset:{promptFailed:''}},'프롬프트 고정본을 읽지 못했습니다'));
+ const P=W.IS2.promptsLive,note=reason('질문을 채워 복사한 뒤 쓰는 AI에 붙여 넣습니다 · 앱은 AI를 부르지 않습니다 · 답은 시스템 결과가 아닙니다');
+ const open=V.pr.open!==null?lib.byId.get(V.pr.open):null;
+ if(open)return box(note,...promptDetail(lib,open));
+ const scope=promptScope(),f={kw:'',domain:V.pr.domain,role:'',scope,starter:V.pr.starter,bundle:''};
+ const list=typeof P.filter==='function'?P.filter(lib,f):lib.prompts.filter(p=>(!f.domain||p.domain===f.domain)&&(!f.scope||p.scopes.includes(f.scope))&&(!f.starter||lib.starters.includes(p.prompt_id)));
+ const pick=(k,label,on,fn)=>chip(k,label,on,()=>{fn();V.pr.more=PROMPT_PAGE;render();}),dom=new Map(P.DOMAINS||[]);
+ const item=(p)=>h('li',null,h('button',{type:'button',class:'sc-pr-item',dataset:{k:'pr-open-'+p.prompt_id,prompt:p.prompt_id},onclick:()=>{V.pr.open=p.prompt_id;V.pr.checked=false;render();}},
+  h('b',null,p.title),h('small',null,p.prompt_code+' · '+(dom.get(p.domain)||p.domain)+(lib.starters.includes(p.prompt_id)?' · 바로 쓰기':''))));
+ return box(note,
+  h('div',{class:'sc-row',role:'group','aria-label':'대상'},pick('pr-s-all','전체',scope==='',()=>{V.pr.scope='';}),...(P.SCOPES||[]).map(([id,ko])=>pick('pr-s-'+id,ko,scope===id,()=>{V.pr.scope=id;}))),
+  h('div',{class:'sc-row',role:'group','aria-label':'분야'},pick('pr-d-all','모든 분야',V.pr.domain==='',()=>{V.pr.domain='';}),...(P.DOMAINS||[]).map(([id,ko])=>pick('pr-d-'+id,ko,V.pr.domain===id,()=>{V.pr.domain=id;})),
+   pick('pr-starter','바로 쓰기 '+lib.starters.length,V.pr.starter,()=>{V.pr.starter=!V.pr.starter;})),
+  h('p',{class:'reason',dataset:{promptCount:String(list.length)}},lib.prompts.length+'개 중 '+list.length+'개'),
+  list.length?h('ol',{class:'sc-pr-list',dataset:{promptList:''}},...list.slice(0,V.pr.more).map(item)):h('p',{class:'pending',dataset:{promptEmpty:''}},'이 조건에 맞는 프롬프트가 없습니다'),
+  list.length>V.pr.more?btn('pr-more','더 보기 ('+(list.length-V.pr.more)+'개 남음)',()=>{V.pr.more+=PROMPT_PAGE;render();}):null);
+}
+function askCard(company){
+ const lib=promptLib(),n=lib?lib.prompts.filter(p=>p.scopes.includes('COMPANY')).length:0;
+ return card('ask',{label:'직접 물어보기'},head('직접 물어보기'),reason('이 기업 이름과 코드를 채운 질문을 만들어 쓰는 AI에 붙여 넣습니다 · 앱은 AI를 부르지 않습니다'),
+  btn('ask-open',lib?'→ 이 기업으로 질문 만들기 ('+n+'개)':'→ 프롬프트 탭',()=>{V.pr.scope=null;V.pr.open=null;tab('prompts');},{class:'sc-go'}));
+}
 function placeholder(tabId){
  const t=ST.TABS.find(x=>x.id===tabId);
  const line=tabId==='technical'?'기술적 분석은 비공개 구역 전용입니다 (가격에서 나온 값).':'0단계 뼈대에는 이 탭의 내용이 없습니다 · 준비 중';
@@ -651,7 +731,7 @@ function screen(){
   const peers=company.classification_status==='unpublished'?h('p',{class:'pending',dataset:{noPeers:''}},'공개 분류 게시 전이라 같은 산업 순위표가 없습니다 · 전체 시장 순위는 위에 있습니다')
    :company.classification_status==='outside'?h('p',{class:'pending',dataset:{noPeers:''}},'분류 대상 밖 · 섹터와 하위 산업 비교에서 제외되어 같은 산업 순위표가 없습니다')
    :rankTable({rows,sc,focus,title:'같은 산업 순위표 · '+name});
-  const center=V.tab==='leaderboard'?[companyCard(company),analysisCards(),moreCard(),peers]:V.tab==='qgv'?[qgvCompanyLine(company)]:newsLive()?[newsCard()]:macroLive()?[macroCard()]:[placeholder(V.tab)];
+  const center=V.tab==='leaderboard'?[companyCard(company),analysisCards(),moreCard(),askCard(company),peers]:V.tab==='qgv'?[qgvCompanyLine(company)]:promptTab()?[promptCard()]:newsLive()?[newsCard()]:macroLive()?[macroCard()]:[placeholder(V.tab)];
   return layout(center,h('p',{class:'reason sc-left-none'},'기업 화면입니다 · 위 경로로 범위로 돌아갑니다'),[]);
  }
  if(V.tab==='leaderboard'){
@@ -662,7 +742,7 @@ function screen(){
   if(sc.kind==='other')return layout([card('qgv',{label:'QGV 설정'},head('QGV 설정 · '+ST.OTHER_NAME),h('p',{class:'pending'},'「그 밖 (분류 전)」 묶음은 따로 설정하지 않습니다'))],smallCards(true),[]);
   return layout([qgvCard()],smallCards(true),[]);
  }
- return layout([newsLive()?newsCard():macroLive()?macroCard():placeholder(V.tab)],smallCards(true),[]);
+ return layout([promptTab()?promptCard():newsLive()?newsCard():macroLive()?macroCard():placeholder(V.tab)],smallCards(true),[]);
 }
 // Phone: the 필터 button sits in its own bottom bar (owner 12/5: it must not cover card text); the page ends above the bar.
 function fab(){
