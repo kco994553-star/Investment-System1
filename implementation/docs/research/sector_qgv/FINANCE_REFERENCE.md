@@ -48,3 +48,5 @@ Main의 비공개 실행기는 운영 명부 전체에 `mode=all-sector-cohort`�
 기존 공개 하위 산업 사전 #637의 정확 SIC 중 일반 회계를 뒷받침하는 39개 코드에 대응을 추가했다. 실제 발행사 증가는 기존 후보 교집합에서 검산한다. `sic-review-queue`는 해시로 고정한 histogram(코드별 sic·issuers와 unreviewed_issuers 합계)을 받아 발행사가 많은 순서로 정렬한다. 같은 건수는 코드 오름차순이다.
 
 6798은 부동산 운영과 모기지 금융을 함께 포함하고 6282는 자문과 자산운용을 함께 포함한다. 유형별 주 사업 검토가 끝난 경우 `activity_review`로 고정 SEC 문서와 검토 결정을 전달한다. decision은 body·sha256·acquired_at·reusable이며, 본문에 cik·sic·accession·source_sha256·reviewer·locator·status·primary_activity 및 선택 만료 시각 valid_until을 둔다. sec_document는 같은 CIK·접수번호와 body·sha256·available_at을 제공한다. 판정은 각각 EQUITY_REIT_PROPERTY_OPERATIONS, MORTGAGE_REIT_FINANCING, CLIENT_ASSET_MANAGEMENT_FEES다. 혼합 사업 또는 증거 공백은 미확정으로 남긴다.
+
+참조 입력을 사용하는 두 경로는 먼저 모집단 해시와 평가일·시각을 검증한다. 같은 발행사의 유효한 확정 분류가 양쪽에서 다르거나, 표시 유형이 미확정인데 참조 쪽에서 유효한 확정 유형으로 동료 수에 포함되면 REFERENCE_CLASSIFICATION_CONFLICT로 중단한다. 참조 쪽이 보류 또는 만료이면 해당 표시 행에는 사유만 남는다. 금융 경로는 승인된 68개 표시 증권을, 전 섹터 경로는 운영 504개 표시 증권을 검증한다.
