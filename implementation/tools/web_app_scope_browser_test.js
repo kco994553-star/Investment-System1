@@ -795,6 +795,33 @@ async function promptWalk(page, context, L, company) {
   ok(r1.ready && !/\{\{/.test(r1.text), 'prompts: fixture values make the prompt ready');
   same([await page.$eval('[data-prompt-result]', (e) => e.dataset.promptResult), await page.$eval('[data-prompt-preview]', (e) => e.value)], ['ready', r1.text], 'prompts: the preview is the reader\'s filled text');
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.evaluate(() => navigator.clipboard.writeText('before'));
+  // Copy guard (#680 review). No detector on the reader: every copy needs the confirmation (fail closed).
+  const hasDetector = await page.evaluate(() => typeof window.IS2.promptsLive.findPrivate === 'function');
+  if (!hasDetector) {
+    same([await page.$eval('[data-prompt-guard]', (e) => e.dataset.promptGuard), await page.$eval('[data-k=pr-copy]', (b) => b.disabled)], ['unchecked', true], 'prompts: no detector → copy waits for the confirmation');
+    await page.$eval('[data-k=pr-copy]', (b) => b.click());
+    same(await page.evaluate(() => navigator.clipboard.readText()), 'before', 'prompts: nothing is copied before the confirmation');
+    await page.check('[data-k=pr-confirm]');
+  }
+  // With a detector (stubbed with the reader's contract: entries [{label,text}] -> [{label,kind,what}]): only flagged text asks.
+  await page.evaluate(() => { const I = window.IS2; I.promptsLive = Object.freeze({ ...I.promptsLive, findPrivate: (entries) => entries.filter((e) => /보유 수량/.test(e.text)).map((e) => ({ label: e.label, kind: 'HOLDING', what: '보유 자료' })) }); });
+  const free = p.variables.find((v) => v.kind === 'TEXT' && !/company|ticker|market|period|horizon/.test(v.name));
+  await page.fill(`[data-prompt-field=${free.name}]`, '합성 문구 · 보유 수량 표시');
+  await page.click('[data-k=pr-check]');
+  same([await page.$eval('[data-prompt-guard]', (e) => [e.dataset.promptGuard, e.dataset.count]), await page.$eval('[data-k=pr-copy]', (b) => b.disabled)], [['found', '1'], true], 'prompts: flagged text → the finding is listed and copy waits');
+  await page.$eval('[data-k=pr-copy]', (b) => b.click());
+  same(await page.evaluate(() => navigator.clipboard.readText()), 'before', 'prompts: flagged text is not copied without the confirmation');
+  await page.check('[data-k=pr-confirm]');
+  same(await page.$eval('[data-k=pr-copy]', (b) => b.disabled), false, 'prompts: confirmed → copy on');
+  // Changing the text asks again: the confirmation belongs to one exact text.
+  await page.fill(`[data-prompt-field=${free.name}]`, '합성 문구 · 보유 수량 표시 둘');
+  await page.click('[data-k=pr-check]');
+  same([await page.$eval('[data-k=pr-confirm]', (c) => c.checked), await page.$eval('[data-k=pr-copy]', (b) => b.disabled)], [false, true], 'prompts: a changed text needs a new confirmation');
+  await invariants(page, L('prompts guard'));
+  await page.fill(`[data-prompt-field=${free.name}]`, '합성 입력 ' + free.name);
+  await page.click('[data-k=pr-check]');
+  same(await page.$$eval('[data-prompt-guard]', (l) => l.length), 0, 'prompts: unflagged text needs no confirmation when the detector is there');
   await page.click('[data-k=pr-copy]');
   await page.waitForFunction(() => /복사했습니다/.test((document.querySelector('[role=status]') || {}).textContent || ''));
   same(await page.evaluate(() => navigator.clipboard.readText()), r1.text, 'prompts: the copied text is the filled prompt');
