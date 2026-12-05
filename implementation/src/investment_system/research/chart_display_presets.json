@@ -1,0 +1,38 @@
+{
+  "version": "company-chart-sensitivity/1",
+  "scope": "PRIVATE_COMPANY_CHART",
+  "default": "standard",
+  "period_unit": "TRADING_SESSIONS",
+  "profiles": {
+    "sensitive": {
+      "label": "민감",
+      "moving_average_periods": [10, 30, 60],
+      "bollinger_period": 10,
+      "bollinger_standard_deviations": 2,
+      "rsi_period": 7,
+      "macd_fast": 6,
+      "macd_slow": 13,
+      "macd_signal": 5
+    },
+    "standard": {
+      "label": "보통",
+      "moving_average_periods": [20, 60, 120],
+      "bollinger_period": 20,
+      "bollinger_standard_deviations": 2,
+      "rsi_period": 14,
+      "macd_fast": 12,
+      "macd_slow": 26,
+      "macd_signal": 9
+    },
+    "smooth": {
+      "label": "완만",
+      "moving_average_periods": [30, 90, 180],
+      "bollinger_period": 30,
+      "bollinger_standard_deviations": 2,
+      "rsi_period": 21,
+      "macd_fast": 18,
+      "macd_slow": 39,
+      "macd_signal": 14
+    }
+  }
+}
