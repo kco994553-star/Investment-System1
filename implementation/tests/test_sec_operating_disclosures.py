@@ -306,9 +306,141 @@ def test_tool_paths(tmp_path, capsys):
     empty.mkdir()
     assert tool.run(empty, preserve_only=True, open_previous=broken) == 1
     assert tool.run(empty, preserve_only=True, open_previous=missing) == 0 and not any(empty.iterdir())
-    # An invalid live copy is discarded, never carried; the stage alone builds the file.
-    assert tool.run(empty, stage_dir=stage_dir, now=lambda: NOW, open_previous=live(b'{"price":1}')) == 0
-    assert 'PREVIOUS_DISCARDED' in capsys.readouterr().out
+    # An invalid live copy is never carried, and the stage alone never replaces it (#718 Codex): nothing is written.
+    assert tool.run(empty, preserve_only=True, open_previous=live(b'{"price":1}')) == 0 and not any(empty.iterdir())
+    assert tool.run(empty, stage_dir=stage_dir, now=lambda: NOW, open_previous=live(b'{"price":1}')) == 1
+    assert not any(empty.iterdir()) and 'PREVIOUS_DISCARDED nothing_written' in capsys.readouterr().out
+
+
+# ---- #718 Codex: only a confirmed 404 starts a first publication; any other previous-copy failure keeps the live copy ----
+
+EARLIER = NOW - timedelta(days=1)
+
+
+def server_error(request, **_):
+    raise urllib.error.HTTPError(request.full_url, 503, '', {}, None)
+
+
+def reset(request, **_):
+    raise OSError('connection reset')
+
+
+def redirected(request, **_):
+    return Response(request.full_url + '-moved', b'{}')
+
+
+def other_status(request, **_):
+    return Response(request.full_url, b'{}', status=203)
+
+
+def live_three(when=EARLIER):
+    """The live copy after earlier shards: issuers 1, 2 and 3 collected (three LIVE issuers)."""
+    collected = {cik(n): (when, op.extract(cik(n), submissions(n, ROWS_1 if n == 1 else []), when)) for n in (1, 2, 3)}
+    return op.encode(op.merge(None, stage(collected=collected, as_of=when), as_of=when))
+
+
+@pytest.mark.parametrize('opener', [reset, broken, server_error, redirected, other_status, live(b'{"price":1}'),
+                                    live(b'not json'), live(b'{}')])
+def test_a_previous_copy_failure_other_than_404_writes_nothing(tmp_path, capsys, opener):
+    # Reproduction of the Codex case: today's shard holds issuer 1 only; before the fix an unreadable live copy built a new
+    # file from the stage alone (issuer 1 LIVE, issuers 2 and 3 NOT_COLLECTED) that replaced the other shards' rows.
+    tool = load_tool('sec_operating_disclosures')
+    stage_dir, out = tmp_path / 'stage', tmp_path / 'out'
+    out.mkdir()
+    tool.write_stage(stage_dir, stage())
+    assert tool.run(out, stage_dir=stage_dir, now=lambda: NOW, open_previous=opener) == 1
+    printed = capsys.readouterr().out
+    assert not any(out.iterdir())
+    assert 'nothing_written' in printed and 'collected_issuers' not in printed and 'http' not in printed
+
+
+def test_only_a_confirmed_404_starts_a_first_publication(tmp_path, capsys):
+    tool = load_tool('sec_operating_disclosures')
+    stage_dir, out = tmp_path / 'stage', tmp_path / 'out'
+    out.mkdir()
+    tool.write_stage(stage_dir, stage())
+    assert tool.run(out, stage_dir=stage_dir, now=lambda: NOW, open_previous=missing) == 0
+    states = {r[0]: r[1] for r in op.parse_json((out / op.FILENAME).read_bytes())['issuers']}
+    assert (states[cik(1)], states[cik(2)], states[cik(3)]) == ('LIVE', 'NOT_COLLECTED', 'NOT_COLLECTED')
+    assert 'previous=NONE' in capsys.readouterr().out
+    # With the live copy readable, the same stage keeps issuers 2 and 3 as they were (carried, never NOT_COLLECTED).
+    kept = tmp_path / 'kept'
+    kept.mkdir()
+    assert tool.run(kept, stage_dir=stage_dir, now=lambda: NOW, open_previous=live(live_three())) == 0
+    rows = {r[0]: r for r in op.parse_json((kept / op.FILENAME).read_bytes())['issuers']}
+    assert rows[cik(2)][3] == rows[cik(3)][3] == EARLIER.strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def pages(body=None, failure=None):
+    """The live Pages site for the deploy's freshness guard: only the operating file (every other file 404)."""
+    source = load_tool('sec_operating_disclosures').SOURCE
+
+    def opener(request, **_):
+        if request.full_url.split('?', 1)[0] == source:
+            if failure is not None:
+                return failure(request)
+            if body is not None:
+                return Response(request.full_url, body)
+        raise urllib.error.HTTPError(request.full_url, 404, '', {}, None)
+    return opener
+
+
+def freshness(folder, site, capsys):
+    capsys.readouterr()
+    code = load_tool('pages_freshness_guard').run(folder, open_response=site,
+                                                  environ={'GITHUB_RUN_ID': '7', 'GITHUB_RUN_ATTEMPT': '1'})
+    return code, capsys.readouterr().out
+
+
+def test_deploy_freshness_guard_keeps_the_live_copy(tmp_path, capsys):
+    tool = load_tool('sec_operating_disclosures')
+    stage_dir = tmp_path / 'stage'
+    tool.write_stage(stage_dir, stage())
+    body = live_three()
+    line = 'PAGES_FRESHNESS file=sec-disclosures-operating.json section=issuers '
+    # (1) The producer could not read the live copy and wrote nothing: the deploy is refused, the live copy stays.
+    empty = tmp_path / 'empty'
+    empty.mkdir()
+    assert tool.run(empty, stage_dir=stage_dir, now=lambda: NOW, open_previous=reset) == 1
+    code, out = freshness(empty, pages(body), capsys)
+    assert code == 1 and line + 'verdict=REFUSED kind=MISSING compared=0 regressed=0' in out
+    # (2) A file built from the stage alone over a valid live copy (the pre-fix output) is refused issuer by issuer.
+    partial = tmp_path / 'partial'
+    partial.mkdir()
+    assert tool.run(partial, stage_dir=stage_dir, now=lambda: NOW, open_previous=missing) == 0
+    code, out = freshness(partial, pages(body), capsys)
+    assert code == 1 and line + 'verdict=REFUSED kind=ROWS compared=3 regressed=2' in out
+    for n in (2, 3):
+        assert f'PAGES_FRESHNESS_REGRESSION file={op.FILENAME} section=issuers cik={cik(n)} kind=LOST_RECORD artifact=NONE' in out
+    # (3) An earlier acquisition than the live one is refused (OLDER).
+    older = tmp_path / 'older'
+    older.mkdir()
+    (older / op.FILENAME).write_bytes(live_three(EARLIER - timedelta(days=1)))
+    code, out = freshness(older, pages(body), capsys)
+    assert code == 1 and line + 'verdict=REFUSED kind=ROWS compared=3 regressed=3' in out and 'kind=OLDER' in out
+    # (4) The normal merge on the readable live copy passes.
+    merged = tmp_path / 'merged'
+    merged.mkdir()
+    assert tool.run(merged, stage_dir=stage_dir, now=lambda: NOW, open_previous=live(body)) == 0
+    code, out = freshness(merged, pages(body), capsys)
+    assert code == 0 and line + 'verdict=PASS kind=ROWS compared=3 regressed=0' in out
+    # (5) An artifact file failing the strict reader is refused over a valid live copy.
+    bad = tmp_path / 'bad'
+    bad.mkdir()
+    (bad / op.FILENAME).write_bytes(b'{"price":1}')
+    code, out = freshness(bad, pages(body), capsys)
+    assert code == 1 and line + 'verdict=REFUSED kind=ARTIFACT_INVALID' in out
+    # (6) An invalid live copy: the producer wrote nothing and the file alone is withheld; the deploy goes on.
+    code, out = freshness(empty, pages(b'{"price":1}'), capsys)
+    assert code == 0 and f'PAGES_FRESHNESS_PUBLICATION_WITHHELD file={op.FILENAME} kind=LIVE_INVALID deploy=CONTINUES' in out
+    # (7) Live 404: a first publication or no file passes, and no check is counted for it.
+    for folder in (empty, partial):
+        code, out = freshness(folder, pages(), capsys)
+        assert code == 0 and line + 'verdict=NO_LIVE kind=NO_LIVE' in out
+        assert 'PAGES_FRESHNESS_PASS checks=11 refused=0 no_live=11 ' in out  # the other 11 checks, none added
+    # (8) An unreachable live read is refused.
+    code, out = freshness(merged, pages(body, failure=server_error), capsys)
+    assert code == 1 and f'PAGES_FRESHNESS_LIVE_UNREACHABLE file={op.FILENAME} deploy=REFUSED' in out
 
 
 ISSUERS = {'0000000001': ('ADBE', 'Nasdaq'), '0000000002': ('BRK-B', 'NYSE'), '0000000003': ('MMM', 'NYSE')}

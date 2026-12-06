@@ -6,11 +6,15 @@ submissions JSON it already fetches for the day's shard, a private stage file (f
 folder outside the Pages artifact. This tool merges that stage into the live Pages copy (product.sec_disclosures_operating)
 and writes the checked file into --out. Rules:
 
-- live copy 404 -> first publication; invalid -> discarded (PREVIOUS_DISCARDED); unreadable -> PREVIOUS_FETCH_FAILED, the
-  file is built from the stage alone (issuers outside today's shard are NOT_COLLECTED, never guessed);
+- live copy 404 (confirmed) -> first publication from the stage (issuers outside today's shard are NOT_COLLECTED, never
+  guessed). Any other previous-copy failure writes nothing and exits 1: unreadable (network, 5xx, redirect, other status)
+  -> PREVIOUS_FETCH_FAILED nothing_written; served but failing the strict reader -> PREVIOUS_DISCARDED nothing_written. The
+  deploy's freshness guard then keeps a valid live copy (MISSING refused) or withholds an invalid one, so a shard never
+  replaces the other shards' filings;
 - stage missing or invalid, or the merge fails -> the validated live copy is carried byte for byte (exit 1);
 - --preserve-only (cockpit-pages.yml UI-only deploys): the validated live copy byte for byte, no stage; a live copy that
-  cannot be read exits 1 so the UI deploy is withheld rather than drop the file.
+  cannot be read exits 1 so the UI deploy is withheld rather than drop the file; an invalid one writes nothing (exit 0)
+  and the freshness guard withholds the file (WITHHELD), the same as the daily path.
 
 Only fixed codes and counts are printed: no CIK, accession, URL or value.
 """
@@ -119,21 +123,23 @@ def summary(payload):
 
 
 def run(out, *, stage_dir=None, preserve_only=False, now=_utc_now, open_previous=None):
+    # Only a confirmed 404 (fetch_previous -> (None, None)) starts a first publication. A shard collects about a seventh of
+    # the issuers, so a file built without a readable live copy would replace the other shards' filings with NOT_COLLECTED:
+    # an unreadable (network, 5xx, redirect) or invalid live copy writes nothing, and the deploy's freshness guard keeps the
+    # live copy (pages_freshness_guard.py compare_operating: MISSING over a valid live copy is refused).
     try:
         previous, previous_body = fetch_previous(open_previous)
-        reason = None
     except ValueError:
-        print(PREFIX + ' PREVIOUS_DISCARDED')
-        print('::warning title=SEC operating disclosures::the live copy failed the strict reader and was not carried')
-        previous = previous_body = None
-        reason = 'DISCARDED'
+        print(PREFIX + ' PREVIOUS_DISCARDED nothing_written')
+        print('::warning title=SEC operating disclosures::the live copy failed the strict reader; nothing was written')
+        return 0 if preserve_only else 1
     except Exception:
         if preserve_only:
             print(PREFIX + ' PREVIOUS_FETCH_FAILED nothing_written deploy_withheld')
             return 1
-        print(PREFIX + ' PREVIOUS_FETCH_FAILED fresh_from_stage')
-        previous = previous_body = None
-        reason = 'UNREACHABLE'
+        print(PREFIX + ' PREVIOUS_FETCH_FAILED nothing_written')
+        print('::warning title=SEC operating disclosures::the live copy could not be read; nothing was written')
+        return 1
     if preserve_only:
         if previous_body is None:
             print(PREFIX + ' PREVIOUS_NOT_AVAILABLE')
@@ -164,7 +170,7 @@ def run(out, *, stage_dir=None, preserve_only=False, now=_utc_now, open_previous
         _carry(out, previous_body)
         return 1
     print(f"{PREFIX} collected_issuers={len(stage['collected'])} failed_issuers={len(stage['failed'])} "
-          f"previous={'NONE' if previous is None else 'READ'}{'' if reason is None else '_' + reason} bytes={len(body)} "
+          f"previous={'NONE' if previous is None else 'READ'} bytes={len(body)} "
           + summary(payload))
     if len(body) > op.WARN_BYTES:
         print(f'::warning title=SEC operating disclosures size::{len(body)} bytes is above the {op.WARN_BYTES} B warning line '
