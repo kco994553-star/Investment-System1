@@ -83,8 +83,25 @@ test('rotation replays dated observations without bridging gaps or reading futur
   const result=calculate('PRIVATE',s,history).rotation;
   assert.equal(result.session_day,s.session_day);
   assert.equal(result.consecutive_sessions,1);
-  assert.deepEqual(result.changes,[{day:s.session_day,from:'MID',to:null,sessions:1}]);
-  assert.deepEqual(result.candidates.TEN_SESSIONS,{leader:'MID'});
+  assert.deepEqual(result.changes,[{day:s.session_day,from:'MID',to:null,sessions:1,end_reason:'ONGOING'}]);
+  assert.deepEqual(result.candidates.TEN_SESSIONS,{leader:'MID',confirmed_day:days[11]});
   assert.equal(result.confirmed,null);
   assert.equal(result.sectors.FINANCIALS.previous_state,'LAGGING');
+});
+test('distinguish initial, interrupted, completed and ongoing rotation spells',()=>{
+  const s=fixture(), days=s.sessions.slice(-8);
+  const obs=(day,group)=>({session_day:day,as_of:day+'T21:00:00Z',
+    status:group===null?'INDISTINCT':'ROTATING',current:group});
+  const rotations={};
+  const read=()=>calculate('PRIVATE',s,{rotations}).rotation;
+  for(const d of days.slice(2,-1)) rotations[d]=obs(d,null);
+  assert.deepEqual([read().consecutive_sessions,read().consecutive_is_lower_bound],[6,true]);
+  for(const [i,g] of ['EARLY','MID','MID','LATE','LATE'].entries()) rotations[days[i]]=obs(days[i],g);
+  delete rotations[days[5]];
+  const r=read();
+  assert.deepEqual([r.consecutive_sessions,r.consecutive_is_lower_bound],[2,true]);
+  assert.deepEqual(r.changes.map(x=>[x.sessions,x.end_reason]),[[2,'NEXT_CHANGE'],[2,'DATA_GAP']]);
+  rotations[days[6]]=obs(days[6],'MID');
+  assert.equal(read().consecutive_is_lower_bound,false);
+  assert.equal(read().changes.at(-1).end_reason,'ONGOING');
 });

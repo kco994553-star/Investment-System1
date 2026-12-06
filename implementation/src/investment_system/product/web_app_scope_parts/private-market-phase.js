@@ -107,13 +107,15 @@ function rotationTimeline(days, observations, markets, monthEnds) {
     const leader = valid && obs.status === 'INDISTINCT' && obs.current === null ? null
       : valid && obs.status === 'ROTATING' && Object.hasOwn(GROUPS,obs.current) ? obs.current : undefined;
     if (leader === undefined) {
+      if (segment) segment.end_reason = 'DATA_GAP';
       last = undefined;
       streak = 0;
       segment = null;
       continue;
     }
     if (leader !== last) {
-      segment = last === undefined ? null : {day,from:last,to:leader,sessions:0};
+      if (segment) segment.end_reason = 'NEXT_CHANGE';
+      segment = last === undefined ? null : {day,from:last,to:leader,sessions:0,end_reason:'ONGOING'};
       if (segment) changes.push(segment);
       streak = 0;
     }
@@ -121,10 +123,12 @@ function rotationTimeline(days, observations, markets, monthEnds) {
     streak++;
     if (segment) segment.sessions = streak;
     for (const mode of Object.keys(candidates)) {
-      if (qualifies(mode,streak,markets[day],monthEnds.has(day))) candidates[mode] = {leader};
+      if (qualifies(mode,streak,markets[day],monthEnds.has(day)) && candidates[mode]?.leader !== leader)
+        candidates[mode] = {leader,confirmed_day:day};
     }
   }
-  return {session_day:days.at(-1), consecutive_sessions:streak || null, confirmed:null,
+  return {session_day:days.at(-1), consecutive_sessions:streak || null,
+    consecutive_is_lower_bound:streak ? segment === null : null, confirmed:null,
     confirmation_reason:'OWNER_SELECTION_PENDING', candidates, changes};
 }
 function qualifies(mode,streak,market,monthEnd) {
