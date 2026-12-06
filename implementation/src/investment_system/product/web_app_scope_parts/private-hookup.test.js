@@ -283,6 +283,46 @@ test('#721 review: an aborted signal is CANCELED before the fetch and after it, 
   release();
   const r2 = await pending;
   assert.deepEqual([r2.state, r2.reason, r2.value], ['FAILED', 'CANCELED', null]);
+  // The caller is answered at once; the shared request (aborted: nobody waits) then settles without keeping anything.
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(h2.peek('quotes'), null, 'nothing kept');
   assert.equal((await h2.read('quotes')).state, 'AVAILABLE', 'the next read fetches again');
+});
+
+test('#721 re-review: each caller\'s own signal decides its result, also on a shared read and on the RAM copy', async () => {
+  let release, fetched = 0;
+  const gateP = new Promise(r => { release = r; });
+  const base = hookup.syntheticSupplier(pack);
+  const slow = {...base, fetch: async (...a) => { fetched++; await gateP; return base.fetch(...a); }};
+  const h = hookup.createHookup({supplier: slow, now: NOW});
+  // Codex case: the same stat_radar read twice while the supplier is delayed; only the second caller aborts.
+  const first = h.read('stat_radar');
+  const second = new AbortController();
+  const pendingSecond = h.read('stat_radar', undefined, {signal: second.signal});
+  second.abort();
+  const r2 = await pendingSecond;
+  assert.deepEqual([r2.state, r2.reason, r2.value], ['FAILED', 'CANCELED', null], 'the aborted caller is cancelled at once');
+  release();
+  const r1 = await first;
+  assert.equal(r1.state, 'AVAILABLE');
+  assert.equal(fetched, 1, 'one shared supplier request');
+  // An already aborted signal reading the RAM copy is CANCELED; a live caller still gets the copy.
+  const gone = new AbortController();
+  gone.abort();
+  const r3 = await h.read('stat_radar', undefined, {signal: gone.signal});
+  assert.deepEqual([r3.state, r3.reason, r3.value], ['FAILED', 'CANCELED', null]);
+  assert.equal((await h.read('stat_radar', undefined, {signal: new AbortController().signal})).state, 'AVAILABLE');
+  assert.equal(fetched, 1);
+  // Two callers with signals: one aborts, the other still gets the value and it is kept.
+  let release2;
+  const gate2 = new Promise(r => { release2 = r; });
+  const slow2 = {...base, fetch: async (...a) => { await gate2; return base.fetch(...a); }};
+  const h2 = hookup.createHookup({supplier: slow2, now: NOW});
+  const a = new AbortController(), b = new AbortController();
+  const pa = h2.read('quotes', undefined, {signal: a.signal}), pb = h2.read('quotes', undefined, {signal: b.signal});
+  a.abort();
+  release2();
+  assert.equal((await pa).reason, 'CANCELED');
+  assert.equal((await pb).state, 'AVAILABLE');
+  assert.equal(h2.peek('quotes').state, 'AVAILABLE', 'kept: a caller still wanted it');
 });

@@ -246,39 +246,58 @@
       if (!p) return result(section, 'FAILED', 'REQUEST_INVALID');
       const s = sessionNow();
       if (s === null || s === undefined) return result(section, 'NOT_SIGNED_IN', 'AUTH_REQUIRED');
-      const key = keyOf(section, p), hit = cache.get(key);
-      if (hit) {
-        if (hit.kept) { const out = deliver(section, hit.kept); notify(out); return out; }
-        return hit.promise;
-      }
-      // A caller that already gave up gets CANCELED: nothing is fetched and nothing is kept.
-      if (aborted(signal)) return result(section, 'FAILED', 'CANCELED');
-      const entry = {kept: null, promise: null};
-      entry.promise = (async () => {
-        let out, kept = null;
-        try {
-          const raw = copy(await supplier.fetch(section, p, signal));
-          if (supplier.session() !== s || aborted(signal)) out = result(section, 'FAILED', 'CANCELED');
-          else {
-            kept = freeze({day: checks[section](raw, supplier, p), value: freeze(raw)});
-            out = deliver(section, kept);
-            if (out.state === 'FAILED') kept = null;
+      // Each caller's own signal decides that caller's result: an aborted caller is CANCELED, whether it would read the RAM
+      // copy, join a read in flight or start one; the other callers still get the value.
+      const cancel = () => result(section, 'FAILED', 'CANCELED');
+      if (aborted(signal)) return cancel();
+      const key = keyOf(section, p);
+      let entry = cache.get(key);
+      if (entry && entry.kept) { const out = deliver(section, entry.kept); notify(out); return out; }
+      if (!entry) {
+        // One shared supplier request per section. Its signal aborts only when every caller waiting on it has aborted (a caller
+        // without a signal never does); then nothing is kept.
+        const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+        entry = {kept: null, promise: null, waiting: 0, ctrl};
+        const mine = entry, shared = ctrl ? ctrl.signal : undefined;
+        mine.promise = (async () => {
+          let out, kept = null;
+          try {
+            const raw = copy(await supplier.fetch(section, p, shared));
+            if (supplier.session() !== s || aborted(shared)) out = cancel();
+            else {
+              kept = freeze({day: checks[section](raw, supplier, p), value: freeze(raw)});
+              out = deliver(section, kept);
+              if (out.state === 'FAILED') kept = null;
+            }
+          } catch (e) {
+            const code = aborted(shared) ? 'CANCELED' : reasonOf(e);
+            out = result(section, stateOf(code), code);
           }
-        } catch (e) {
-          const code = aborted(signal) ? 'CANCELED' : reasonOf(e);
-          out = result(section, stateOf(code), code);
-        }
-        // Only a checked, not cancelled answer of the same session stays in RAM; a failure is read again on the next call.
-        if (cache.get(key) === entry) {
-          if (kept && supplier.session() === s && !aborted(signal)) { entry.kept = kept; entry.promise = null; }
-          else cache.delete(key);
-        }
-        notify(out);
-        return out;
-      })();
-      cache.set(key, entry);
-      notify(result(section, 'LOADING', null));
-      return entry.promise;
+          // Only a checked answer of the same session that someone still waits for stays in RAM; a failure is read again.
+          if (cache.get(key) === mine) {
+            if (kept && supplier.session() === s && !aborted(shared)) { mine.kept = kept; mine.promise = null; }
+            else cache.delete(key);
+          }
+          notify(out);
+          return out;
+        })();
+        cache.set(key, entry);
+        notify(result(section, 'LOADING', null));
+      }
+      const joined = entry;
+      joined.waiting++;
+      let gaveUp = !signal;
+      const onAbort = () => {
+        if (gaveUp) return;
+        gaveUp = true;
+        if (--joined.waiting === 0 && joined.ctrl && !joined.kept) joined.ctrl.abort();
+      };
+      if (signal) signal.addEventListener('abort', onAbort, {once: true});
+      if (!signal) joined.waiting = Infinity;   // a caller without a signal keeps the shared request alive
+      const abortedNow = signal ? new Promise(resolve => signal.addEventListener('abort', () => resolve(null), {once: true})) : null;
+      const out = await (abortedNow ? Promise.race([joined.promise, abortedNow]) : joined.promise);
+      if (signal) signal.removeEventListener('abort', onAbort);
+      return aborted(signal) || out === null ? cancel() : out;
     }
     // The current result of a section without reading: LOADING while a read runs, AVAILABLE / STALE recomputed from the day
     // now, null when never read this session.
