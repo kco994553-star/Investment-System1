@@ -72,3 +72,36 @@ test('four research buffers use consecutive sessions and leave production select
   assert.equal(years['2025'].TEN_SESSIONS.mean_delay_sessions,9);
   assert.equal(years['2025'].MONTH_END.changes,1);
 });
+test('rotation replays dated observations without bridging gaps or reading future sessions',()=>{
+  const s=fixture(), days=s.sessions.slice(-15), history={rotations:{}};
+  for (const [i,day] of days.entries()) {
+    history.rotations[day]={session_day:day,as_of:day+'T21:00:00Z',
+      status:'ROTATING',current:i<2?'EARLY':'MID'};
+  }
+  history.rotations[days[1]].as_of=days[2]+'T21:00:00Z';
+  history.rotations['2099-01-01']={status:'ROTATING',current:'EARLY'};
+  const result=calculate('PRIVATE',s,history).rotation;
+  assert.equal(result.session_day,s.session_day);
+  assert.equal(result.consecutive_sessions,1);
+  assert.deepEqual(result.changes,[{day:s.session_day,from:'MID',to:null,sessions:1,end_reason:'ONGOING'}]);
+  assert.deepEqual(result.candidates.TEN_SESSIONS,{leader:'MID',confirmed_day:days[11]});
+  assert.equal(result.confirmed,null);
+  assert.equal(result.sectors.FINANCIALS.previous_state,'LAGGING');
+});
+test('distinguish initial, interrupted, completed and ongoing rotation spells',()=>{
+  const s=fixture(), days=s.sessions.slice(-8);
+  const obs=(day,group)=>({session_day:day,as_of:day+'T21:00:00Z',
+    status:group===null?'INDISTINCT':'ROTATING',current:group});
+  const rotations={};
+  const read=()=>calculate('PRIVATE',s,{rotations}).rotation;
+  for(const d of days.slice(2,-1)) rotations[d]=obs(d,null);
+  assert.deepEqual([read().consecutive_sessions,read().consecutive_is_lower_bound],[6,true]);
+  for(const [i,g] of ['EARLY','MID','MID','LATE','LATE'].entries()) rotations[days[i]]=obs(days[i],g);
+  delete rotations[days[5]];
+  const r=read();
+  assert.deepEqual([r.consecutive_sessions,r.consecutive_is_lower_bound],[2,true]);
+  assert.deepEqual(r.changes.map(x=>[x.sessions,x.end_reason]),[[2,'NEXT_CHANGE'],[2,'DATA_GAP']]);
+  rotations[days[6]]=obs(days[6],'MID');
+  assert.equal(read().consecutive_is_lower_bound,false);
+  assert.equal(read().changes.at(-1).end_reason,'ONGOING');
+});
