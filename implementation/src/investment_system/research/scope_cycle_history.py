@@ -24,6 +24,7 @@ def completed_periods(rows, frequency, phases=PHASES):
     keys = [period_key(r['day'], frequency) for r in rows]
     if any(b <= a for a, b in zip(keys, keys[1:])):
         raise ValueError('DUPLICATE_OR_UNORDERED_PERIOD')
+    current_is_lower_bound = None
     current_length = 0
     for phase, indices in groupby(range(len(rows)), key=lambda i: rows[i]['phase']):
         if phase is None:
@@ -39,10 +40,11 @@ def completed_periods(rows, frequency, phases=PHASES):
                 samples[phase].append(len(run))
             if b == len(rows)-1:
                 current_length = len(run)
+                current_is_lower_bound = not starts
     stats = {p: dict(count=len(s), median=median(s) if s else None, mean=mean(s) if s else None,
                      minimum=min(s, default=None), maximum=max(s, default=None)) for p, s in samples.items()}
     return dict(unit=frequency, start=rows[0]['day'] if rows else None, end=rows[-1]['day'] if rows else None,
-                observed_current_length=current_length or None, phases=stats,
+                current_is_lower_bound=current_is_lower_bound, observed_current_length=current_length or None, phases=stats,
                 typical_cycle=sum(median(s) for s in samples.values()) if all(samples.values()) else None)
 
 
@@ -57,9 +59,11 @@ def finite(x):
     return type(x) in (int, float) and isfinite(x)
 
 
-def group_history(quarters):
+def group_history(quarters, *, direction_lag=1, baseline_window=8, confirm=False):
     """One scope per call; members are the effective roster, with nulls for missing inputs."""
     out = []
+    if direction_lag not in (1, 2) or not 8 <= baseline_window <= 40:
+        raise ValueError('INVALID_RESEARCH_WINDOW')
     for q in quarters:
         day, cutoff = q['day'], instant(q['cutoff'])
         k = period_key(day, 'QUARTER')
@@ -77,9 +81,12 @@ def group_history(quarters):
         eligible, total = len(values), len(q['members'])
         enough = eligible >= 5 and eligible * 2 >= total
         value = median(values.values()) if enough else None
-        prior = out[-8:]
-        continuous = len(prior) == 8 and period_key(prior[0]['day'], 'QUARTER') == k-8
-        valid = continuous and all(r['value'] is not None for r in prior)
+        prior = []
+        for offset, row in enumerate(reversed(out[-baseline_window:]), 1):
+            if row['value'] is None or period_key(row['day'], 'QUARTER') != k-offset:
+                break
+            prior.append(row)
+        valid = len(prior) >= 8
         baseline = mean(r['value'] for r in prior) if valid else None
         phase = reason = None
         direction = None
@@ -88,13 +95,17 @@ def group_history(quarters):
         elif not valid:
             reason = 'BASELINE_HISTORY'
         else:
-            level, direction = value-baseline, value-prior[-1]['value']
+            level, direction = value-baseline, value-prior[direction_lag-1]['value']
             if level == 0 or direction == 0:
                 reason = 'ON_BOUNDARY'
             else:
                 phase = (('EXPANSION' if level > 0 else 'RECOVERY') if direction > 0
                          else ('SLOWDOWN' if level > 0 else 'CONTRACTION'))
-        out.append(dict(day=day, cutoff=q['cutoff'], roster_hash=q['roster_hash'], valid=eligible, total=total,
+        provisional = phase
+        if confirm and phase is not None and (not out or out[-1]['provisional'] != phase):
+            phase = out[-1]['phase'] if out and valid else None
+            reason = 'PENDING_CONFIRMATION'
+        out.append(dict(provisional=provisional, day=day, cutoff=q['cutoff'], roster_hash=q['roster_hash'], valid=eligible, total=total,
                         value=value, baseline=baseline, direction=direction, phase=phase, reason=reason,
                         company_growth_pp=values))
     durations = completed_periods(out, 'QUARTER')

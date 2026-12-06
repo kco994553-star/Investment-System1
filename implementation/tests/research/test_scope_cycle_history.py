@@ -45,3 +45,38 @@ def test_impulses_require_prior_baseline_and_observed_following_quarter():
                  growth_pp=4*(i%2)) for i in range(24)]
     assert sensitivity(rows)==dict(events=15, matching=15, effect_pp=4, grade='LARGE', reason=None)
     assert sensitivity(rows[:12])['reason']=='FEWER_THAN_8_EVENTS'
+
+
+@pytest.mark.parametrize('months, phases, expected', [
+    ([1, 2], ['SLOWDOWN']*2, True),
+    ([1, 2], [None, 'SLOWDOWN'], True),
+    ([1, 3], ['RECOVERY', 'SLOWDOWN'], True),
+    ([1, 2], ['RECOVERY', 'SLOWDOWN'], False),
+    ([1, 2], ['RECOVERY', None], None),
+])
+def test_current_duration_bound(months, phases, expected):
+    rows = [dict(day=f'2025-{m:02}-01', phase=p) for m, p in zip(months, phases)]
+    assert completed_periods(rows, 'MONTH')['current_is_lower_bound'] is expected
+
+
+def noisy_quarters():
+    from math import pi, sin
+    from random import Random
+    rng = Random(3)
+    quarters = []
+    for i in range(68):
+        day = f'{2000+i//4}-{3+3*(i%4):02}-28'
+        cutoff = day+'T23:00:00Z'
+        members = {str(j): dict(issuer=str(j), scope='PUBLIC_SEC', quarter=day,
+                   source_hash='a'*64, available_at=cutoff,
+                   growth_pp=6*sin(2*pi*i/20)+rng.gauss(0,4)) for j in range(12)}
+        quarters.append(dict(day=day,cutoff=cutoff,roster_hash='b'*64,members=members))
+    return quarters
+
+
+def test_known_noisy_cycle_research_candidate():
+    sample = noisy_quarters()
+    rules = dict(direction_lag=2, baseline_window=40, confirm=True)
+    result = group_history(sample, **rules)
+    assert abs(result['durations']['typical_cycle']-20) <= 3
+    assert group_history(sample[:36], **rules)['history'] == result['history'][:36]
