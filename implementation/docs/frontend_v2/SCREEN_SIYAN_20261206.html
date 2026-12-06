@@ -817,8 +817,9 @@ function evalF(g){const ids=Object.keys(S.filters),st={},GS={},gs=(gg,id)=>GS[gg
     if(grp)ok=grp.indexOf(g.kind==='mkt'?'s:'+c.sec:'i:'+c.ind)>=0;if(S.cat.held)ok=ok&&!!HOLD[c.id];if(S.cat.fav)ok=ok&&!!S.fav[c.id];if(S.cat.vok)ok=ok&&SC[c.id].v!=null;if(S.cat.diff)ok=ok&&c.inc!==c.hq&&c.inc!=='미상';if(S.cat.gh)ok=ok&&geoOf(c).cl==='h';if(S.cat.gx)ok=ok&&geoOf(c).exp;if(S.cat.gr)ok=ok&&geoOf(c).q==='lr';if(S.cat.ctry.length)ok=ok&&S.cat.ctry.indexOf(c[S.cat.by])>=0;if(S.cat.form.length)ok=ok&&S.cat.form.indexOf(c.form==='10-K'?'dom':'for')>=0;
     if(priv()&&S.cat.pk)ok=ok&&c.pats.some(p=>p.k===S.cat.pk&&(S.cat.pd==='both'||p.d===S.cat.pd)&&(S.cat.ps==='both'||p.st===S.cat.ps));
     if(priv()&&S.cat.now.length)ok=ok&&NOWK.some(k=>S.cat.now.indexOf(k[0])>=0&&k[2](c));
-    ids.forEach(function(id){const v=mval(c,id,g),f=S.filters[id];let s=st[id];if(v==null){ev=false;return}
-      if(f.t!=='rng'){const gg=cmpG(c,f.cmp||cmpDef(g));if(!gg){ev=false;return}s=gs(gg,id)}
+    ids.forEach(function(id){let v=mval(c,id,g);const f=S.filters[id];let s=st[id];if(v==null){ev=false;return}
+      /* 비교 집단 안에서 견줄 때는 기업 값도 그 집단의 기준(지수 대비 값이면 그 집단 지수)으로 구한다 */
+      if(f.t!=='rng'){const gg=cmpG(c,f.cmp||cmpDef(g));if(!gg){ev=false;return}s=gs(gg,id);v=mval(c,id,gg);if(v==null){ev=false;return}}
       if(f.t==='base')ok=ok&&baseOk(f.c,v,s.med);else if(f.t==='dec'){if(!s.dec){ev=false;return}ok=ok&&f.d.indexOf(s.dec[c.id])>=0}else ok=ok&&v>=f.lo&&v<=f.hi});
     if(ev){nE++;if(ok){nP++;pass[c.id]=1}}});
   return{ids:ids.concat(grp?['#grp']:[],S.cat.held?['#held']:[],S.cat.fav?['#fav']:[],S.cat.vok?['#vok']:[],S.cat.ctry.length?['#ctry']:[],S.cat.form.length?['#form']:[],S.cat.diff?['#diff']:[],S.cat.gh?['#gh']:[],S.cat.gx?['#gx']:[],S.cat.gr?['#gr']:[],priv()&&S.cat.pk?['#pat']:[],priv()&&S.cat.now.length?['#now']:[]),pass:pass,nP:nP,nE:nE,n:g.members.length}}
@@ -850,11 +851,13 @@ function filterCol(col,g){
   const am=S.fui.m[col];let h='<div class="fcol"><h4>'+(col==='qgv'?'QGV':'기술적 분석')+'</h4>'+(col==='tech'?techSub():'');
   FM[col].forEach(function(grp){h+='<p class="flab">'+grp[0]+'</p><div class="chips">'+grp[1].map(m=>'<button class="chip sm" data-act="fmetric" data-a="'+col+'" data-b="'+m[0]+'" aria-pressed="'+(am===m[0])+'">'+m[1]+(S.filters[m[0]]?' ✓':'')+'</button>').join('')+'</div>'});
   const st=mstat(g,am),cur=S.filters[am],mode=S.fui.mode[am]||(cur?cur.t:'base'),d=dom(g,am);
+  /* 분위를 쓸 수 있는지는 고른 비교 집단으로 본다: 이 범위 기업이 속한 집단 가운데 유효 10곳 이상인 집단이 하나라도 있으면 쓸 수 있다 */
+  const dk={},decOk=g.members.some(function(c){const gg=cmpG(c,cmpOf(am));if(!gg)return false;if(!(gg.key in dk))dk[gg.key]=!!mstat(gg,am).dec;return dk[gg.key]});
   h+='<p class="flab">조건 · '+MN[am]+' <span class="num">(유효 '+st.n+')</span></p><div class="seg fmode" role="group" aria-label="조건 방식">'+[['base','기준선'],['dec','분위'],['rng','값 범위']].map(m=>'<button data-act="fmode" data-a="'+am+'" data-b="'+m[0]+'" aria-pressed="'+(mode===m[0])+'">'+m[1]+'</button>').join('')+'</div>';
   if(mode!=='rng')h+='<p class="flab">비교 집단 · 중앙값과 분위를 어디 안에서 매길지</p><div class="seg" role="group" aria-label="비교 집단">'+CMPK.map(k=>'<button data-act="fcmp" data-a="'+am+'" data-b="'+k[0]+'" aria-pressed="'+(cmpOf(am)===k[0])+'">'+k[1]+'</button>').join('')+'</div><p class="tnote">'+(cmpOf(am)==='mkt'?'전체 시장 안에서 견줍니다.':cmpOf(am)==='sec'?'기업마다 자기 섹터 안에서 견줍니다.':'기업마다 자기 하위 산업 안에서 견줍니다. 하위 산업이 정해지지 않은 기업은 빠집니다.')+' 집단의 유효 기업이 10개 미만이면 그 집단의 기업은 분위 조건에서 빠집니다.</p>';
   if(mode==='base')h+='<div class="chips">'+baseConds(am).map(c=>'<button class="chip sm" data-act="fbase" data-a="'+am+'" data-b="'+c[0]+'" aria-pressed="'+(!!cur&&cur.t==='base'&&cur.c===c[0])+'">'+c[1]+'</button>').join('')+'</div>';
-  else if(mode==='dec'){const sel=cur&&cur.t==='dec'?cur.d:[];h+='<p class="tnote">여러 칸을 고를 수 있습니다. D10이 상위 10%입니다.</p><div class="dec multi">';for(let k=10;k>=1;k--)h+='<button data-act="fdec" data-a="'+am+'" data-b="'+k+'" aria-pressed="'+(sel.indexOf(k)>=0)+'"'+(st.dec?'':' disabled')+'>D'+k+'</button>';
-    h+='</div><div class="chips">'+[['top3','상위 30%'],['bot3','하위 30%']].map(c=>'<button class="chip sm'+(st.dec?'':' off')+'" data-act="fdecs" data-a="'+am+'" data-b="'+c[0]+'"'+(st.dec?'':' disabled')+'>'+c[1]+'</button>').join('')+'</div>'+(st.dec?'':'<p class="tnote">유효 기업이 10개 미만이라 분위를 매기지 않습니다. 값 범위는 쓸 수 있습니다.</p>')}
+  else if(mode==='dec'){const sel=cur&&cur.t==='dec'?cur.d:[];h+='<p class="tnote">여러 칸을 고를 수 있습니다. D10이 상위 10%입니다.</p><div class="dec multi">';for(let k=10;k>=1;k--)h+='<button data-act="fdec" data-a="'+am+'" data-b="'+k+'" aria-pressed="'+(sel.indexOf(k)>=0)+'"'+(decOk?'':' disabled')+'>D'+k+'</button>';
+    h+='</div><div class="chips">'+[['top3','상위 30%'],['bot3','하위 30%']].map(c=>'<button class="chip sm'+(decOk?'':' off')+'" data-act="fdecs" data-a="'+am+'" data-b="'+c[0]+'"'+(decOk?'':' disabled')+'>'+c[1]+'</button>').join('')+'</div>'+(decOk?'':'<p class="tnote">고른 비교 집단에 유효 기업이 10개 이상인 곳이 없어 분위를 매기지 않습니다. 비교 집단을 넓히거나 값 범위를 쓸 수 있습니다.</p>')}
   else{const lo=cur&&cur.t==='rng'?cur.lo:d.lo,hi=cur&&cur.t==='rng'?cur.hi:d.hi,at='min="'+d.lo+'" max="'+d.hi+'" step="'+d.step+'"',u=am[0]==='x'?(am==='x:dy'?'%':'배'):am==='liq'?'백만 달러/일':am==='rsi'||am==='bb'?'':am==='volx'?'배':am==='rel'?'%p':isTech(am)?'%':'점';
     h+='<div class="rng" data-rngbox="'+am+'"><div data-hist="'+am+'">'+histSvg(g,am)+'</div><div class="dual"><input type="range" '+at+' value="'+lo+'" data-rng="'+am+'" data-end="lo" aria-label="'+MN[am]+' 최소"><input type="range" '+at+' value="'+hi+'" data-rng="'+am+'" data-end="hi" aria-label="'+MN[am]+' 최대"></div>'+
       '<div class="rnums"><label>최소 <input type="number" inputmode="decimal" '+at+' value="'+lo+'" data-rnum="'+am+'" data-end="lo"></label><span>~</span><label>최대 <input type="number" inputmode="decimal" '+at+' value="'+hi+'" data-rnum="'+am+'" data-end="hi"></label><span>'+u+'</span>'+(cur&&cur.t==='rng'?'<button class="btn sm" data-act="frst" data-a="'+am+'">범위 해제</button>':'')+'</div><p class="tnote">막대는 '+g.name+' 기업들의 분포입니다. 값 범위는 범위를 옮겨도 그대로입니다.</p></div>'}
@@ -876,7 +879,7 @@ function lbTable(g,o){o=o||{};const pc=isPc()&&!o.top,rk=ranksOf(g,SC),ro=o.top?
       (pc?'<td class="'+ud(priv()?c.m6:null)+'">'+(priv()?pct(c.m6,0):naBtn('공개 구역에는 가격 자료가 없습니다'))+'</td><td class="'+ud(priv()?c.day:null)+'">'+(priv()?(c.day==null?naBtn('당일 종가가 아직 없음'):pct(c.day,1)):naBtn('공개 구역에는 가격 자료가 없습니다'))+'</td>':'')+'</tr>'});
   if(!rows.length)h+='<tr><td colspan="9" style="text-align:left;white-space:normal;height:64px">조건을 모두 충족하는 기업이 없습니다. 칩의 ×로 조건을 하나씩 풀어 보세요.</td></tr>';
   h+='</tbody></table></div>';
-  if(paged&&total>PG){const vw=window.innerWidth,slots=pc?7:vw>=390?5:vw>=345?4:3;let nums=[];if(pages<=slots)for(let k=1;k<=pages;k++)nums.push(k);else{const mid=slots-2,lo=Math.min(Math.max(2,page-Math.floor((mid-1)/2)),pages-mid);nums=[1];for(let k=0;k<mid;k++)nums.push(lo+k);nums.push(pages)}let pg='',prev=0;nums.forEach(function(k){if(k-prev>1)pg+='<span class="pgx" aria-hidden="true">…</span>';pg+='<button data-act="page" data-a="'+k+'"'+(k===page?' aria-current="page"':'')+' aria-label="'+k+'쪽"><span>'+k+'</span></button>';prev=k});
+  if(paged&&total>PG){const slots=S.pgSlots||3;let nums=[];if(pages<=slots)for(let k=1;k<=pages;k++)nums.push(k);else{const mid=slots-2,lo=Math.min(Math.max(2,page-Math.floor((mid-1)/2)),pages-mid);nums=[1];for(let k=0;k<mid;k++)nums.push(lo+k);nums.push(pages)}let pg='',prev=0;nums.forEach(function(k){if(k-prev>1)pg+='<span class="pgx" aria-hidden="true">…</span>';pg+='<button data-act="page" data-a="'+k+'"'+(k===page?' aria-current="page"':'')+' aria-label="'+k+'쪽"><span>'+k+'</span></button>';prev=k});
     h+='<nav class="pager" aria-label="쪽 넘기기"><button class="pga" data-act="page" data-a="'+(page-1)+'"'+(page<=1?' disabled':'')+' aria-label="앞 쪽">‹</button>'+pg+'<button class="pga" data-act="page" data-a="'+(page+1)+'"'+(page>=pages?' disabled':'')+' aria-label="다음 쪽">›</button></nav><p class="tnote pgn num"><span>'+(from+1)+'–'+lim+' / '+total+'</span>'+(total>lim?'<button data-act="more">이어서 '+Math.min(PG,total-lim)+'개 더 보기</button>':'')+'</p>'}
   return h}
 function basisSeg(){return '<div class="seg" role="group" aria-label="순위 기준">'+['common','sector'].map(b=>'<button data-act="basis" data-a="'+b+'" aria-pressed="'+(BASIS===b)+'">'+BN[b]+'</button>').join('')+'</div>'}
@@ -2137,8 +2140,10 @@ function render(){
   $('#left').innerHTML=left;$('#right').innerHTML=right;
   const cols=$('#cols');cols.classList.toggle('no-left',!left);cols.classList.toggle('no-right',!right);
   const fab=$('#fab'),nf=S.tab==='lb'?evalF(g).ids.length:0;fab.hidden=pc||S.tab!=='lb';fab.textContent='필터'+(nf?' '+nf:'');
-  renderSheet(g);renderProto();ta2Attach();rgAttach();
+  renderSheet(g);renderProto();ta2Attach();rgAttach();fitPager();
 }
+/* 쪽 번호 수는 그 줄의 실제 폭이 정한다(3~7): 앞뒤 단추 둘과 … 둘을 뺀 폭에 44px 단추가 몇 개 들어가는지. 수가 바뀔 때만 다시 그린다 */
+function fitPager(){const n=document.querySelector('.pager');if(!n||!n.clientWidth)return;const tap=n.querySelector('button').offsetWidth||44,k=Math.max(3,Math.min(7,Math.floor((n.clientWidth-2*tap-26)/tap)));if(k!==(S.pgSlots||3)){S.pgSlots=k;render()}}
 function renderSheet(g){const w=$('#sheetwrap');if(!S.sheet||isPc()||S.tab!=='lb'){w.hidden=true;w.innerHTML='';return}const fe=evalF(g),old=w.querySelector('.sheet-b'),sy=old?old.scrollTop:0;w.hidden=false;
   w.innerHTML='<div class="back" data-act="fclose"></div><div class="sheet'+(S.sheetNew?' in':'')+'" role="dialog" aria-modal="true" aria-label="필터"><div class="sheet-h gut"><h3 class="ctitle">필터 · '+g.name+'</h3><div class="seg" role="group" aria-label="필터 종류">'+[['qgv','QGV'],['tech','기술'],['cat','분류']].map(k=>'<button data-act="fcol" data-a="'+k[0]+'" aria-pressed="'+(S.fui.col===k[0])+'">'+k[1]+'</button>').join('')+'</div></div><div class="sheet-b gut">'+filterCol(S.fui.col,g)+(fe.ids.length?'<div class="chips">'+chipsLine(g)+'</div>':'')+'<p class="tnote">지표끼리는 「그리고」로 묶입니다. 분위와 중앙값은 범위를 옮기면 그 범위 기준으로 다시 계산합니다.</p></div><div class="sheet-f gut">'+countLine(g,fe)+'<button class="btn pri" data-act="fclose">'+(fe.ids.length?'<span data-cntn>'+fe.nP+'</span>개 기업 보기':'닫기')+'</button></div></div>';
   const nb=w.querySelector('.sheet-b');if(nb)nb.scrollTop=sy;
@@ -2267,7 +2272,7 @@ document.addEventListener('keydown',function(e){if((e.key==='Enter'||e.key===' '
   if(e.key==='Escape'){if(S.sheet){S.sheet=false;render()}$('#qres').hidden=true;return}
   if((e.key==='ArrowDown'||e.key==='ArrowUp')&&e.target.classList&&e.target.classList.contains('rowbtn')){const all=Array.prototype.slice.call(document.querySelectorAll('.rowbtn')),i=all.indexOf(e.target),n=all[i+(e.key==='ArrowDown'?1:-1)];if(n){e.preventDefault();n.focus()}}});
 window.addEventListener('popstate',function(e){const k=e.state&&e.state.k;if(k){setScope(k,false);render()}});
-let rz;window.addEventListener('resize',function(){clearTimeout(rz);rz=setTimeout(function(){const pc=S.proto.pc||window.innerWidth>=1024;if(pc!==isPc())render()},120)});
+let rz;window.addEventListener('resize',function(){clearTimeout(rz);rz=setTimeout(function(){const pc=S.proto.pc||window.innerWidth>=1024;if(pc!==isPc())render();else fitPager()},120)});
 try{history.replaceState({k:'m'},'')}catch(e){}
 render();
 })();
