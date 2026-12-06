@@ -21,13 +21,14 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const site = require('./web_app_test_site');
+const OP_FIX = require('./operating_disclosures_fixture');
 const { ROOT } = require('./web_app_reuse');
 
 const OWN = new Set(['app-scope.html', 'app.css', 'app-scope.css', 'core.js', 'parts.js', 'qgv-v2.js', 'type-config-defaults.js',
-  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js', 'macro-evidence.js', 'screen-prompts-live.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js', 'scope-part-qgv-detail.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
+  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js', 'macro-evidence.js', 'screen-prompts-live.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js', 'scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
 const OFFICIAL_FILE = 'qgv-official.json', NAMES_FILE = 'company-names-ko.json', SEC_FILE = 'sec-disclosures.json', NEWS_FILE = 'news-signals.json',
   MACRO_FILE = 'macro-evidence.json', LIGHTS_FILE = 'macro-screen.json',
-  DATA = new Set([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE, MACRO_FILE, LIGHTS_FILE]);
+  DATA = new Set([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE, MACRO_FILE, LIGHTS_FILE, 'sec-disclosures-operating.json']);
 // Synthetic public lights (the shape tools/macro_lights_browser_test.js uses): employment and curve lit, inflation not.
 const LIGHTS_FIX = (() => { const A = 'a'.repeat(64), B = 'b'.repeat(64), AT = '2026-01-01T00:00:00+00:00', p = structuredClone(require('./empty_public_screens.js').EMPTY[LIGHTS_FILE]);
   p.state = 'LIVE'; p.sources = [{ agency: 'BLS', sha256: A, acquired_at: AT }, { agency: 'TREASURY', sha256: B, acquired_at: AT }];
@@ -600,6 +601,11 @@ async function liveWalk(browser, server, width, height) {
   const SEC = SEC_FIX.payload(), NEWS = NEWS_FIX.payload();
   await context.route('**/' + SEC_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(SEC) }));
   await context.route('**/' + NEWS_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(NEWS) }));
+  // 운영 기업 공시 목록 (screen part B): a synthetic, schema-valid file whose roster is the publication's own security keys.
+  // Its roster order is the publication's rank order, so the top five listed companies are the fixture's five cases.
+  const opRank = (k) => (Number.isInteger(O.PUB.rows[k].rank) ? O.PUB.rows[k].rank : 1e9);
+  const OPKEYS = Object.keys(O.PUB.rows).filter((k) => !k.startsWith('TARGET:')).sort((a, b) => opRank(a) - opRank(b) || (a < b ? -1 : 1)), OPDOC = OP_FIX.payload(OPKEYS);
+  await context.route('**/' + OP_FIX.FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(OPDOC) }));
   await context.route('**/' + MACRO_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: MACRO_TEXT }));
   await context.route('**/' + LIGHTS_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(LIGHTS_FIX) }));
   const seen = { requests: [], errors: [] };
@@ -655,7 +661,7 @@ async function liveWalk(browser, server, width, height) {
 
   phase = L('company');
   const asked = (n) => seen.requests.filter((u) => new URL(u).pathname.endsWith('/' + n)).length;
-  same([asked(SEC_FILE), asked(NEWS_FILE), asked(LIGHTS_FILE), asked(MACRO_FILE)], [0, 0, 0, 0], 'nothing beyond the publication is read before a company home or a tab asks for it');
+  same([asked(SEC_FILE), asked(NEWS_FILE), asked(LIGHTS_FILE), asked(MACRO_FILE), asked(OP_FIX.FILE)], [0, 0, 0, 0, 0], 'nothing beyond the publication is read before a company home or a tab asks for it');
   const top = ranked[0];
   await page.locator(`[data-k="row-${top}"]`).click();
   if (pc) await page.locator(`[data-k="row-${top}"]`).click();
@@ -666,7 +672,24 @@ async function liveWalk(browser, server, width, height) {
   await page.waitForFunction(() => /^공개 경고등 /.test(document.querySelector('[data-analysis=macro] .sc-fc-line').textContent) && /^(공시 |이 기업은 아직 수집 범위 밖)/.test(document.querySelector('[data-analysis=news] .sc-fc-line').textContent));
   same([asked(SEC_FILE), asked(NEWS_FILE), asked(LIGHTS_FILE), asked(MACRO_FILE)], [1, 1, 1, 0], 'company home: each summary file once, the evidence file not at all');
   ok((await page.$eval('[data-analysis=macro] .sc-fc-line', (e) => e.textContent)).includes('켜짐 2 / 확인 3'), 'company home: lights summary as the reader says');
-  same(await page.$$eval('[data-core-chart]', (l) => l.map((x) => [x.dataset.coreChart, !!x.querySelector('.sc-cc-wait'), x.querySelectorAll('svg, canvas').length])), [['fund', true, 0], ['comp', true, 0], ['price', true, 0], ['guide', true, 0]], 'core charts: four frames in the 시안 order, each says what it waits for, nothing drawn');
+  same(await page.$$eval('[data-core-chart]', (l) => l.map((x) => [x.dataset.coreChart, !!x.querySelector('.sc-cc-wait'), x.querySelectorAll('svg, canvas').length])), [['fund', true, 0], ['comp', true, 0], ['price', false, 0], ['guide', true, 0]], 'core charts: four frames in the 시안 order; ③ lists events, the others say what they wait for, nothing drawn');
+  // ③ 주가·사건 (screen part B, decision 93): the latest five events, the rest behind 펼치기; one read of the operating list.
+  {
+    same(OPKEYS.slice(0, 5), ranked.slice(0, 5), 'fixture: the five cases are the five top-ranked companies');
+    const ev = () => page.$eval('[data-core-chart=price]', (c) => ({ n: c.querySelectorAll('[data-ev]').length, count: c.querySelector('[data-ev-count]').dataset.evCount, line: c.querySelector('[data-ev-count]').textContent,
+      first: c.querySelector('[data-ev]').textContent, links: [...c.querySelectorAll('[data-news-link=ev-filing]')].map((a) => a.href), more: (c.querySelector('[data-k=ev-more], [data-k=ev-less]') || {}).textContent || null }));
+    await page.locator('[data-ev-list]').waitFor();
+    const a = await ev(), urls = OPDOC.events.filter((e) => e[0] === OPDOC.securities[0][1]).map((e) => e[9]);
+    same([a.n, a.count, a.more, asked(OP_FIX.FILE)], [5, '7', '앞선 사건 2건 펼치기', 1], 'events: five of seven, the rest behind 펼치기, one read');
+    ok(a.line.startsWith('최근 90일 사건 7건') && a.first.includes('정정 1건') && a.first.includes('최근 정정'), 'events: the count is events (an amendment joins its original), the amended event says so');
+    ok(a.links.every((u) => urls.includes(u)) && a.links.length === 6, 'events: SEC index links as published (five events, six filings)');
+    await page.click('[data-k=ev-more]');
+    const b = await ev();
+    same([b.n, b.more, b.links.slice().sort()], [7, '최근 5건만 보기', urls.slice().sort()], 'events: 펼치기 shows all seven events (eight filings)');
+    await invariants(page, L('company events open'));
+    await page.click('[data-k=ev-less]');
+    same((await ev()).n, 5, 'events: back to five');
+  }
   await page.click('[data-k=fav]');
   // ☆ and recent searches are stored on this device through the device store (owner DC-42): COMPANY:<id> keys only.
   const FAVK = 'investment.web.v1.company-favorites', RECK = 'investment.web.v1.recent-search', coId = await page.evaluate(() => decodeURIComponent(location.hash).split('/').pop());
@@ -695,6 +718,32 @@ async function liveWalk(browser, server, width, height) {
 
   // Codex #692: the market rank's N is the publication's own count of ranked rows. A row the screen does not list can hold a
   // rank, so the last ranked company reads N / N (never N / N-1), and N is the same for every company and under a filter.
+  // The other four cases of the operating list: late receipt, a real empty period, not collected yet, no issuer link.
+  phase = L('company events states');
+  {
+    const open = async (code) => {
+      await page.click('[data-crumb="0"]'); await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 1);
+      await page.locator(`[data-k="row-${code}"]`).click(); if (pc) await page.locator(`[data-k="row-${code}"]`).click();
+      await page.locator('[data-card=company]').waitFor();
+      return page.$eval('[data-core-chart=price]', (c) => ({ n: c.querySelectorAll('[data-ev]').length, late: (c.querySelector('[data-ev-late]') || { dataset: {} }).dataset.evLate || null, lateText: (c.querySelector('[data-ev-late]') || {}).textContent || '',
+        empty: !!c.querySelector('[data-ev-empty]'), unknown: (c.querySelector('[data-ev-unknown]') || { dataset: {} }).dataset.evUnknown || null, count: c.querySelector('[data-ev-count]') ? c.querySelector('[data-ev-count]').dataset.evCount : null, text: c.textContent }));
+    };
+    const stale = await open(ranked[1]);
+    same([stale.n, stale.late, stale.count], [1, 'STALE', '1'], 'events: late receipt keeps its events and says 수령 지연');
+    ok(stale.lateText.includes('수령 지연') && stale.lateText.includes('마지막 수령 ' + OPDOC.issuers[1][3].slice(0, 16).replace('T', ' ')), 'events: late receipt names the last receipt time');
+    const none = await open(ranked[2]);
+    same([none.n, none.empty, none.count, none.unknown], [0, true, '0', null], 'events: a collected company with no filing reads 0 (a real empty period)');
+    const waiting = await open(ranked[3]);
+    same([waiting.n, waiting.unknown, waiting.count, waiting.text.includes('없다는 뜻이 아닙니다')], [0, 'NOT_COLLECTED', null, true], 'events: not collected yet is never 0');
+    const unlinked = await open(ranked[4]);
+    same([unlinked.n, unlinked.unknown, unlinked.text.includes('CIK_UNRESOLVED')], [0, 'UNAVAILABLE', true], 'events: no issuer link says why');
+    await invariants(page, L('company events states'));
+    same(asked(OP_FIX.FILE), 1, 'events: still one read');
+    await page.click('[data-crumb="0"]'); await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 1);
+    await page.locator(`[data-k="row-${top}"]`).click(); if (pc) await page.locator(`[data-k="row-${top}"]`).click();
+    await page.locator('[data-card=company]').waitFor();
+  }
+
   phase = L('rank denominator');
   const N = P.coverage.ranked, lastRanked = ranked[ranked.length - 1], midRanked = ranked[Math.floor(ranked.length / 2)];
   ok(Number.isInteger(N) && N > ranked.length && P.rows[lastRanked].rank === N, 'fixture: a ranked row outside the listed rows, the last listed rank is N');
@@ -757,6 +806,26 @@ async function liveWalk(browser, server, width, height) {
   same(await page.$$eval('[data-k^=news-]:not([data-k^=news-co-]):not([data-k=news-more])', (l) => l.map((x) => x.textContent)), ['전체 ' + rowsAll.length, '공시 ' + nDisc, '뉴스 ' + nNews], 'news: kind chips with counts');
   ok((await page.$$eval('[data-news-link]', (l) => l.every((a) => a.target === '_blank' && a.rel === 'noopener noreferrer' && /^https?:\/\//.test(a.href)))), 'news: source links open outside, http(s) only');
   same(await page.$$eval('[data-news-attr]', (l) => l.length), 1, 'news: GDELT attribution');
+  // 공시 목록 (screen part B): every operating company's filings; the whole-market count is not claimed while a company waits.
+  {
+    const card = () => page.$eval('[data-card=filings]', (c) => ({ n: c.querySelectorAll('[data-filing]').length, count: c.querySelector('[data-op-count]').dataset.opCount, state: c.querySelector('[data-op-basis]').dataset.opBasis,
+      line: c.querySelector('[data-op-count]').textContent, links: [...c.querySelectorAll('[data-news-link=op-filing]')].map((a) => a.href), more: !!c.querySelector('[data-k=op-more]') }));
+    await page.locator('[data-op-list]').waitFor();
+    const all = await card();
+    same([all.n, all.count, all.state, all.more, asked(OP_FIX.FILE)], [OPDOC.events.length, '', 'PARTIAL', false, 1], 'filings: all nine, no total while companies wait, the same single read');
+    ok(all.line.startsWith('전체 건수는 확인 불가'), 'filings: the missing total is said, not shown as a number');
+    same(all.links, OPDOC.events.map((e) => e[9]), 'filings: newest first, SEC index links as published');
+    await invariants(page, L('filings'));
+    await page.locator(`[data-k="op-co-${ranked[0]}"]`).first().click();
+    await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 2);
+    await page.locator('[data-op-list]').waitFor();
+    const one = await card();
+    same([one.n, one.count, one.state], [8, '8', 'LIVE'], 'filings: one company — its eight filings and the count');
+    await invariants(page, L('filings company'));
+    await page.click('[data-crumb="0"]');
+    await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 1);
+    await page.locator('[data-news-list]').waitFor();
+  }
   await invariants(page, L('news'));
   await page.click('[data-k=news-disclosure]');
   await page.waitForFunction((n) => document.querySelector('[data-news-list]').dataset.newsList === String(n), nDisc);
@@ -901,7 +970,7 @@ async function liveWalk(browser, server, width, height) {
   phase = L('network');
   const names = seen.requests.map((u) => { const x = new URL(u); return x.origin === server.origin ? decodeURIComponent(x.pathname.slice(1)) : u; });
   same(names.filter((n) => !OWN.has(n) && !DATA.has(n)), [], 'only own static files and the two same-origin public files');
-  same([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE, MACRO_FILE, LIGHTS_FILE].map((n) => names.filter((x) => x === n).length), [1, 1, 1, 1, 1, 1], 'each public file read once');
+  same([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE, MACRO_FILE, LIGHTS_FILE, OP_FIX.FILE].map((n) => names.filter((x) => x === n).length), [1, 1, 1, 1, 1, 1, 1], 'each public file read once');
   same(seen.errors, [], 'no console, CSP or page error');
   await context.close();
 }

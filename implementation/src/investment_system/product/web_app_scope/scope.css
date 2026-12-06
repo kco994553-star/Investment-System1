@@ -341,6 +341,10 @@ td:first-child .sc-na{text-align:left}
 .sc-co-scores{width:100%;max-width:440px;margin:4px 0 8px}
 .sc-co-ranks dd{font-weight:400}
 .sc-cc-wait{margin:6px 0 0;font-size:12.5px}
+.sc-ev-list{list-style:none;margin:6px 0;padding:0;display:grid;gap:0}
+.sc-ev{padding:8px 0;border-top:1px solid var(--hair)}
+.sc-ev:first-child{border-top:0}
+.sc-ev .sc-badge{margin-left:6px}
 /* 기업 QGV 상세 · 원지표 (owner 12/6) */
 .sc-qd-ax{font-family:var(--font-d,inherit);font-size:15px;margin:14px 0 4px}
 .sc-qd-factor{border-top:2px solid var(--ink);padding:8px 0 4px}
