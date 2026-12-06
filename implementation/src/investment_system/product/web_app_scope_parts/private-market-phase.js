@@ -93,13 +93,55 @@ function rotation(snapshot, cutoff) {
   return {status:active?'ROTATING':'INDISTINCT',current:active?now.leader:null,
     previous:active?past.leader:null,sectors:now.rows};
 }
-function calculate(audience, snapshot) {
+function calculate(audience, snapshot, history) {
   // Do not dereference a price object in the public branch.
   if (audience !== 'PRIVATE') return {status:'PRIVATE_ONLY'};
   const cutoff = instant(snapshot?.as_of), days=snapshot?.sessions;
   if (!Number.isFinite(cutoff) || !Array.isArray(days) || !days.length ||
       days.some((d,i) => !Number.isFinite(instant(d+'T00:00:00Z')) || d>snapshot.as_of.slice(0,10) || (i>0 && d<=days[i-1])) ||
       days.at(-1)!==snapshot.session_day) return unavailable('CUTOFF_OR_CALENDAR');
-  return {as_of:snapshot.as_of, session_day:snapshot.session_day,market:market(snapshot,cutoff),rotation:rotation(snapshot,cutoff)};
+  const current = market(snapshot,cutoff);
+  const session = snapshot.session_day;
+  const observations = {...history?.observations, [session]:current};
+  const comparison = compareBuffers(audience,days,observations,new Set(history?.monthEnds || []));
+  return {as_of:snapshot.as_of, session_day:session, market:current, rotation:rotation(snapshot,cutoff),
+    confirmation:comparison.rows.at(-1), candidate_years:comparison.years};
 }
-module.exports = Object.freeze({calculate,GROUPS});
+
+// The caller passes the complete ordered session calendar, including unavailable observations.
+function compareBuffers(audience, calendar, observations, monthEnds) {
+  if (audience !== 'PRIVATE') return {status:'PRIVATE_ONLY'};
+  const modes = ['NONE','TEN_SESSIONS','SMA_BAND','MONTH_END'];
+  const confirmed = Object.fromEntries(modes.map(mode => [mode,null]));
+  const rows = [], years = {};
+  let previous = null, streak = 0;
+  for (const [index, day] of calendar.entries()) {
+    if (!Number.isFinite(instant(day+'T00:00:00Z')) || (index && day <= calendar[index-1]))
+      throw Error('INVALID_CALENDAR');
+    const obs = observations[day];
+    const phase = obs?.status === 'ESTIMATED' ? obs.phase : null;
+    if (phase && (!['RISING','TOPPING','BOTTOMING','FALLING'].includes(phase)
+        || !Number.isFinite(obs.distance_from_sma200_pct))) throw Error('INVALID_OBSERVATION');
+    streak = phase ? (phase === previous ? streak+1 : 1) : 0;
+    previous = phase;
+    const year = day.slice(0,4);
+    years[year] ??= Object.fromEntries(modes.map(mode => [mode,{changes:0,delay_sessions:0}]));
+    for (const mode of modes) {
+      const qualifies = phase && (mode === 'NONE' || (mode === 'TEN_SESSIONS' && streak >= 10)
+        || (mode === 'SMA_BAND' && Math.abs(obs.distance_from_sma200_pct) > 2)
+        || (mode === 'MONTH_END' && monthEnds.has(day)));
+      if (!qualifies || confirmed[mode] === phase) continue;
+      if (confirmed[mode] !== null) {
+        years[year][mode].changes++;
+        years[year][mode].delay_sessions += streak-1;
+      }
+      confirmed[mode] = phase;
+    }
+    rows.push({day, provisional:phase, provisional_sessions:streak, confirmed:null,
+      confirmation_reason:'OWNER_SELECTION_PENDING', candidates:{...confirmed}});
+  }
+  for (const stats of Object.values(years)) for (const x of Object.values(stats))
+    x.mean_delay_sessions = x.changes ? x.delay_sessions/x.changes : null;
+  return {rows,years};
+}
+module.exports = Object.freeze({calculate,compareBuffers,GROUPS});
