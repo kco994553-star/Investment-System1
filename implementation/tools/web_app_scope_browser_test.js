@@ -24,7 +24,7 @@ const site = require('./web_app_test_site');
 const { ROOT } = require('./web_app_reuse');
 
 const OWN = new Set(['app-scope.html', 'app.css', 'app-scope.css', 'core.js', 'parts.js', 'qgv-v2.js', 'type-config-defaults.js',
-  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js', 'macro-evidence.js', 'screen-prompts-live.js', 'action.js', 'data.js', 'store.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
+  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js', 'macro-evidence.js', 'screen-prompts-live.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js', 'scope-part-qgv-detail.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
 const OFFICIAL_FILE = 'qgv-official.json', NAMES_FILE = 'company-names-ko.json', SEC_FILE = 'sec-disclosures.json', NEWS_FILE = 'news-signals.json',
   MACRO_FILE = 'macro-evidence.json', LIGHTS_FILE = 'macro-screen.json',
   DATA = new Set([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE, MACRO_FILE, LIGHTS_FILE]);
@@ -44,6 +44,8 @@ const O = require('./qgv_official_fixture.js');
 // Chromium logs a fetch answered 404 as a console error; only that line, for the two data files, is expected.
 const notFound = (t) => /Failed to load resource: the server responded with a status of 404/.test(t);
 const SCOPE_FILES = ['app-scope.html', 'app-scope.js', 'app-scope.css'];
+// Screen parts published beside the three files (build_scope_preview.PUBLISHED_PARTS, DC-118).
+const PART_FILES = ['scope-part-qgv-detail.js'];
 const YELLOW = /rgba?\(255, 228, 92/;
 
 function buildPages() {
@@ -58,7 +60,7 @@ function buildPages() {
   fs.rmSync(off, { recursive: true });
   execFileSync('python3', ['-c', 'import sys; sys.path.insert(0, sys.argv[1]); import build_pages_cockpit as b; b.build_public_cockpit(sys.argv[2], scope_preview=False)',
     path.join(ROOT, 'implementation/tools'), off], { stdio: ['ignore', 'ignore', 'inherit'] });
-  same(built.filter((f) => !fs.readdirSync(off).includes(f)).sort(), [...SCOPE_FILES].sort(), 'the preview adds exactly the three files');
+  same(built.filter((f) => !fs.readdirSync(off).includes(f)).sort(), [...SCOPE_FILES, ...PART_FILES].sort(), 'the preview adds exactly the three files and the published parts');
   // Pinned bytes: the three files and the two existing entry points equal their APPROVED_SHA256 pins.
   const pins = JSON.parse(execFileSync('python3', ['-c', 'import json, sys; sys.path.insert(0, sys.argv[1]); import pages_artifact_guard as g; '
     + 'print(json.dumps({n: g.APPROVED_SHA256[n] for n in sys.argv[2:]}))', path.join(ROOT, 'implementation/tools'), ...SCOPE_FILES, 'app.html', 'index.html'], { encoding: 'utf8' }));
@@ -1085,6 +1087,59 @@ async function newsEdges(browser, server, width, height) {
     const ind = await locked(); await tp.click('[data-k=f-tech-pat]'); const pat = await locked();
     same([ind, pat, await tp.$$eval('[data-tech-locked=pat] .sc-sub-title', (l) => l.map((x) => x.textContent))], [[11, true], [18, true], ['구간', '돌파·이탈', '반전', '지속', '캔들']], 'technical filter: 지표 11 and 패턴 18 listed, all locked in the public zone');
     await tctx.close();
+    // 기업 QGV 상세 · 원지표 (Codex part C, published as scope-part-qgv-detail.js): the publication pins the SEC factor file by
+    // hash, so this phase serves a synthetic SEC file and a publication whose pin is that file's hash (the part's own test does
+    // the same). The default fixture's pin matches no file: that path is checked first.
+    for (const [w, hgt] of [[390, 844], [1440, 1000]]) {
+      phase = `${w} qgv detail`;
+      const crypto = require('node:crypto'), impl = path.join(__dirname, '..');
+      const template = JSON.parse(fs.readFileSync(path.join(impl, 'tests/fixtures/sec_qgv2_vectors_v1.json'), 'utf8')).base;
+      const codes = JSON.parse(fs.readFileSync(path.join(impl, 'src/investment_system/universe/universe_codes_v1.json'), 'utf8'));
+      const SEC_API = require(path.join(impl, 'src/investment_system/product/web_assets/sec-qgv2.js'));
+      const secBody = JSON.stringify({ ...template, records: Object.fromEntries(codes.map((c) => [c, template.records[c] ?? SEC_API.emptyRecord()])) });
+      const pinned = JSON.parse(O.PUB_TEXT); pinned.inputs[0].sha256 = crypto.createHash('sha256').update(secBody).digest('hex');
+      const KEY = 'NASDAQ:ABNB', FIN = 'NASDAQ:AEP', raw = JSON.parse(secBody).records[KEY].metrics;
+      const dctx = await browser.newContext({ viewport: { width: w, height: hgt }, hasTouch: w < 1024 }), dp = await dctx.newPage();
+      await dp.addInitScript(trap);
+      let secAsked = 0, officialAsked = 0, secBodyNow = '{"not":"the pinned file"}';
+      await dctx.route('**/qgv-official.json*', (r) => { officialAsked++; return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(pinned) }); });
+      await dctx.route('**/sec-qgv2.json*', (r) => { secAsked++; return r.fulfill({ status: 200, contentType: 'application/json', body: secBodyNow }); });
+      const openDetail = async (key) => { await dp.goto(server.base + 'app-scope.html'); await dp.locator('[data-band=live]').waitFor(); await dp.fill('[data-k=search]', key.split(':')[1]); await dp.locator(`[data-hit="${key}"]`).click(); await dp.locator('[data-card=company]').waitFor(); await dp.click('[data-k=tab-qgv]'); await dp.locator('[data-card=qgv-detail] [data-detail-factor]').first().waitFor(); };
+      // 1) A file that is not the pinned one: scores stay, raw values are refused with the reason.
+      await openDetail(KEY);
+      same([await dp.$$eval('[data-card=qgv-detail] [data-detail-factor]', (l) => l.length), await dp.$$eval('[data-metric-role=FACTOR_INPUT] .sc-qd-val b', (l) => l.length),
+        await dp.$eval('[data-detail-metric=roic] .sc-na', (b) => b.title), await dp.$eval('[data-detail-factor=q_profitability] .sc-qd-score b', (b) => b.textContent)],
+        [16, 0, '원지표 파일이 게시본과 다른 판', String(Number(pinned.rows[KEY].factors.q_profitability.score.toFixed ? pinned.rows[KEY].factors.q_profitability.score : Number(pinned.rows[KEY].factors.q_profitability.score)))].map((x, i) => i === 3 ? (Number.isInteger(Number(x)) ? String(Number(x)) : Number(x).toFixed(1)) : x),
+        `${w}: a SEC file other than the pinned one shows the published scores and no raw value`);
+      // 2) The pinned file: every raw metric of the company, read once, the publication not asked again.
+      secBodyNow = secBody; secAsked = 0; officialAsked = 0;
+      await openDetail(KEY);
+      const pct = (v) => (v * 100).toFixed(1) + '%';
+      same([await dp.$eval('[data-detail-metric=roic] .sc-qd-val b', (b) => b.textContent), await dp.$eval('[data-detail-metric=roic] .sc-tag', (t) => t.textContent),
+        await dp.$eval('[data-detail-metric=ebit_yield] .sc-na', (b) => b.title), await dp.$eval('[data-detail-metric=per] .sc-na', (b) => b.title), await dp.$eval('[data-detail-factor=shareholder_return] .sc-na', (b) => b.title),
+        await dp.$$eval('[data-detail-axis]', (l) => l.map((x) => x.dataset.detailAxis)), secAsked, officialAsked],
+        [pct(raw.roic), '공식 입력', '가격에서 나온 값 · 비공개 구역 전용', '공개 가격 출처 미승인 · 비공개 구역 전용', '개인 표시 전용 · 공식 점수 없음', ['q', 'g', 'v'], 1, 1],
+        `${w}: the pinned file gives the raw value as published; price-derived rows say why they are empty; one read each`);
+      const shown = Number(await dp.$eval('[data-detail-count]', (e) => e.dataset.detailCount));
+      same([shown, await dp.$$eval('[data-detail-metric]', (l) => l.length), await dp.$$eval('[data-detail-metric] .sc-qd-more:not([disabled])', (l) => l.length) > 10], [shown, shown, true], `${w}: the count line equals the rows shown, and rows with a value can be opened`);
+      // 3) 상세: the operating market group with its statistics; sector and industry say the classification is not published.
+      await dp.click('[data-k="qd-q_profitability|roic"]');
+      const groups = await dp.$$eval('[data-detail-open] [data-detail-group]', (l) => l.map((x) => [x.dataset.detailGroup, x.dataset.groupState]));
+      const valid = Object.entries(JSON.parse(secBody).records).filter(([k, rec]) => !k.startsWith('TARGET:') && Object.hasOwn(pinned.rows, k) && rec.metrics && Number.isFinite(rec.metrics.roic)).length;
+      same([groups, await dp.$eval('[data-detail-group=market] [data-stat=count]', (e) => e.textContent.split(' / ')[1]), await dp.$$eval('[data-detail-group=market] .sc-qd-hist i', (l) => [l.length, l.filter((x) => x.className === 'me').length]),
+        /%$/.test(await dp.$eval('[data-detail-group=market] [data-stat=median]', (e) => e.textContent)), secAsked],
+        [[['market', 'OK'], ['sector', 'CLASSIFICATION_MISSING'], ['industry', 'CLASSIFICATION_MISSING']], String(Object.keys(pinned.rows).filter((k) => !k.startsWith('TARGET:')).length), [16, 1], true, 1],
+        `${w}: 상세 opens three groups, the market one with median, mean, counts and this company marked; no further request`);
+      ok(valid >= 5, 'the synthetic market has enough valid values for statistics');
+      await dp.click('[data-k="qd-q_profitability|roic"]');
+      same(await dp.$$eval('[data-detail-open]', (l) => l.length), 0, `${w}: 접기 closes it`);
+      // 4) A financial company: the general-only factor has no applicable raw metric; nothing breaks.
+      await dp.fill('[data-k=search]', FIN.split(':')[1]); await dp.locator(`[data-hit="${FIN}"]`).click();
+      await dp.locator('[data-card=qgv-detail] [data-detail-metric=roe]').waitFor();
+      same([await dp.$$eval('[data-detail-factor=q_earnings_quality] [data-detail-metric]', (l) => l.length), await dp.$$eval('[data-detail-metric=roe]', (l) => l.length), secAsked], [0, 1, 1], `${w}: a financial profile lists its own metrics (ROE) and none for a factor that does not apply`);
+      same(await dp.evaluate(() => [window.__storage, window.__csp, document.documentElement.scrollWidth - window.innerWidth]), [0, 0, 0], `${w}: no storage touch outside the device-store keys, no CSP violation, no horizontal overflow`);
+      await dctx.close();
+    }
     console.log(`web_app_scope_browser_test: ${checks} checks passed`);
   } catch (e) {
     console.error(`web_app_scope_browser_test failed at ${phase}:`, e && e.stack || e);

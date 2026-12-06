@@ -57,7 +57,9 @@ REUSED_SCRIPTS = (('core.js', WEB_APP), ('parts.js', WEB_APP), ('qgv-v2.js', WEB
                   ('public-screens.js', WEB_ASSETS), ('macro-lights.js', WEB_ASSETS),
                   ('macro-evidence.js', WEB_ASSETS), ('screen-prompts-live.js', WEB_APP),
                   # the device store over the action gate (recent searches, ★ favourites): action.js, then data.js, then store.js
-                  ('action.js', WEB_APP), ('data.js', WEB_APP), ('store.js', WEB_APP))
+                  ('action.js', WEB_APP), ('data.js', WEB_APP), ('store.js', WEB_APP),
+                  # the SEC factor reader the QGV detail part (scope-part-qgv-detail.js) is given
+                  ('sec-qgv2.js', WEB_ASSETS))
 # Owner 12/5 (DC-106): no style of the old screen; app-scope.css carries the 시안 style itself.
 REUSED_STYLES: tuple[tuple[str, Path], ...] = ()
 # app-scope.css loads the self-hosted Jua subset by name (the same file the old screen publishes); it is a current file too.
@@ -275,8 +277,8 @@ def page_bytes() -> bytes:
     page = page_refs(text)
     if page.inline:
         raise ValueError('app-scope.html must have no inline script')
-    if page.scripts != [n for n, _ in REUSED_SCRIPTS] + [SCRIPT]:
-        raise ValueError('app-scope.html must load exactly the reused scripts, then app-scope.js')
+    if page.scripts != [n for n, _ in REUSED_SCRIPTS] + [n for n, _ in PUBLISHED_PARTS] + [SCRIPT]:
+        raise ValueError('app-scope.html must load exactly the reused scripts, the published parts, then app-scope.js')
     if page.styles != [n for n, _ in REUSED_STYLES] + [STYLE]:
         raise ValueError('app-scope.html must link exactly app-scope.css')
     csp = [m.get('content') for m in page.metas if m.get('http-equiv') == 'Content-Security-Policy']

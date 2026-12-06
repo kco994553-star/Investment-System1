@@ -23,6 +23,7 @@ let NEWS={state:'idle',reason:null,sec:null,news:null};
 // 매크로 근거선 (public zone, real data only): read once, when the tab is first opened on the real data.
 let MACRO={state:'idle',reason:null,payload:null};
 let LIGHTS={state:'idle',reason:null,value:null};
+let DETAIL={state:'idle',reason:null,api:null};
 // Filter metrics: the four axis scores, then the 15 detail factors (calc 23.1 ids from the file; Korean names as the current
 // company screen shows them, web_assets/company-screen.js V2_LABEL).
 const FACTOR_KO={q_profitability:'수익성',q_moat_proxy:'해자 대리',q_earnings_quality:'이익의 질',q_financial_safety:'재무 안전',q_capital_allocation:'자본 배분(경영진 대리)',
@@ -36,7 +37,7 @@ const official=()=>({...QV.PRESETS[QV.DEFAULT_PRESET].weights});
 const V={zone:'public',tab:'leaderboard',path:ST.EMPTY,conditions:[],
  draft:{metric:'total',mode:'median',side:'ge',deciles:[],min:'',max:''},basis:'headquarters',
  my:{source:'official',preset:QV.DEFAULT_PRESET,weights:official(),locked:null,applied:null},
- sort:{key:'rank',dir:1},more:PAGE,newsKind:'all',newsMore:30,metricOpen:false,techSub:'ind',favs:new Set(),recent:[],deviceNote:null,macroCycle:'economy',macroMore:10,pr:{scope:null,domain:'',starter:false,more:12,open:null,vals:Object.create(null),checked:false,confirmed:null},q:'',preview:null,expanded:null,sheet:false,notice:null};
+ sort:{key:'rank',dir:1},more:PAGE,newsKind:'all',newsMore:30,metricOpen:false,detailOpen:null,techSub:'ind',favs:new Set(),recent:[],deviceNote:null,macroCycle:'economy',macroMore:10,pr:{scope:null,domain:'',starter:false,more:12,open:null,vals:Object.create(null),checked:false,confirmed:null},q:'',preview:null,expanded:null,sheet:false,notice:null};
 
 /* ---------- small parts ---------- */
 // A connected tab on real data carries the real basis day; every other card keeps 「예시 자료」 (owner 12/4).
@@ -543,6 +544,99 @@ function qgvCompanyLine(r){
   reason('설정은 범위 화면에서 바꿉니다.'));
 }
 
+/* ---------- 기업 QGV 상세: 원지표 전부 (owner 12/6; Codex part C qgv-detail, read through S.live.loadDetail) ----------
+   The list shows every raw metric the part returns for this company's factors (official inputs, reference values, the valuation
+   inputs and the seven multiples), each with its value or the reason it has none. 「상세」 opens the three comparison groups of
+   that metric (운영 시장, 섹터, 하위 산업): valid count, median, mean and a small distribution with this company marked. Scores
+   are the publication's; nothing is recomputed here and nothing reaches a score. The file is asked for once, when this card is
+   first shown. */
+const METRIC_KO={roic:'투하자본이익률(ROIC)',gross_profit_to_assets:'매출총이익 ÷ 자산',moat_proxy:'해자 대리값',accruals_to_assets:'발생액 ÷ 자산',fcf_to_net_income:'FCF ÷ 순이익',
+ net_debt_to_ebitda:'순부채 ÷ EBITDA',interest_coverage:'이자보상배율',dilution_3y:'3년 주식 수 증가',incremental_roic_5y:'5년 증분 ROIC',eps_cagr_3y:'EPS 3년 연평균 성장',
+ fcf_per_share_cagr_3y:'주당 FCF 3년 연평균 성장',incremental_roic_3y:'3년 증분 ROIC',revenue_cagr_3y:'매출 3년 연평균 성장',revenue_positive_growth_share:'매출이 늘어난 해의 비율',
+ revenue_growth_volatility:'매출 성장 변동성',revenue_acceleration:'최근 매출 가속',roe:'자기자본이익률(ROE)',roa:'총자산이익률(ROA)',net_interest_income_to_assets:'순이자이익 ÷ 자산',
+ equity_to_assets:'자본 ÷ 자산',incremental_roe_5y:'5년 증분 ROE',book_value_per_share_cagr_3y:'주당 장부가 3년 연평균 성장',incremental_roe_3y:'3년 증분 ROE',
+ roic_avg_3y:'ROIC 3년 평균',ebit_estimated_years:'EBIT를 추정해 쓴 연수',ebit_estimated_fiscal_years:'EBIT를 추정해 쓴 회계연도',moat_return_mean_5y:'수익률 5년 평균',
+ moat_return_std_5y:'수익률 5년 표준편차',moat_return_years:'수익률 계산에 쓴 연수',operating_margin_std_5y_pp:'영업이익률 5년 변동',revenue_growth_std_5y:'매출 성장 5년 표준편차',
+ revenue_ttm_growth:'최근 12개월 매출 성장',ebit_yield:'EBIT 수익률',fcf_yield:'FCF 수익률',own_history:'자기 과거 대비 위치',
+ gap:'기대 격차',implied_growth:'주가에 담긴 성장률',realized_growth:'실제 성장률',per:'PER',ev_ebitda:'EV/EBITDA',peg:'PEG',p_fcf:'P/FCF',pbr:'PBR',psr:'PSR',dividend_yield:'배당수익률'};
+const PERIOD_KO={LATEST_FISCAL_YEAR:'최근 회계연도',['3_FISCAL_YEARS']:'3개 회계연도',['5_FISCAL_YEARS']:'5개 회계연도',LAST_6_FISCAL_YEARS:'최근 6개 회계연도',TTM_YOY:'최근 12개월, 전년 대비',
+ TTM_YOY_MINUS_3Y_CAGR:'최근 12개월 성장 − 3년 연평균',VALUATION_AS_OF:'평가 기준일',FISCAL_PERIODS_WITH_MATCHED_MONTH_CLOSE:'회계 기간별 월말 종가 기준'};
+const ROLE_KO={FACTOR_INPUT:'공식 입력',DESCRIPTOR:'참고',VALUATION_INPUT:'평가 입력',PERSONAL_MULTIPLE:'멀티플'};
+const DETAIL_WHY={METRIC_MISSING:'값 없음',NOT_APPLICABLE_PROFILE:'이 회계 유형에는 해당 없음',RAW_NOT_PUBLIC:'가격에서 나온 값 · 비공개 구역 전용',PUBLIC_MULTIPLE_NOT_PUBLISHED:'공개 가격 출처 미승인 · 비공개 구역 전용',
+ SOURCE_NOT_PUBLISHED:'원지표 파일 게시 전',SOURCE_UNAVAILABLE:'원지표 파일을 읽지 못함',SOURCE_VERSION_DIFFERS:'원지표 파일이 게시본과 다른 판',SOURCE_IDENTITY_DIFFERS:'원지표 파일의 기업 식별이 게시본과 다름',
+ NOT_AVAILABLE:'이 기업은 원지표 없음',WITHDRAWN:'이 기업의 원지표는 사용 중단',STALE:'원지표가 오래됨',CLASSIFICATION_MISSING:'공개 분류 게시 전',FEWER_THAN_5_VALID:'유효 5곳 미만이라 통계를 내지 않음',
+ NON_NUMERIC_METADATA:'숫자가 아닌 참고 정보',PERSONAL_ONLY:'개인 표시 전용 · 공식 점수 없음',SUBMETRIC_SCORE_NOT_PUBLISHED:'원지표별 점수는 게시 전'};
+// A name the part supplies wins; an id this dictionary does not hold is shown as its own words (one SEC metric id reads like a
+// private price column to the artifact guard, so its name is not written here: the part is asked to carry the names, #437).
+const metricName=(m)=>typeof m.label==='string'&&m.label?m.label:METRIC_KO[m.id]||String(m.id).replace(/_/g,' ');
+const detailWhy=(code)=>DETAIL_WHY[code]||('사유 '+code);
+// Display only: the part's raw value in its own unit (a ratio is shown as a percentage; nothing is recomputed).
+function metricText(m,v){
+ if(Array.isArray(v))return v.length?v.join(', '):'없음';
+ const f=(x,d)=>Number(x).toFixed(d);
+ switch(m.unit){
+  case'MULTIPLE':return f(v,1)+'배';case'COUNT':return f(v,0);case'PERCENT':return f(v,1)+'%';case'PERCENTAGE_POINTS':return f(v,1)+'%p';
+  case'PERCENTILE_0_100':return f(v,0)+' / 100';case'FISCAL_YEARS':return String(v);default:return f(v*100,1)+'%';
+ }
+}
+function askDetail(){
+ if(DETAIL.state!=='idle'||!M.live)return;
+ DETAIL={state:'loading',reason:null,api:null};
+ const done=(r)=>{DETAIL=r&&r.ok?{state:'ready',reason:null,api:r.api}:{state:'failed',reason:r&&r.reason?r.reason:'DETAIL_UNAVAILABLE',api:null};if(V.tab==='qgv'&&V.path.company!==null)render();};
+ const parts=W.IS2ScopeParts;
+ S.live.loadDetail({Part:parts&&parts.qgvDetail,QgvOfficial:W.QgvOfficial,SecQgv2:W.SecQgv2,fetch:W.fetch.bind(W)}).then(done,()=>done(null));
+}
+const DETAIL_BINS=16;
+function detailGroups(r,factorId,m){
+ const d=DETAIL.api.detail(r.company_id,factorId,m.id);
+ if(!d||d.state!=='IN_SCOPE')return[reason('비교 자료를 만들 수 없습니다 ('+(d&&d.state||'UNAVAILABLE')+')')];
+ const GROUP_KO={market:'시장',sector:'섹터',industry:'하위 산업'};
+ return['market','sector','industry'].map(k=>{
+  const g=d.groups[k],title=h('p',{class:'sc-qd-gname'},h('b',null,GROUP_KO[k]),g.name?' '+g.name:'');
+  if(g.reason)return h('div',{class:'sc-qd-group',dataset:{detailGroup:k,groupState:g.reason}},title,h('p',{class:'reason'},detailWhy(g.reason)+(g.validCount!==null?' · 유효 '+g.validCount+' / 구성 '+g.memberCount:'')));
+  const vals=g.members.map(x=>x.value).filter(Number.isFinite),lo=Math.min(...vals),hi=Math.max(...vals),bin=v=>hi===lo?0:Math.min(DETAIL_BINS-1,Math.floor((v-lo)/(hi-lo)*DETAIL_BINS));
+  const count=Array(DETAIL_BINS).fill(0);vals.forEach(v=>count[bin(v)]++);const top=Math.max(...count),mine=Number.isFinite(d.metric.value)?bin(d.metric.value):-1;
+  return h('div',{class:'sc-qd-group',dataset:{detailGroup:k,groupState:'OK'}},title,
+   h('div',{class:'sc-qd-hist',role:'img','aria-label':GROUP_KO[k]+' 분포 · 유효 '+g.validCount+'곳'+(mine>=0?' · 이 기업은 '+DETAIL_BINS+'칸 중 '+(mine+1)+'번째 칸':'')},
+    ...count.map((n,i)=>h('i',{class:i===mine?'me':'',style:{height:(n?Math.max(8,Math.round(n/top*100)):2)+'%'}}))),
+   h('p',{class:'sc-qd-ends'},h('span',null,metricText(m,lo)),h('span',null,metricText(m,hi))),
+   h('dl',{class:'sc-qd-stat'},h('dt',null,'중앙값'),h('dd',{dataset:{stat:'median'}},metricText(m,g.median)),h('dt',null,'평균'),h('dd',{dataset:{stat:'mean'}},metricText(m,g.mean)),
+    h('dt',null,'유효 / 구성'),h('dd',{dataset:{stat:'count'}},g.validCount+' / '+g.memberCount)));
+ });
+}
+function qgvDetailCard(r){
+ const title='QGV 상세 · 원지표';
+ if(!M.live)return card('qgv-detail',{label:title},head(title),reason('예시 자료에는 원지표가 없습니다.'));
+ if(DETAIL.state==='idle')askDetail();
+ if(DETAIL.state==='loading')return card('qgv-detail',{label:title},head(title),h('p',{class:'pending',dataset:{detailState:'loading'}},'원지표를 읽는 중'));
+ if(DETAIL.state==='failed')return card('qgv-detail',{label:title},head(title),h('p',{class:'pending',dataset:{detailState:'failed',detailReason:DETAIL.reason}},'원지표를 읽지 못했습니다 ('+DETAIL.reason+')'),
+  btn('detail-retry','다시 읽기',()=>{DETAIL={state:'idle',reason:null,api:null};render();}));
+ const inv=DETAIL.api.inventory(r.company_id);
+ if(!inv||inv.state!=='IN_SCOPE')return card('qgv-detail',{label:title},head(title),h('p',{class:'pending',dataset:{detailState:'outside'}},'이 기업은 공식 게시본의 운영 범위 밖입니다.'));
+ const FO=Object.keys(FACTOR_KO),order=id=>FO.includes(id)?FO.indexOf(id):FO.length;
+ const axisOf=id=>id==='shareholder_return'?'v':id[0],AX_KO={q:'Q 품질',g:'G 성장',v:'V 가치'};
+ let shown=0;
+ const factorBlock=(f)=>{
+  const items=f.options.filter(m=>m.applicable||m.role==='PERSONAL_MULTIPLE');shown+=items.length;
+  return h('div',{class:'sc-qd-factor',dataset:{detailFactor:f.id}},
+   h('p',{class:'sc-qd-fhead'},h('b',null,FACTOR_KO[f.id]||(f.id==='shareholder_return'?'주주 환원':f.id)),h('span',{class:'sc-qd-score'},f.score===null||f.score===undefined?na(f.reason?detailWhy(f.reason):'점수 없음'):['점수 ',h('b',null,num(f.score))])),
+   ...items.map(m=>{
+    const id=f.id+'|'+m.id,open=V.detailOpen===id,has=m.value!==null&&m.value!==undefined,numeric=has&&Number.isFinite(m.value);
+    return h('div',{class:'sc-qd-row'+(m.officialInput?' use':''),dataset:{detailMetric:m.id,metricRole:m.role}},
+     h('span',{class:'sc-qd-name'},metricName(m),' ',h('span',{class:'sc-tag'+(m.officialInput?' on':'')},m.officialInput?'공식 입력':ROLE_KO[m.role]||m.role),h('small',null,PERIOD_KO[m.period]||m.period)),
+     h('span',{class:'sc-qd-val'},has?h('b',null,metricText(m,m.value)):na(detailWhy(m.reason||'METRIC_MISSING'))),
+     h('button',{type:'button',class:'btn sc-btn sc-qd-more',dataset:{k:'qd-'+id},'aria-expanded':String(open),disabled:!numeric,title:numeric?'':'값이 없어 비교할 수 없습니다',
+      onclick:()=>{V.detailOpen=open?null:id;render();}},open?'접기':'상세'),
+     open&&numeric?h('div',{class:'sc-qd-detail',dataset:{detailOpen:id}},...detailGroups(r,f.id,m)):null);
+   }));
+ };
+ const blocks=['q','g','v'].map(a=>h('div',{class:'sc-qd-axis',dataset:{detailAxis:a}},h('h3',{class:'sc-qd-ax'},AX_KO[a]),...inv.factors.filter(f=>axisOf(f.id)===a).sort((x,y)=>order(x.id)-order(y.id)).map(factorBlock)));
+ return card('qgv-detail',{label:title},head(title),
+  h('p',{class:'reason',dataset:{detailCount:String(shown)}},'원지표 '+shown+'개 · 점수는 공식 게시본 값이고, 원지표는 SEC 재무 자료에서 읽은 값입니다 · 「상세」를 누르면 시장·섹터·하위 산업의 분포, 중앙값, 평균이 나옵니다'),
+  ...blocks,
+  reason('V의 평가 입력과 멀티플은 가격에서 나온 값이라 공개 구역에는 없습니다 · 섹터와 하위 산업 비교는 공개 분류가 게시되면 나옵니다 · 여기 값은 QGV 점수를 바꾸지 않습니다'));
+}
+
 /* ---------- screens ---------- */
 /* ---------- company home (spec v7 §2.4, owner 12/5): summary card → the other four analyses → 기업 더 알기 → peer table.
    Nothing here is requested or computed: each analysis card says where its values come from and opens that tab with the
@@ -910,7 +1004,7 @@ function screen(){
   const peers=company.classification_status==='unpublished'?h('p',{class:'pending',dataset:{noPeers:''}},'공개 분류 게시 전이라 같은 산업 순위표가 없습니다 · 전체 시장 순위는 위에 있습니다')
    :company.classification_status==='outside'?h('p',{class:'pending',dataset:{noPeers:''}},'분류 대상 밖 · 섹터와 하위 산업 비교에서 제외되어 같은 산업 순위표가 없습니다')
    :rankTable({rows,sc,focus,title:'같은 산업 순위표 · '+name});
-  const center=V.tab==='leaderboard'?[companyCard(company),coreCharts(),analysisCards(),moreCard(),askCard(company),peers]:V.tab==='qgv'?[qgvCompanyLine(company)]:promptTab()?[promptCard()]:newsLive()?[newsCard()]:macroLive()?[lightsCard(),macroCard()]:[placeholder(V.tab)];
+  const center=V.tab==='leaderboard'?[companyCard(company),coreCharts(),analysisCards(),moreCard(),askCard(company),peers]:V.tab==='qgv'?[qgvCompanyLine(company),qgvDetailCard(company)]:promptTab()?[promptCard()]:newsLive()?[newsCard()]:macroLive()?[lightsCard(),macroCard()]:[placeholder(V.tab)];
   return layout(center,h('p',{class:'reason sc-left-none'},'기업 화면입니다 · 위 경로로 범위로 돌아갑니다'),[]);
  }
  if(V.tab==='leaderboard'){
