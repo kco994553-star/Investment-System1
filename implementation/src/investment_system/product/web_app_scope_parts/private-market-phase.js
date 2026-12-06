@@ -89,9 +89,49 @@ function rotation(snapshot, cutoff) {
   }
   const past = leadership(snapshot,-22,previousCutoff);
   if (past.reason) return unavailable('PRIOR_GROUP_COVERAGE',{sectors:now.rows});
+  const sectors = Object.fromEntries(Object.entries(now.rows).map(([key,row]) =>
+    [key,{...row,previous_state:past.rows[key]?.state ?? null}]));
   const active = !!(now.leader && past.leader && now.leader !== past.leader);
   return {status:active?'ROTATING':'INDISTINCT',current:active?now.leader:null,
-    previous:active?past.leader:null,sectors:now.rows};
+    previous:active?past.leader:null,sectors};
+}
+// Daily observations are frozen at their own close, including an explicit INDISTINCT.
+function rotationTimeline(days, observations, markets, monthEnds) {
+  const candidates = {NONE:null,TEN_SESSIONS:null,SMA_BAND:null,MONTH_END:null};
+  const changes = [];
+  let last, streak = 0, segment = null;
+  for (const day of days) {
+    const obs = observations[day];
+    const valid = obs?.session_day === day && Number.isFinite(instant(obs.as_of))
+      && obs.as_of.slice(0,10) === day;
+    const leader = valid && obs.status === 'INDISTINCT' && obs.current === null ? null
+      : valid && obs.status === 'ROTATING' && Object.hasOwn(GROUPS,obs.current) ? obs.current : undefined;
+    if (leader === undefined) {
+      last = undefined;
+      streak = 0;
+      segment = null;
+      continue;
+    }
+    if (leader !== last) {
+      segment = last === undefined ? null : {day,from:last,to:leader,sessions:0};
+      if (segment) changes.push(segment);
+      streak = 0;
+    }
+    last = leader;
+    streak++;
+    if (segment) segment.sessions = streak;
+    for (const mode of Object.keys(candidates)) {
+      if (qualifies(mode,streak,markets[day],monthEnds.has(day))) candidates[mode] = {leader};
+    }
+  }
+  return {session_day:days.at(-1), consecutive_sessions:streak || null, confirmed:null,
+    confirmation_reason:'OWNER_SELECTION_PENDING', candidates, changes};
+}
+function qualifies(mode,streak,market,monthEnd) {
+  return mode === 'NONE' || (mode === 'TEN_SESSIONS' && streak >= 10)
+    || (mode === 'SMA_BAND' && market?.status === 'ESTIMATED'
+      && Number.isFinite(market.distance_from_sma200_pct) && Math.abs(market.distance_from_sma200_pct) > 2)
+    || (mode === 'MONTH_END' && monthEnd);
 }
 function calculate(audience, snapshot, history) {
   // Do not dereference a price object in the public branch.
@@ -103,8 +143,12 @@ function calculate(audience, snapshot, history) {
   const current = market(snapshot,cutoff);
   const session = snapshot.session_day;
   const observations = {...history?.observations, [session]:current};
-  const comparison = compareBuffers(audience,days,observations,new Set(history?.monthEnds || []));
-  return {as_of:snapshot.as_of, session_day:session, market:current, rotation:rotation(snapshot,cutoff),
+  const monthEnds = new Set(history?.monthEnds || []);
+  const comparison = compareBuffers(audience,days,observations,monthEnds);
+  const daily = rotation(snapshot,cutoff);
+  const timeline = rotationTimeline(days,{...history?.rotations,
+    [session]:{...daily,session_day:session,as_of:snapshot.as_of}},observations,monthEnds);
+  return {as_of:snapshot.as_of, session_day:session, market:current, rotation:{...daily,...timeline},
     confirmation:comparison.rows.at(-1), candidate_years:comparison.years};
 }
 
@@ -127,10 +171,7 @@ function compareBuffers(audience, calendar, observations, monthEnds) {
     const year = day.slice(0,4);
     years[year] ??= Object.fromEntries(modes.map(mode => [mode,{changes:0,delay_sessions:0}]));
     for (const mode of modes) {
-      const qualifies = phase && (mode === 'NONE' || (mode === 'TEN_SESSIONS' && streak >= 10)
-        || (mode === 'SMA_BAND' && Math.abs(obs.distance_from_sma200_pct) > 2)
-        || (mode === 'MONTH_END' && monthEnds.has(day)));
-      if (!qualifies || confirmed[mode] === phase) continue;
+      if (!phase || !qualifies(mode,streak,obs,monthEnds.has(day)) || confirmed[mode] === phase) continue;
       if (confirmed[mode] !== null) {
         years[year][mode].changes++;
         years[year][mode].delay_sessions += streak-1;

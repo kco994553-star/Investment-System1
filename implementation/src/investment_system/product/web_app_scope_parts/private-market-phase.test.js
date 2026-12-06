@@ -72,3 +72,19 @@ test('four research buffers use consecutive sessions and leave production select
   assert.equal(years['2025'].TEN_SESSIONS.mean_delay_sessions,9);
   assert.equal(years['2025'].MONTH_END.changes,1);
 });
+test('rotation replays dated observations without bridging gaps or reading future sessions',()=>{
+  const s=fixture(), days=s.sessions.slice(-15), history={rotations:{}};
+  for (const [i,day] of days.entries()) {
+    history.rotations[day]={session_day:day,as_of:day+'T21:00:00Z',
+      status:'ROTATING',current:i<2?'EARLY':'MID'};
+  }
+  history.rotations[days[1]].as_of=days[2]+'T21:00:00Z';
+  history.rotations['2099-01-01']={status:'ROTATING',current:'EARLY'};
+  const result=calculate('PRIVATE',s,history).rotation;
+  assert.equal(result.session_day,s.session_day);
+  assert.equal(result.consecutive_sessions,1);
+  assert.deepEqual(result.changes,[{day:s.session_day,from:'MID',to:null,sessions:1}]);
+  assert.deepEqual(result.candidates.TEN_SESSIONS,{leader:'MID'});
+  assert.equal(result.confirmed,null);
+  assert.equal(result.sectors.FINANCIALS.previous_state,'LAGGING');
+});
