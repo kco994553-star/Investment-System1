@@ -435,15 +435,18 @@ function rankTable({rows,sc,focus=null,title=null}){
  const pages=Math.max(1,Math.ceil(sorted.length/PAGE));if(!focus)V.page=Math.min(Math.max(1,V.page),pages);
  const from=focus?0:(V.page-1)*PAGE,visible=focus?sorted:sorted.slice(from,from+V.more),to=from+visible.length;
  const go=(n)=>()=>{V.page=n;V.more=PAGE;render();const t=document.querySelector('[data-rank-table]');if(t)t.scrollIntoView({block:'start'});};
- const pageBtn=(n)=>h('button',{type:'button',dataset:{k:'page-'+n},'aria-current':n===V.page?'page':null,'aria-label':n+'쪽',onclick:go(n)},String(n));
+ const pageBtn=(n)=>h('button',{type:'button',dataset:{k:'page-'+n},'aria-current':n===V.page?'page':null,'aria-label':n+'쪽',onclick:go(n)},h('span',null,String(n)));
  const pager=()=>{
-  // A phone row holds five 44px targets: first, this page, last (‹ › reach the neighbours); a wide screen adds the neighbours.
-  const want=[...new Set(PC.matches?[1,V.page-1,V.page,V.page+1,pages]:[1,V.page,pages])].filter(n=>n>=1&&n<=pages).sort((a,b)=>a-b),out=[];
+  // One row that never wraps: ‹, up to five page numbers on a phone (seven on a wide screen), ›. The first and last page are
+  // always there; the rest is the run of pages around this one, and a gap in the numbers is marked with ….
+  const slots=PC.matches?7:5;let want;
+  if(pages<=slots)want=Array.from({length:pages},(_,i)=>i+1);
+  else{const mid=slots-2,lo=Math.min(Math.max(2,V.page-Math.floor((mid-1)/2)),pages-mid);want=[1,...Array.from({length:mid},(_,i)=>lo+i),pages];}
+  const out=[];
   want.forEach((n,i)=>{if(i&&n-want[i-1]>1)out.push(h('span',{class:'sc-pgx','aria-hidden':'true'},'…'));out.push(pageBtn(n));});
   return h('nav',{class:'sc-pager',dataset:{pager:''},'aria-label':'순위표 쪽'},
-   h('button',{type:'button',dataset:{k:'page-prev'},'aria-label':'앞 쪽',disabled:V.page<=1,onclick:go(V.page-1)},'‹'),...out,
-   h('button',{type:'button',dataset:{k:'page-next'},'aria-label':'다음 쪽',disabled:V.page>=pages,onclick:go(V.page+1)},'›'),
-   h('span',{class:'sc-pgpos',dataset:{pagePos:''}},(from+1)+'–'+to+' / '+sorted.length));
+   h('button',{type:'button',class:'sc-pgarrow',dataset:{k:'page-prev'},'aria-label':'앞 쪽',disabled:V.page<=1,onclick:go(V.page-1)},'‹'),...out,
+   h('button',{type:'button',class:'sc-pgarrow',dataset:{k:'page-next'},'aria-label':'다음 쪽',disabled:V.page>=pages,onclick:go(V.page+1)},'›'));
  };
  const th=(key,label,cls)=>h('th',{scope:'col',class:cls||null,'aria-sort':V.sort.key===key?(ascending(key,V.sort.dir)?'ascending':'descending'):null},
   focus?label:h('button',{type:'button',class:'sc-sort',dataset:{k:'sort-'+key},onclick:()=>{V.sort=V.sort.key===key?{key,dir:-V.sort.dir}:{key,dir:1};render();}},label));
@@ -466,8 +469,9 @@ function rankTable({rows,sc,focus=null,title=null}){
    h('thead',null,h('tr',null,...rankHeads,th('name','기업','sc-nm'),th('total','종합'),th('q','Q','ax-q'),th('g','G','ax-g'),th('v','V','ax-v'),
     my?th('my',V.zone==='private'?'내 설정 · 공식 V 기준':'내 설정','sc-my'):null)),
    h('tbody',null,...visible.map(tr)))),
-  !focus&&to<sorted.length?btn('more','더 보기 ('+(from+1)+'–'+to+' / '+sorted.length+')',()=>{V.more+=PAGE;render();}):null,
-  !focus&&pages>1?pager():null);
+  !focus&&pages>1?pager():null,
+  !focus&&pages>1?h('p',{class:'sc-pgfoot'},h('span',{class:'sc-pgpos',dataset:{pagePos:''}},(from+1)+'–'+to+' / '+sorted.length),
+   to<sorted.length?h('button',{type:'button',class:'sc-pgmore',dataset:{k:'more'},onclick:()=>{V.more+=PAGE;render();}},'이어서 '+Math.min(PAGE,sorted.length-to)+'개 더 보기'):null):null);
 }
 
 /* ---------- company: summary, preview ---------- */

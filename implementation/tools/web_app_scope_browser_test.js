@@ -198,14 +198,15 @@ async function walk(browser, server, width, height) {
   same(await stat(page, 'total'), ['종합', '48.6', '48', '117 / 120'], 'group score: Codex median 48, 117 of 120');
   same((await tableRows(page)).length, 20, 'the first 20 rows');
   // Pages of 20 (decision 103): ‹ 1 2 … 6 ›, the position, 「더 보기」 lengthens this page, a new sort starts at page 1.
-  same(await page.$$eval('[data-pager] button', (b) => b.map((x) => x.textContent + (x.getAttribute('aria-current') ? '*' : '') + (x.disabled ? '-' : ''))), pc ? ['‹-', '1*', '2', '6', '›'] : ['‹-', '1*', '6', '›'], 'pager at page 1');
+  same(await page.$$eval('[data-pager] button', (b) => b.map((x) => x.textContent + (x.getAttribute('aria-current') ? '*' : '') + (x.disabled ? '-' : ''))), ['‹-', '1*', '2', '3', '4', '5', '6', '›'].filter((x) => pc || x !== '5'), 'pager at page 1 (a phone row holds five numbers: 1 2 3 4 … 6)');
   same(await pagePos(page), '1–20 / 120', 'position, page 1');
   await page.click('[data-k=page-6]');
   same([await pagePos(page), (await tableRows(page)).length, (await tableRows(page))[0][0]], ['101–120 / 120', 20, '101'], 'last page');
   same([await page.locator('[data-k=more]').count(), await page.locator('[data-k=page-next]').isDisabled()], [0, true], 'last page: nothing more, no next');
   await page.click('[data-k=page-prev]');
   await page.click('[data-k=page-prev]');
-  same(await page.$$eval('[data-pager] button', (b) => b.map((x) => x.textContent + (x.getAttribute('aria-current') ? '*' : ''))), pc ? ['‹', '1', '3', '4*', '5', '6', '›'] : ['‹', '1', '4*', '6', '›'], 'pager in the middle (a phone keeps first, this page, last)');
+  same(await page.$$eval('[data-pager] button', (b) => b.map((x) => x.textContent + (x.getAttribute('aria-current') ? '*' : ''))), pc ? ['‹', '1', '2', '3', '4*', '5', '6', '›'] : ['‹', '1', '3', '4*', '5', '6', '›'], 'pager in the middle: first, the run around this page, last');
+  same(await page.$eval('[data-pager]', (n) => [n.scrollWidth <= n.clientWidth, new Set([...n.children].map((c) => Math.round(c.getBoundingClientRect().top + c.getBoundingClientRect().height / 2))).size]), [true, 1], 'the pager is one row that fits');
   await page.click('[data-k=more]');
   same([await pagePos(page), (await tableRows(page)).length, (await tableRows(page))[0][0]], ['61–100 / 120', 40, '61'], '더 보기 lengthens the page');
   await page.click('[data-k=page-next]');
