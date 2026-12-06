@@ -33,6 +33,58 @@
     }
   }
 
+  const metricLabels = Object.freeze({
+    roic: '투하자본이익률(ROIC)',
+    gross_profit_to_assets: '매출총이익 ÷ 자산',
+    moat_proxy: '해자 대리값',
+    accruals_to_assets: '발생액 ÷ 자산',
+    fcf_to_net_income: 'FCF ÷ 순이익',
+    net_debt_to_ebitda: '순부채 ÷ EBITDA',
+    interest_coverage: '이자보상배율',
+    dilution_3y: '3년 주식 수 증가',
+    incremental_roic_5y: '5년 증분 ROIC',
+    eps_cagr_3y: 'EPS 3년 연평균 성장',
+    fcf_per_share_cagr_3y: '주당 FCF 3년 연평균 성장',
+    incremental_roic_3y: '3년 증분 ROIC',
+    revenue_cagr_3y: '매출 3년 연평균 성장',
+    revenue_positive_growth_share: '매출이 늘어난 해의 비율',
+    revenue_growth_volatility: '매출 성장 변동성',
+    revenue_acceleration: '최근 매출 가속',
+    roe: '자기자본이익률(ROE)',
+    roa: '총자산이익률(ROA)',
+    net_interest_income_to_assets: '순이자이익 ÷ 자산',
+    equity_to_assets: '자본 ÷ 자산',
+    incremental_roe_5y: '5년 증분 ROE',
+    book_value_per_share_cagr_3y: '주당 장부가 3년 연평균 성장',
+    incremental_roe_3y: '3년 증분 ROE',
+    roic_avg_3y: 'ROIC 3년 평균',
+    ebit_estimated_years: 'EBIT를 추정해 쓴 연수',
+    ebit_estimated_fiscal_years: 'EBIT를 추정해 쓴 회계연도',
+    moat_return_mean_5y: '수익률 5년 평균',
+    moat_return_std_5y: '수익률 5년 표준편차',
+    moat_return_years: '수익률 계산에 쓴 연수',
+    operating_margin_std_5y_pp: '영업이익률 5년 변동',
+    revenue_growth_std_5y: '매출 성장 5년 표준편차',
+    revenue_ttm_growth: '최근 12개월 매출 성장',
+    ebit_yield: 'EBIT 수익률',
+    fcf_yield: 'FCF 수익률',
+    own_history: '자기 과거 대비 위치',
+    gap: '기대 격차',
+    implied_growth: '주가에 담긴 성장률',
+    realized_growth: '실제 성장률',
+    per: 'PER',
+    ev_ebitda: 'EV/EBITDA',
+    peg: 'PEG',
+    p_fcf: 'P/FCF',
+    pbr: 'PBR',
+    psr: 'PSR',
+    dividend_yield: '배당수익률',
+    revenue_volatility_5y_rank_pct: '5년 매출 성장률 변동성 백분위',
+  });
+  function metricLabel(id) {
+    return Object.hasOwn(metricLabels, id) ? metricLabels[id] : null;
+  }
+
   function describeMetrics(factor, record, definitions, state) {
     if (factor.startsWith('v_')) return { state: 'RAW_NOT_PUBLIC', metrics: [] };
     if (!record || !['LIVE', 'STALE'].includes(state)) return { state, metrics: [] };
@@ -41,7 +93,7 @@
     if (!spec.length) return { state: 'NOT_APPLICABLE_PROFILE', metrics: [] };
     return { state, metrics: spec.map(([id]) => {
       const value = record.metrics[id];
-      return Number.isFinite(value) ? { id, value, state } : { id, value: null, state: 'METRIC_MISSING' };
+      return Number.isFinite(value) ? { id, label: metricLabel(id), value, state } : { id, label: metricLabel(id), value: null, state: 'METRIC_MISSING' };
     }) };
   }
 
@@ -88,7 +140,7 @@
 
   function definitions(reader, factor, profile) {
     const meta = (id, officialInput, applicable, role) => ({
-      id, officialInput, applicable, role, unit: units[id] || 'RATIO', period: period(id),
+      id, label: metricLabel(id), officialInput, applicable, role, unit: units[id] || 'RATIO', period: period(id),
     });
     if (Object.hasOwn(valueInputs, factor) || factor === 'shareholder_return') {
       const active = (valueInputs[factor] || []).map(id => meta(id, profile === 'GENERAL' &&
@@ -283,7 +335,7 @@
         .map(row => ({companyId:row.companyId,value:value(row).value,reason:value(row).reason})) : [];
       summaries[scope] = groupSummary(scope,group,members,group ? null : 'CLASSIFICATION_MISSING');
     }
-    return {state:'IN_SCOPE',companyId,factorId,metric:{id:metricId,unit:units[metricId] || 'RATIO',
+    return {state:'IN_SCOPE',companyId,factorId,metric:{id:metricId,label:metricLabel(metricId),unit:units[metricId] || 'RATIO',
       period:period(metricId),value:value(target).value,reason:value(target).reason,
       score:null,scoreReason:'SUBMETRIC_SCORE_NOT_PUBLISHED'},groups:summaries};
   }

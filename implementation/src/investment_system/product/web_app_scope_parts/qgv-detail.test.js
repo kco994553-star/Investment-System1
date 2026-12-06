@@ -62,6 +62,8 @@ test('inventory exposes each validated SEC field, official inputs and personal d
   const {view} = example();
   const result = await part.load(view);
   const factors = result.inventory('NASDAQ:ABNB', {q_profitability: ['roic_avg_3y']}).factors;
+  for (const factor of factors) for (const option of factor.options) assert.ok(option.label, option.id);
+  assert.equal(result.detail("NASDAQ:ABNB","g_consistency","revenue_volatility_5y_rank_pct").metric.label, "5년 매출 성장률 변동성 백분위");
   const options = factors.flatMap(f => f.options);
   const fields = new Set(options.filter(x => ['FACTOR_INPUT','DESCRIPTOR'].includes(x.role)).map(x => x.id));
   assert.deepEqual(fields, new Set([...sec.METRIC_KEYS,...Object.keys(sec.EXTRA_METRICS)]));
