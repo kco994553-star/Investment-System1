@@ -283,6 +283,7 @@ table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
 .rb{display:inline-flex;gap:1px;vertical-align:middle;min-width:0}.rb i{display:block;width:9px;height:12px;border-radius:1.5px}.rb .p1,.ocb .p1{background:var(--ink)}.rb .p0,.ocb .p0{background:color-mix(in srgb,var(--ink) 58%,var(--bg))}.rb .p2,.ocb .p2{background:color-mix(in srgb,var(--ink) 26%,var(--bg))}.rb .p3,.ocb .p3{background:var(--bg);box-shadow:inset 0 0 0 1px var(--dash)}.rb .now{outline:2px solid var(--ink);outline-offset:1px}
 .ocb{position:relative;display:flex;gap:2px;height:14px;min-width:0;grid-column:1;grid-row:2;margin:2px 0}.ocb i{display:block;min-width:3px;border-radius:2px}.ocb u{position:absolute;top:-4px;bottom:-4px;width:4px;margin-left:-2px;background:var(--ink);border-radius:2px;box-shadow:0 0 0 2px var(--bg)}.cyrow.own{grid-template-columns:minmax(0,1fr) 136px}.cyrow.own>span.num{justify-self:end;white-space:nowrap}.cyrow .num em{font-style:normal;font-weight:700;font-size:11.5px;border:1px solid var(--ink);border-radius:6px;padding:0 4px;margin-left:2px}
 .cylist,.list .cyrow{margin-top:6px}.cyrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;align-items:center;width:100%;text-align:left;border:1.5px solid var(--hair);border-radius:10px;padding:6px 10px;margin-top:4px;font-size:13.5px}.cyrow[aria-pressed=true],.cyrow[aria-expanded=true]{border:2px solid var(--ink)}.cyrow .rb{grid-column:1;overflow:hidden;padding:3px 3px 3px 0}.cyrow .rb i{flex:1 1 0;width:auto;max-width:14px}.cyrow>span.num{grid-column:2;grid-row:1;text-align:right}.cyrow small{grid-column:2;grid-row:2;text-align:right;color:var(--muted);font-size:11.5px}.cyrow.kv{grid-template-columns:minmax(0,1fr) auto auto auto}.cyrow.kv small,.cyrow.kv span{grid-column:auto;grid-row:auto}.mc .rbkey .rb{display:inline-flex;margin:0 2px 0 6px}.mc .rbkey .rb i{flex:none;width:12px;height:10px}.mc .rb{display:flex;margin:6px 0}.mc .rb i{flex:1 1 0;width:auto;height:14px}
+.pager{display:flex;flex-wrap:wrap;gap:4px;align-items:center;justify-content:center;margin-top:10px}.pager button{min-width:40px;min-height:40px;border:1.5px solid var(--hair);border-radius:10px;font-size:14px;font-variant-numeric:tabular-nums}.pager button[aria-current=page]{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:700}.pager button:disabled{opacity:.35}.pager .pgx{padding:0 2px;color:var(--muted)}.pgn{text-align:center}
 .durs{display:flex;gap:2px;margin-top:6px}.durs button{position:relative;min-width:52px;border:1.5px solid var(--hair);border-radius:8px;padding:3px 3px;text-align:center;font-size:11.5px;overflow:hidden;line-height:1.25}.durs button.na{border-style:dashed}.durs button.on{border-color:var(--ink)}.ocb.na{border:1px dashed var(--dash);border-radius:2px}.durs button.sel{border-width:2.5px;border-color:var(--ink)}.durs button:disabled{opacity:1}.durs button i{position:absolute;left:0;top:0;bottom:0;background:var(--ink);opacity:.1}.durs b{display:block;position:relative;white-space:nowrap}.durs small{display:block;position:relative;color:var(--muted);white-space:nowrap;font-size:10.5px}.mc .wk{stroke-dasharray:3 2}
 .lampb{min-height:40px;border:1.5px solid var(--hair);border-radius:10px;padding:4px 8px;text-align:left;font-size:13px;display:flex;gap:6px;align-items:center;min-width:0}.lampb span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lampb[aria-pressed=true]{border:2px solid var(--ink);font-weight:700}
 .lsp{display:block;width:100%;height:40px}.lsp polyline{fill:none;stroke:var(--ink);stroke-width:1.5;vector-effect:non-scaling-stroke}.rotrow small{display:block;color:var(--muted);font-weight:400}.mc path.now{fill:var(--ink);stroke:var(--bg);stroke-width:2}.rotrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;border-top:1px solid var(--hair);padding:6px 0;font-size:13.5px}.rotrow.own{font-weight:700}
@@ -865,7 +866,7 @@ function lbTable(g,o){o=o||{};const pc=isPc()&&!o.top,rk=ranksOf(g,SC),ro=o.top?
   if(fe.ids.length)rows=rows.filter(c=>fe.pass[c.id]);
   const sk=o.top?'rk':S.sort.k,sd=o.top?1:S.sort.d,val=c=>sk==='rk'?(rk[c.id]||null):sk==='ro'?(ro[c.id]||null):sk==='name'?c.name:sk==='m6'||sk==='day'?(priv()?c[sk]:null):SC[c.id][sk];
   rows.sort(function(a,b){const x=val(a),y=val(b);if(x==null&&y==null)return a.id-b.id;if(x==null)return 1;if(y==null)return -1;return sk==='name'?sd*x.localeCompare(y,'ko'):sd*(x-y)});
-  const total=rows.length,lim=o.top||(o.all?total:S.rows);rows=rows.slice(0,lim);
+  const total=rows.length,PG=20,paged=!o.top&&!o.all,pages=Math.max(1,Math.ceil(total/PG)),page=paged?Math.min(pages,Math.max(1,S.page||1)):1,from=paged?(page-1)*PG:0,lim=o.top||(o.all?total:Math.min(total,from+S.rows));rows=rows.slice(from,lim);
   const th=(k,l,cls)=>'<th class="'+(cls||'')+'"'+(sk===k?' aria-sort="'+(sd<0?'descending':'ascending')+'"':'')+'>'+(o.top?l:'<button data-act="sort" data-a="'+k+'">'+l+(sk===k?(sd<0?' ▼':' ▲'):'')+'</button>')+'</th>';
   let h='<div class="scroll"><table class="rank"><thead><tr>'+th('rk','순위','rk')+th('name','기업','nm')+th('t','종합')+th('q','Q','aq')+th('g','G','ag')+th('v','V','av')+(o.top?'':th('ro',OB==='common'?'공통':'섹터별','ob'))+(pc?th('m6','6개월')+th('day','등락'):'')+'</tr></thead><tbody>';
   rows.forEach(function(c){const s=SC[c.id],vw='V 미산출 · '+(vNA(c)||''),tw=s.t==null?'종합 미산출 · V가 없어 종합을 계산하지 않음 ('+(vNA(c)||'')+')':'';
@@ -873,7 +874,8 @@ function lbTable(g,o){o=o||{};const pc=isPc()&&!o.top,rk=ranksOf(g,SC),ro=o.top?
       (pc?'<td class="'+ud(priv()?c.m6:null)+'">'+(priv()?pct(c.m6,0):naBtn('공개 구역에는 가격 자료가 없습니다'))+'</td><td class="'+ud(priv()?c.day:null)+'">'+(priv()?(c.day==null?naBtn('당일 종가가 아직 없음'):pct(c.day,1)):naBtn('공개 구역에는 가격 자료가 없습니다'))+'</td>':'')+'</tr>'});
   if(!rows.length)h+='<tr><td colspan="9" style="text-align:left;white-space:normal;height:64px">조건을 모두 충족하는 기업이 없습니다. 칩의 ×로 조건을 하나씩 풀어 보세요.</td></tr>';
   h+='</tbody></table></div>';
-  if(!o.top&&!o.all&&total>lim)h+='<button class="btn sm" data-act="more">더 보기 ('+lim+' / '+total+')</button>';
+  if(paged&&total>PG){const nums=[];for(let k=1;k<=pages;k++)if(k===1||k===pages||Math.abs(k-page)<=1)nums.push(k);let pg='',prev=0;nums.forEach(function(k){if(k-prev>1)pg+='<span class="pgx" aria-hidden="true">…</span>';pg+='<button data-act="page" data-a="'+k+'"'+(k===page?' aria-current="page"':'')+' aria-label="'+k+'쪽">'+k+'</button>';prev=k});
+    h+='<nav class="pager" aria-label="쪽 넘기기"><button data-act="page" data-a="'+(page-1)+'"'+(page<=1?' disabled':'')+' aria-label="앞 쪽">‹</button>'+pg+'<button data-act="page" data-a="'+(page+1)+'"'+(page>=pages?' disabled':'')+' aria-label="다음 쪽">›</button></nav><p class="tnote pgn num">'+(from+1)+'~'+lim+'번째 / '+total+'곳 · 한 쪽에 '+PG+'곳</p>'+(total>lim?'<button class="btn sm" data-act="more">아래로 '+Math.min(PG,total-lim)+'곳 더 보기</button>':'')}
   return h}
 function basisSeg(){return '<div class="seg" role="group" aria-label="순위 기준">'+['common','sector'].map(b=>'<button data-act="basis" data-a="'+b+'" aria-pressed="'+(BASIS===b)+'">'+BN[b]+'</button>').join('')+'</div>'}
 function basisNote(g){return BASIS==='common'?'모든 기업에 같은 QGV 가중치를 씁니다.':'기업마다 자기 섹터의 가중치를 씁니다.'+(g.kind==='mkt'?' 섹터가 다르면 「섹터 안에서 상위 몇 %인가」로 견줍니다.':'')}
@@ -2141,7 +2143,7 @@ function renderProto(){const b=$('#proto-body'),p=S.proto;$('#proto-sum').setAtt
 /* ───────── 동작 ───────── */
 let toastT;function toast(t){const e=$('#toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,3600)}
 function top(){const y=$('#app').getBoundingClientRect().top+window.scrollY;if(window.scrollY>y)window.scrollTo(0,y)}
-function setScope(key,push){S.open=null;S.pick=null;S.rows=20;S.sheet=false;S.cat.grp=[];if(key==='m'){S.sec=S.ind=S.co=null}else if(key[0]==='s'){S.sec=key.slice(2);S.ind=S.co=null}else if(key[0]==='i'){const g=G[key];S.sec=g.sec;S.ind=solo(g.sec)?null:g.ind;S.co=null}else{const c=BY[+key.slice(2)];S.sec=c.sec;S.ind=c.ind;S.co=c.id}
+function setScope(key,push){S.open=null;S.pick=null;S.rows=20,S.page=1;S.sheet=false;S.cat.grp=[];if(key==='m'){S.sec=S.ind=S.co=null}else if(key[0]==='s'){S.sec=key.slice(2);S.ind=S.co=null}else if(key[0]==='i'){const g=G[key];S.sec=g.sec;S.ind=solo(g.sec)?null:g.ind;S.co=null}else{const c=BY[+key.slice(2)];S.sec=c.sec;S.ind=c.ind;S.co=c.id}
   if(push!==false)try{history.pushState({k:key},'')}catch(e){}top()}
 function balance(d,lk,a,v){const others=AXK.filter(x=>x!==a),free=others.filter(x=>!lk[x]),locked=others.filter(x=>lk[x]).reduce((s,x)=>s+d.w[x],0);if(!free.length)return;v=clamp(Math.round(v),0,100-locked);const rest=100-locked-v,base=free.reduce((s,x)=>s+d.w[x],0);
   if(free.length===1)d.w[free[0]]=rest;else{const x0=base?Math.round(rest*d.w[free[0]]/base):Math.round(rest/2);d.w[free[0]]=x0;d.w[free[1]]=rest-x0}d.w[a]=v}
@@ -2170,29 +2172,30 @@ function act(el,ev){const a=el.dataset.a,b=el.dataset.b,g=curG();
     case 'open':S.open=S.open===a?null:a;break;
     case 'row':if(isPc()&&S.tab==='lb'&&S.co==null&&!el.dataset.go){if(S.pick===+a)setScope('c:'+a);else S.pick=+a}else setScope('c:'+a);break;
     case 'why':toast(a);return;
-    case 'sort':if(S.sort.k===a)S.sort.d=-S.sort.d;else S.sort={k:a,d:a==='name'||a==='rk'||a==='ro'?1:-1};break;
+    case 'sort':S.page=1;if(S.sort.k===a)S.sort.d=-S.sort.d;else S.sort={k:a,d:a==='name'||a==='rk'||a==='ro'?1:-1};break;
     case 'more':S.rows+=20;break;
-    case 'basis':S.basisUser=a;S.rows=20;S.sort={k:'rk',d:1};break;
+    case 'page':S.page=Math.max(1,+a||1);S.rows=20;setTimeout(function(){const t=document.querySelector('#main table.rank');if(t){const y=t.getBoundingClientRect().top+window.scrollY-130;window.scrollTo(0,Math.max(0,y))}},0);break;
+    case 'basis':S.basisUser=a;S.rows=20,S.page=1;S.sort={k:'rk',d:1};break;
     case 'fopen':S.sheet=true;S.sheetNew=true;break;
     case 'fclose':S.sheet=false;break;
     case 'fcol':S.fui.col=a;break;
     case 'fmetric':S.fui.m[a]=b;break;
     case 'ftsub':S.fui.tsub=a;break;
     case 'fmode':S.fui.mode[a]=b;break;
-    case 'fcmp':{(S.fui.cmp||(S.fui.cmp={}))[a]=b;const f=S.filters[a];if(f&&f.t!=='rng')f.cmp=b;S.rows=20}break;
-    case 'fbase':{const f=S.filters[a];if(f&&f.t==='base'&&f.c===b)delete S.filters[a];else S.filters[a]={t:'base',c:b,cmp:cmpOf(a)};S.rows=20}break;
-    case 'fdec':{const f=S.filters[a],d=f&&f.t==='dec'?f.d.slice():[],i=d.indexOf(+b);if(i>=0)d.splice(i,1);else d.push(+b);if(d.length)S.filters[a]={t:'dec',d:d,cmp:cmpOf(a)};else delete S.filters[a];S.rows=20}break;
-    case 'fdecs':{const d=b==='top3'?[8,9,10]:b==='bot3'?[1,2,3]:[1,2,3,4,5,6,7,8,9],f=S.filters[a];if(f&&f.t==='dec'&&same(f.d.slice().sort((x,y)=>x-y),d))delete S.filters[a];else S.filters[a]={t:'dec',d:d,cmp:cmpOf(a)};S.rows=20}break;
+    case 'fcmp':{(S.fui.cmp||(S.fui.cmp={}))[a]=b;const f=S.filters[a];if(f&&f.t!=='rng')f.cmp=b;S.rows=20,S.page=1}break;
+    case 'fbase':{const f=S.filters[a];if(f&&f.t==='base'&&f.c===b)delete S.filters[a];else S.filters[a]={t:'base',c:b,cmp:cmpOf(a)};S.rows=20,S.page=1}break;
+    case 'fdec':{const f=S.filters[a],d=f&&f.t==='dec'?f.d.slice():[],i=d.indexOf(+b);if(i>=0)d.splice(i,1);else d.push(+b);if(d.length)S.filters[a]={t:'dec',d:d,cmp:cmpOf(a)};else delete S.filters[a];S.rows=20,S.page=1}break;
+    case 'fdecs':{const d=b==='top3'?[8,9,10]:b==='bot3'?[1,2,3]:[1,2,3,4,5,6,7,8,9],f=S.filters[a];if(f&&f.t==='dec'&&same(f.d.slice().sort((x,y)=>x-y),d))delete S.filters[a];else S.filters[a]={t:'dec',d:d,cmp:cmpOf(a)};S.rows=20,S.page=1}break;
     case 'frst':delete S.filters[a];break;
-    case 'fcat':S.cat[a]=!S.cat[a];S.rows=20;break;
-    case 'fpk':S.cat.pk=S.cat.pk===a?null:a;S.rows=20;break;
-    case 'fpd':S.cat.pd=a;S.rows=20;break;
-    case 'fps':S.cat.ps=a;S.rows=20;break;
-    case 'fnow':{const i=S.cat.now.indexOf(a);if(i>=0)S.cat.now.splice(i,1);else S.cat.now.push(a);S.rows=20}break;
-    case 'fctryby':if(S.cat.by!==a){S.cat.by=a;S.cat.ctry=[];S.rows=20}break;
-    case 'fctry':{const i=S.cat.ctry.indexOf(a);if(i>=0)S.cat.ctry.splice(i,1);else S.cat.ctry.push(a);S.rows=20}break;
-    case 'fform':{const i=S.cat.form.indexOf(a);if(i>=0)S.cat.form.splice(i,1);else S.cat.form.push(a);S.rows=20}break;
-    case 'fgrp':{const i=S.cat.grp.indexOf(a);if(i>=0)S.cat.grp.splice(i,1);else S.cat.grp.push(a);S.rows=20}break;
+    case 'fcat':S.cat[a]=!S.cat[a];S.rows=20,S.page=1;break;
+    case 'fpk':S.cat.pk=S.cat.pk===a?null:a;S.rows=20,S.page=1;break;
+    case 'fpd':S.cat.pd=a;S.rows=20,S.page=1;break;
+    case 'fps':S.cat.ps=a;S.rows=20,S.page=1;break;
+    case 'fnow':{const i=S.cat.now.indexOf(a);if(i>=0)S.cat.now.splice(i,1);else S.cat.now.push(a);S.rows=20,S.page=1}break;
+    case 'fctryby':if(S.cat.by!==a){S.cat.by=a;S.cat.ctry=[];S.rows=20,S.page=1}break;
+    case 'fctry':{const i=S.cat.ctry.indexOf(a);if(i>=0)S.cat.ctry.splice(i,1);else S.cat.ctry.push(a);S.rows=20,S.page=1}break;
+    case 'fform':{const i=S.cat.form.indexOf(a);if(i>=0)S.cat.form.splice(i,1);else S.cat.form.push(a);S.rows=20,S.page=1}break;
+    case 'fgrp':{const i=S.cat.grp.indexOf(a);if(i>=0)S.cat.grp.splice(i,1);else S.cat.grp.push(a);S.rows=20,S.page=1}break;
     case 'fdel':if(a==='#grp')S.cat.grp=[];else if(a==='#held')S.cat.held=false;else if(a==='#fav')S.cat.fav=false;else if(a==='#vok')S.cat.vok=false;else if(a==='#ctry')S.cat.ctry=[];else if(a==='#form')S.cat.form=[];else if(a==='#diff')S.cat.diff=false;else if(a==='#gh'||a==='#gx'||a==='#gr')S.cat[a.slice(1)]=false;else if(a==='#pat')S.cat.pk=null;else if(a==='#now')S.cat.now=[];else delete S.filters[a];break;
     case 'fclear':S.filters={};S.cat=Object.assign(newCat(),{by:S.cat.by});break;
     case 'relview':S.relView=a;break;
