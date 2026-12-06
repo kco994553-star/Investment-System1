@@ -175,29 +175,45 @@ async function openFilter(page, pc) {
   return page.locator('[data-sheet]');
 }
 
-// #723 review (Codex, d7f01f1b): on a 320px phone the pager row stays inside the card on every page, each target 44px.
+// #723 reviews (Codex d7f01f1b, bot fb3959ce): the pager row stays inside the card on every page — a 320px phone, the
+// three-column PC layout at 1024px (touch or mouse), a wide screen, and a window resized after the page opened. The number of
+// page numbers follows the row's measured width (3 to 7), each target 44px, one row.
 async function narrowPager(browser, server) {
-  for (const width of [320, 349, 350, 379, 380]) {
-    const context = await browser.newContext({ viewport: { width, height: 700 }, hasTouch: true }), page = await context.newPage();
+  const measure = (page) => page.$eval('[data-pager]', (n) => {
+    const card = n.closest('[data-card]'), box = card.getBoundingClientRect(), cs = getComputedStyle(card), left = box.left + parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth), right = box.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth);
+    const b = [...n.querySelectorAll('button')].map((x) => x.getBoundingClientRect()), tap = parseFloat(getComputedStyle(n).getPropertyValue('--tap'));
+    return { inside: b.every((r) => r.left >= left - 0.5 && r.right <= right + 0.5), fits: n.scrollWidth <= n.clientWidth, small: b.filter((r) => r.width < tap || r.height < tap).length, tap,
+      rows: new Set(b.map((r) => Math.round(r.top))).size, numbers: b.length - 2, room: Math.max(3, Math.min(7, Math.floor((n.clientWidth - 2 * tap - 26) / tap))),
+      text: [...n.querySelectorAll('button')].map((x) => x.textContent + (x.getAttribute('aria-current') ? '*' : '')).join(' '), over: document.documentElement.scrollWidth - innerWidth };
+  });
+  const check = async (page, label, touch = true, pages = 6) => {
+    const m = await measure(page);
+    same([m.inside, m.fits, m.small, m.rows, m.numbers, m.over <= 0, m.tap >= (touch ? 44 : 1)], [true, true, 0, 1, Math.min(pages, m.room), true, true], `${label}: inside the card, one row, full-size targets (${m.tap}px), as many numbers as fit — ${m.text}`);
+    ok(m.text.includes('1') && m.text.includes(String(pages)) && m.text.includes('*'), `${label}: first, last and this page are there`);
+    return m;
+  };
+  const seen = new Set();
+  for (const [width, touch] of [[320, true], [349, true], [350, true], [379, true], [380, true], [414, true], [1024, true], [1024, false], [1100, false], [1440, false]]) {
+    const context = await browser.newContext({ viewport: { width, height: 700 }, hasTouch: touch }), page = await context.newPage();
     await page.addInitScript(trap);
     await page.goto(server.base + 'app-scope.html');
-    await page.waitForSelector('[data-rank-table]');
-    const measure = () => page.$eval('[data-pager]', (n) => {
-      const card = n.closest('[data-card]').getBoundingClientRect(), cs = getComputedStyle(n.closest('[data-card]')), left = card.left + parseFloat(cs.paddingLeft), right = card.right - parseFloat(cs.paddingRight);
-      const b = [...n.querySelectorAll('button')].map((x) => x.getBoundingClientRect());
-      return { inside: b.every((r) => r.left >= left - 0.5 && r.right <= right + 0.5), fits: n.scrollWidth <= n.clientWidth, small: b.filter((r) => r.width < 44 || r.height < 44).length,
-        rows: new Set(b.map((r) => Math.round(r.top))).size, numbers: b.length - 2, text: [...n.querySelectorAll('button')].map((x) => x.textContent + (x.getAttribute('aria-current') ? '*' : '')).join(' '), over: document.documentElement.scrollWidth - innerWidth };
-    });
-    const want = width >= 380 ? 5 : width >= 350 ? 4 : 3;
+    await page.waitForSelector('[data-pager]');
     for (const step of ['first', 'next', 'next', 'last']) {
       if (step === 'next') await page.click('[data-k=page-next]');
       if (step === 'last') await page.click('[data-k=page-6]');
-      const m = await measure();
-      same([m.inside, m.fits, m.small, m.rows, m.numbers, m.over <= 0], [true, true, 0, 1, want, true], `${width}px pager (${step}): inside the card, one row, 44px targets, ${want} numbers — ${m.text}`);
-      ok(m.text.includes('1') && m.text.includes('6') && m.text.includes('*'), `${width}px pager (${step}): first, last and this page are there`);
+      seen.add((await check(page, `${width}px${touch ? ' touch' : ''} pager (${step})`, touch)).numbers);
+    }
+    if (width === 414) { // a window made narrower after the page opened draws the row again
+      await page.setViewportSize({ width: 320, height: 700 });
+      await page.waitForFunction(() => document.querySelectorAll('[data-pager] button').length === 5);
+      await check(page, '414px → 320px pager');
+      await page.setViewportSize({ width: 414, height: 700 });
+      await page.waitForFunction(() => document.querySelectorAll('[data-pager] button').length === 7);
+      await check(page, '320px → 414px pager');
     }
     await context.close();
   }
+  same([...seen].sort(), [3, 4, 5, 6], 'the widths tried reach three, four, five and all six numbers');
 }
 
 async function walk(browser, server, width, height) {
