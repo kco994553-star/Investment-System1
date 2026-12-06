@@ -1,5 +1,5 @@
 """Stage-0 scope screen preview (owner 11/30; tools/build_scope_preview.py): the publish gate, the bundle, the example data
-built from Codex's #642 examples, and the three files' place in the Pages artifact (190 of 192 with the first published part; 189 once PR-C publishes)."""
+built from Codex's #642 examples, and the three files' place in the Pages artifact (190 of 200 with the first published part; 189 once PR-C publishes)."""
 from __future__ import annotations
 
 import hashlib
@@ -105,9 +105,9 @@ class ScopePreviewTest(unittest.TestCase):
         receipt = self.guard.scan_artifact(self.scoped)
         self.assertEqual(receipt['pages_artifact_guard'], 'PASS', receipt)
         live_only = {n for n in self.guard.ALLOWED_NAMES if n.endswith('.json')} - {p.name for p in self.scoped.iterdir()}
-        self.assertEqual((receipt['files_scanned'], len(live_only)), (184, 8))  # 192 of 192 deployed (12/6: + scope-part-operating-disclosures.js and the live-only sec-disclosures-operating.json; 186 before PR-C, 189 before the first published part)
+        self.assertEqual((receipt['files_scanned'], len(live_only)), (184, 8))  # 192 of 200 deployed (12/6: + scope-part-operating-disclosures.js and the live-only sec-disclosures-operating.json; 186 before PR-C, 189 before the first published part)
         self.assertEqual(self.guard.scan_artifact(self.default)['files_scanned'], 179)
-        self.assertEqual(self.guard.MAX_ENTRIES, 192)
+        self.assertEqual(self.guard.MAX_ENTRIES, 200)
 
     # ---- the three files ----
     def test_pins_equal_the_built_bytes(self):
