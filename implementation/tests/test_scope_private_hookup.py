@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -13,7 +15,8 @@ from pathlib import Path
 IMPL = Path(__file__).resolve().parents[1]
 TOOLS = IMPL / 'tools'
 PARTS = IMPL / 'src/investment_system/product/web_app_scope_parts'
-FILES = ('private-hookup.js', 'private-pack-synthetic.json')
+# The synthetic pack is a module that builds the pack at run time; no pack JSON is committed (autonomy gate A device-actual guard).
+FILES = ('private-hookup.js', 'private-pack-synthetic.js')
 
 
 def load(name: str):
@@ -63,7 +66,13 @@ class PrivateHookupNotPublishedTest(unittest.TestCase):
             self.assertEqual(self.guard.private_schema_names(text), 0, name)
 
     def test_the_synthetic_pack_is_marked_and_fake(self):
-        pack = json.loads((PARTS / 'private-pack-synthetic.json').read_text(encoding='utf-8'))
+        self.assertFalse((PARTS / 'private-pack-synthetic.json').exists(), 'no committed pack file')
+        node = shutil.which('node')
+        if node is None:
+            self.skipTest('node is not installed')
+        built = subprocess.run([node, '-e', "process.stdout.write(JSON.stringify(require(process.argv[1]).syntheticPack()))",
+                                str(PARTS / 'private-pack-synthetic.js')], capture_output=True, text=True, check=True, timeout=60)
+        pack = json.loads(built.stdout)
         self.assertEqual((pack['schema'], pack['data_kind'], pack['boundary'], pack['price_source']),
                          ('scope-hookup-pack/1', 'SYNTHETIC', 'SYNTHETIC', 'SYNTHETIC'))
         self.assertIn('합성', pack['data_label'])

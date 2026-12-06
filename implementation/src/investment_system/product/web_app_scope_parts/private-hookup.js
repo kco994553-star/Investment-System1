@@ -125,12 +125,13 @@
   function syntheticSupplier(pack, {signedIn = true} = {}) {
     const ok = isObj(pack) && pack.schema === PACK_SCHEMA && pack.data_kind === 'SYNTHETIC' && pack.boundary === 'SYNTHETIC'
       && pack.price_source === 'SYNTHETIC' && isObj(pack.sections);
-    let session = signedIn ? 1 : null;
+    // Session numbers only grow (never reused after a disconnect), so an answer of an earlier session is never taken as current.
+    let issued = signedIn ? 1 : 0, session = signedIn ? 1 : null;
     return Object.freeze({
       boundary: 'SYNTHETIC', priceSource: 'SYNTHETIC',
       ready: () => ok ? null : 'SUPPLIER_NOT_CONFIGURED',
       session: () => session,
-      connect: async () => { session = (session || 0) + 1; },
+      connect: async () => { session = ++issued; },
       disconnect: () => { session = null; },
       async fetch(section, params) {
         if (!ok) fail('SUPPLIER_NOT_CONFIGURED');
@@ -274,11 +275,12 @@
             out = result(section, stateOf(code), code);
           }
           // Only a checked answer of the same session that someone still waits for stays in RAM; a failure is read again.
+          // An evicted request (all waiters aborted, or a sign-out cleared RAM) writes nothing back and tells no subscriber.
           if (cache.get(key) === mine) {
             if (kept && supplier.session() === s && !aborted(shared)) { mine.kept = kept; mine.promise = null; }
             else cache.delete(key);
+            notify(out);
           }
-          notify(out);
           return out;
         })();
         cache.set(key, entry);
@@ -290,7 +292,12 @@
       const onAbort = () => {
         if (gaveUp) return;
         gaveUp = true;
-        if (--joined.waiting === 0 && joined.ctrl && !joined.kept) joined.ctrl.abort();
+        if (--joined.waiting === 0 && !joined.kept) {
+          // Nobody waits any more: evict now, so a fresh read starts its own request instead of joining the cancelled one;
+          // the late settle of this request then finds another (or no) entry and writes nothing back.
+          if (cache.get(key) === joined) cache.delete(key);
+          if (joined.ctrl) joined.ctrl.abort();
+        }
       };
       if (signal) signal.addEventListener('abort', onAbort, {once: true});
       if (!signal) joined.waiting = Infinity;   // a caller without a signal keeps the shared request alive

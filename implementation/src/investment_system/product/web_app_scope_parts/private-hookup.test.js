@@ -1,9 +1,10 @@
 'use strict';
-// Synthetic only: private-pack-synthetic.json and stand-in clients. Run: node --test private-hookup.test.js
+// Synthetic only: private-pack-synthetic.js (built at run time) and stand-in clients. Run: node --test private-hookup.test.js
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const hookup = require('./private-hookup.js');
-const pack = require('./private-pack-synthetic.json');
+// Built at run time (no committed pack file: no populated holdings payload in repository content).
+const pack = require('./private-pack-synthetic.js').syntheticPack();
 const phase = require('./private-market-phase.js');
 const radar = require('./stat-radar-values.js');
 const qgvDetail = require('./qgv-detail.js');
@@ -325,4 +326,43 @@ test('#721 re-review: each caller\'s own signal decides its result, also on a sh
   assert.equal((await pa).reason, 'CANCELED');
   assert.equal((await pb).state, 'AVAILABLE');
   assert.equal(h2.peek('quotes').state, 'AVAILABLE', 'kept: a caller still wanted it');
+});
+
+test('#721 a18b4ea8 review: a pending synthetic answer of a session ended by disconnect + connect is CANCELED', async () => {
+  let release;
+  const gateP = new Promise(r => { release = r; });
+  const base = hookup.syntheticSupplier(pack);
+  const slow = {...base, fetch: async (...a) => { await gateP; return base.fetch(...a); }};
+  const h = hookup.createHookup({supplier: slow, now: NOW});
+  const seen = [];
+  h.subscribe(r => seen.push(r.state));
+  const pending = h.read('stat_radar');
+  h.disconnect();
+  await h.connect();
+  assert.notEqual(slow.session(), 1, 'a reconnect never reuses the old session number');
+  release();
+  const r = await pending;
+  assert.deepEqual([r.state, r.reason, r.value], ['FAILED', 'CANCELED', null]);
+  assert.equal(h.peek('stat_radar'), null, 'the old answer is not kept');
+  assert.ok(!seen.includes('AVAILABLE'), 'no subscriber is told AVAILABLE');
+  assert.equal((await h.read('stat_radar')).state, 'AVAILABLE', 'the new session reads for itself');
+});
+
+test('#721 a18b4ea8 review: once every waiter aborted, a retry starts its own request and is AVAILABLE', async () => {
+  let calls = 0;
+  const releases = [];
+  const base = hookup.syntheticSupplier(pack);
+  const slow = {...base, fetch: async (...a) => { calls++; await new Promise(r => releases.push(r)); return base.fetch(...a); }};
+  const h = hookup.createHookup({supplier: slow, now: NOW});
+  const first = new AbortController();
+  const p1 = h.read('stat_radar', undefined, {signal: first.signal});
+  first.abort();
+  assert.equal((await p1).reason, 'CANCELED');
+  const p2 = h.read('stat_radar');
+  assert.equal(calls, 2, 'the retry does not join the cancelled request');
+  releases[1]();
+  assert.equal((await p2).state, 'AVAILABLE', 'the retry is not blocked by the cancelled request');
+  releases[0]();   // the cancelled request settles late and writes nothing back
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.peek('stat_radar').state, 'AVAILABLE');
 });

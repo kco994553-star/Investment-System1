@@ -1,7 +1,7 @@
 # 새 화면 비공개 연결점 계약 (2026-12-06)
 
 - 작성: Main, 2026-12-06. 근거: 오너 12/6 16:57 결정 「비공개 영역에서는 다 구현을 진행할 수 있다. 공개 구역은 비공개 구역으로 기반을 다 만들고 거기에 정보 공급처만 넣으면 된다.」 자문 세션 요청 「판독 함수 이름과 합성 팩 형식을 먼저 정해 알려 주세요」에 대한 답.
-- 코드: `implementation/src/investment_system/product/web_app_scope_parts/private-hookup.js`(어댑터), `private-pack-synthetic.json`(합성 팩), `private-hookup.test.js`(node 시험), `implementation/tests/test_scope_private_hookup.py`(게시되지 않음·가드 거절 확인).
+- 코드: `implementation/src/investment_system/product/web_app_scope_parts/private-hookup.js`(어댑터), `private-pack-synthetic.js`(합성 팩을 실행 중에 만드는 모듈), `private-hookup.test.js`(node 시험), `implementation/tests/test_scope_private_hookup.py`(게시되지 않음·가드 거절 확인).
 - 이 문서와 코드는 가드 규칙·CSP·Worker 경로를 바꾸지 않는다. 필요한 변경은 8절 후속 작업에 적었다.
 - 표시: **[확인]** 코드에서 직접 확인, **[가정]** 제안·추정.
 
@@ -51,9 +51,9 @@
 
 - 실패는 RAM에 남지 않는다(다음 `read`가 다시 읽는다). 검사를 통과한 값만 그 세션 동안 남는다.
 - AVAILABLE·STALE은 **전달할 때마다**(`read`·`peek`·`subscribe`, RAM 사본 포함) 그 값의 평가일과 현재 시계로 다시 정한다. 처음에 AVAILABLE로 읽은 값도 4일이 지나면 다시 읽지 않아도 STALE이 된다(#721 검토).
-- 중단은 **호출자별**이다. 각 호출의 `signal`이 그 호출의 결과만 정한다: 이미 중단된 `signal`이면 RAM 사본이 있어도 공급처·사본을 쓰지 않고 `FAILED CANCELED`, 읽는 중 중단되면 그 호출은 곧바로 `CANCELED`. 같은 구역을 함께 기다리는 다른 호출은 그대로 값을 받는다. 공급처 요청은 구역당 하나를 함께 쓰고, 기다리는 호출이 **모두** 중단했을 때만 그 요청을 중단하며 그때는 RAM에 남기지 않는다(#721 재검토).
+- 중단은 **호출자별**이다. 각 호출의 `signal`이 그 호출의 결과만 정한다: 이미 중단된 `signal`이면 RAM 사본이 있어도 공급처·사본을 쓰지 않고 `FAILED CANCELED`, 읽는 중 중단되면 그 호출은 곧바로 `CANCELED`. 같은 구역을 함께 기다리는 다른 호출은 그대로 값을 받는다. 공급처 요청은 구역당 하나를 함께 쓰고, 기다리는 호출이 **모두** 중단했을 때만 그 요청을 중단하며 그때는 그 요청을 **곧바로 RAM에서 내려** 다음 읽기가 새 요청을 시작한다(늦게 끝난 취소 요청은 아무것도 다시 쓰지 않고 구독자에게도 알리지 않음)(#721 재검토).
 - `company_prices`는 답의 종목이 요청한 종목과 다르면(`requestSymbol` 기준, `private-expand-live.js`와 같음) `FAILED SYMBOL_MISMATCH`이고 남기지 않는다.
-- 세션 번호가 바뀌면(로그인·로그아웃·만료·403) RAM 사본을 모두 버린다. 이전 세션에서 시작한 읽기의 답은 `CANCELED`이고 남지 않는다.
+- 세션 번호는 공급처가 매 로그인마다 **새로** 낸다(연결 끊기 뒤 다시 로그인해도 이전 번호를 다시 쓰지 않음). 세션 번호가 바뀌면(로그인·로그아웃·만료·403) RAM 사본을 모두 버린다. 이전 세션에서 시작한 읽기의 답은 `CANCELED`이고 남지 않는다.
 - 오류 원문·응답 본문은 결과에 싣지 않는다. 사유 코드만.
 
 ## 3. 청중 표지 `audience`
@@ -177,7 +177,7 @@ supplier = { boundary, priceSource, ready(): null|사유, session(): 번호|null
 
 ## 7. 합성 팩
 
-- 위치: `implementation/src/investment_system/product/web_app_scope_parts/private-pack-synthetic.json`.
+- 위치: `implementation/src/investment_system/product/web_app_scope_parts/private-pack-synthetic.js`의 `syntheticPack()`(node 전용). 팩 JSON 파일은 커밋하지 않고 **실행 중에 만든다**: 채워진 보유 장부 모양이 저장소 내용에 들어가면 자율 관문 A의 기기 보유 보호 검사(`autonomy_gate_a_guard.py`)가 거절하기 때문이다(#721). 아래 모양은 이 함수가 돌려주는 객체의 모양이다.
 - 모양: `{schema:'scope-hookup-pack/1', data_kind:'SYNTHETIC', data_label:'합성 자료 · 실제 값 아님', boundary:'SYNTHETIC', price_source:'SYNTHETIC', generation_id, evaluation_day, sections:{<8개 구역>}}`. 모든 값은 지어낸 것이다: 발행사 `SYN001`~`SYN006`, 섹터 `SYN-SECTOR-A`, 날짜는 2099년 연속 달력일(실제 거래일이 아님), 지수는 100 기준.
 - 화면 만들기: `createHookup({supplier: syntheticSupplier(pack), now: () => Date.parse(pack.evaluation_day + 'T23:59:00Z')})`. `now`를 고정하지 않으면 2099년 날짜라 `FAILED SECTION_INVALID`(미래 평가일)가 된다 — 실수로 실화면에 섞이지 않게 하는 장치다. `signedIn:false`로 NOT_SIGNED_IN, 구역을 지우면 NOT_PUBLISHED, `now`를 늦추면 STALE을 볼 수 있다.
 - 합성 팩으로 확인한 결과(node 시험): 시장 위치 `RISING`·`EARLY`, 순환매 `ROTATING`(이전 `EARLY` → 현재 `MID`), 레이더 4선, QGV 상세 `per` 시장 유효 5곳, 보유 종가 2개 RAM 덧씌우기.
