@@ -42,7 +42,10 @@ PARTS = PRODUCT / 'web_app_scope_parts'
 PUBLISHED_PARTS = (('scope-part-qgv-detail.js', 'qgv-detail.js'),)
 # Parts published and pinned before the page loads them (the #707 step; owner 12/6 "기반을 만들어"): the consultant's screen PR
 # adds each script tag (after sec-disclosures.js, which part B reads as SecDisclosures) and moves the pair into PUBLISHED_PARTS.
-PUBLISHED_UNLOADED_PARTS = (('scope-part-operating-disclosures.js', 'operating-disclosures.js'),)
+# The private hookup (docs/scope/PRIVATE_HOOKUP_CONTRACT_20261206.md, DC-109 P2) joins them the same way; its synthetic pack module
+# (private-pack-synthetic.js, tests only) is never published.
+PUBLISHED_UNLOADED_PARTS = (('scope-part-operating-disclosures.js', 'operating-disclosures.js'),
+                            ('scope-part-private-hookup.js', 'private-hookup.js'))
 EXAMPLES = IMPL / 'docs/research/screen_phase0/examples'
 
 PAGE, SCRIPT, STYLE = 'app-scope.html', 'app-scope.js', 'app-scope.css'
@@ -62,15 +65,21 @@ REUSED_SCRIPTS = (('core.js', WEB_APP), ('parts.js', WEB_APP), ('qgv-v2.js', WEB
                   # the device store over the action gate (recent searches, ★ favourites): action.js, then data.js, then store.js
                   ('action.js', WEB_APP), ('data.js', WEB_APP), ('store.js', WEB_APP),
                   # the SEC factor reader the QGV detail part (scope-part-qgv-detail.js) is given
-                  ('sec-qgv2.js', WEB_ASSETS))
+                  ('sec-qgv2.js', WEB_ASSETS),
+                  # the owner-private reader (IS2.kisPrivate) the private hookup's kisSupplier is given (DC-109 P2): the one
+                  # file that names the Worker routes; it requests nothing until a click signs in
+                  ('kis-private.js', WEB_APP))
 # Owner 12/5 (DC-106): no style of the old screen; app-scope.css carries the 시안 style itself.
 REUSED_STYLES: tuple[tuple[str, Path], ...] = ()
 # app-scope.css loads the self-hosted Jua subset by name (the same file the old screen publishes); it is a current file too.
 REUSED_OTHER = (('jua-regular-ksx1001.woff2', WEB_APP),)
-# Owner 12/4: connect-src 'self' (was 'none', owner 11/30) so the public zone reads this site's own published files; still no
-# Worker, KIS, Google or any other host (bundle A asks for those separately).
-CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; "
-       "frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'")
+# Owner 12/4: connect-src 'self' (was 'none', owner 11/30) so the public zone reads this site's own published files; no
+# KIS, Google or other host.
+# DC-109 (owner approval of bundle A, item 2; BUNDLE_A_PRIVATE_READS_20261204.md §3): + the private Worker origin in connect-src, for
+# the owner-private reads of kis-private.js. The §3 value's Google sign-in sources (oauth2.googleapis.com, the GIS script, style and
+# frame) are left out: the screen loads no sign-in script and the tests use none (narrowing, allowed without a new approval).
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://private-investment-history.kco994553.workers.dev; "
+       "img-src 'self' data:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'")
 ROBOTS = 'noindex, nofollow'
 MARKER = '예시 자료'
 

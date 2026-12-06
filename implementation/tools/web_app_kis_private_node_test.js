@@ -357,7 +357,7 @@ const ok = async (name, fn) => { await fn(); n++; console.log('PASS ' + name); }
     await assert.rejects(h.c.get('stock', '../x'), /REQUEST_INVALID/); await assert.rejects(h.c.get('orders', null), /ROUTE_UNKNOWN/);
   });
   await ok('client: the two routes the panels read — stock takes a symbol (and ?part=qgv), status takes no query; the four older routes and macro / news / classification are unknown', async () => {
-    assert.deepEqual(Object.keys(KP.ROUTE).sort(), ['status', 'stock']);
+    assert.deepEqual(Object.keys(KP.ROUTE).sort(), ['pack', 'status', 'stock']);
     const h = harness({ answers: [{ status: 200, body: X.qgv() }, { status: 200, body: { schema: X.K('status/1') } }, { status: 200, body: { synthetic: true } }] });
     await h.c.connect();
     await h.c.get('stockQgv', null); await h.c.get('status', null); await h.c.get('stock', 'BRK-B');
@@ -369,7 +369,7 @@ const ok = async (name, fn) => { await fn(); n++; console.log('PASS ' + name); }
     assert.equal(h.sent.length, 3);
   });
   await ok('client: KIS V reads the qgv part of the stock route (no symbol); a symbol on the part is refused', async () => {
-    assert.deepEqual(KP.PARTS, { stockQgv: { route: 'stock', query: '?part=qgv' } });
+    assert.deepEqual(KP.PARTS, { stockQgv: { route: 'stock', query: '?part=qgv' }, pack: { route: 'pack', query: '?population=operating' } });
     const h = harness({ answers: [{ status: 200, body: X.qgv() }] });
     await h.c.connect();
     await h.c.get('stockQgv', null);
@@ -728,8 +728,82 @@ const ok = async (name, fn) => { await fn(); n++; console.log('PASS ' + name); }
     assert.equal((await h.c.get('stock', 'NVDA')).synthetic, true);
     assert.equal(h.sent[1].url, ORIGIN + KP.ROUTE.stock + '?symbol=NVDA');
     assert.deepEqual(h.sent[1].init, { ...GET_INIT });
-    assert.deepEqual(Object.keys(KP.ROUTE).sort(), ['status', 'stock']);
+    assert.deepEqual(Object.keys(KP.ROUTE).sort(), ['pack', 'status', 'stock']);
     await assert.rejects(h.c.get('data', null), /ROUTE_UNKNOWN/, 'the account route is not a get() route');
+  });
+
+  // ---- screen pack (DC-109 bundle A R1; docs/scope/PRIVATE_HOOKUP_CONTRACT_20261206.md P1): the hookup's kisSupplier reads it
+  // as get('pack', null, signal, {session}). Synthetic pack skeletons only.
+  const pack = () => ({ schema: 'screen-population-pack/2', population_id: 'operating', population_name: '운영', data_kind: 'OWNER_PRIVATE',
+    generation_id: 'synthetic-generation', evaluation_day: '2099-08-08',
+    companies: { columns: ['company_id', 'display_name'], rows: [['SYN001', '합성 1'], ['SYN002', '합성 2']] },
+    hookup_sections: { peer_comparisons: { synthetic: true } } });
+  await ok('pack: one GET of the fixed operating query, the same request options, no symbol; the answer passes on as read', async () => {
+    assert.equal(KP.PACK_SCHEMA, 'screen-population-pack/2');
+    const h = harness({ answers: [{ status: 200, body: pack() }] });
+    await assert.rejects(h.c.get('pack', null), /AUTH_REQUIRED/); assert.equal(h.sent.length, 0, 'nothing without a token');
+    await h.c.connect();
+    const s = h.c.session();
+    const body = await h.c.get('pack', null, undefined, { session: s });
+    assert.deepEqual(body, pack());
+    assert.deepEqual(h.sent.map((x) => x.url), [ORIGIN + KP.ROUTE.pack + '?population=operating']);
+    const [x] = h.sent;
+    assert.deepEqual(x.init.headers, { Authorization: 'Bearer synthetic-token' });
+    assert.equal(x.init.method, 'GET'); assert.equal(x.init.credentials, 'omit'); assert.equal(x.init.cache, 'no-store');
+    assert.equal(x.init.referrerPolicy, 'no-referrer'); assert.equal(x.init.redirect, 'error');
+    await assert.rejects(h.c.get('pack', 'NVDA'), /REQUEST_INVALID/, 'the pack takes no symbol');
+    await assert.rejects(h.c.get('pack', null, undefined, { session: s + 1 }), /CANCELED/, 'a read of an earlier session is never sent');
+    assert.equal(h.sent.length, 1);
+  });
+  await ok('pack: a body that is not screen-population-pack/2 of the operating population fails closed (SECTION_INVALID, nothing handed on)', async () => {
+    for (const [change, code, path] of [
+      [(p) => { p.schema = 'screen-population-pack/1'; }, 'SCHEMA_VERSION', '$.schema'],
+      [(p) => { p.data_kind = 'SYNTHETIC'; }, 'ENUM', '$.data_kind'],
+      [(p) => { p.population_id = 'candidate'; }, 'ENUM', '$.population_id'],
+      [(p) => { p.generation_id = ''; }, 'TYPE', '$.generation_id'],
+      [(p) => { p.evaluation_day = '2099-02-30'; }, 'DATE', '$.evaluation_day'],
+      [(p) => { delete p.companies; }, 'KEY_MISSING', '$.companies'],
+      [(p) => { p.companies.columns = ['company_id', 'company_id']; }, 'COLUMNS', '$.companies.columns'],
+      [(p) => { p.companies.rows[1] = ['SYN002']; }, 'ROW_LENGTH', '$.companies.rows[1]'],
+      [(p) => { p.hookup_sections = []; }, 'TYPE', '$.hookup_sections'],
+    ]) {
+      const p = pack(); change(p);
+      assert.deepEqual(KP.validatePack(p), { ok: false, code, path }, code + ' ' + path);
+      const h = harness({ answers: [{ status: 200, body: p }] });
+      await h.c.connect();
+      await assert.rejects(h.c.get('pack', null), /^Error: SECTION_INVALID$/, code);
+    }
+    const ok1 = KP.validatePack(pack()); assert.equal(ok1.ok, true); assert.ok(Object.isFrozen(ok1.value));
+    const bare = pack(); delete bare.hookup_sections; assert.equal(KP.validatePack(bare).ok, true, 'hookup_sections is optional');
+    // The stock route is not checked as a pack.
+    const h = harness({ answers: [{ status: 200, body: { synthetic: true } }] }); await h.c.connect();
+    assert.equal((await h.c.get('stock', 'NVDA')).synthetic, true);
+  });
+  await ok('pack: a Worker without the route, or without a published pack, fails cleanly with its code; 401 / 403 / 5xx as every route', async () => {
+    for (const [answer, re, unreachable] of [
+      [{ status: 404, body: { error: { code: 'ROUTE_NOT_FOUND' } } }, /^Error: ROUTE_NOT_FOUND$/, false],
+      [{ status: 404, body: { error: { code: 'KIS_SERIES_NOT_FOUND' } } }, /^Error: KIS_SERIES_NOT_FOUND$/, false],
+      [{ status: 404, body: null }, /^Error: UPSTREAM_UNAVAILABLE$/, false],
+      [{ status: 401, body: { error: { code: 'AUTH_REQUIRED' } } }, /^Error: AUTH_REQUIRED$/, false],
+      [{ status: 403, body: { error: { code: 'AUTH_FORBIDDEN' } } }, /^Error: AUTH_FORBIDDEN$/, false],
+      [{ status: 502, body: null }, /^Error: UPSTREAM_UNAVAILABLE$/, true],
+    ]) {
+      const h = harness({ answers: [answer] }); await h.c.connect();
+      const e = await h.c.get('pack', null).then(() => null, (x) => x);
+      assert.match(String(e), re, String(answer.status)); assert.equal(!!e.unreachable, unreachable);
+    }
+  });
+  await ok('pack: no log, no store and no value in an error while reading (RAM only)', async () => {
+    const logged = [], saved = { ...console };
+    for (const k of ['log', 'info', 'warn', 'error', 'debug']) console[k] = (...a) => logged.push(a);
+    try {
+      const good = harness({ answers: [{ status: 200, body: pack() }] }); await good.c.connect(); await good.c.get('pack', null);
+      const bad = pack(); bad.companies.rows[0] = ['SYN001'];
+      const h = harness({ answers: [{ status: 200, body: bad }] }); await h.c.connect();
+      const e = await h.c.get('pack', null).then(() => null, (x) => x);
+      assert.equal(e.message, 'SECTION_INVALID', 'the error carries the code only, no value or path of the body');
+    } finally { Object.assign(console, saved); }
+    assert.deepEqual(logged, []);
   });
   console.log(JSON.stringify({ passed: true, checks: n }));
 })().catch((e) => { console.error(e); process.exitCode = 1; });
