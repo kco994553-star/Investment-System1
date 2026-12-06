@@ -25,7 +25,7 @@ const OP_FIX = require('./operating_disclosures_fixture');
 const { ROOT } = require('./web_app_reuse');
 
 const OWN = new Set(['app-scope.html', 'app.css', 'app-scope.css', 'core.js', 'parts.js', 'qgv-v2.js', 'type-config-defaults.js',
-  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js', 'macro-evidence.js', 'screen-prompts-live.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js', 'scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
+  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js', 'macro-evidence.js', 'screen-prompts-live.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js', 'kis-private.js', 'scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
 const OFFICIAL_FILE = 'qgv-official.json', NAMES_FILE = 'company-names-ko.json', SEC_FILE = 'sec-disclosures.json', NEWS_FILE = 'news-signals.json',
   MACRO_FILE = 'macro-evidence.json', LIGHTS_FILE = 'macro-screen.json',
   DATA = new Set([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE, MACRO_FILE, LIGHTS_FILE, 'sec-disclosures-operating.json']);
@@ -46,7 +46,7 @@ const O = require('./qgv_official_fixture.js');
 const notFound = (t) => /Failed to load resource: the server responded with a status of 404/.test(t);
 const SCOPE_FILES = ['app-scope.html', 'app-scope.js', 'app-scope.css'];
 // Screen parts published beside the three files (build_scope_preview.PUBLISHED_PARTS, DC-118; PUBLISHED_UNLOADED_PARTS, owner 12/6).
-const PART_FILES = ['scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js'];
+const PART_FILES = ['scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js', 'scope-part-private-hookup.js'];
 const YELLOW = /rgba?\(255, 228, 92/;
 
 function buildPages() {

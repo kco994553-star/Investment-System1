@@ -3,6 +3,7 @@
 - 작성: Main, 2026-12-06. 근거: 오너 12/6 16:57 결정 「비공개 영역에서는 다 구현을 진행할 수 있다. 공개 구역은 비공개 구역으로 기반을 다 만들고 거기에 정보 공급처만 넣으면 된다.」 자문 세션 요청 「판독 함수 이름과 합성 팩 형식을 먼저 정해 알려 주세요」에 대한 답.
 - 코드: `implementation/src/investment_system/product/web_app_scope_parts/private-hookup.js`(어댑터), `private-pack-synthetic.js`(합성 팩을 실행 중에 만드는 모듈), `private-hookup.test.js`(node 시험), `implementation/tests/test_scope_private_hookup.py`(게시되지 않음·가드 거절 확인).
 - 이 문서와 코드는 가드 규칙·CSP·Worker 경로를 바꾸지 않는다. 필요한 변경은 8절 후속 작업에 적었다.
+- 갱신(2026-12-06, Main, DC-109 P1·P2): 어댑터를 `scope-part-private-hookup.js`로 게시·고정(페이지는 아직 불러오지 않음), `kis-private.js`에 팩 판독 키 `pack`과 `validatePack` 추가·재고정, 새 화면이 `kis-private.js`를 불러옴, `app-scope.html` CSP `connect-src`에 Worker 주소 추가(가드 최소 예외). 8절 P1·P2, 공급처 고르기와 시험용 합성 주입은 9절.
 - 표시: **[확인]** 코드에서 직접 확인, **[가정]** 제안·추정.
 
 ---
@@ -182,7 +183,7 @@ supplier = { boundary, priceSource, ready(): null|사유, session(): 번호|null
 - 모양: `{schema:'scope-hookup-pack/1', data_kind:'SYNTHETIC', data_label:'합성 자료 · 실제 값 아님', boundary:'SYNTHETIC', price_source:'SYNTHETIC', generation_id, evaluation_day, sections:{<8개 구역>}}`. 모든 값은 지어낸 것이다: 발행사 `SYN001`~`SYN006`, 섹터 `SYN-SECTOR-A`, 날짜는 2099년 연속 달력일(실제 거래일이 아님), 지수는 100 기준.
 - 화면 만들기: `createHookup({supplier: syntheticSupplier(pack), now: () => Date.parse(pack.evaluation_day + 'T23:59:00Z')})`. `now`를 고정하지 않으면 2099년 날짜라 `FAILED SECTION_INVALID`(미래 평가일)가 된다 — 실수로 실화면에 섞이지 않게 하는 장치다. `signedIn:false`로 NOT_SIGNED_IN, 구역을 지우면 NOT_PUBLISHED, `now`를 늦추면 STALE을 볼 수 있다.
 - 합성 팩으로 확인한 결과(node 시험): 시장 위치 `RISING`·`EARLY`, 순환매 `ROTATING`(이전 `EARLY` → 현재 `MID`), 레이더 4선, QGV 상세 `per` 시장 유효 5곳, 보유 종가 2개 RAM 덧씌우기.
-- **게시되지 않는다**: `build_scope_preview.py`는 `PUBLISHED_PARTS`(지금 `qgv-detail.js` 하나)만 Pages에 복사하고, 묶음은 `web_app_scope/`만 읽는다. 두 파일 이름은 가드 `ALLOWED_NAMES`에 없어 산출물에 들어가면 `unexpected_entries`로 거절된다. `tests/test_scope_private_hookup.py`가 셋 다 확인한다. 어댑터와 합성 팩에는 Worker 경로·KIS 표지·비공개 스키마 이름이 없다(같은 시험).
+- **합성 팩은 게시되지 않는다**: `build_scope_preview.py`는 `PUBLISHED_PARTS`와 `PUBLISHED_UNLOADED_PARTS`만 Pages에 복사하고, 묶음은 `web_app_scope/`만 읽는다. `private-pack-synthetic.js`는 어느 목록에도 없고, 그 이름(과 `scope-part-` 붙인 이름)은 가드 `ALLOWED_NAMES`에 없어 산출물에 들어가면 `unexpected_entries`로 거절된다. 어댑터 `private-hookup.js`는 2026-12-06부터 `scope-part-private-hookup.js`로만 게시·고정된다(원래 이름은 여전히 거절). `tests/test_scope_private_hookup.py`가 확인한다. 어댑터와 합성 팩에는 Worker 경로·KIS 표지·비공개 스키마 이름이 없다(같은 시험).
 
 ## 8. 후속 작업 (이 PR에 없음)
 
@@ -190,8 +191,8 @@ supplier = { boundary, priceSource, ready(): null|사유, session(): 번호|null
 
 | # | 할 일 | 어디 | 승인 |
 |---|---|---|---|
-| P1 | `kis-private.js`에 팩 판독 키 `pack`(`ROUTE` 또는 `PARTS`)과 `screen-population-pack/2` 판독기 추가, `PAGES_PRIVATE_EXCEPTIONS['kis-private.js']`의 경로에 `/kis/pack` 추가·해시 재고정, `tests/test_private_boundary_static.py` 경로 고정 갱신. Worker `/kis/pack`은 이미 있다 [확인: `worker/src/index.js`] | 공개 저장소(가드) | 묶음 A 승인 범위(DC-109) — 가드 변경 PR |
-| P2 | 새 화면(`app-scope.html`) CSP에 Worker 주소·`oauth2.googleapis.com`·GIS 추가, `REUSED_SCRIPTS`에 `kis-private.js`, `PUBLISHED_PARTS`에 `private-hookup.js`(합성 팩은 게시하지 않음) | 공개 저장소(가드·빌드) | 묶음 A 3절 값 그대로 |
+| P1 | **완료(2026-12-06)**: `kis-private.js`에 `ROUTE.pack`과 `PARTS.pack`(질의는 `?population=operating` 하나, 종목 없음), `validatePack`(`screen-population-pack/2`·`OWNER_PRIVATE`·`operating`·세대·평가일·기업 표 열과 같은 길이의 행; `hookup_sections`는 있으면 객체) 추가. 클라이언트 `get('pack')`은 이 검사를 공통 객체 검사보다 먼저 하므로, 이 검사를 통과하지 못한 200 답(JSON null·배열·문자열·읽을 수 없는 본문 포함)은 넘기지 않고 `SECTION_INVALID`로 실패한다(`KIS_SERIES_INVALID` 아님; 값·경로를 오류에 싣지 않음, 기록 없음). 넘기기 직전에 세션(만료 포함)을 다시 확인해 그사이 로그아웃·재로그인·만료면 `CANCELED`(2절). 요청 모양·인증은 기존 경로와 같다(Bearer만, `credentials:'omit'`, `cache:'no-store'`, `referrerPolicy:'no-referrer'`, `redirect:'error'`, 클릭 로그인 뒤에만, 이전 세션의 읽기는 보내지 않음). Worker에 경로가 없으면 404 `ROUTE_NOT_FOUND`, 팩이 없으면 `KIS_SERIES_NOT_FOUND`(→ `NOT_PUBLISHED`), 코드 없는 404는 `UPSTREAM_UNAVAILABLE` — 모두 `FAILED`이고 RAM에 남지 않는다. `PAGES_PRIVATE_EXCEPTIONS['kis-private.js']` 경로에 `/kis/pack` 추가·해시 재고정, `tests/test_private_boundary_static.py` 경로 고정 갱신. 스키마 목록은 그대로(`kis-qgv/2`는 판독기가 쓰지 않음). 배포된 Worker의 경로는 비공개 #63(D4 대기) | 공개 저장소(가드) | 묶음 A 승인 범위(DC-109) |
+| P2 | **완료(2026-12-06)**: `REUSED_SCRIPTS`에 `kis-private.js`(`sec-qgv2.js` 뒤, 게시 부품·`app-scope.js` 앞), `PUBLISHED_UNLOADED_PARTS`에 `scope-part-private-hookup.js`(합성 팩은 게시하지 않음; 화면 결선 C1에서 `PUBLISHED_PARTS`로 옮기고 script 줄 추가). `app-scope.html` CSP(DC-109 항목 2, 묶음 A 3절 값에서 시험이 쓰지 않는 값을 뺀 좁힌 값): `default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://private-investment-history.kco994553.workers.dev; img-src 'self' data:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'`. `oauth2.googleapis.com`과 구글 로그인(GIS) 세 곳은 새 화면이 로그인 스크립트를 불러오지 않고 시험도 쓰지 않아 뺐다(좁힘, 6절 Q7); 화면에서 로그인을 붙일 때 3절 승인 범위 안에서 다시 넣는다. 가드 최소 예외(묶음 A 3절 가드 항목 3): `example_preview_boundary`의 `workers.dev` 거절은 그대로이고, `app-scope.html`의 고정 CSP 속성 `content="<EXAMPLE_PREVIEW_CSP>"` 한 곳(정확히 한 번)만 건너뛴다. 페이지의 다른 자리(주석·script src·다른 meta·제목·CSP 사본)와 `app-scope.js`·`app-scope.css`·다른 페이지는 여전히 거절 (`tests/test_pages_artifact_guard.py` `test_worker_origin_is_allowed_only_once_inside_the_page_csp_meta`). `kis-qgv/2`는 예외 스키마 목록에 넣지 않았다: `validatePack`은 `rank_source`를 검사하지 않아 `kis-private.js`가 그 이름을 쓰지 않는다 | 공개 저장소(가드·빌드) | DC-109 항목 2 |
 | P3 | 운영 팩에 `hookup_sections`(`market_snapshot`, `valuation_rows`, `stat_radar`, `peer_comparisons`, `quotes`) 추가 — 키 없는 view 생성 단계에서 생산, 시장·섹터·발행사 계열은 100 기준 재기준(5.2), 팩 판 올림 | 비공개 저장소 `kis-stock-publish` + Codex 생산자 계약 | 팩 계약 PR(Codex) + 비공개 워크플로 PR. 크기 상한 1,800,000 B 재측정 |
 | P4 | `stat_radar` 가격 세 축(`price_stability`, `drawdown_defense`, `relative_strength`)과 중앙값 표, `peer_comparisons` 범위별 평균의 생산자 | Codex(연구 모듈) → P3 | — |
 | P5 | `valuation_rows.personal` 7개 조합 사전 계산(`score_personal_multiples`)과 `multipleView` 연결 | Codex → P3 | — |
@@ -200,3 +201,10 @@ supplier = { boundary, priceSource, ready(): null|사유, session(): 번호|null
 | O1 | 공개 가격 공급처(`PUBLIC_RELEASE`) 승인 여부와 시기 | 오너 | 오너 결정 |
 
 예산은 묶음 A 그대로다: 범위 화면은 팩 1회(세션당), 기업 화면은 팩 + `company_prices` 최대 2회, Worker 5초 간격·1분 12회 공유.
+
+## 9. 공급처 고르기와 시험용 합성 주입 (2026-12-06)
+
+- **고르는 곳은 한 곳**: 화면은 `createHookup({supplier})`의 인자 하나로 공급처를 정한다. 공개 화면은 `supplier` 없이(`null`) 만들어 `audience 'PUBLIC'`·모든 구역 `LOCKED PUBLIC_AUDIENCE`, 오너 비공개는 `kisSupplier({kisPrivate: IS2.kisPrivate, client})`(`client`는 `IS2.kisPrivate.createClient(...)`, 옛 화면과 같은 방법). 부품과 화면의 다른 곳은 `view.private`만 받고 공급처를 다시 고르지 않는다.
+- **화면 코드는 시험 전용 전역을 읽지 않는다**: `window.__…` 같은 시험 표지, URL 질의·해시, 저장소 값으로 공급처를 바꾸는 분기를 두지 않는다. 합성 공급처(`syntheticSupplier`)와 합성 팩 모듈(`private-pack-synthetic.js`)은 게시되지 않으므로 실화면에는 처음부터 없다.
+- **시험의 합성 주입**: 브라우저 시험은 페이지 스크립트보다 먼저 도는 init script(예: Playwright `page.addInitScript`)로 페이지가 `createHookup`에 넘길 **같은 입력**을 바꾼다 — 예: `IS2.kisPrivate`·`createClient` 자리를 시험이 만든 가짜(합성 팩을 돌려주는 `send`)로 미리 정의하거나, 시험 서버가 `scope-part-private-hookup.js` 요청에 합성 공급처를 묶은 시험용 사본을 준다. 어느 쪽이든 화면 코드에는 분기가 없고, 바뀌는 것은 화면 밖(시험이 만든 객체·응답)뿐이다. 합성 팩은 시험 안에서 `syntheticPack()`으로 만들고(커밋된 팩 파일 없음, 7절), `now`를 팩 평가일로 고정하지 않으면 2099년 날짜라 `FAILED SECTION_INVALID`가 된다.
+- **node 시험**: `private-hookup.test.js`는 합성 공급처 외에 실제 `kis-private.js`를 `kisSupplier`에 넣고 가짜 `send`로 팩 1회 읽기, 404(`ROUTE_NOT_FOUND`·`KIS_SERIES_NOT_FOUND`) `FAILED`, 다른 스키마 팩 `FAILED SECTION_INVALID`를 확인한다. `tools/web_app_kis_private_node_test.js`는 팩 요청 모양·인증·실패 코드·기록 없음을 확인한다.
