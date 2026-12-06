@@ -175,6 +175,31 @@ async function openFilter(page, pc) {
   return page.locator('[data-sheet]');
 }
 
+// #723 review (Codex, d7f01f1b): on a 320px phone the pager row stays inside the card on every page, each target 44px.
+async function narrowPager(browser, server) {
+  for (const width of [320, 349, 350, 379, 380]) {
+    const context = await browser.newContext({ viewport: { width, height: 700 }, hasTouch: true }), page = await context.newPage();
+    await page.addInitScript(trap);
+    await page.goto(server.base + 'app-scope.html');
+    await page.waitForSelector('[data-rank-table]');
+    const measure = () => page.$eval('[data-pager]', (n) => {
+      const card = n.closest('[data-card]').getBoundingClientRect(), cs = getComputedStyle(n.closest('[data-card]')), left = card.left + parseFloat(cs.paddingLeft), right = card.right - parseFloat(cs.paddingRight);
+      const b = [...n.querySelectorAll('button')].map((x) => x.getBoundingClientRect());
+      return { inside: b.every((r) => r.left >= left - 0.5 && r.right <= right + 0.5), fits: n.scrollWidth <= n.clientWidth, small: b.filter((r) => r.width < 44 || r.height < 44).length,
+        rows: new Set(b.map((r) => Math.round(r.top))).size, numbers: b.length - 2, text: [...n.querySelectorAll('button')].map((x) => x.textContent + (x.getAttribute('aria-current') ? '*' : '')).join(' '), over: document.documentElement.scrollWidth - innerWidth };
+    });
+    const want = width >= 380 ? 5 : width >= 350 ? 4 : 3;
+    for (const step of ['first', 'next', 'next', 'last']) {
+      if (step === 'next') await page.click('[data-k=page-next]');
+      if (step === 'last') await page.click('[data-k=page-6]');
+      const m = await measure();
+      same([m.inside, m.fits, m.small, m.rows, m.numbers, m.over <= 0], [true, true, 0, 1, want, true], `${width}px pager (${step}): inside the card, one row, 44px targets, ${want} numbers — ${m.text}`);
+      ok(m.text.includes('1') && m.text.includes('6') && m.text.includes('*'), `${width}px pager (${step}): first, last and this page are there`);
+    }
+    await context.close();
+  }
+}
+
 async function walk(browser, server, width, height) {
   const pc = width >= 1024;
   // A phone is a finger device (pointer: coarse); PC is a mouse (pointer: fine).
@@ -1076,6 +1101,7 @@ async function newsEdges(browser, server, width, height) {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined });
   try {
     for (const [w, h] of [[390, 844], [1440, 1000]]) await walk(browser, server, w, h);
+    await narrowPager(browser, server);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await liveWalk(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await newsEdges(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await lightsEdges(browser, server, w, h);

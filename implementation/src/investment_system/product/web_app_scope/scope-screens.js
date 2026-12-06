@@ -16,7 +16,7 @@ if(!root)return;
 if(!S.exampleData||S.exampleData.example!==true||!QV||!QV.PRESETS){root.replaceChildren(h('p',{class:'pending',role:'alert'},'예시 자료 화면을 그릴 수 없습니다'));return;}
 // Public zone data (owner 12/4): the real data of IS2Scope.live (리더보드 and QGV 설정 at 전체 시장) once it has loaded; the
 // bundled example data only when the central publication cannot be read (the band says why). Never both in one screen.
-const EXAMPLE=ST.model(S.exampleData),PC=W.matchMedia('(min-width: 1024px)'),PAGE=20,TOP=5;
+const EXAMPLE=ST.model(S.exampleData),PC=W.matchMedia('(min-width: 1024px)'),NARROW=[W.matchMedia('(min-width: 380px)'),W.matchMedia('(min-width: 350px)')],PAGE=20,TOP=5;
 let M=null,LOAD={state:'loading',reason:null};
 // 뉴스·공시 (public zone, real data only): read once, when the tab is first opened on the real data.
 let NEWS={state:'idle',reason:null,sec:null,news:null};
@@ -437,9 +437,10 @@ function rankTable({rows,sc,focus=null,title=null}){
  const go=(n)=>()=>{V.page=n;V.more=PAGE;render();const t=document.querySelector('[data-rank-table]');if(t)t.scrollIntoView({block:'start'});};
  const pageBtn=(n)=>h('button',{type:'button',dataset:{k:'page-'+n},'aria-current':n===V.page?'page':null,'aria-label':n+'쪽',onclick:go(n)},h('span',null,String(n)));
  const pager=()=>{
-  // One row that never wraps: ‹, up to five page numbers on a phone (seven on a wide screen), ›. The first and last page are
-  // always there; the rest is the run of pages around this one, and a gap in the numbers is marked with ….
-  const slots=PC.matches?7:5;let want;
+  // One row that never wraps and stays inside the card: ‹, page numbers, ›, each a 44px target. As many numbers as the width
+  // holds: seven on a wide screen, five on a phone, four or three on a narrow phone (320px). The first and last page are always
+  // there; the rest is the run of pages around this one, and a gap in the numbers is marked with ….
+  const slots=PC.matches?7:NARROW[0].matches?5:NARROW[1].matches?4:3;let want;
   if(pages<=slots)want=Array.from({length:pages},(_,i)=>i+1);
   else{const mid=slots-2,lo=Math.min(Math.max(2,V.page-Math.floor((mid-1)/2)),pages-mid);want=[1,...Array.from({length:mid},(_,i)=>lo+i),pages];}
   const out=[];
@@ -1098,6 +1099,7 @@ function render(){
 function fromHash(){if(!M)return;const r=ST.parseHash(M,location.hash);V.tab=r.tab;const before=scope();V.path=r.path;if(!sameScope(before,scope())){V.conditions=V.conditions.filter(c=>c.kind!=='sector'&&c.kind!=='industry');V.more=PAGE;}V.preview=null;render();}
 W.addEventListener('hashchange',fromHash);
 PC.addEventListener('change',()=>{V.sheet=false;V.preview=null;render();});
+for(const q of NARROW)q.addEventListener('change',()=>render());
 function start(res){
  if(res&&res.ok){try{M=ST.model(res.data);LOAD={state:'live',reason:null};}catch(_){M=null;res={ok:false,reason:'LIVE_MODEL_INVALID'};}}
  if(!M){M=EXAMPLE;LOAD={state:'failed',reason:res&&res.reason?res.reason:'LIVE_FAILED'};}
