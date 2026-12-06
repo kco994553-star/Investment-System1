@@ -44,7 +44,8 @@ class ScopePreviewTest(unittest.TestCase):
 
     # ---- screen parts published beside it (DC-118, #437 12/6) ----
     def test_published_parts_are_the_parts_folder_bytes_and_pinned(self):
-        self.assertEqual(self.tool.PUBLISHED_PARTS, (('scope-part-qgv-detail.js', 'qgv-detail.js'),))
+        self.assertEqual(self.tool.PUBLISHED_PARTS, (('scope-part-qgv-detail.js', 'qgv-detail.js'),
+                                                     ('scope-part-operating-disclosures.js', 'operating-disclosures.js')))
         for name, source in self.tool.PUBLISHED_PARTS:
             payload = (self.tool.PARTS / source).read_bytes()
             self.assertFalse((self.default / name).exists(), name)
@@ -58,9 +59,9 @@ class ScopePreviewTest(unittest.TestCase):
             self.assertLess(scripts.index(name), scripts.index(self.tool.SCRIPT))
 
     def test_unloaded_parts_are_published_and_pinned_before_the_page_loads_them(self):
-        # Owner 12/6 ("기반을 만들어"), the #707 step: part B is published and pinned; the consultant's screen PR adds the script
-        # tag after sec-disclosures.js (part B reads SecDisclosures) and moves the pair into PUBLISHED_PARTS.
-        self.assertEqual(self.tool.PUBLISHED_UNLOADED_PARTS, (('scope-part-operating-disclosures.js', 'operating-disclosures.js'),))
+        # The #707 step: a part is published and pinned before the page loads it; the screen PR then adds the script tag and
+        # moves the pair into PUBLISHED_PARTS. Part B (operating filing list) moved on 12/7; nothing waits here now.
+        self.assertEqual(self.tool.PUBLISHED_UNLOADED_PARTS, ())
         scripts = self.tool.page_refs((self.scoped / self.tool.PAGE).read_text(encoding='utf-8')).scripts
         for name, source in self.tool.PUBLISHED_UNLOADED_PARTS:
             payload = (self.tool.PARTS / source).read_bytes()
@@ -70,7 +71,9 @@ class ScopePreviewTest(unittest.TestCase):
             self.assertNotIn(name, self.guard.EXAMPLE_PREVIEW_FILES)
             self.assertNotIn(name, scripts)
             self.assertNotIn(name, {n for n, _ in self.tool.PUBLISHED_PARTS})
+        # Part B reads SecDisclosures: the reused reader is loaded before it.
         self.assertIn('sec-disclosures.js', {n for n, _ in self.tool.REUSED_SCRIPTS})
+        self.assertLess(scripts.index('sec-disclosures.js'), scripts.index('scope-part-operating-disclosures.js'))
 
     # ---- publishing is on (PR-C, owner 12/4 DC-101) ----
     def test_publishing_is_on_and_the_deploy_build_writes_the_three_files(self):
@@ -124,7 +127,7 @@ class ScopePreviewTest(unittest.TestCase):
         self.assertEqual(page.scripts, ['core.js', 'parts.js', 'qgv-v2.js', 'type-config-defaults.js', 'dcf-parameters-defaults.js',
                                         'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js',
                                         'macro-evidence.js', 'screen-prompts-live.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js', 'scope-part-qgv-detail.js',
-                                        'app-scope.js'])
+                                        'scope-part-operating-disclosures.js', 'app-scope.js'])
         self.assertEqual(page.styles, ['app-scope.css'])
         self.assertEqual([m['content'] for m in page.metas if m.get('http-equiv') == 'Content-Security-Policy'], [self.tool.CSP])
         self.assertEqual([m['content'] for m in page.metas if m.get('name') == 'robots'], ['noindex, nofollow'])

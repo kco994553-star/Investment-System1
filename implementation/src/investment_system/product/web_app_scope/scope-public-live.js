@@ -161,5 +161,16 @@ async function loadDetail(g){
   return r&&r.state==='AVAILABLE'&&typeof r.inventory==='function'&&typeof r.detail==='function'?{ok:true,api:r}:{ok:false,reason:'DETAIL_'+(r&&typeof r.state==='string'&&/^[A-Z_]+$/.test(r.state)?r.state:'UNAVAILABLE')};
  }catch(_){return{ok:false,reason:'DETAIL_UNAVAILABLE'};}
 }
-return Object.freeze({FACTORS,COLUMNS,CONNECTED,UNPUBLISHED,decimal,fromOfficial,sameOrigin,load,loadNews,newsKey,loadMacro,loadLights,loadDetail});
+/* loadOperating(globals) -> {ok:true, data, api} | {ok:false, reason}: never throws. 운영 기업 공시 목록 (owner 12/6 「기반을
+   만들어」, Codex's screen part B published by name beside this bundle): the part names and reads its own file once through the
+   same-origin reader given here and validates it strictly (a file it cannot read or does not accept is null); this bundle
+   names no data file. data is shared by the company home's event list (api.companyEvents) and the 뉴스·공시 tab (api.select).
+   Filing metadata only: no price, no body text, nothing here reaches a score. globals: {Part, fetch, pin?}. */
+async function loadOperating(g){
+ const P=g&&g.Part;
+ if(!P||typeof P.load!=='function'||typeof P.select!=='function'||typeof P.companyEvents!=='function'||typeof g.fetch!=='function')return{ok:false,reason:'OPERATING_READER_MISSING'};
+ try{const data=await P.load({fetch:sameOrigin(g.fetch)},g.pin||null);return data?{ok:true,data,api:P}:{ok:false,reason:'OPERATING_UNAVAILABLE'};}
+ catch(_){return{ok:false,reason:'OPERATING_UNAVAILABLE'};}
+}
+return Object.freeze({FACTORS,COLUMNS,CONNECTED,UNPUBLISHED,decimal,fromOfficial,sameOrigin,load,loadNews,newsKey,loadMacro,loadLights,loadDetail,loadOperating});
 });
