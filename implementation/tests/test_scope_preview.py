@@ -1,5 +1,5 @@
 """Stage-0 scope screen preview (owner 11/30; tools/build_scope_preview.py): the publish gate, the bundle, the example data
-built from Codex's #642 examples, and the three files' place in the Pages artifact (189 of 192 once PR-C publishes)."""
+built from Codex's #642 examples, and the three files' place in the Pages artifact (190 of 192 with the first published part; 189 once PR-C publishes)."""
 from __future__ import annotations
 
 import hashlib
@@ -42,6 +42,18 @@ class ScopePreviewTest(unittest.TestCase):
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
+    # ---- screen parts published beside it (DC-118, #437 12/6) ----
+    def test_published_parts_are_the_parts_folder_bytes_and_pinned(self):
+        self.assertEqual(self.tool.PUBLISHED_PARTS, (('scope-part-qgv-detail.js', 'qgv-detail.js'),))
+        for name, source in self.tool.PUBLISHED_PARTS:
+            payload = (self.tool.PARTS / source).read_bytes()
+            self.assertFalse((self.default / name).exists(), name)
+            self.assertEqual((self.scoped / name).read_bytes(), payload, name)
+            self.assertEqual(hashlib.sha256(payload).hexdigest(), self.guard.APPROVED_SHA256[name], name)
+            self.assertNotIn(name, self.guard.EXAMPLE_PREVIEW_FILES)
+            # The page does not load it yet; the screen PR adds it by name.
+            self.assertNotIn(name, self.tool.page_refs((self.scoped / self.tool.PAGE).read_text(encoding='utf-8')).scripts)
+
     # ---- publishing is on (PR-C, owner 12/4 DC-101) ----
     def test_publishing_is_on_and_the_deploy_build_writes_the_three_files(self):
         self.assertIs(self.builder.SCOPE_PREVIEW_PUBLISH, True)
@@ -63,7 +75,7 @@ class ScopePreviewTest(unittest.TestCase):
 
     def test_the_preview_only_adds_three_files_and_leaves_app_and_index_byte_identical(self):
         added = {p.name for p in self.scoped.iterdir()} - {p.name for p in self.default.iterdir()}
-        self.assertEqual(added, set(self.tool.FILES))
+        self.assertEqual(added, set(self.tool.FILES) | {name for name, _ in self.tool.PUBLISHED_PARTS})
         self.assertEqual({p.name for p in self.default.iterdir()} - {p.name for p in self.scoped.iterdir()}, set())
         for p in self.default.iterdir():
             if p.suffix != '.json':  # public data carry their own build time; the preview writes none of them
@@ -75,7 +87,7 @@ class ScopePreviewTest(unittest.TestCase):
         receipt = self.guard.scan_artifact(self.scoped)
         self.assertEqual(receipt['pages_artifact_guard'], 'PASS', receipt)
         live_only = {n for n in self.guard.ALLOWED_NAMES if n.endswith('.json')} - {p.name for p in self.scoped.iterdir()}
-        self.assertEqual((receipt['files_scanned'], len(live_only)), (182, 7))  # 189 of 192 deployed (186 before PR-C)
+        self.assertEqual((receipt['files_scanned'], len(live_only)), (183, 7))  # 190 of 192 deployed (186 before PR-C, 189 before the first published part)
         self.assertEqual(self.guard.scan_artifact(self.default)['files_scanned'], 179)
         self.assertEqual(self.guard.MAX_ENTRIES, 192)
 

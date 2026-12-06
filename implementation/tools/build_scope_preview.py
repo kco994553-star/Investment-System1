@@ -35,6 +35,11 @@ IMPL = TOOLS.parent
 PRODUCT = IMPL / 'src/investment_system/product'
 SCOPE = PRODUCT / 'web_app_scope'
 WEB_APP, WEB_ASSETS = PRODUCT / 'web_app', PRODUCT / 'web_assets'
+# Screen parts (DC-118) that read a published file themselves through the fetch the screen passes in, so they cannot sit in the
+# bundle (it names no data file and never fetches): published beside it as separate files, copied byte for byte from the parts
+# folder and pinned by the guard; the page loads them by name like a current reader (#437 12/6).
+PARTS = PRODUCT / 'web_app_scope_parts'
+PUBLISHED_PARTS = (('scope-part-qgv-detail.js', 'qgv-detail.js'),)
 EXAMPLES = IMPL / 'docs/research/screen_phase0/examples'
 
 PAGE, SCRIPT, STYLE = 'app-scope.html', 'app-scope.js', 'app-scope.css'
@@ -305,6 +310,11 @@ def outputs() -> dict[str, bytes]:
     return {PAGE: page_bytes(), SCRIPT: bundle_bytes(), STYLE: style_bytes()}
 
 
+def part_outputs() -> dict[str, bytes]:
+    """The published screen parts, each the exact bytes of its source in the parts folder."""
+    return {name: (PARTS / source).read_bytes() for name, source in PUBLISHED_PARTS}
+
+
 def reused() -> list[tuple[str, Path]]:
     return list(REUSED_SCRIPTS + REUSED_STYLES + REUSED_OTHER)
 
@@ -315,7 +325,7 @@ def emit(out: Path) -> list[str]:
     for name, folder in reused():
         if not (out / name).is_file() or (out / name).read_bytes() != (folder / name).read_bytes():
             raise ValueError(f'the scope preview reuses a current file that the build did not publish byte-identical: {name}')
-    plan = outputs()
+    plan = {**outputs(), **part_outputs()}
     for name in plan:
         if (out / name).exists():
             raise ValueError(f'a scope preview file would replace a current file: {name}')
