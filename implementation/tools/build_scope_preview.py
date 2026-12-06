@@ -40,6 +40,9 @@ WEB_APP, WEB_ASSETS = PRODUCT / 'web_app', PRODUCT / 'web_assets'
 # folder and pinned by the guard; the page loads them by name like a current reader (#437 12/6).
 PARTS = PRODUCT / 'web_app_scope_parts'
 PUBLISHED_PARTS = (('scope-part-qgv-detail.js', 'qgv-detail.js'),)
+# Parts published and pinned before the page loads them (the #707 step; owner 12/6 "기반을 만들어"): the consultant's screen PR
+# adds each script tag (after sec-disclosures.js, which part B reads as SecDisclosures) and moves the pair into PUBLISHED_PARTS.
+PUBLISHED_UNLOADED_PARTS = (('scope-part-operating-disclosures.js', 'operating-disclosures.js'),)
 EXAMPLES = IMPL / 'docs/research/screen_phase0/examples'
 
 PAGE, SCRIPT, STYLE = 'app-scope.html', 'app-scope.js', 'app-scope.css'
@@ -313,8 +316,8 @@ def outputs() -> dict[str, bytes]:
 
 
 def part_outputs() -> dict[str, bytes]:
-    """The published screen parts, each the exact bytes of its source in the parts folder."""
-    return {name: (PARTS / source).read_bytes() for name, source in PUBLISHED_PARTS}
+    """The published screen parts (loaded or not yet loaded by the page), each the exact bytes of its parts-folder source."""
+    return {name: (PARTS / source).read_bytes() for name, source in PUBLISHED_PARTS + PUBLISHED_UNLOADED_PARTS}
 
 
 def reused() -> list[tuple[str, Path]]:
