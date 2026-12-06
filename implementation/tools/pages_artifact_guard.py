@@ -233,6 +233,9 @@ APPROVED_SHA256 = {
     "app-scope.css": "20dbedcdffe4e95a3be27c2a709dde489ea720d0e90d7a1f01aa8cb289787257",
     "app-scope.html": "ae9f0406a40d36d030d099068b5f049d1b7a5cd74dc1b805a432caa358305f9a",
     "app-scope.js": "db9205c79e6eee578f5ad8716d1e7a4030c85863dfa7240faef64c6d88c09a97",
+    # Screen parts published beside the scope preview (DC-118; build_scope_preview.PUBLISHED_PARTS): the exact bytes of the
+    # parts-folder source. Not EXAMPLE_PREVIEW_FILES: every general rule runs on them unchanged.
+    "scope-part-qgv-detail.js": "9ca5a1a7e8ec26b161085b27d58382478217131a2302600e240252fcdc50fdb6",
 }
 # Stage-0 scope screen preview (owner 11/30; SCREEN_SPEC_20261129.md §10, DC-95): three root files that hold 예시 자료
 # only (tools/build_scope_preview.py). Published since PR-C (build_pages_cockpit.SCOPE_PREVIEW_PUBLISH is True; owner 12/4
