@@ -1,0 +1,86 @@
+"""The scope screen's private hookup (docs/scope/PRIVATE_HOOKUP_CONTRACT_20261206.md): its adapter and synthetic pack live in the
+parts folder and are NOT published. Pages never picks them up (build_scope_preview publishes only PUBLISHED_PARTS), and the Pages
+guard would refuse them if they were put in an artifact (not allowed names). The node tests are private-hookup.test.js."""
+from __future__ import annotations
+
+import importlib.util
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+IMPL = Path(__file__).resolve().parents[1]
+TOOLS = IMPL / 'tools'
+PARTS = IMPL / 'src/investment_system/product/web_app_scope_parts'
+# The synthetic pack is a module that builds the pack at run time; no pack JSON is committed (autonomy gate A device-actual guard).
+FILES = ('private-hookup.js', 'private-pack-synthetic.js')
+
+
+def load(name: str):
+    if str(TOOLS) not in sys.path:
+        sys.path.insert(0, str(TOOLS))
+    spec = importlib.util.spec_from_file_location(name, TOOLS / f'{name}.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class PrivateHookupNotPublishedTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tool, cls.guard = load('build_scope_preview'), load('pages_artifact_guard')
+
+    def test_files_exist_in_the_parts_folder(self):
+        for name in FILES:
+            self.assertTrue((PARTS / name).is_file(), name)
+
+    def test_the_scope_build_does_not_publish_them(self):
+        sources = {source for _, source in self.tool.PUBLISHED_PARTS}
+        published = set(self.tool.part_outputs()) | set(self.tool.FILES)
+        for name in FILES:
+            self.assertNotIn(name, sources)
+            self.assertNotIn(name, published)
+            self.assertNotIn('scope-part-' + name, published)
+        # The bundle reads web_app_scope/ only, never the parts folder.
+        self.assertNotIn(b'privateHookup', self.tool.bundle_bytes())
+
+    def test_the_guard_refuses_them_by_name(self):
+        for name in FILES:
+            self.assertNotIn(name, self.guard.ALLOWED_NAMES)
+            self.assertNotIn('scope-part-' + name, self.guard.ALLOWED_NAMES)
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in FILES:
+                (Path(tmp) / name).write_bytes((PARTS / name).read_bytes())
+            receipt = self.guard.scan_artifact(tmp)
+        self.assertEqual(receipt['pages_artifact_guard'], 'FAIL')
+        self.assertEqual(receipt['violations'].get('unexpected_entries'), len(FILES))
+
+    def test_no_worker_path_kis_marker_or_private_schema_in_them(self):
+        for name in FILES:
+            text = (PARTS / name).read_text(encoding='utf-8')
+            self.assertEqual(self.guard.private_code_paths(text), 0, name)
+            self.assertEqual(self.guard.kis_marker_count(text), 0, name)
+            self.assertEqual(self.guard.private_schema_names(text), 0, name)
+
+    def test_the_synthetic_pack_is_marked_and_fake(self):
+        self.assertFalse((PARTS / 'private-pack-synthetic.json').exists(), 'no committed pack file')
+        node = shutil.which('node')
+        if node is None:
+            self.skipTest('node is not installed')
+        built = subprocess.run([node, '-e', "process.stdout.write(JSON.stringify(require(process.argv[1]).syntheticPack()))",
+                                str(PARTS / 'private-pack-synthetic.js')], capture_output=True, text=True, check=True, timeout=60)
+        pack = json.loads(built.stdout)
+        self.assertEqual((pack['schema'], pack['data_kind'], pack['boundary'], pack['price_source']),
+                         ('scope-hookup-pack/1', 'SYNTHETIC', 'SYNTHETIC', 'SYNTHETIC'))
+        self.assertIn('합성', pack['data_label'])
+        self.assertTrue(pack['evaluation_day'].startswith('2099-'))
+        ids = {r['companyId'] for r in pack['sections']['valuation_rows']['rows']}
+        ids |= {m['issuer_id'] for m in pack['sections']['market_snapshot']['snapshot']['members']}
+        self.assertTrue(ids and all(i.startswith('SYN') for i in ids))
+
+
+if __name__ == '__main__':
+    unittest.main()
