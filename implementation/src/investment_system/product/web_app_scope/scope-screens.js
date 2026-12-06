@@ -1111,8 +1111,67 @@ function placeholder(tabId){
  const line=tabId==='technical'?'기술적 분석은 비공개 구역 전용입니다 (가격에서 나온 값).':'0단계 뼈대에는 이 탭의 내용이 없습니다 · 준비 중';
  return card('placeholder',{label:t.ko},head(t.ko+' · '+ST.title(M,V.path)),h('p',{class:'pending',dataset:{notReady:''}},line));
 }
-function login(){
- return h('section',{class:'sk sc-login',dataset:{login:''},'aria-label':'비공개'},h('span',{class:'chip'},'비공개'),h('p',{class:'sc-login-text'},h('b',null,'로그인 필요')));
+/* ---------- 비공개 구역 (private hookup, docs/scope/PRIVATE_HOOKUP_CONTRACT_20261206.md) ----------
+   One reader, view.private.read(section): the published part IS2ScopeParts.privateHookup over one supplier, chosen here and
+   nowhere else (contract §9). The supplier is the owner-private reader (IS2.kisPrivate). This page has no sign-in yet (the
+   client id, the server address and the sign-in script come with the login step, DC-109 §3), so no client is made and every
+   section reads LOCKED · SUPPLIER_NOT_CONFIGURED: said in words, no request is sent. Values stay in RAM: nothing private goes
+   into a data attribute, storage, the address or a log; a private value is drawn only as the text of a [data-ram-price] element. */
+let PRIV=null,PV={asked:false,results:Object.create(null),login:null};
+function privateView(){
+ if(PRIV)return PRIV;
+ const HK=W.IS2ScopeParts&&W.IS2ScopeParts.privateHookup;
+ if(!HK||typeof HK.createHookup!=='function'||typeof HK.kisSupplier!=='function')return null;
+ let supplier=null;
+ try{supplier=HK.kisSupplier({kisPrivate:W.IS2&&W.IS2.kisPrivate?W.IS2.kisPrivate:null,client:null});}catch(_){supplier=null;}
+ try{PRIV=HK.createHookup({supplier});}catch(_){PRIV=null;}
+ return PRIV;
+}
+// Each section is read once per sign-in session; the answers are kept here so that a failure (which the hookup does not keep)
+// is not asked again on every draw. 다시 읽기, sign-in and sign-out start over.
+const PRIV_SECTIONS=[['operating_pack','운영 기업 묶음'],['market_snapshot','주식시장 위치 · 순환매'],['valuation_rows','개인 V · 배수'],['stat_radar','스탯 레이더'],
+ ['peer_comparisons','포트폴리오 비교'],['quotes','보유 평가용 종가'],['holdings','보유 장부']];
+function askPrivate(){
+ const P=privateView();if(!P||PV.asked)return;
+ PV.asked=true;const mine=PV;
+ for(const[id]of PRIV_SECTIONS){
+  mine.results[id]={state:'LOADING',reason:null,asOf:null};
+  Promise.resolve().then(()=>P.read(id)).then(r=>({state:r.state,reason:r.reason,asOf:r.asOf}),()=>({state:'FAILED',reason:'PRIVATE_READ_FAILED',asOf:null}))
+   .then(r=>{if(PV!==mine)return;mine.results[id]=r;if(V.zone==='private')render();});
+ }
+}
+const privReset=(login=null)=>{PV={asked:false,results:Object.create(null),login};};
+const PRIV_WHY={PUBLIC_AUDIENCE:'공개 화면',SUPPLIER_NOT_CONFIGURED:'로그인 연결 전 · 이 화면에는 아직 비공개 서버 설정과 로그인이 없습니다',READER_PENDING:'판독기 준비 전',PUBLIC_SUPPLIER_NOT_APPROVED:'공개 가격 공급처 승인 전',
+ AUTH_REQUIRED:'로그인이 필요합니다',AUTH_FORBIDDEN:'이 계정은 볼 수 없습니다',LOGIN_CANCELED:'로그인을 취소했습니다',LOGIN_REFUSED:'로그인이 거부됐습니다',LOGIN_UNAVAILABLE:'로그인을 쓸 수 없습니다',
+ NOT_PUBLISHED:'아직 게시 전',ROUTE_NOT_FOUND:'서버 경로 준비 전',SECTION_INVALID:'형식이 맞지 않아 받지 않았습니다',CANCELED:'읽기가 중단됐습니다',RATE_LIMITED:'요청이 많아 잠시 뒤 다시',UPSTREAM_UNAVAILABLE:'서버가 응답하지 않습니다',NETWORK_UNAVAILABLE:'연결할 수 없습니다'};
+const PRIV_STATE={LOCKED:'잠김',NOT_SIGNED_IN:'로그인 필요',LOADING:'읽는 중',AVAILABLE:'읽음',STALE:'갱신 지연',FAILED:'읽지 못함'};
+const privWhy=(code)=>code?(PRIV_WHY[code]||'사유 코드')+' ('+code+')':null;
+function privateZone(){
+ const P=privateView();
+ const loginCard=(text,...kids)=>h('section',{class:'sk sc-login',dataset:{login:''},'aria-label':'비공개'},h('span',{class:'chip'},'비공개'),h('p',{class:'sc-login-text'},h('b',null,text)),...kids);
+ if(!P)return h('div',{class:'sc-layout'},loginCard('로그인 필요',h('p',{class:'reason',dataset:{privMissing:''}},'비공개 연결점을 불러오지 못했습니다')));
+ askPrivate();
+ const rs=PRIV_SECTIONS.map(([id,ko])=>[id,ko,PV.results[id]||{state:'LOADING',reason:null,asOf:null}]),states=new Set(rs.map(x=>x[2].state));
+ const signedOut=states.has('NOT_SIGNED_IN'),locked=!signedOut&&[...states].every(s=>s==='LOCKED'),open=!signedOut&&!locked&&!states.has('LOADING');
+ const word=locked?'로그인 연결 전':signedOut?'로그인 필요':states.has('LOADING')?'읽는 중':'비공개 자료';
+ // One reason shared by every section is said once at the top, not seven times.
+ const reasons=new Set(rs.map(x=>x[2].reason)),common=reasons.size===1&&!reasons.has(null)?[...reasons][0]:null;
+ const source=P.priceSource==='SYNTHETIC'?'합성 자료 · 실제 값 아님':P.priceSource==='KIS'?'가격 출처 KIS · 소유자 전용':'가격 출처 없음';
+ const act=signedOut?btn('priv-login','로그인',()=>{privReset();Promise.resolve().then(()=>P.connect()).then(()=>{privReset();render();},(e)=>{const c=e&&typeof e.message==='string'&&/^[A-Z][A-Z0-9_]{1,63}$/.test(e.message)?e.message:'LOGIN_UNAVAILABLE';privReset(c);render();});},{class:'btn solid sc-btn'})
+  :open?h('div',{class:'sc-row'},btn('priv-reload','다시 읽기',()=>{privReset();render();}),btn('priv-logout','연결 끊기',()=>{try{P.disconnect();}catch(_){/* nothing to end */}privReset();render();})):null;
+ const row=([id,ko,r])=>h('li',{class:'sc-priv-row',dataset:{privSection:id,privState:r.state}},
+  h('span',{class:'sc-priv-name'},ko),
+  h('span',{class:'sc-badge'+(r.state==='AVAILABLE'?' sc-badge-d':r.state==='STALE'?' sc-badge-late':'')},PRIV_STATE[r.state]||r.state),
+  r.asOf?h('span',{class:'sc-priv-day'},'기준일 ',h('span',{dataset:{ramPrice:''}},r.asOf)):null,
+  r.reason&&!common?h('span',{class:'sc-priv-why'},privWhy(r.reason)):null);
+ return h('div',{class:'sc-layout'},h('div',{class:'sc-center'},
+  loginCard(word,h('p',{class:'reason',dataset:{privSource:P.priceSource||''}},source+' · 값은 이 화면의 메모리에만 있고 새로 고치면 사라집니다'),
+   common?h('p',{class:'pending',dataset:{privCommon:common}},privWhy(common)):null,
+   PV.login?h('p',{class:'pending',dataset:{privLogin:PV.login}},privWhy(PV.login)):null,act),
+  card('private',{label:'비공개 자료 상태'},head('비공개 자료 상태'),
+   reason('구역마다 한 번 읽습니다 · 읽지 못한 것은 0이나 빈 값으로 채우지 않고 사유를 적습니다'),
+   h('ul',{class:'sc-priv-list',dataset:{privList:''}},...rs.map(row)),
+   reason('기업 가격은 기업 화면에서 그 기업만 따로 읽습니다 · 화면별 내용(스탯 레이더, 개인 V, 시장 위치)은 다음 단계에서 붙습니다'))));
 }
 function layout(center,left,right){
  if(!PC.matches)return h('div',{class:'sc-layout'},h('div',{class:'sc-center'},...center));
@@ -1120,7 +1179,7 @@ function layout(center,left,right){
  return h('div',{class:'sc-layout sc-pc'+(rs.length?'':' sc-no-right')},h('aside',{class:'sc-left','aria-label':'아래 범위'},left),h('div',{class:'sc-center'},...center),rs.length?h('aside',{class:'sc-right','aria-label':'필터와 미리보기'},...rs):null);
 }
 function screen(){
- if(V.zone==='private')return h('div',{class:'sc-layout'},login());
+ if(V.zone==='private')return privateZone();
  const sc=scope(),company=V.path.company!==null?M.byId.get(V.path.company):null;
  if(company){
   const rows=rowsOf(sc),focus=company.company_id,name=sc.kind==='industry'?M.industries.get(sc.industry).name:sc.kind==='sector'?M.sectors.get(sc.sector).name:ST.OTHER_NAME;

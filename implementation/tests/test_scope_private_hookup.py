@@ -43,13 +43,17 @@ class PrivateHookupNotPublishedTest(unittest.TestCase):
 
     def test_the_scope_build_publishes_the_adapter_only(self):
         outputs = self.tool.part_outputs()
-        # The adapter: published unloaded (the page does not load it yet), byte-identical to its source and pinned.
+        # The adapter: published and, since the screen wiring (contract 8절 C1, 12/7), loaded by the page by name — after the
+        # owner reader it is given (kis-private.js) and before the page's own bundle. Byte-identical to its source and pinned.
+        scripts = self.tool.page_refs(self.tool.page_bytes().decode('utf-8')).scripts
         for source, name in PUBLISHED.items():
-            self.assertIn((name, source), self.tool.PUBLISHED_UNLOADED_PARTS)
-            self.assertNotIn(source, {s for _, s in self.tool.PUBLISHED_PARTS})
+            self.assertIn((name, source), self.tool.PUBLISHED_PARTS)
+            self.assertNotIn(source, {s for _, s in self.tool.PUBLISHED_UNLOADED_PARTS})
             self.assertEqual(outputs[name], (PARTS / source).read_bytes())
             self.assertEqual(self.guard.APPROVED_SHA256[name], hashlib.sha256(outputs[name]).hexdigest())
-            self.assertNotIn(name, self.tool.page_refs(self.tool.page_bytes().decode('utf-8')).scripts)
+            self.assertIn(name, scripts)
+            self.assertLess(scripts.index('kis-private.js'), scripts.index(name))
+            self.assertLess(scripts.index(name), scripts.index(self.tool.SCRIPT))
         # The synthetic pack is never published, under any name.
         sources = {source for _, source in self.tool.PUBLISHED_PARTS + self.tool.PUBLISHED_UNLOADED_PARTS}
         published = set(outputs) | set(self.tool.FILES)
@@ -57,8 +61,12 @@ class PrivateHookupNotPublishedTest(unittest.TestCase):
             self.assertNotIn(name, sources)
             self.assertNotIn(name, published)
             self.assertNotIn('scope-part-' + name, published)
-        # The bundle reads web_app_scope/ only, never the parts folder.
-        self.assertNotIn(b'privateHookup', self.tool.bundle_bytes())
+        # The bundle reads web_app_scope/ only, never the parts folder: it names the part's global (IS2ScopeParts.privateHookup)
+        # to use it, but carries none of the adapter's or the synthetic pack's own code (their schema name, the synthetic
+        # supplier, the pack maker), and no test switch that would choose a supplier.
+        bundle = self.tool.bundle_bytes()
+        for inner in (b'scope-hookup-pack/1', b'syntheticSupplier', b'syntheticPack', b'private-pack-synthetic'):
+            self.assertNotIn(inner, bundle)
 
     def test_the_guard_refuses_the_synthetic_pack_and_the_adapter_under_its_source_name(self):
         for name in FILES:

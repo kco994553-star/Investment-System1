@@ -45,7 +45,8 @@ class ScopePreviewTest(unittest.TestCase):
     # ---- screen parts published beside it (DC-118, #437 12/6) ----
     def test_published_parts_are_the_parts_folder_bytes_and_pinned(self):
         self.assertEqual(self.tool.PUBLISHED_PARTS, (('scope-part-qgv-detail.js', 'qgv-detail.js'),
-                                                     ('scope-part-operating-disclosures.js', 'operating-disclosures.js')))
+                                                     ('scope-part-operating-disclosures.js', 'operating-disclosures.js'),
+                                                     ('scope-part-private-hookup.js', 'private-hookup.js')))
         for name, source in self.tool.PUBLISHED_PARTS:
             payload = (self.tool.PARTS / source).read_bytes()
             self.assertFalse((self.default / name).exists(), name)
@@ -60,9 +61,9 @@ class ScopePreviewTest(unittest.TestCase):
 
     def test_unloaded_parts_are_published_and_pinned_before_the_page_loads_them(self):
         # The #707 step: a part is published and pinned before the page loads it; the screen PR then adds the script tag and
-        # moves the pair into PUBLISHED_PARTS. Part B (operating filing list) moved on 12/7. DC-109 P2
-        # (docs/scope/PRIVATE_HOOKUP_CONTRACT_20261206.md): the private hookup waits here; its synthetic pack module is never published.
-        self.assertEqual(self.tool.PUBLISHED_UNLOADED_PARTS, (('scope-part-private-hookup.js', 'private-hookup.js'),))
+        # moves the pair into PUBLISHED_PARTS. Part B (operating filing list) and the private hookup (DC-109 P2,
+        # docs/scope/PRIVATE_HOOKUP_CONTRACT_20261206.md) moved on 12/7; nothing waits here now. The synthetic pack module is never published.
+        self.assertEqual(self.tool.PUBLISHED_UNLOADED_PARTS, ())
         self.assertNotIn('private-pack-synthetic.js', {s for _, s in self.tool.PUBLISHED_PARTS + self.tool.PUBLISHED_UNLOADED_PARTS})
         scripts = self.tool.page_refs((self.scoped / self.tool.PAGE).read_text(encoding='utf-8')).scripts
         for name, source in self.tool.PUBLISHED_UNLOADED_PARTS:
@@ -130,7 +131,8 @@ class ScopePreviewTest(unittest.TestCase):
                                         'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js',
                                         'macro-evidence.js', 'screen-prompts-live.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js',
                                         # DC-109 P2: the owner-private reader the private hookup's kisSupplier is given
-                                        'kis-private.js', 'scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js', 'app-scope.js'])
+                                        'kis-private.js', 'scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js',
+                                        'scope-part-private-hookup.js', 'app-scope.js'])
         self.assertEqual(page.styles, ['app-scope.css'])
         self.assertEqual([m['content'] for m in page.metas if m.get('http-equiv') == 'Content-Security-Policy'], [self.tool.CSP])
         self.assertEqual([m['content'] for m in page.metas if m.get('name') == 'robots'], ['noindex, nofollow'])
