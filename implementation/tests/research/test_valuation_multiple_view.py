@@ -36,11 +36,11 @@ def test_seven_producer_values():
 
 
 @pytest.mark.parametrize('metric,field,key,bad,reason', [
-    ('per','eps_ttm_diluted','value','-1','NONPOSITIVE_FUNDAMENTAL'),
+    ('per','eps_ttm_diluted','value','-1','LOSS'),
     ('pbr','common_bps','value','0','NONPOSITIVE_FUNDAMENTAL'),
     ('psr','issuer_mcap','value','0','NONPOSITIVE_PRICE_OR_CAPITAL'),
     ('ev_ebitda','da','value','-2','INVALID_DA_SIGN'),
-    ('p_fcf','capex','value','-2','INVALID_CAPEX_SIGN'), ('p_fcf','capex','value','70','NONPOSITIVE_FUNDAMENTAL'),
+    ('p_fcf','capex','value','-2','INVALID_CAPEX_SIGN'), ('p_fcf','capex','value','70','ZERO_FUNDAMENTAL'),
     ('p_fcf','capex','period_start','2025-07-02','PERIOD_OR_UNIT_MISMATCH'),
     ('peg','eps_growth_3y','value','0','NONPOSITIVE_EPS_OR_GROWTH'),
     ('dividend_yield','common_dps_ttm','value',None,'INPUT_MISSING'),
@@ -53,8 +53,8 @@ def test_seven_producer_values():
 def test_null_reasons(metric, field, key, bad, reason):
     snapshot,basis = example()
     snapshot['fields'][field][key] = bad
-    assert v.display_row(snapshot,basis)['metrics'][metric] == dict(value=None,reason=reason,
-                                                        unit='percent' if metric=='dividend_yield' else 'multiple')
+    row = v.display_row(snapshot,basis)['metrics'][metric]
+    assert row['value'] is None and row['reason'] == reason
 
 
 def test_zero_dividend_and_public_private_isolation():
@@ -133,9 +133,17 @@ def test_personal_replacements_and_public_price_boundary():
     positive = score('earnings', 'per')['rows']
     for key in (first, second):
         snapshots[key]['fields']['eps_ttm_diluted']['value'] = '-1'
-    loss = score('earnings', 'per')['rows']
+    snapshots[second]['fields']['eps_ttm_diluted']['value'] = '-2'
+    result = score('earnings', 'per')
+    summary = result['cohort_summary']['operating-504']
+    assert summary['loss_count'] == 2 and summary['known_profitability'] == len(companies)
+    assert summary['profitable_valid'] == len(companies)-2
+    assert D(summary['median']) > 0 and D(summary['mean']) > 0
+    loss = result['rows']
     for key in (first, second):
-        assert loss[key]['floor_applied'] and loss[key]['percentile'] == 0
+        assert not loss[key]['floor_applied']
+        assert loss[first]['percentile'] > loss[second]['percentile']
+        assert D(loss[key]['signal']) < 0
         assert loss[key]['valid_issuers'] == positive[key]['valid_issuers']
         assert loss[key]['personal_v']['score'] <= positive[key]['personal_v']['score']
         assert loss[key]['personal_total'] <= positive[key]['personal_total']
@@ -154,3 +162,13 @@ def test_personal_replacements_and_public_price_boundary():
     public, pb = example('PUBLIC')
     del pb['synthetic_fixture']
     assert {m['reason'] for m in v.display_row(public,pb)['metrics'].values()} == {'PUBLIC_PRICE_NOT_APPROVED'}
+
+def test_loss_years_requires_five_pinned_consecutive_fiscal_years():
+    snapshot, basis = example()
+    snapshot['latest_fy'] = 2025
+    snapshot['annual_eps'] = {str(y): dict(snapshot['fields']['eps_ttm_diluted'], fy=y,
+        period='FY', period_start=f'{y}-01-01', period_end=f'{y}-12-31',
+        value='-1' if y in (2021, 2024) else '0') for y in range(2021, 2026)}
+    assert v.loss_years(snapshot, basis) == 2
+    del snapshot['annual_eps']['2022']
+    assert v.loss_years(snapshot, basis) is None

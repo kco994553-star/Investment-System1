@@ -1,5 +1,6 @@
 """Offline display multiples and optional private personal scoring on pinned observations."""
 from datetime import date, datetime
+from statistics import median
 from decimal import Decimal, InvalidOperation, localcontext
 import re
 
@@ -82,9 +83,14 @@ def ratio(metric, x):
         if x['common_dps_ttm'] < 0:
             raise Missing('NEGATIVE_DIVIDEND')
         numerator, denominator = 100 * x['common_dps_ttm'], x['price']
+    if metric in ('per', 'ev_ebitda', 'p_fcf') and denominator <= 0:
+        reason = 'LOSS' if denominator < 0 else 'ZERO_FUNDAMENTAL'
+        return None, reason, format(denominator / numerator, 'f')
     if denominator <= 0:
         raise Missing('NONPOSITIVE_FUNDAMENTAL')
-    return format(numerator / denominator, 'f')
+    display = numerator / denominator
+    signal = display if metric == 'dividend_yield' else denominator / numerator
+    return format(display, 'f'), None, format(signal, 'f')
 
 
 def display_row(snapshot, basis):
@@ -108,12 +114,12 @@ def display_row(snapshot, basis):
                 if len(ttm_periods) > 1 or any(not 350 <= (date.fromisoformat(end) - date.fromisoformat(start)).days + 1 <= 378
                                               for start, end in ttm_periods):
                     raise Missing('PERIOD_OR_UNIT_MISMATCH')
-                value, reason = ratio(metric, values), None
+                value, reason, signal = ratio(metric, values)
         except Missing as exc:
-            value, reason = None, str(exc)
+            value, reason, signal = None, str(exc), None
         except (KeyError, TypeError, ValueError, InvalidOperation):
-            value, reason = None, 'INVALID_INPUT'
-        output[metric] = {'value': value, 'reason': reason, 'unit': 'percent' if metric == 'dividend_yield' else 'multiple'}
+            value, reason, signal = None, 'INVALID_INPUT', None
+        output[metric] = {'value': value, 'reason': reason, 'personal_signal': signal, 'unit': 'percent' if metric == 'dividend_yield' else 'multiple'}
     return {'schema': SCHEMA, 'audience': basis['audience'], 'price_day': basis['price_day'],
             'price_source': PRICE_SOURCES[basis['audience']], 'cutoff': basis['cutoff'], 'metrics': output}
 
@@ -129,14 +135,30 @@ REPLACEMENTS = {'earnings': 'v_earnings_yield', 'cash_flow': 'v_fcf_yield',
                 'industry_value': 'v_vs_industry', 'shareholder_return': 'v_expectation_check'}
 
 
-def personal_signal(metric, observation):
-    if observation['reason'] in ('NONPOSITIVE_FUNDAMENTAL', 'NONPOSITIVE_EPS_OR_GROWTH'):
-        # Validated capital is positive. Reserve zero as the ranking floor for this multiple.
-        return Decimal(0)
-    if observation['value'] is None:
+def loss_years(snapshot, basis):
+    """Count losses only for a complete five-FY window ending at the supplied fiscal year."""
+    if not snapshot or basis['audience'] != 'PRIVATE':
         return None
-    raw = Decimal(observation['value'])
-    return raw if metric == 'dividend_yield' else Decimal(1) / raw
+    end = snapshot.get('latest_fy')
+    records = snapshot.get('annual_eps', {})
+    if type(end) is not int or not isinstance(records, dict):
+        return None
+    loss = 0
+    spec = {'field': 'eps_diluted', 'period': 'FY', 'unit': 'currency/share'}
+    previous = None
+    try:
+        for fy in range(end - 4, end + 1):
+            record = records[str(fy)]
+            start, finish = map(date.fromisoformat, (record['period_start'], record['period_end']))
+            if (record['fy'] != fy or not 350 <= (finish-start).days + 1 <= 378
+                    or (previous is not None and (start-previous).days != 1)):
+                return None
+            eps = read_field(spec, dict(snapshot, fields={'eps_diluted': record}), basis)
+            loss += eps < 0
+            previous = finish
+    except (Missing, KeyError, TypeError, ValueError, InvalidOperation):
+        return None
+    return loss
 
 
 def score_personal_multiples(companies, quotes, snapshots, basis, slot, metric, **engine_options):
@@ -169,6 +191,7 @@ def score_personal_multiples(companies, quotes, snapshots, basis, slot, metric, 
             raise ValueError('QUOTE_PRICE_MISMATCH')
     baseline = qgv_v2.score_universe(companies, quotes, **engine_options)
     signals, reasons, groups, populations = {}, {}, {}, {}
+    group_stats = {}
     for key, company in companies.items():
         snapshot = snapshots.get(key)
         group = company.get('industry_group') if slot == 'industry_value' else 'operating-504'
@@ -184,8 +207,18 @@ def score_personal_multiples(companies, quotes, snapshots, basis, slot, metric, 
         elif snapshot['issuer_id'] != company['cik']:
             reason = 'ISSUER_MISMATCH'
         else:
-            observation = display_row(snapshot, basis)['metrics'][metric]
-            signal = personal_signal(metric, observation)
+            metrics = display_row(snapshot, basis)['metrics']
+            observation = metrics[metric]
+            raw_signal = observation['personal_signal']
+            signal = Decimal(raw_signal) if raw_signal is not None else None
+            eps_signal = metrics['per']['personal_signal']
+            stats = group_stats.setdefault(group, {'values': [], 'losses': 0, 'known': 0})
+            if eps_signal is not None:
+                eps = Decimal(eps_signal)
+                stats['known'] += 1
+                stats['losses'] += eps < 0
+                if eps > 0 and observation['value'] is not None:
+                    stats['values'].append(Decimal(observation['value']))
             reason = observation['reason'] if signal is None else None
         signals[key], reasons[key] = signal, reason
         if signal is not None:
@@ -199,8 +232,6 @@ def score_personal_multiples(companies, quotes, snapshots, basis, slot, metric, 
         if reason is None and len(pool) < qgv_v2.MIN_UNIVERSE:
             reason = 'INSUFFICIENT_COHORT'
         factor = None if reason else qgv_v2.percentile(signals[key], pool)
-        if factor is not None and signals[key] == 0 and metric != 'dividend_yield':
-            factor = 0.0
         factors = {f: base['factors'][f]['score'] for f in qgv_v2.WEIGHTS['V']}
         factors[target] = factor
         v = qgv_v2.axis_score(factors, 'V', inner)
@@ -215,8 +246,19 @@ def score_personal_multiples(companies, quotes, snapshots, basis, slot, metric, 
             total = sum(weights[a] * axes[a] for a in included) / denominator
         rows[key] = {'cohort': groups[key], 'valid_issuers': len(pool), 'signal': str(signals[key])
                      if signals[key] is not None else None, 'reason': reason, 'percentile': factor,
-                     'floor_applied': factor == 0 and signals[key] == 0 and metric != 'dividend_yield',
+                     'floor_applied': False,
+                     'loss_years_5fy': loss_years(snapshots.get(key), basis)
+                     if (snapshots.get(key) or {}).get('issuer_id') == companies[key]['cik'] else None,
+                     'official_earnings_basis': base['detail']['earnings_basis'],
                      'personal_v': v, 'personal_total': total, 'gate': base['value_trap_gate']}
-    return {'selection': selection, 'replaced_factor': target, 'rows': rows,
+    summaries = {}
+    for group, stats in group_stats.items():
+        values = stats['values']
+        summaries[group] = {'profitable_valid': len(values), 'known_profitability': stats['known'],
+                            'loss_count': stats['losses'],
+                            'loss_ratio': stats['losses'] / stats['known'] if stats['known'] else None,
+                            'mean': str(sum(values) / len(values)) if values else None,
+                            'median': str(median(values)) if values else None}
+    return {'cohort_summary': summaries, 'selection': selection, 'replaced_factor': target, 'rows': rows,
             'price_receipt': basis['price_receipt'], 'price_day': basis['price_day'],
             'cutoff': basis['cutoff'], 'roster_version': basis['roster_version']}
