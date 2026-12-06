@@ -750,8 +750,11 @@ function askOperating(){
  if(OP.state!=='idle')return;
  OP={state:'loading',reason:null,data:null,api:null};
  const done=(r)=>{OP=r&&r.ok?{state:'ready',reason:null,data:r.data,api:r.api}:{state:'failed',reason:r&&r.reason?r.reason:'OPERATING_UNAVAILABLE',data:null,api:null};if(V.tab==='news'||(V.tab==='leaderboard'&&V.path.company!==null))render();};
- S.live.loadOperating({Part:W.IS2ScopeParts&&W.IS2ScopeParts.operatingDisclosures,fetch:W.fetch.bind(W)}).then(done,()=>done(null));
+ S.live.loadOperating({Part:W.IS2ScopeParts&&W.IS2ScopeParts.operatingDisclosures,fetch:W.fetch.bind(W),pin:OPERATING_ROSTER}).then(done,()=>done(null));
 }
+// The operating roster the filing list must be made for (Main, #437 12/6: the universe list of 504 securities). A file made
+// for another roster is refused by the part. Main names a new value here when the roster version changes.
+const OPERATING_ROSTER=Object.freeze({roster_sha256:'5ca3a43896a2b049b534fea7b305cb1d2d0ad0d458a69968422a15c4f346c342',roster_size:504});
 const opLive=()=>!!(M&&M.live&&S.live&&typeof S.live.loadOperating==='function');
 // A filing's class in words: the site's own reader's labels; the two classes only this file has are named here.
 const OP_CLASS={PERIODIC_FILING:'정기 보고서',FOREIGN_FILING:'외국 발행사 공시'};
@@ -788,7 +791,10 @@ function eventsBlock(){
  const extra=[r.omittedFilings?'게시 한도로 생략한 공시 '+r.omittedFilings+'건':null,r.unlinked.length?'원공시를 찾지 못한 정정 '+r.unlinked.length+'건':null].filter(Boolean);
  return wrap(
   h('p',{class:'sc-fc-line',dataset:{evCount:r.totalEvents===null?'':String(r.totalEvents)}},count,extra.length?' · '+extra.join(' · '):null),late,
-  r.events.length?h('ol',{class:'sc-ev-list',dataset:{evList:String(r.events.length)}},...r.events.map(row)):wait('이 기간에 접수된 공시가 없습니다',{dataset:{evEmpty:''}}),
+  // An empty list is a real empty period only when the part counts zero events; otherwise the history is not known.
+  r.events.length?h('ol',{class:'sc-ev-list',dataset:{evList:String(r.events.length)}},...r.events.map(row))
+   :r.totalEvents===0?wait('이 기간에 접수된 공시가 없습니다',{dataset:{evEmpty:''}})
+   :wait('보여 줄 사건이 없습니다 · 목록을 다 확인하지 못해 공시가 없다고 단정하지 않습니다',{dataset:{evUnknown:r.state}}),
   open?btn('ev-less','최근 5건만 보기',()=>{V.evOpen=null;render();}):r.hiddenRetained>0?btn('ev-more','앞선 사건 '+r.hiddenRetained+'건 펼치기',()=>{V.evOpen=id;render();}):null,
   reason(basis+' · 주가 반응은 비공개 구역(가격)에서 봅니다'));
 }
@@ -1150,6 +1156,12 @@ function privateZone(){
  const P=privateView();
  const loginCard=(text,...kids)=>h('section',{class:'sk sc-login',dataset:{login:''},'aria-label':'비공개'},h('span',{class:'chip'},'비공개'),h('p',{class:'sc-login-text'},h('b',null,text)),...kids);
  if(!P)return h('div',{class:'sc-layout'},loginCard('로그인 필요',h('p',{class:'reason',dataset:{privMissing:''}},'비공개 연결점을 불러오지 못했습니다')));
+ // A session can end without this screen's 연결 끊기 (expiry, a sign-out elsewhere): what was read then is not shown as read
+ // now. Each value state kept here is checked against the hookup's own current answer (peek, which re-judges the session and
+ // the day); when one no longer holds, everything kept is dropped and the sections are asked again.
+ const holds=(id)=>{const r=PV.results[id];if(!r||(r.state!=='AVAILABLE'&&r.state!=='STALE'))return true;let k=null;try{k=P.peek(id);}catch(_){k=null;}
+  if(!k||(k.state!=='AVAILABLE'&&k.state!=='STALE'))return false;PV.results[id]={state:k.state,reason:k.reason,asOf:k.asOf};return true;};
+ if(PV.asked&&!PRIV_SECTIONS.every(([id])=>holds(id)))privReset();
  askPrivate();
  const rs=PRIV_SECTIONS.map(([id,ko])=>[id,ko,PV.results[id]||{state:'LOADING',reason:null,asOf:null}]),states=new Set(rs.map(x=>x[2].state));
  const signedOut=states.has('NOT_SIGNED_IN'),locked=!signedOut&&[...states].every(s=>s==='LOCKED'),open=!signedOut&&!locked&&!states.has('LOADING');
