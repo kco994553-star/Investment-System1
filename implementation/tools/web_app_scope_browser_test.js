@@ -1103,7 +1103,7 @@ async function newsEdges(browser, server, width, height) {
       await dp.addInitScript(trap);
       let secAsked = 0, officialAsked = 0, secBodyNow = '{"not":"the pinned file"}';
       await dctx.route('**/qgv-official.json*', (r) => { officialAsked++; return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(pinned) }); });
-      await dctx.route('**/sec-qgv2.json*', (r) => { secAsked++; return r.fulfill({ status: 200, contentType: 'application/json', body: secBodyNow }); });
+      await dctx.route('**/sec-qgv2-official.json*', (r) => { secAsked++; return r.fulfill({ status: 200, contentType: 'application/json', body: secBodyNow }); });
       const openDetail = async (key) => { await dp.goto(server.base + 'app-scope.html'); await dp.locator('[data-band=live]').waitFor(); await dp.fill('[data-k=search]', key.split(':')[1]); await dp.locator(`[data-hit="${key}"]`).click(); await dp.locator('[data-card=company]').waitFor(); await dp.click('[data-k=tab-qgv]'); await dp.locator('[data-card=qgv-detail] [data-detail-factor]').first().waitFor(); };
       // 1) A file that is not the pinned one: scores stay, raw values are refused with the reason.
       await openDetail(KEY);

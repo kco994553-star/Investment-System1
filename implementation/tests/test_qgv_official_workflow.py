@@ -43,8 +43,8 @@ NODE_PIN = 'uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # 
 GUARD_LINE = 'python implementation/tools/pages_artifact_guard.py --artifact-dir "$RUNNER_TEMP/public-cockpit"'
 NO_SECRETS = 'env -u QGV_OFFICIAL_HMAC_KEY -u RAW_REPO_READ_TOKEN '
 V_GUARD_LINES = [NO_SECRETS + GUARD_LINE + " || { echo 'QGV_OFFICIAL_GUARD_REFUSED'; "
-                 'rm -f "$RUNNER_TEMP/public-cockpit/qgv-official.json" "$RUNNER_TEMP/public-cockpit/qgv-official-status.json"; '
-                 'refused=1; }',
+                 'rm -f "$RUNNER_TEMP/public-cockpit/qgv-official.json" "$RUNNER_TEMP/public-cockpit/qgv-official-status.json" '
+                 '"$RUNNER_TEMP/public-cockpit/sec-qgv2-official.json"; refused=1; }',
                  '[ -z "${refused:-}" ] && ' + NO_SECRETS + GUARD_LINE]
 
 
@@ -138,7 +138,8 @@ def test_the_v_step_holds_its_two_secrets_only_continues_on_error_and_ends_with_
     assert lines[1] == ('timeout -k 30s 12m python implementation/tools/qgv_official_publish.py --out "$RUNNER_TEMP/public-cockpit" '
                         '--parser "$RUNNER_TEMP/iex_last_trade" --monthend-stamp "$QGV_MONTHEND_STAMP" --monthend-shards 6 '
                         '--raw-token-env RAW_REPO_READ_TOKEN --hmac-key-env QGV_OFFICIAL_HMAC_KEY '
-                        '|| { echo "QGV_OFFICIAL_STEP_STOPPED exit=$?"; rm -f "$RUNNER_TEMP"/public-cockpit/.qgv-official*; }')
+                        '|| { echo "QGV_OFFICIAL_STEP_STOPPED exit=$?"; rm -f "$RUNNER_TEMP"/public-cockpit/.qgv-official* '
+                        '"$RUNNER_TEMP"/public-cockpit/.sec-qgv2-official*; }')
     # A guard refusal stays inside the step: the V files go and the step fails (history skipped); otherwise the step ends with
     # the artifact guard like every step that writes the artifact (test_public_price_boundary sink test).
     assert lines[2:] == V_GUARD_LINES and step.endswith(GUARD_LINE)

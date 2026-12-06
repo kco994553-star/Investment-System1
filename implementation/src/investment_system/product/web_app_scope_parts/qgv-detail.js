@@ -5,7 +5,7 @@
   else (root.IS2ScopeParts ||= {}).qgvDetail = api;
 })(globalThis, function () {
   'use strict';
-  const SEC_FILE = 'sec-qgv2.json';
+  const SEC_FILE = 'sec-qgv2-official.json';
   const MAX_BYTES = 2 * 1024 * 1024;
 
   async function readSource(view, publication) {

@@ -17,6 +17,16 @@ Order (design §3-1):
  7. pass -> atomic replace of qgv-official.json (unless the publication_id is unchanged: then the live bytes stay);
  8. qgv-official-status.json records the attempt; 9. prices are dropped with the process.
 
+Pinned SEC input (owner approval 2026-12-06, A-2): `sec-qgv2-official.json` = the exact sec-qgv2.json bytes the publication now in
+the artifact was scored from (qgv_official.require_sec_input: sha256 = inputs[0].sha256, strict sec-qgv2 reader, as_of and
+calc_version = the pin). It is removed first and written last: from this run's sec-qgv2.json when those bytes are the pinned ones
+(a NEW or KEPT_SAME_ID publication), else from the live copy beside the kept live publication (--previous-sec-input); with no
+publication, or no bytes that match, it is absent (never a file that pins another publication). A stopped process therefore leaves
+no pinned file. The manual path (--preserve-only) carries the live copy the same way. Only a confirmed 404 of the live copy means
+"none": a live copy that cannot be read (Codex review of #719) makes --preserve-only exit 1 (SEC_INPUT_LIVE_UNREACHABLE, the
+manual deploy is withheld) and the daily run report sec_input=LIVE_UNREACHABLE; pages_freshness_guard.py then refuses a deploy
+that lacks an input the live site still serves for the same publication (MISSING).
+
 Stdout: ONE line of fixed codes and counts. Never a price, yield, month-end value, per-code hash, URL with a token or key.
 After a build the line ends with the D6 (b) split-check counts (qgv_official.price_status_counts; owner decision CV-SPLIT (ii)
 2026-10-24): split_checked / split_flagged / split_unchecked (of which split_unchecked_no_period) rows, split_gap_skipped pairs,
@@ -67,6 +77,7 @@ from sec_universe_shares import _fetch_body  # noqa: E402  - the daily tools' li
 PAGES = 'https://kco994553-star.github.io/Investment-System1/'
 LIVE_URL = PAGES + qo.FILENAME
 LIVE_STATUS_URL = PAGES + qo.STATUS_FILENAME
+LIVE_SEC_INPUT_URL = PAGES + qo.SEC_INPUT_FILENAME
 JS_CHECK = ROOT / 'tools' / 'qgv_official_js_check.js'
 DEFAULT_RAW_TOKEN_ENV = 'RAW_REPO_READ_TOKEN'
 DEFAULT_HMAC_ENV = 'QGV_OFFICIAL_HMAC_KEY'
@@ -138,11 +149,46 @@ def load_previous(source: str | None, *, open_response=None, sleep=time.sleep, a
     raise LiveUnreachable(LIVE_UNREACHABLE)
 
 
-def preserve(out: Path, previous: str | None, previous_status: str | None, *, open_response=None, sleep=time.sleep) -> str:
+def write_sec_input(out: Path, official, candidates) -> bool:
+    """Write the first of `candidates` (bytes or None) that is exactly the SEC input `official` pins (qo.require_sec_input) as
+    qo.SEC_INPUT_FILENAME; with no publication or no match the file is removed. True when written."""
+    (out / qo.SEC_INPUT_FILENAME).unlink(missing_ok=True)
+    if official is None:
+        return False
+    for body in candidates:
+        if body is None:
+            continue
+        try:
+            qo.require_sec_input(official, body)
+        except ValueError:
+            continue
+        atomic_write(out, qo.SEC_INPUT_FILENAME, body)
+        return True
+    return False
+
+
+SEC_INPUT_LIVE_UNREACHABLE = 'SEC_INPUT_LIVE_UNREACHABLE'
+
+
+def load_sec_input(source: str | None, *, open_response=None, sleep=time.sleep) -> tuple[str, bytes | None]:
+    """The live pinned SEC input (same reader and retries as the live publication) -> ('OK', bytes) | ('ABSENT', None) for a
+    confirmed 404 or no source | ('UNREACHABLE', None) for any other failure (never read as "absent")."""
+    try:
+        body = load_previous(source, open_response=open_response, sleep=sleep)
+    except LiveUnreachable:
+        return 'UNREACHABLE', None
+    return ('ABSENT', None) if body is None else ('OK', body)
+
+
+def preserve(out: Path, previous: str | None, previous_status: str | None, *, previous_sec_input: str | None = None,
+             open_response=None, sleep=time.sleep) -> str:
     """Manual deploy path (cockpit-pages.yml preservation, no prices there): copy the live publication and status bytes as they
     are, each only when it passes its strict validator. Nothing is recomputed. A live publication that cannot be read (not a
-    404) is LIVE_UNREACHABLE: neither file is copied then (a kept status would name a publication the artifact lacks)."""
-    kept = []
+    404) is LIVE_UNREACHABLE: neither file is copied then (a kept status would name a publication the artifact lacks).
+    The live pinned SEC input is copied only beside a kept publication and only when its bytes are the ones it pins; when it
+    cannot be read (not a 404) the result is SEC_INPUT_LIVE_UNREACHABLE and main exits 1 (the manual deploy is withheld)."""
+    kept, official = [], None
+    (out / qo.SEC_INPUT_FILENAME).unlink(missing_ok=True)
     for name, source, check in ((qo.FILENAME, previous, qo.parse),
                                 (qo.STATUS_FILENAME, previous_status, lambda b: qo.require_status(json.loads(b)))):
         try:
@@ -156,11 +202,19 @@ def preserve(out: Path, previous: str | None, previous_status: str | None, *, op
         try:
             if body is None:
                 raise ValueError('ABSENT')
-            check(body)
+            parsed = check(body)
             atomic_write(out, name, body)
             kept.append(name)
+            if name == qo.FILENAME:
+                official = parsed
         except ValueError:
             (out / name).unlink(missing_ok=True)
+    if official is not None and previous_sec_input:
+        state, body = load_sec_input(previous_sec_input, open_response=open_response, sleep=sleep)
+        if state == 'UNREACHABLE':
+            return SEC_INPUT_LIVE_UNREACHABLE
+        if write_sec_input(out, official, [body]):
+            kept.append(qo.SEC_INPUT_FILENAME)
     return '+'.join(kept) or 'NONE'
 
 
@@ -203,12 +257,16 @@ def js_check(companies: dict, quotes: dict, results: dict, *, node='node', run=s
 def run(*, out: Path, parser: str, monthend_stamp: str, monthend_shards: int, previous: str | None, raw_token: str | None,
         hmac_key: bytes | None, now: dt.datetime, workdir: Path, node='node', fetch_day=iex_hist.fetch_day,
         read_store=None, check=js_check, clock=None, open_response=None, sleep=time.sleep, deadline=None,
-        monotonic=time.monotonic) -> dict:
+        monotonic=time.monotonic, previous_sec_input: str | None = None) -> dict:
     """One attempt. Returns a summary of fixed codes and counts (printed by main). `deadline` (a time.monotonic() value, main:
     the step limit; the IEX stream gets it through fetch_day) bounds the month-end store requests and the JS twin (`wait_s`)."""
     clock = clock or (lambda: dt.datetime.now(dt.timezone.utc))
     summary = {'attempt': None, 'reason': None, 'published': 'NONE', 'basis': '-', 'rows': 0, 'ranked': 0, 'supplied': '-',
                'split': None, 'iex_attempts': None, 'iex_first': None, 'iex_curl_rc': None}
+    # the pinned SEC input is written last, for the publication then in the artifact (a stopped process leaves none)
+    (out / qo.SEC_INPUT_FILENAME).unlink(missing_ok=True)
+    live_sec_input = raw = None
+    live_sec_state = 'ABSENT'
     # 1. last good copy first
     live, live_unknown = None, False
     try:
@@ -222,6 +280,8 @@ def run(*, out: Path, parser: str, monthend_stamp: str, monthend_shards: int, pr
             summary['published'] = 'KEPT_LAST_GOOD'
         except ValueError:
             live = None
+    if live is not None and previous_sec_input:
+        live_sec_state, live_sec_input = load_sec_input(previous_sec_input, open_response=open_response, sleep=sleep)
     if live is None:
         (out / qo.FILENAME).unlink(missing_ok=True)   # never ship an unchecked or broken publication (D-CV16)
     state, reason, official = 'OK', None, live
@@ -301,6 +361,9 @@ def run(*, out: Path, parser: str, monthend_stamp: str, monthend_shards: int, pr
     qo.require_status(status)
     atomic_write(out, qo.STATUS_FILENAME, json.dumps(status, sort_keys=True, ensure_ascii=True, separators=(',', ':')).encode())
     summary['attempt'], summary['reason'] = status['attempt_state'], reason
+    # last: the SEC input the publication in the artifact pins: this run's bytes (NEW / KEPT_SAME_ID) or the live copy (kept)
+    summary['sec_input'] = 'PINNED' if write_sec_input(out, official, [raw, live_sec_input]) else \
+        'LIVE_UNREACHABLE' if live_sec_state == 'UNREACHABLE' else 'NONE'
     return summary
 
 
@@ -331,6 +394,8 @@ def main(argv=None) -> int:
     ap.add_argument('--previous-status', default=LIVE_STATUS_URL)
     ap.add_argument('--monthend-shards', type=int, default=6)
     ap.add_argument('--previous', default=LIVE_URL, help='live qgv-official.json (Pages URL or path); "" for none')
+    ap.add_argument('--previous-sec-input', default=LIVE_SEC_INPUT_URL,
+                    help='live sec-qgv2-official.json (Pages URL or path) carried beside a kept publication; "" for none')
     ap.add_argument('--raw-token-env', default=DEFAULT_RAW_TOKEN_ENV, help='NAME of the env var holding the read token')
     ap.add_argument('--hmac-key-env', default=DEFAULT_HMAC_ENV, help='NAME of the env var holding the price-set HMAC key')
     ap.add_argument('--node', default='node')
@@ -346,8 +411,9 @@ def main(argv=None) -> int:
         print('QGV_OFFICIAL usage=OUT_INVALID')
         return 2
     if a.preserve_only:
-        print(f'QGV_OFFICIAL preserve={preserve(out, a.previous or None, a.previous_status or None)}')
-        return 0
+        kept = preserve(out, a.previous or None, a.previous_status or None, previous_sec_input=a.previous_sec_input or None)
+        print(f'QGV_OFFICIAL preserve={kept}')
+        return 1 if kept == SEC_INPUT_LIVE_UNREACHABLE else 0
     if not a.parser or not a.monthend_stamp:
         print('QGV_OFFICIAL usage=PARSER_AND_MONTHEND_STAMP_REQUIRED')
         return 2
@@ -356,7 +422,8 @@ def main(argv=None) -> int:
     s = run(out=out, parser=a.parser, monthend_stamp=a.monthend_stamp, monthend_shards=a.monthend_shards, previous=a.previous or None,
             raw_token=raw_token, hmac_key=key.encode() if key else None, now=now,
             workdir=Path(a.workdir) / 'qgv-official', node=a.node,
-            fetch_day=functools.partial(iex_hist.fetch_day, deadline=deadline), deadline=deadline)
+            fetch_day=functools.partial(iex_hist.fetch_day, deadline=deadline), deadline=deadline,
+            previous_sec_input=a.previous_sec_input or None)
     print(summary_line(s))
     return 0
 

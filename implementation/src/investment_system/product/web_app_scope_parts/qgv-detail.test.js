@@ -39,7 +39,7 @@ test('synthetic publication and pinned raw file, general and financial profiles'
   assert.equal(result.company('TARGET:amd').state, 'OUTSIDE_SCOPE');
   assert.equal(result.company('toString').state, 'OUTSIDE_SCOPE');
   assert.equal(result.company('BATS:CBOE').sourceState, 'NOT_AVAILABLE');
-  assert.deepEqual(requests, ['qgv-official.json','sec-qgv2.json']);
+  assert.deepEqual(requests, ['qgv-official.json','sec-qgv2-official.json']);
 });
 
 test('unpublished, mismatched or failed SEC input preserves published scores and suppresses raw values', async () => {
@@ -98,7 +98,7 @@ test('detail resolves visible group names, means, medians and counts independent
   assert.equal(detail.groups.industry.reason,'FEWER_THAN_5_VALID');
   assert.ok(detail.groups.market.validCount >= 5);
   assert.ok(detail.groups.market.members.every(m=>!m.companyId.startsWith('TARGET:')));
-  assert.deepEqual(requests, ['qgv-official.json','sec-qgv2.json']);
+  assert.deepEqual(requests, ['qgv-official.json','sec-qgv2-official.json']);
   assert.equal(result.detail(five[0],'q_profitability','toString').state,'UNKNOWN_METRIC');
   const stale=await part.load(view,{publication:payload,classification:{...snapshot,evaluationDay:'1900-01-01'}});
   assert.equal(stale.detail(five[0],'q_profitability','roic').groups.sector.reason,'CLASSIFICATION_MISSING');
