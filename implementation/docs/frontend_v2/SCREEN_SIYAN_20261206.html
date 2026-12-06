@@ -803,16 +803,19 @@ function baseConds(id){if(id[0]==='x')return id==='x:dy'?[['ge','중앙값 이�
 const CN=(c,id)=>id==='bb'?({gt1:'위 선 밖',in01:'밴드 안',lt0:'아래 선 밖'})[c]:({ge:'≥ 중앙값',le:'≤ 중앙값',gt0:id==='macd'||id==='rel'?'> 0':'> 0%',lt0:id==='macd'||id==='rel'?'< 0':'< 0%',le30:'≤ 30',ge70:'≥ 70',ge15:'≥ 1.5배'})[c];
 const baseOk=(c,v,med)=>c==='ge'?v>=med:c==='le'?v<=med:c==='gt0'?v>0:c==='lt0'?v<0:c==='le30'?v<=30:c==='ge70'?v>=70:c==='gt1'?v>1:c==='in01'?v>=0&&v<=1:c==='ge15'?v>=1.5:false;
 function fmtV(id,v){if(id[0]==='x')return v.toFixed(1)+(id==='x:dy'?'%':'배');return id==='liq'?String(Math.round(v)):id==='vol'?v.toFixed(1)+'%':id==='rsi'?String(Math.round(v)):id==='bb'?v.toFixed(2):id==='volx'?v.toFixed(1)+'배':id==='macd'?pct(v,2):id==='gap'?pct(v,1):id==='rel'?pct(v,0)+'p':isTech(id)?pct(v,0):String(Math.round(v))}
-function fLabel(id){const f=S.filters[id];if(f.t==='base')return MN[id]+' '+CN(f.c,id);if(f.t==='dec'){const d=f.d.slice().sort((a,b)=>a-b),cont=d.every((x,i)=>i===0||x===d[i-1]+1);return MN[id]+' '+(d.length===1?'D'+d[0]:cont?'D'+d[0]+'~D'+d[d.length-1]:d.map(x=>'D'+x).join('·'))}return MN[id]+' '+fmtV(id,f.lo)+' ~ '+fmtV(id,f.hi)}
+function fLabel(id){const f=S.filters[id],in_=f.cmp?' · '+CMPK.find(k=>k[0]===f.cmp)[1]+' 안':'';if(f.t==='base')return MN[id]+' '+CN(f.c,id)+(/중앙값/.test(CN(f.c,id))?in_:'');if(f.t==='dec'){const d=f.d.slice().sort((a,b)=>a-b),cont=d.every((x,i)=>i===0||x===d[i-1]+1);return MN[id]+' '+(d.length===1?'D'+d[0]:cont?'D'+d[0]+'~D'+d[d.length-1]:d.map(x=>'D'+x).join('·'))+in_}return MN[id]+' '+fmtV(id,f.lo)+' ~ '+fmtV(id,f.hi)}
 function mval(c,id,g){if(id[0]==='x'){if(!priv())return null;const x=XM[id],sc=roleVal(c,x[0],ROLE[x[0]].opts.indexOf(x[1])),w=rawOf(x[1],sc);return w?w.v:null}if(id==='rel'){if(!priv())return null;const ix=gidx(g||curG());return c.m6-(ix.lv[L]/ix.lv[L-126]-1)*100}if(isTech(id))return priv()?c[id]:null;if(id[0]==='r')return roleVal(c,id.slice(2),cfgOf(c,S.applied).va[id.slice(2)]|0);return SC[c.id][id]}
 function mstat(g,id){const a=g.members.map(c=>({c:c,v:mval(c,id,g)})).filter(x=>x.v!=null).sort((x,y)=>x.v-y.v),n=a.length,dec={};if(n>=10)a.forEach((x,i)=>dec[x.c.id]=Math.floor(i*10/n)+1);return{n:n,med:median(a.map(x=>x.v)),dec:n>=10?dec:null,vals:a.map(x=>x.v),min:n?a[0].v:0,max:n?a[n-1].v:1}}
 function dom(g,id){if(!isTech(id)&&id[0]!=='x')return{lo:0,hi:100,step:1};const st=mstat(g,id),k=id==='vol'||id==='gap'||id==='volx'||id[0]==='x'?10:id==='bb'||id==='macd'?100:1;return{lo:Math.floor(st.min*k)/k,hi:Math.ceil(st.max*k)/k,step:1/k}}
-function evalF(g){const ids=Object.keys(S.filters),st={};ids.forEach(id=>st[id]=mstat(g,id));const pass={},grp=S.cat.grp.length?S.cat.grp:null;let nP=0,nE=0;
+/* 중앙값·분위 조건의 비교 집단: 시장 · 섹터 · 하위 산업. 기업마다 자기가 속한 집단 안에서 견준다 */
+const CMPK=[['mkt','시장'],['sec','섹터'],['ind','하위 산업']],cmpDef=g=>g.kind==='mkt'?'mkt':g.kind==='sec'?'sec':'ind',cmpG=(c,k)=>k==='mkt'?G.m:k==='sec'?G['s:'+c.sec]:(c.noind?null:G['i:'+c.ind]),cmpOf=id=>(S.filters[id]&&S.filters[id].cmp)||(S.fui.cmp||{})[id]||cmpDef(curG());
+function evalF(g){const ids=Object.keys(S.filters),st={},GS={},gs=(gg,id)=>GS[gg.key+'|'+id]||(GS[gg.key+'|'+id]=mstat(gg,id));ids.forEach(id=>st[id]=mstat(g,id));const pass={},grp=S.cat.grp.length?S.cat.grp:null;let nP=0,nE=0;
   g.members.forEach(function(c){let ev=true,ok=true;
     if(grp)ok=grp.indexOf(g.kind==='mkt'?'s:'+c.sec:'i:'+c.ind)>=0;if(S.cat.held)ok=ok&&!!HOLD[c.id];if(S.cat.fav)ok=ok&&!!S.fav[c.id];if(S.cat.vok)ok=ok&&SC[c.id].v!=null;if(S.cat.diff)ok=ok&&c.inc!==c.hq&&c.inc!=='미상';if(S.cat.gh)ok=ok&&geoOf(c).cl==='h';if(S.cat.gx)ok=ok&&geoOf(c).exp;if(S.cat.gr)ok=ok&&geoOf(c).q==='lr';if(S.cat.ctry.length)ok=ok&&S.cat.ctry.indexOf(c[S.cat.by])>=0;if(S.cat.form.length)ok=ok&&S.cat.form.indexOf(c.form==='10-K'?'dom':'for')>=0;
     if(priv()&&S.cat.pk)ok=ok&&c.pats.some(p=>p.k===S.cat.pk&&(S.cat.pd==='both'||p.d===S.cat.pd)&&(S.cat.ps==='both'||p.st===S.cat.ps));
     if(priv()&&S.cat.now.length)ok=ok&&NOWK.some(k=>S.cat.now.indexOf(k[0])>=0&&k[2](c));
-    ids.forEach(function(id){const v=mval(c,id,g),f=S.filters[id],s=st[id];if(v==null){ev=false;return}
+    ids.forEach(function(id){const v=mval(c,id,g),f=S.filters[id];let s=st[id];if(v==null){ev=false;return}
+      if(f.t!=='rng'){const gg=cmpG(c,f.cmp||cmpDef(g));if(!gg){ev=false;return}s=gs(gg,id)}
       if(f.t==='base')ok=ok&&baseOk(f.c,v,s.med);else if(f.t==='dec'){if(!s.dec){ev=false;return}ok=ok&&f.d.indexOf(s.dec[c.id])>=0}else ok=ok&&v>=f.lo&&v<=f.hi});
     if(ev){nE++;if(ok){nP++;pass[c.id]=1}}});
   return{ids:ids.concat(grp?['#grp']:[],S.cat.held?['#held']:[],S.cat.fav?['#fav']:[],S.cat.vok?['#vok']:[],S.cat.ctry.length?['#ctry']:[],S.cat.form.length?['#form']:[],S.cat.diff?['#diff']:[],S.cat.gh?['#gh']:[],S.cat.gx?['#gx']:[],S.cat.gr?['#gr']:[],priv()&&S.cat.pk?['#pat']:[],priv()&&S.cat.now.length?['#now']:[]),pass:pass,nP:nP,nE:nE,n:g.members.length}}
@@ -845,6 +848,7 @@ function filterCol(col,g){
   FM[col].forEach(function(grp){h+='<p class="flab">'+grp[0]+'</p><div class="chips">'+grp[1].map(m=>'<button class="chip sm" data-act="fmetric" data-a="'+col+'" data-b="'+m[0]+'" aria-pressed="'+(am===m[0])+'">'+m[1]+(S.filters[m[0]]?' ✓':'')+'</button>').join('')+'</div>'});
   const st=mstat(g,am),cur=S.filters[am],mode=S.fui.mode[am]||(cur?cur.t:'base'),d=dom(g,am);
   h+='<p class="flab">조건 · '+MN[am]+' <span class="num">(유효 '+st.n+')</span></p><div class="seg fmode" role="group" aria-label="조건 방식">'+[['base','기준선'],['dec','분위'],['rng','값 범위']].map(m=>'<button data-act="fmode" data-a="'+am+'" data-b="'+m[0]+'" aria-pressed="'+(mode===m[0])+'">'+m[1]+'</button>').join('')+'</div>';
+  if(mode!=='rng')h+='<p class="flab">비교 집단 · 중앙값과 분위를 어디 안에서 매길지</p><div class="seg" role="group" aria-label="비교 집단">'+CMPK.map(k=>'<button data-act="fcmp" data-a="'+am+'" data-b="'+k[0]+'" aria-pressed="'+(cmpOf(am)===k[0])+'">'+k[1]+'</button>').join('')+'</div><p class="tnote">'+(cmpOf(am)==='mkt'?'전체 시장 안에서 견줍니다.':cmpOf(am)==='sec'?'기업마다 자기 섹터 안에서 견줍니다.':'기업마다 자기 하위 산업 안에서 견줍니다. 하위 산업이 정해지지 않은 기업은 빠집니다.')+' 집단의 유효 기업이 10개 미만이면 그 집단의 기업은 분위 조건에서 빠집니다.</p>';
   if(mode==='base')h+='<div class="chips">'+baseConds(am).map(c=>'<button class="chip sm" data-act="fbase" data-a="'+am+'" data-b="'+c[0]+'" aria-pressed="'+(!!cur&&cur.t==='base'&&cur.c===c[0])+'">'+c[1]+'</button>').join('')+'</div>';
   else if(mode==='dec'){const sel=cur&&cur.t==='dec'?cur.d:[];h+='<p class="tnote">여러 칸을 고를 수 있습니다. D10이 상위 10%입니다.</p><div class="dec multi">';for(let k=10;k>=1;k--)h+='<button data-act="fdec" data-a="'+am+'" data-b="'+k+'" aria-pressed="'+(sel.indexOf(k)>=0)+'"'+(st.dec?'':' disabled')+'>D'+k+'</button>';
     h+='</div><div class="chips">'+[['top3','상위 30%'],['bot3','하위 30%']].map(c=>'<button class="chip sm'+(st.dec?'':' off')+'" data-act="fdecs" data-a="'+am+'" data-b="'+c[0]+'"'+(st.dec?'':' disabled')+'>'+c[1]+'</button>').join('')+'</div>'+(st.dec?'':'<p class="tnote">유효 기업이 10개 미만이라 분위를 매기지 않습니다. 값 범위는 쓸 수 있습니다.</p>')}
@@ -2175,9 +2179,10 @@ function act(el,ev){const a=el.dataset.a,b=el.dataset.b,g=curG();
     case 'fmetric':S.fui.m[a]=b;break;
     case 'ftsub':S.fui.tsub=a;break;
     case 'fmode':S.fui.mode[a]=b;break;
-    case 'fbase':{const f=S.filters[a];if(f&&f.t==='base'&&f.c===b)delete S.filters[a];else S.filters[a]={t:'base',c:b};S.rows=20}break;
-    case 'fdec':{const f=S.filters[a],d=f&&f.t==='dec'?f.d.slice():[],i=d.indexOf(+b);if(i>=0)d.splice(i,1);else d.push(+b);if(d.length)S.filters[a]={t:'dec',d:d};else delete S.filters[a];S.rows=20}break;
-    case 'fdecs':{const d=b==='top3'?[8,9,10]:b==='bot3'?[1,2,3]:[1,2,3,4,5,6,7,8,9],f=S.filters[a];if(f&&f.t==='dec'&&same(f.d.slice().sort((x,y)=>x-y),d))delete S.filters[a];else S.filters[a]={t:'dec',d:d};S.rows=20}break;
+    case 'fcmp':{(S.fui.cmp||(S.fui.cmp={}))[a]=b;const f=S.filters[a];if(f&&f.t!=='rng')f.cmp=b;S.rows=20}break;
+    case 'fbase':{const f=S.filters[a];if(f&&f.t==='base'&&f.c===b)delete S.filters[a];else S.filters[a]={t:'base',c:b,cmp:cmpOf(a)};S.rows=20}break;
+    case 'fdec':{const f=S.filters[a],d=f&&f.t==='dec'?f.d.slice():[],i=d.indexOf(+b);if(i>=0)d.splice(i,1);else d.push(+b);if(d.length)S.filters[a]={t:'dec',d:d,cmp:cmpOf(a)};else delete S.filters[a];S.rows=20}break;
+    case 'fdecs':{const d=b==='top3'?[8,9,10]:b==='bot3'?[1,2,3]:[1,2,3,4,5,6,7,8,9],f=S.filters[a];if(f&&f.t==='dec'&&same(f.d.slice().sort((x,y)=>x-y),d))delete S.filters[a];else S.filters[a]={t:'dec',d:d,cmp:cmpOf(a)};S.rows=20}break;
     case 'frst':delete S.filters[a];break;
     case 'fcat':S.cat[a]=!S.cat[a];S.rows=20;break;
     case 'fpk':S.cat.pk=S.cat.pk===a?null:a;S.rows=20;break;
