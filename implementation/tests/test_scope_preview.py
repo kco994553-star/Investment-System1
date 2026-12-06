@@ -51,8 +51,11 @@ class ScopePreviewTest(unittest.TestCase):
             self.assertEqual((self.scoped / name).read_bytes(), payload, name)
             self.assertEqual(hashlib.sha256(payload).hexdigest(), self.guard.APPROVED_SHA256[name], name)
             self.assertNotIn(name, self.guard.EXAMPLE_PREVIEW_FILES)
-            # The page does not load it yet; the screen PR adds it by name.
-            self.assertNotIn(name, self.tool.page_refs((self.scoped / self.tool.PAGE).read_text(encoding='utf-8')).scripts)
+            # The page loads it by name, after the reused readers and before its own bundle.
+            scripts = self.tool.page_refs((self.scoped / self.tool.PAGE).read_text(encoding='utf-8')).scripts
+            self.assertIn(name, scripts)
+            self.assertLess(scripts.index('sec-qgv2.js'), scripts.index(name))
+            self.assertLess(scripts.index(name), scripts.index(self.tool.SCRIPT))
 
     # ---- publishing is on (PR-C, owner 12/4 DC-101) ----
     def test_publishing_is_on_and_the_deploy_build_writes_the_three_files(self):
@@ -105,7 +108,7 @@ class ScopePreviewTest(unittest.TestCase):
         self.assertEqual(page.inline, 0)
         self.assertEqual(page.scripts, ['core.js', 'parts.js', 'qgv-v2.js', 'type-config-defaults.js', 'dcf-parameters-defaults.js',
                                         'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js',
-                                        'macro-evidence.js', 'screen-prompts-live.js', 'action.js', 'data.js', 'store.js',
+                                        'macro-evidence.js', 'screen-prompts-live.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js', 'scope-part-qgv-detail.js',
                                         'app-scope.js'])
         self.assertEqual(page.styles, ['app-scope.css'])
         self.assertEqual([m['content'] for m in page.metas if m.get('http-equiv') == 'Content-Security-Policy'], [self.tool.CSP])

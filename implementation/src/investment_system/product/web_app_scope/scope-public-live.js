@@ -83,6 +83,8 @@ function sameOrigin(fetchImpl){
  };
 }
 
+// The validated publication load() read last: the QGV detail part reuses it, so the official file is not asked for twice.
+let OFFICIAL=null;
 /* load(globals) -> {ok:true,data} | {ok:false,reason}: never throws. globals: {QgvOfficial, EntitySearch, fetch}. */
 async function load(g){
  const O=g&&g.QgvOfficial,E=g&&g.EntitySearch;
@@ -91,6 +93,7 @@ async function load(g){
  let got;
  try{got=await O.load(get);}catch(e){return{ok:false,reason:typeof O.reasonOf==='function'?O.reasonOf(e):'OFFICIAL_UNAVAILABLE'};}
  if(!got||got.state!=='OFFICIAL')return{ok:false,reason:'OFFICIAL_NOT_PUBLISHED'};
+ OFFICIAL=got.payload;
  let names=null;
  if(E&&typeof E.loadNames==='function'){try{names=await E.loadNames({fetch:get});}catch(_){names=null;}}
  let sessions=null;
@@ -144,5 +147,19 @@ async function loadLights(g){
  return{ok:true,value:r.value};
 }
 
-return Object.freeze({FACTORS,COLUMNS,CONNECTED,UNPUBLISHED,decimal,fromOfficial,sameOrigin,load,loadNews,newsKey,loadMacro,loadLights});
+/* loadDetail(globals) -> {ok:true, api} | {ok:false, reason}: never throws. 기업 QGV 상세 (owner 12/6, 「원지표 전부」): Codex's
+   screen part C (published by name beside this bundle, DC-118) names and reads its own source file through the same-origin reader
+   given here and checks it against the publication's pinned hash; this bundle names no data file. api is the part's own result
+   (company, inventory, detail): scores are the publication's, raw values the SEC factor file's. Nothing here reaches a score.
+   globals: {Part, QgvOfficial, SecQgv2, fetch}. */
+async function loadDetail(g){
+ const P=g&&g.Part,O=g&&g.QgvOfficial,Q=g&&g.SecQgv2;
+ if(!P||typeof P.load!=='function'||!O||typeof O.state!=='function'||!Q||typeof g.fetch!=='function')return{ok:false,reason:'DETAIL_READER_MISSING'};
+ if(!OFFICIAL)return{ok:false,reason:'DETAIL_NO_PUBLICATION'};
+ try{
+  const r=await P.load({QgvOfficial:O,SecQgv2:Q,fetch:sameOrigin(g.fetch)},{publication:OFFICIAL});
+  return r&&r.state==='AVAILABLE'&&typeof r.inventory==='function'&&typeof r.detail==='function'?{ok:true,api:r}:{ok:false,reason:'DETAIL_'+(r&&typeof r.state==='string'&&/^[A-Z_]+$/.test(r.state)?r.state:'UNAVAILABLE')};
+ }catch(_){return{ok:false,reason:'DETAIL_UNAVAILABLE'};}
+}
+return Object.freeze({FACTORS,COLUMNS,CONNECTED,UNPUBLISHED,decimal,fromOfficial,sameOrigin,load,loadNews,newsKey,loadMacro,loadLights,loadDetail});
 });
