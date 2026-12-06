@@ -35,9 +35,9 @@ const METRIC=new Map(METRICS.map(x=>[x.id,x]));
 const AXIS_KO={Q:'Q',G:'G',V:'V'};
 const official=()=>({...QV.PRESETS[QV.DEFAULT_PRESET].weights});
 const V={zone:'public',tab:'leaderboard',path:ST.EMPTY,conditions:[],
- draft:{metric:'total',mode:'median',side:'ge',deciles:[],min:'',max:''},basis:'headquarters',
+ draft:{metric:'total',mode:'median',side:'ge',deciles:[],min:'',max:'',group:null},basis:'headquarters',
  my:{source:'official',preset:QV.DEFAULT_PRESET,weights:official(),locked:null,applied:null},
- sort:{key:'rank',dir:1},more:PAGE,newsKind:'all',newsMore:30,metricOpen:false,detailOpen:null,techSub:'ind',favs:new Set(),recent:[],deviceNote:null,macroCycle:'economy',macroMore:10,pr:{scope:null,domain:'',starter:false,more:12,open:null,vals:Object.create(null),checked:false,confirmed:null},q:'',preview:null,expanded:null,sheet:false,notice:null};
+ sort:{key:'rank',dir:1},more:PAGE,page:1,pageSig:null,newsKind:'all',newsMore:30,metricOpen:false,detailOpen:null,techSub:'ind',favs:new Set(),recent:[],deviceNote:null,macroCycle:'economy',macroMore:10,pr:{scope:null,domain:'',starter:false,more:12,open:null,vals:Object.create(null),checked:false,confirmed:null},q:'',preview:null,expanded:null,sheet:false,notice:null};
 
 /* ---------- small parts ---------- */
 // A connected tab on real data carries the real basis day; every other card keeps 「예시 자료」 (owner 12/4).
@@ -256,11 +256,14 @@ function smallCards(pc){
 }
 
 /* ---------- filter ---------- */
+// Comparison group of a median or decile condition (decision 102). A condition without one follows the scope on the screen.
+const GROUP_KO={market:'시장 전체',sector:'섹터 안',industry:'하위 산업 안'},GROUP_UNIT={market:'시장',sector:'섹터',industry:'하위 산업'};
+const groupText=(c)=>c.group?' · '+GROUP_KO[c.group]:'';
 const condText=(c)=>{
  const m=METRIC.get(c.metric);
  switch(c.kind){
-  case'median':return m.ko+' '+(c.side==='ge'?'중앙값 이상':'중앙값 이하');
-  case'decile':return m.ko+' 분위 '+c.deciles.map(d=>'D'+d).join('·');
+  case'median':return m.ko+' '+(c.side==='ge'?'중앙값 이상':'중앙값 이하')+groupText(c);
+  case'decile':return m.ko+' 분위 '+c.deciles.map(d=>'D'+d).join('·')+groupText(c);
   case'range':return m.ko+' '+(c.min===''?'':c.min)+'~'+(c.max===''?'':c.max);
   case'sector':return'섹터: '+c.ids.map(id=>M.sectors.get(id).name).join('·');
   case'industry':return'하위 산업: '+c.ids.map(id=>M.industries.get(id).name).join('·');
@@ -274,13 +277,13 @@ const condText=(c)=>{
 };
 // ★ 즐겨찾기만 is kept as {kind:'favorite'} and judged with this device's list as it is now (a ★ added later counts at once).
 const conds=()=>V.conditions.map(c=>c.kind==='favorite'?{kind:'company',ids:[...V.favs]}:c);
-function result(){const sc=scope(),rows=rowsOf(sc);return{sc,rows,f:A.applyFilter(rows,sc,conds())};}
+function result(){const sc=scope(),rows=rowsOf(sc);return{sc,rows,f:A.applyFilter(rows,sc,conds(),M.rows)};}
 function counts(f){return V.conditions.length?'충족 '+f.counts.met+' / 평가 가능 '+f.counts.evaluable+' / 전체 '+f.counts.members:'전체 '+f.counts.members;}
 function condChips(){
  if(!V.conditions.length)return null;
  const sc=scope(),rows=rowsOf(sc);
  return h('ul',{class:'sc-conds','aria-label':'걸린 조건'},...V.conditions.map((c,i)=>{
-  const u=A.usable(c,sc,rows);
+  const u=A.usable(c,sc,rows,M.rows);
   return h('li',{class:'chip sc-cond'+(u.ok?'':' wait'),dataset:{cond:c.kind}},condText(c),u.ok?null:h('span',{class:'sc-cond-why'},' · 이 범위에서 쓸 수 없음'),
    h('button',{type:'button',class:'sc-x',dataset:{k:'cond-x-'+i},'aria-label':condText(c)+' 조건 풀기',onclick:()=>{V.conditions.splice(i,1);render();}},'×'));
  }));
@@ -303,8 +306,16 @@ function hist(values){
 }
 function qgvBuilder(){
  const sc=scope(),rows=rowsOf(sc),d=V.draft,m=METRIC.get(d.metric),st=A.stats(rows,d.metric);
- const usableMedian=A.usable({kind:'median',metric:d.metric},sc,rows),usableDecile=A.usable({kind:'decile',metric:d.metric},sc,rows);
- const why=(u)=>u.reason==='OTHER_SCOPE'?'「그 밖 (분류 전)」에서는 쓸 수 없습니다':u.reason==='UNDER_TEN'?'유효 기업이 10개 미만이라 쓸 수 없습니다 (유효 '+st.valid+'개)':'유효한 값이 없어 쓸 수 없습니다';
+ // The comparison group: the level of the scope on the screen unless another one is picked (then the condition names it).
+ const level=A.GROUPS.includes(sc.kind)?sc.kind:null,grp=level&&d.group&&d.group!==level?d.group:null,gst=grp==='market'?A.stats(M.rows,d.metric):null;
+ const usableMedian=A.usable({kind:'median',metric:d.metric,group:grp},sc,rows,M.rows),usableDecile=A.usable({kind:'decile',metric:d.metric,group:grp},sc,rows,M.rows);
+ const why=(u)=>u.reason==='OTHER_SCOPE'?'「그 밖 (분류 전)」에서는 쓸 수 없습니다'
+  :grp&&grp!=='market'?(u.groups.total===0?'이 범위 기업에 '+GROUP_UNIT[grp]+' 분류가 없어 쓸 수 없습니다':u.reason==='UNDER_TEN'?'유효 기업이 10개 이상인 '+GROUP_UNIT[grp]+'이 없어 쓸 수 없습니다':'유효한 값이 있는 '+GROUP_UNIT[grp]+'이 없어 쓸 수 없습니다')
+  :u.reason==='UNDER_TEN'?'유효 기업이 10개 미만이라 쓸 수 없습니다 (유효 '+(gst||st).valid+'개)':'유효한 값이 없어 쓸 수 없습니다';
+ const groupPick=level?h('div',{class:'sc-mode-body',dataset:{groupPick:grp||level}},h('p',{class:'sc-metric-lab'},'비교 집단'),
+  seg('비교 집단',null,...A.GROUPS.map(g=>segBtn('f-group-'+g,GROUP_UNIT[g],(grp||level)===g,()=>{d.group=g===level?null:g;render();}))),
+  h('p',{class:'reason'},grp?(grp==='market'?'지금 범위가 아니라 시장 전체와 견줍니다':'기업마다 자기 '+GROUP_UNIT[grp]+' 안에서 견줍니다')+' · 범위를 옮겨도 그대로입니다':'지금 보는 범위 안에서 견줍니다 · 범위를 옮기면 따라갑니다')):null;
+ const groupNote=(u,what)=>GROUP_UNIT[grp]+'마다 '+what+' · 낼 수 있는 '+GROUP_UNIT[grp]+' '+u.groups.usable+' / '+u.groups.total;
  const modes=[['median','기준선'],['decile','분위'],['range','값 범위']];
  const ready=()=>d.mode==='median'?usableMedian.ok:d.mode==='decile'?usableDecile.ok&&d.deciles.length>0:(A.isDec(d.min)||A.isDec(d.max))&&(d.min===''||A.isDec(d.min))&&(d.max===''||A.isDec(d.max));
  // Typing a bound only re-checks the button (no redraw, so the caret stays where it is).
@@ -312,13 +323,14 @@ function qgvBuilder(){
  let body;
  if(d.mode==='median'){
   body=usableMedian.ok?h('div',{class:'sc-mode-body'},seg('기준선 방향',null,segBtn('f-ge','중앙값 이상',d.side==='ge',()=>{d.side='ge';render();}),segBtn('f-le','중앙값 이하',d.side==='le',()=>{d.side='le';render();})),
-   h('p',{class:'reason'},'이 범위 '+m.ko+' 중앙값 ',val(st.median),' · 산출 가능 '+st.valid+' / '+st.members))
+   grp&&grp!=='market'?h('p',{class:'reason',dataset:{groupNote:''}},groupNote(usableMedian,'중앙값이 다릅니다'))
+   :h('p',{class:'reason'},(grp?'시장 전체 ':'이 범위 ')+m.ko+' 중앙값 ',val((gst||st).median),' · 산출 가능 '+(gst||st).valid+' / '+(gst||st).members))
    :h('p',{class:'pending',dataset:{unusable:'median'}},why(usableMedian));
  }else if(d.mode==='decile'){
   body=usableDecile.ok?h('div',{class:'sc-mode-body'},
    h('div',{class:'sc-row'},chip('f-top30','상위 30%',false,()=>{d.deciles=[8,9,10];render();}),chip('f-bottom30','하위 30%',false,()=>{d.deciles=[1,2,3];render();}),chip('f-no10','D10 제외',false,()=>{d.deciles=[1,2,3,4,5,6,7,8,9];render();})),
    h('div',{class:'sc-row sc-deciles'},...Array.from({length:10},(_,i)=>i+1).map(k=>chip('f-d'+k,'D'+k,d.deciles.includes(k),()=>{d.deciles=d.deciles.includes(k)?d.deciles.filter(x=>x!==k):[...d.deciles,k].sort((a,b)=>a-b);render();}))),
-   h('p',{class:'reason'},'D10이 값이 가장 큰 쪽입니다 · 칸 크기 '+A.bucketSizes(st.valid).join(',')))
+   h('p',{class:'reason',dataset:grp&&grp!=='market'?{groupNote:''}:{}},'D10이 값이 가장 큰 쪽입니다 · '+(grp&&grp!=='market'?groupNote(usableDecile,'분위를 따로 나눕니다'):'칸 크기 '+A.bucketSizes((gst||st).valid).join(','))))
    :h('p',{class:'pending',dataset:{unusable:'decile'}},why(usableDecile));
  }else{
   const values=rows.filter(r=>r[d.metric]!==null).map(r=>Number(r[d.metric]));
@@ -331,6 +343,7 @@ function qgvBuilder(){
  }
  const add=()=>{
   const c=d.mode==='median'?{kind:'median',metric:d.metric,side:d.side}:d.mode==='decile'?{kind:'decile',metric:d.metric,deciles:[...d.deciles]}:{kind:'range',metric:d.metric,min:d.min,max:d.max};
+  if(grp&&d.mode!=='range')c.group=grp;
   if(!V.conditions.some(x=>JSON.stringify(x)===JSON.stringify(c)))V.conditions.push(c);
   render();
  };
@@ -341,6 +354,7 @@ function qgvBuilder(){
    h('details',{class:'sc-metric-more',open:!['total','q','g','v'].includes(d.metric)||V.metricOpen,ontoggle:e=>{V.metricOpen=e.target.open;}},h('summary',null,'세부 요소 '+(METRICS.length-4)+'개'),
     h('div',{class:'sc-row'},...METRICS.slice(4).map(x=>chip('fm-'+x.id,x.ko,x.id===d.metric,()=>{d.metric=x.id;V.metricOpen=true;render();}))))),
   seg('조건 방식',null,...modes.map(([k,ko])=>segBtn('f-mode-'+k,ko,d.mode===k,()=>{d.mode=k;render();}))),
+  d.mode==='range'?null:groupPick,
   body,
   h('button',{type:'button',class:'btn solid sc-btn',dataset:{k:'f-add'},disabled:!ready(),onclick:add},'조건 걸기'));
 }
@@ -413,8 +427,24 @@ function sortRows(rows,col,my){
 }
 function rankTable({rows,sc,focus=null,title=null}){
  const other=sc.kind==='other',col=ST.rankColumn(sc)||'rank_market',my=other?null:myRanks(rows);
- const f=focus?null:A.applyFilter(rows,sc,conds()),shown=focus||!V.conditions.length?rows:rows.filter(r=>f.verdict.get(r.company_id)===true);
- const sorted=sortRows(shown,col,my),visible=focus?sorted:sorted.slice(0,V.more);
+ const f=focus?null:A.applyFilter(rows,sc,conds(),M.rows),shown=focus||!V.conditions.length?rows:rows.filter(r=>f.verdict.get(r.company_id)===true);
+ const sorted=sortRows(shown,col,my);
+ // Pages of 20 (decision 103). Another scope, sort, condition or setting starts again at page 1; 「더 보기」 lengthens this page.
+ const sig=focus?null:JSON.stringify([V.path,V.zone,V.sort,conds(),V.my.applied]);
+ if(!focus&&sig!==V.pageSig){V.pageSig=sig;V.page=1;V.more=PAGE;}
+ const pages=Math.max(1,Math.ceil(sorted.length/PAGE));if(!focus)V.page=Math.min(Math.max(1,V.page),pages);
+ const from=focus?0:(V.page-1)*PAGE,visible=focus?sorted:sorted.slice(from,from+V.more),to=from+visible.length;
+ const go=(n)=>()=>{V.page=n;V.more=PAGE;render();const t=document.querySelector('[data-rank-table]');if(t)t.scrollIntoView({block:'start'});};
+ const pageBtn=(n)=>h('button',{type:'button',dataset:{k:'page-'+n},'aria-current':n===V.page?'page':null,'aria-label':n+'쪽',onclick:go(n)},String(n));
+ const pager=()=>{
+  // A phone row holds five 44px targets: first, this page, last (‹ › reach the neighbours); a wide screen adds the neighbours.
+  const want=[...new Set(PC.matches?[1,V.page-1,V.page,V.page+1,pages]:[1,V.page,pages])].filter(n=>n>=1&&n<=pages).sort((a,b)=>a-b),out=[];
+  want.forEach((n,i)=>{if(i&&n-want[i-1]>1)out.push(h('span',{class:'sc-pgx','aria-hidden':'true'},'…'));out.push(pageBtn(n));});
+  return h('nav',{class:'sc-pager',dataset:{pager:''},'aria-label':'순위표 쪽'},
+   h('button',{type:'button',dataset:{k:'page-prev'},'aria-label':'앞 쪽',disabled:V.page<=1,onclick:go(V.page-1)},'‹'),...out,
+   h('button',{type:'button',dataset:{k:'page-next'},'aria-label':'다음 쪽',disabled:V.page>=pages,onclick:go(V.page+1)},'›'),
+   h('span',{class:'sc-pgpos',dataset:{pagePos:''}},(from+1)+'–'+to+' / '+sorted.length));
+ };
  const th=(key,label,cls)=>h('th',{scope:'col',class:cls||null,'aria-sort':V.sort.key===key?(ascending(key,V.sort.dir)?'ascending':'descending'):null},
   focus?label:h('button',{type:'button',class:'sc-sort',dataset:{k:'sort-'+key},onclick:()=>{V.sort=V.sort.key===key?{key,dir:-V.sort.dir}:{key,dir:1};render();}},label));
  const rankHeads=other?[th('rank','전체 순위'),sc.sector?h('th',{scope:'col'},'섹터 안 순위'):null]:[th('rank',sc.kind==='market'?'순위':sc.kind==='sector'?'섹터 안 순위':'하위 산업 안 순위')];
@@ -436,7 +466,8 @@ function rankTable({rows,sc,focus=null,title=null}){
    h('thead',null,h('tr',null,...rankHeads,th('name','기업','sc-nm'),th('total','종합'),th('q','Q','ax-q'),th('g','G','ax-g'),th('v','V','ax-v'),
     my?th('my',V.zone==='private'?'내 설정 · 공식 V 기준':'내 설정','sc-my'):null)),
    h('tbody',null,...visible.map(tr)))),
-  !focus&&sorted.length>visible.length?btn('more','더 보기 ('+visible.length+' / '+sorted.length+')',()=>{V.more=sorted.length;render();}):null);
+  !focus&&to<sorted.length?btn('more','더 보기 ('+(from+1)+'–'+to+' / '+sorted.length+')',()=>{V.more+=PAGE;render();}):null,
+  !focus&&pages>1?pager():null);
 }
 
 /* ---------- company: summary, preview ---------- */
@@ -563,7 +594,7 @@ const PERIOD_KO={LATEST_FISCAL_YEAR:'최근 회계연도',['3_FISCAL_YEARS']:'3�
  TTM_YOY_MINUS_3Y_CAGR:'최근 12개월 성장 − 3년 연평균',VALUATION_AS_OF:'평가 기준일',FISCAL_PERIODS_WITH_MATCHED_MONTH_CLOSE:'회계 기간별 월말 종가 기준'};
 const ROLE_KO={FACTOR_INPUT:'공식 입력',DESCRIPTOR:'참고',VALUATION_INPUT:'평가 입력',PERSONAL_MULTIPLE:'멀티플'};
 const DETAIL_WHY={METRIC_MISSING:'값 없음',NOT_APPLICABLE_PROFILE:'이 회계 유형에는 해당 없음',RAW_NOT_PUBLIC:'가격에서 나온 값 · 비공개 구역 전용',PUBLIC_MULTIPLE_NOT_PUBLISHED:'공개 가격 출처 미승인 · 비공개 구역 전용',
- SOURCE_NOT_PUBLISHED:'원지표 파일 게시 전',SOURCE_UNAVAILABLE:'원지표 파일을 읽지 못함',SOURCE_VERSION_DIFFERS:'원지표 파일이 게시본과 다른 판',SOURCE_IDENTITY_DIFFERS:'원지표 파일의 기업 식별이 게시본과 다름',
+ SOURCE_NOT_PUBLISHED:'원지표 파일 게시 전',SOURCE_UNAVAILABLE:'원지표 파일을 읽지 못함',SOURCE_VERSION_DIFFERS:'점수를 낸 판의 원지표 파일이 아직 게시되지 않음 · 다음 공식 게시부터 보임',SOURCE_IDENTITY_DIFFERS:'원지표 파일의 기업 식별이 게시본과 다름',
  NOT_AVAILABLE:'이 기업은 원지표 없음',WITHDRAWN:'이 기업의 원지표는 사용 중단',STALE:'원지표가 오래됨',CLASSIFICATION_MISSING:'공개 분류 게시 전',FEWER_THAN_5_VALID:'유효 5곳 미만이라 통계를 내지 않음',
  NON_NUMERIC_METADATA:'숫자가 아닌 참고 정보',PERSONAL_ONLY:'개인 표시 전용 · 공식 점수 없음',SUBMETRIC_SCORE_NOT_PUBLISHED:'원지표별 점수는 게시 전'};
 // A name the part supplies wins; an id this dictionary does not hold is shown as its own words (one SEC metric id reads like a

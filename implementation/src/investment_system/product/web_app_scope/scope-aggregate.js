@@ -94,8 +94,13 @@ function officialRanks(rows,scoreOf=r=>r.total){
 
 /* ---------- filter (§5.2) ---------- */
 /* A condition is one of
-   {kind:'median', metric, side:'ge'|'le'}      median line of the current scope (ties included)
-   {kind:'decile', metric, deciles:[1..10]}     decile buckets of the current scope
+   {kind:'median', metric, side:'ge'|'le', group?}   median line of the comparison group (ties included)
+   {kind:'decile', metric, deciles:[1..10], group?}  decile buckets of the comparison group
+     group (screen spec decision 102): absent = the current scope (what the cards on the screen show);
+     'market' = the whole population, 'sector' = each company's own sector, 'industry' = each company's own industry.
+     A grouped condition is measured over allRows (every row of the population), never over the narrowed scope, with the
+     same median and decile rules as stats(); a company with no such group (no sector or industry yet), or whose group has
+     no valid value (median) or under 10 valid values (decile), is undetermined (null), never a guess.
    {kind:'range', metric, min, max}             value range, both ends included (decimal strings or null)
    {kind:'sector', ids:[…]} / {kind:'industry', ids:[…]}
    {kind:'country', basis:'headquarters'|'incorporation', codes:[code|''|'*']}   '' = 미상 (no value), '*' = 자료 없음 (not collected)
@@ -108,18 +113,47 @@ const collected=(r)=>r.country_tags_available!==false;
 // Reporting-form group of a row: '*' not collected, '' 미상 (no value or a form the dictionary does not know).
 function formGroup(r){if(!collected(r))return'*';const f=r.reporting_form;return f===null||f===undefined?'':Object.hasOwn(FORMS,f)?FORMS[f]:'';}
 function countryKey(r,basis){if(!collected(r))return'*';const v=r[basis==='incorporation'?'incorporation_code':'headquarters_code'];return v===null||v===undefined?'':v;}
-function usable(cond,scope,scopeRows){
+const GROUPS=['market','sector','industry'];
+function groupKey(r,group){const k=group==='market'?'*':group==='sector'?r.sector_id:r.industry_id;return k===null||k===undefined?null:k;}
+// Per comparison group of a grouped condition: Map key -> {median: decimal|null, index: Map id -> decile | null}, for the
+// groups the scope's rows belong to only.
+function groupStats(cond,scopeRows,allRows){
+ if(!GROUPS.includes(cond.group))throw Error('CONDITION_INVALID');
+ if(!Array.isArray(allRows))throw Error('ALL_ROWS_REQUIRED');
+ const want=new Set(scopeRows.map(r=>groupKey(r,cond.group)).filter(k=>k!==null)),by=new Map();
+ for(const r of allRows){const k=groupKey(r,cond.group);if(k===null||!want.has(k))continue;if(!by.has(k))by.set(k,[]);by.get(k).push(r);}
+ const out=new Map();
+ for(const[k,rows]of by){
+  if(cond.kind==='median'){const st=stats(rows,cond.metric);out.set(k,{median:st.median===null?null:dec(st.median),index:null,valid:st.valid});}
+  else{const list=ordered(rows,cond.metric),b=decileBuckets(list),index=b?new Map():null;if(b)b.forEach((ids,i)=>ids.forEach(id=>index.set(id,i+1)));out.set(k,{median:null,index,valid:list.length});}
+ }
+ return out;
+}
+/* usable(cond, scope, scopeRows, allRows?) -> {ok, reason?, stats?, groups?}. A grouped condition is usable when at least one
+   comparison group of the scope's rows can be measured; groups = {usable, total} counts those groups. */
+function usable(cond,scope,scopeRows,allRows){
  if(cond.kind!=='median'&&cond.kind!=='decile')return{ok:true};
  if(!statsAllowed(scope))return{ok:false,reason:'OTHER_SCOPE'};
+ if(cond.group!==undefined&&cond.group!==null){
+  const g=groupStats(cond,scopeRows,allRows),good=[...g.values()].filter(x=>cond.kind==='median'?x.median!==null:x.index!==null).length;
+  if(!good)return{ok:false,reason:cond.kind==='median'?'NO_VALID':'UNDER_TEN',groups:{usable:0,total:g.size}};
+  return{ok:true,by:g,groups:{usable:good,total:g.size}};
+ }
  const st=stats(scopeRows,cond.metric);
  if(cond.kind==='median'&&st.median===null)return{ok:false,reason:'NO_VALID'};
  if(cond.kind==='decile'&&!st.buckets)return{ok:false,reason:'UNDER_TEN'};
  return{ok:true,stats:st};
 }
-function judge(cond,scope,scopeRows){
- const u=usable(cond,scope,scopeRows);
+function judge(cond,scope,scopeRows,allRows){
+ const u=usable(cond,scope,scopeRows,allRows);
  if(!u.ok)return()=>null;
  const val=r=>r[cond.metric]===null||r[cond.metric]===undefined?null:dec(r[cond.metric]);
+ if(u.by){
+  const of=r=>{const k=groupKey(r,cond.group);return k===null?null:u.by.get(k)||null;};
+  if(cond.kind==='median')return r=>{const g=of(r),v=val(r);return!g||g.median===null||v===null?null:cond.side==='ge'?cmp(v,g.median)>=0:cmp(v,g.median)<=0;};
+  const want=new Set(cond.deciles);
+  return r=>{const g=of(r);return!g||!g.index||!g.index.has(r.company_id)?null:want.has(g.index.get(r.company_id));};
+ }
  switch(cond.kind){
   case'median':{const m=dec(u.stats.median);return r=>{const v=val(r);return v===null?null:cond.side==='ge'?cmp(v,m)>=0:cmp(v,m)<=0;};}
   case'decile':{const idx=decileIndex(scopeRows,cond.metric),want=new Set(cond.deciles);return r=>idx.has(r.company_id)?want.has(idx.get(r.company_id)):null;}
@@ -135,10 +169,11 @@ function judge(cond,scope,scopeRows){
   default:throw Error('CONDITION_INVALID');
  }
 }
-/* applyFilter(scopeRows, scope, conditions) -> {verdict: Map id -> true|false|null, met:[ids], counts:{met, evaluable, members}}.
-   evaluable = met + unmet; members = every row of the scope. No condition: every row is met. */
-function applyFilter(scopeRows,scope,conditions){
- const tests=conditions.map(c=>judge(c,scope,scopeRows)),verdict=new Map(),met=[];let unmet=0;
+/* applyFilter(scopeRows, scope, conditions, allRows?) -> {verdict: Map id -> true|false|null, met:[ids], counts:{met, evaluable, members}}.
+   evaluable = met + unmet; members = every row of the scope. No condition: every row is met.
+   allRows (every row of the population) is needed only when a condition names a comparison group. */
+function applyFilter(scopeRows,scope,conditions,allRows){
+ const tests=conditions.map(c=>judge(c,scope,scopeRows,allRows)),verdict=new Map(),met=[];let unmet=0;
  for(const r of scopeRows){
   let v=true;
   for(const t of tests){const x=t(r);if(x===false){v=false;break;}if(x===null)v=null;}
@@ -198,6 +233,6 @@ function compare(scopeRows,w,rankColumn='rank_market'){
  return{official:{median:a.median,valid:a.valid},preview:{median:b.median,valid:b.valid},members:scopeRows.length,changed,top,ranks:after};
 }
 
-return Object.freeze({isDec,norm,inScope,members,statsAllowed,ordered,stats,bucketSizes,decileIndex,officialRanks,formGroup,usable,applyFilter,
+return Object.freeze({isDec,norm,inScope,members,statsAllowed,ordered,stats,bucketSizes,decileIndex,officialRanks,formGroup,GROUPS,usable,applyFilter,
  AXES,validAxisWeights,rebalance,previewTotal,rankBy,previewRanks,compare,countryKey});
 });

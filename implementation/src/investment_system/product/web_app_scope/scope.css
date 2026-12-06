@@ -182,6 +182,12 @@ td:first-child .sc-na{text-align:left}
 .sc-hist{display:block;width:100%;height:40px}
 .sc-hist rect{fill:var(--ink)}
 .sc-counts{font-size:13.5px}
+.sc-pager{display:flex;flex-wrap:wrap;gap:2px;align-items:center;justify-content:center;margin-top:10px}
+.sc-pager button{min-width:var(--tap);min-height:var(--tap);padding:0 4px;text-align:center;border:1.5px solid var(--hair);border-radius:10px;font-size:14px;font-variant-numeric:tabular-nums}
+.sc-pager button[aria-current="page"]{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:700}
+.sc-pager button:disabled{opacity:.35}
+.sc-pgx{padding:0 2px;color:var(--muted)}
+.sc-pgpos{flex-basis:100%;text-align:center;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
 .sc-conds{display:flex;flex-wrap:wrap;gap:6px}
 .sc-cond{padding-right:4px;white-space:normal}
 .sc-cond.wait{border-style:dashed;border-color:var(--dash);color:var(--muted)}
