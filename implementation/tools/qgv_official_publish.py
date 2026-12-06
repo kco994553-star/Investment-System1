@@ -22,7 +22,10 @@ the artifact was scored from (qgv_official.require_sec_input: sha256 = inputs[0]
 calc_version = the pin). It is removed first and written last: from this run's sec-qgv2.json when those bytes are the pinned ones
 (a NEW or KEPT_SAME_ID publication), else from the live copy beside the kept live publication (--previous-sec-input); with no
 publication, or no bytes that match, it is absent (never a file that pins another publication). A stopped process therefore leaves
-no pinned file. The manual path (--preserve-only) carries the live copy the same way.
+no pinned file. The manual path (--preserve-only) carries the live copy the same way. Only a confirmed 404 of the live copy means
+"none": a live copy that cannot be read (Codex review of #719) makes --preserve-only exit 1 (SEC_INPUT_LIVE_UNREACHABLE, the
+manual deploy is withheld) and the daily run report sec_input=LIVE_UNREACHABLE; pages_freshness_guard.py then refuses a deploy
+that lacks an input the live site still serves for the same publication (MISSING).
 
 Stdout: ONE line of fixed codes and counts. Never a price, yield, month-end value, per-code hash, URL with a token or key.
 After a build the line ends with the D6 (b) split-check counts (qgv_official.price_status_counts; owner decision CV-SPLIT (ii)
@@ -164,13 +167,17 @@ def write_sec_input(out: Path, official, candidates) -> bool:
     return False
 
 
-def load_sec_input(source: str | None, *, open_response=None, sleep=time.sleep) -> bytes | None:
-    """The live pinned SEC input (same reader as the live publication); None when absent or unreadable (never fatal: the
-    publication is carried without it, and the screen shows no raw factors until a copy is carried again)."""
+SEC_INPUT_LIVE_UNREACHABLE = 'SEC_INPUT_LIVE_UNREACHABLE'
+
+
+def load_sec_input(source: str | None, *, open_response=None, sleep=time.sleep) -> tuple[str, bytes | None]:
+    """The live pinned SEC input (same reader and retries as the live publication) -> ('OK', bytes) | ('ABSENT', None) for a
+    confirmed 404 or no source | ('UNREACHABLE', None) for any other failure (never read as "absent")."""
     try:
-        return load_previous(source, open_response=open_response, sleep=sleep)
+        body = load_previous(source, open_response=open_response, sleep=sleep)
     except LiveUnreachable:
-        return None
+        return 'UNREACHABLE', None
+    return ('ABSENT', None) if body is None else ('OK', body)
 
 
 def preserve(out: Path, previous: str | None, previous_status: str | None, *, previous_sec_input: str | None = None,
@@ -178,7 +185,8 @@ def preserve(out: Path, previous: str | None, previous_status: str | None, *, pr
     """Manual deploy path (cockpit-pages.yml preservation, no prices there): copy the live publication and status bytes as they
     are, each only when it passes its strict validator. Nothing is recomputed. A live publication that cannot be read (not a
     404) is LIVE_UNREACHABLE: neither file is copied then (a kept status would name a publication the artifact lacks).
-    The live pinned SEC input is copied only beside a kept publication and only when its bytes are the ones it pins."""
+    The live pinned SEC input is copied only beside a kept publication and only when its bytes are the ones it pins; when it
+    cannot be read (not a 404) the result is SEC_INPUT_LIVE_UNREACHABLE and main exits 1 (the manual deploy is withheld)."""
     kept, official = [], None
     (out / qo.SEC_INPUT_FILENAME).unlink(missing_ok=True)
     for name, source, check in ((qo.FILENAME, previous, qo.parse),
@@ -201,9 +209,12 @@ def preserve(out: Path, previous: str | None, previous_status: str | None, *, pr
                 official = parsed
         except ValueError:
             (out / name).unlink(missing_ok=True)
-    if official is not None and previous_sec_input and write_sec_input(
-            out, official, [load_sec_input(previous_sec_input, open_response=open_response, sleep=sleep)]):
-        kept.append(qo.SEC_INPUT_FILENAME)
+    if official is not None and previous_sec_input:
+        state, body = load_sec_input(previous_sec_input, open_response=open_response, sleep=sleep)
+        if state == 'UNREACHABLE':
+            return SEC_INPUT_LIVE_UNREACHABLE
+        if write_sec_input(out, official, [body]):
+            kept.append(qo.SEC_INPUT_FILENAME)
     return '+'.join(kept) or 'NONE'
 
 
@@ -255,6 +266,7 @@ def run(*, out: Path, parser: str, monthend_stamp: str, monthend_shards: int, pr
     # the pinned SEC input is written last, for the publication then in the artifact (a stopped process leaves none)
     (out / qo.SEC_INPUT_FILENAME).unlink(missing_ok=True)
     live_sec_input = raw = None
+    live_sec_state = 'ABSENT'
     # 1. last good copy first
     live, live_unknown = None, False
     try:
@@ -269,7 +281,7 @@ def run(*, out: Path, parser: str, monthend_stamp: str, monthend_shards: int, pr
         except ValueError:
             live = None
     if live is not None and previous_sec_input:
-        live_sec_input = load_sec_input(previous_sec_input, open_response=open_response, sleep=sleep)
+        live_sec_state, live_sec_input = load_sec_input(previous_sec_input, open_response=open_response, sleep=sleep)
     if live is None:
         (out / qo.FILENAME).unlink(missing_ok=True)   # never ship an unchecked or broken publication (D-CV16)
     state, reason, official = 'OK', None, live
@@ -350,7 +362,8 @@ def run(*, out: Path, parser: str, monthend_stamp: str, monthend_shards: int, pr
     atomic_write(out, qo.STATUS_FILENAME, json.dumps(status, sort_keys=True, ensure_ascii=True, separators=(',', ':')).encode())
     summary['attempt'], summary['reason'] = status['attempt_state'], reason
     # last: the SEC input the publication in the artifact pins: this run's bytes (NEW / KEPT_SAME_ID) or the live copy (kept)
-    summary['sec_input'] = 'PINNED' if write_sec_input(out, official, [raw, live_sec_input]) else 'NONE'
+    summary['sec_input'] = 'PINNED' if write_sec_input(out, official, [raw, live_sec_input]) else \
+        'LIVE_UNREACHABLE' if live_sec_state == 'UNREACHABLE' else 'NONE'
     return summary
 
 
@@ -398,8 +411,9 @@ def main(argv=None) -> int:
         print('QGV_OFFICIAL usage=OUT_INVALID')
         return 2
     if a.preserve_only:
-        print(f'QGV_OFFICIAL preserve={preserve(out, a.previous or None, a.previous_status or None, previous_sec_input=a.previous_sec_input or None)}')
-        return 0
+        kept = preserve(out, a.previous or None, a.previous_status or None, previous_sec_input=a.previous_sec_input or None)
+        print(f'QGV_OFFICIAL preserve={kept}')
+        return 1 if kept == SEC_INPUT_LIVE_UNREACHABLE else 0
     if not a.parser or not a.monthend_stamp:
         print('QGV_OFFICIAL usage=PARSER_AND_MONTHEND_STAMP_REQUIRED')
         return 2

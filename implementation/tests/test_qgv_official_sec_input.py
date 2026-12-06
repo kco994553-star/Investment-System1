@@ -9,8 +9,9 @@ check (sha256, as_of, calc_version equal to `inputs[0]`) is unchanged; only the 
   the live copy beside a kept publication), absent otherwise; --preserve-only carries the live copy the same way;
 - tools/pages_artifact_guard.py: an allowed optional name with the strict sec-qgv2 validator and the cross-file pin check (both
   modes); no publication beside it -> refused;
-- tools/pages_freshness_guard.py: present -> must be the artifact publication's pinned input (PIN_MISMATCH refused); absent ->
-  no line, no verdict.
+- tools/pages_freshness_guard.py: present -> must be the artifact publication's pinned input (PIN_MISMATCH refused); absent
+  while the live site serves that same publication's input -> MISSING refused; otherwise absent -> no line, no verdict;
+- only a confirmed 404 of the live input means "absent": any other read failure withholds the manual deploy (exit 1).
 
 Synthetic payloads (tests/test_qgv_official.py builders), no network.
 """
@@ -214,10 +215,94 @@ def test_freshness_guard_checks_the_pin_only_when_the_file_is_present(tmp_path, 
     for name, files in (('c', {qo.FILENAME: live, SEC: _other_bytes(body)}), ('d', {SEC: body})):
         code, out = guard(write(tmp_path / name, files), served({qo.FILENAME: live}), capsys)
         assert code == 1 and _pin_line(out) == {'file': SEC, 'section': 'pin', 'verdict': 'REFUSED', 'kind': 'PIN_MISMATCH'}, name
-    # the live copy of the input is never read
+    # an artifact file that is the pinned input passes whatever the live copy is (a broken live copy is not compared)
     site = served({qo.FILENAME: live, SEC: b'{not json'})
     code, out = guard(write(tmp_path / 'e', {qo.FILENAME: live, SEC: body}), site, capsys)
-    assert code == 0 and not any(SEC in url for url in site.urls)
+    assert code == 0 and _pin_line(out)['kind'] == 'PINNED'
+
+
+def test_freshness_guard_refuses_dropping_a_live_input_of_the_same_publication(tmp_path, capsys, pinned):
+    """Codex review of #719: the live site serves the valid input of the publication the artifact carries, but the artifact
+    lacks it (a passing read failure of the producer) -> MISSING, refused, so the published input is never dropped."""
+    official, body = pinned
+    live = qo.encode(official)
+    code, out = guard(write(tmp_path / 'a', {qo.FILENAME: live}), served({qo.FILENAME: live, SEC: body}), capsys)
+    assert code == 1 and _pin_line(out) == {'file': SEC, 'section': 'pin', 'verdict': 'REFUSED', 'kind': 'MISSING'}
+    assert 'PAGES_FRESHNESS_REFUSED ' in out
+    # live 404, a broken live copy or a live copy that is not this publication's input: nothing required (no line, no verdict)
+    for name, live_sec in (('b', None), ('c', b'{not json'), ('d', _other_bytes(body))):
+        site = served({qo.FILENAME: live, **({} if live_sec is None else {SEC: live_sec})})
+        code, out = guard(write(tmp_path / name, {qo.FILENAME: live}), site, capsys)
+        assert code == 0 and _pin_line(out) is None, name
+    # an artifact without any publication does not need the input either
+    code, out = guard(write(tmp_path / 'e', {}), served({SEC: body}), capsys)
+    assert _pin_line(out) is None
+
+
+def test_freshness_guard_refuses_when_the_live_input_cannot_be_read(tmp_path, capsys, pinned):
+    import urllib.error
+    from tests.test_pages_freshness_guard import Site
+    official, body = pinned
+    live = qo.encode(official)
+
+    class Down(Site):
+        def __call__(self, request, **kw):
+            if SEC in request.full_url:
+                raise urllib.error.HTTPError(request.full_url, 503, '', {}, None)
+            return super().__call__(request, **kw)
+    code, out = guard(write(tmp_path / 'a', {qo.FILENAME: live, SEC: body}), Down({qo.FILENAME: live}), capsys)
+    assert code == 1 and out == f'PAGES_FRESHNESS_LIVE_UNREACHABLE file={SEC} deploy=REFUSED\n'
+
+
+def test_preserve_never_reads_a_failed_live_input_as_absent(tmp_path, pinned):
+    """Codex review of #719: the publication reads fine and only the input read fails (not a 404): --preserve-only returns
+    SEC_INPUT_LIVE_UNREACHABLE and main exits 1 (the manual deploy is withheld); a confirmed 404 is the only "absent"."""
+    from tests.test_qgv_official import pages
+    official, body = pinned
+    live = qo.encode(official)
+    dest = tmp_path / 'manual'
+    dest.mkdir()
+    for failure in ('timeout', 500, 503, 'redirect', 403):
+        o = pages({qo.FILENAME: [live], qo.STATUS_FILENAME: [404], SEC: [failure]})
+        assert publisher.preserve(dest, publisher.LIVE_URL, publisher.LIVE_STATUS_URL, previous_sec_input=publisher.LIVE_SEC_INPUT_URL,
+                                  open_response=o, sleep=lambda s: None) == publisher.SEC_INPUT_LIVE_UNREACHABLE, failure
+        assert not (dest / SEC).exists()
+    o = pages({qo.FILENAME: [live], qo.STATUS_FILENAME: [404], SEC: [500, 'timeout', body]})     # recovers on a retry
+    assert publisher.preserve(dest, publisher.LIVE_URL, publisher.LIVE_STATUS_URL, previous_sec_input=publisher.LIVE_SEC_INPUT_URL,
+                              open_response=o, sleep=lambda s: None) == qo.FILENAME + '+' + SEC
+    assert (dest / SEC).read_bytes() == body
+    o = pages({qo.FILENAME: [live], qo.STATUS_FILENAME: [404], SEC: [404]})                      # confirmed 404: absent, exit 0
+    assert publisher.preserve(dest, publisher.LIVE_URL, publisher.LIVE_STATUS_URL, previous_sec_input=publisher.LIVE_SEC_INPUT_URL,
+                              open_response=o, sleep=lambda s: None) == qo.FILENAME
+    assert not (dest / SEC).exists()
+
+
+def test_preserve_only_main_exits_1_when_the_live_input_cannot_be_read(tmp_path, pinned, monkeypatch, capsys):
+    official, body = pinned
+    out = tmp_path / 'out'
+    out.mkdir()
+    monkeypatch.setattr(publisher, 'preserve', lambda *a, **k: publisher.SEC_INPUT_LIVE_UNREACHABLE)
+    assert publisher.main(['--out', str(out), '--preserve-only']) == 1
+    assert capsys.readouterr().out == 'QGV_OFFICIAL preserve=SEC_INPUT_LIVE_UNREACHABLE\n'
+    monkeypatch.setattr(publisher, 'preserve', lambda *a, **k: qo.FILENAME)
+    assert publisher.main(['--out', str(out), '--preserve-only']) == 0
+
+
+def test_daily_run_reports_an_unreachable_live_input(tmp_path, pinned):
+    from tests.test_qgv_official import pages
+    payload = base_payload()
+    first = sec_qgv2.encode(payload)
+    out, parser = _artifact(tmp_path, first)
+    assert _run(out, parser, day=synthetic_day(payload))['published'] == 'NEW'
+    live = (out / qo.FILENAME).read_bytes()
+    (out / sec_qgv2.FILENAME).write_bytes(_other_bytes(first))
+    s = publisher.run(out=out, parser=parser, monthend_stamp='20261023', monthend_shards=6, previous=publisher.LIVE_URL,
+                      raw_token='t', hmac_key=KEY, now=NOW, workdir=out.parent / 'w',
+                      fetch_day=lambda *a, **k: (_ for _ in ()).throw(__import__('investment_system.providers.iex_hist',
+                                                                                     fromlist=['x']).IexHistError('MD5_MISMATCH')),
+                      read_store=lambda s, n: {}, clock=lambda: NOW, sleep=lambda s: None,
+                      open_response=pages({qo.FILENAME: [live], SEC: [503]}), previous_sec_input=publisher.LIVE_SEC_INPUT_URL)
+    assert (s['published'], s['sec_input']) == ('KEPT_LAST_GOOD', 'LIVE_UNREACHABLE') and not (out / SEC).exists()
 
 
 # ---- the workflow and the screen part -------------------------------------------------------------------------------------

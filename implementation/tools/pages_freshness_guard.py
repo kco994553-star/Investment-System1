@@ -95,10 +95,13 @@ Both sides are read through the strict reader `qgv_official.parse` (no duplicate
   validated live bytes here would need a new upload in the deploy job, an owner decision);
 - live 404 -> NO_LIVE (first publication: an artifact with or without a publication passes);
 - qgv-official-status.json is never compared (an attempt record, not data);
-- sec-qgv2-official.json (the pinned SEC input, owner approval 2026-12-06, A-2) follows the publication it pins and is never
-  compared with the live copy: when the artifact carries it, its bytes must be exactly the input of the artifact's own
-  qgv-official.json (qgv_official.require_sec_input), else PIN_MISMATCH (also with no valid publication beside it), refused.
-  An artifact without it is not checked (the screen then shows no raw factors; no line, no verdict);
+- sec-qgv2-official.json (the pinned SEC input, owner approval 2026-12-06, A-2) follows the publication it pins: when the
+  artifact carries it, its bytes must be exactly the input of the artifact's own qgv-official.json
+  (qgv_official.require_sec_input), else PIN_MISMATCH (also with no valid publication beside it), refused. When the artifact
+  lacks it while the live copy is a valid input pinned by that same artifact publication, it is MISSING, refused (a passing
+  read failure of the producer never drops a published input: Codex review of #719). Otherwise an artifact without it is not
+  checked (live 404, a live copy of another publication or a broken live copy: no line, no verdict). The live read follows
+  the rule of every file here: an unreachable live copy refuses the deploy;
 - an unreachable live read is refused like every other file (fail closed).
 
 Live copy: 404 -> NO_LIVE (first publication, nothing to roll back: pass). Served (200) but oversized, not JSON or
@@ -298,11 +301,33 @@ def _artifact_official(folder):
         return 'INVALID', None, None
 
 
-def compare_sec_input(folder, artifact):
-    """`artifact` = _artifact_official(folder). -> None when the artifact has no sec-qgv2-official.json, else
-    {'kind': 'PINNED'|'PIN_MISMATCH', 'verdict': 'PASS'|'REFUSED'}."""
+def _live_sec_input(nonce, open_response):
+    """-> ('VALID', bytes) | ('NO_LIVE', None) | ('LIVE_INVALID', None). Raises LiveUnreachable. VALID = a strict sec-qgv2 file
+    (whether it is pinned by the artifact publication is decided in compare_sec_input)."""
+    try:
+        body = _fetch_body(f'{official_tool.LIVE_SEC_INPUT_URL}?deploy-check={nonce}', qo.MAX_BYTES, open_response)
+    except OSError:
+        raise LiveUnreachable(qo.SEC_INPUT_FILENAME) from None
+    if body is None:
+        return 'NO_LIVE', None
+    try:
+        _valid_qgv2(body)
+    except Exception:
+        return 'LIVE_INVALID', None
+    return 'VALID', body
+
+
+def compare_sec_input(folder, artifact, live=('NO_LIVE', None)):
+    """`artifact` = _artifact_official(folder), `live` = _live_sec_input(...). -> None when nothing is checked, else
+    {'kind': 'PINNED'|'PIN_MISMATCH'|'MISSING', 'verdict': 'PASS'|'REFUSED'}."""
     path = folder / qo.SEC_INPUT_FILENAME
     if not path.exists() and not path.is_symlink():
+        if live[0] == 'VALID' and artifact[0] == 'VALID':
+            try:
+                qo.require_sec_input(artifact[2], live[1])
+            except ValueError:
+                return None
+            return {'kind': 'MISSING', 'verdict': 'REFUSED'}
         return None
     kind = 'PIN_MISMATCH'
     if artifact[0] == 'VALID' and not path.is_symlink() and path.is_file():
@@ -535,10 +560,11 @@ def compare(artifact_dir, *, open_response=None, environ=None):
     nonce = _run_nonce(environ)
     reads = [(entry, _live(*entry[:4], nonce, open_response)) for entry in ROW_FILES + (LEDGER_FILE,)]
     live_official = _live_official(nonce, open_response)
+    live_sec_input = _live_sec_input(nonce, open_response)
     artifact_official = _artifact_official(artifact_dir)
     out = {'rows': [], 'ledger_markers': [], 'ledger_lists': [], 'live_invalid': [], 'artifact_invalid': [],
            'official': compare_official(live_official, artifact_official),
-           'sec_input': compare_sec_input(artifact_dir, artifact_official)}
+           'sec_input': compare_sec_input(artifact_dir, artifact_official, live_sec_input)}
     for (name, _, limit, *rest), (state, live) in reads:
         if state == 'LIVE_INVALID':
             out['live_invalid'].append(name)

@@ -625,7 +625,8 @@ def test_live_reads_use_the_daily_reader_urls_with_a_per_run_query_and_print_no_
     inputs_tool = load_tool('preserve_public_sec_inputs')
     official_tool = load_tool('qgv_official_publish')
     sources = [shares_tool.SOURCE, shares_tool.QG_SOURCE, shares_tool.QGV2_SOURCE, inputs_tool.SOURCE, ledger_tool.SOURCE,
-               official_tool.LIVE_URL]                                  # + qgv-official.json (GSQ-024); never its status file
+               official_tool.LIVE_URL,                                  # + qgv-official.json (GSQ-024); never its status file
+               official_tool.LIVE_SEC_INPUT_URL]                        # + its pinned SEC input (A-2, #719)
     assert site.urls == [s + '?deploy-check=123-2' for s in sources]   # one read per file
     assert code == 0
 
