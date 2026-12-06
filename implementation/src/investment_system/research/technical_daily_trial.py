@@ -33,6 +33,7 @@ def calculate(audience, calendar, bars, indices, *, day, listed, basis, usd_vwap
     if days != sorted(set(days)):
         raise ValueError('INVALID_CALENDAR')
     out = []
+    pivot_dates = {}
 
     def window(n, fields, end=None):
         if not basis:
@@ -60,7 +61,7 @@ def calculate(audience, calendar, bars, indices, *, day, listed, basis, usd_vwap
     def scalar(key, component, unit, fn, state, scope=None):
         try:
             value = fn()
-            tag, reason = state(value), None
+            tag, reason = state(value) if state else None, None
         except Missing as e:
             value, tag, reason = None, None, str(e)
         out.append(dict(indicator_id=key, component_id=component, day=day.isoformat(),
@@ -89,7 +90,7 @@ def calculate(audience, calendar, bars, indices, *, day, listed, basis, usd_vwap
 
     def directional(adx):
         n = SETTINGS['adx' if adx else 'atr'][1]
-        rows = window(max(len(days),2*n if adx else n+1),['high','low','close'])
+        rows = window(max(min(len(days), 252),2*n if adx else n+1),['high','low','close'])
         tr, plus, minus = [], [], []
         for (h,l,c),(hh,ll,_) in zip(rows,rows[1:]):
             tr.append(max(hh-ll,abs(hh-c),abs(ll-c)))
@@ -113,7 +114,8 @@ def calculate(audience, calendar, bars, indices, *, day, listed, basis, usd_vwap
         return 100*ratio(closes(lag+1)[0]-lo,hi-lo)
 
     def divergence(which):
-        cs=closes(max(len(days),34 if which=='macd' else 15))
+        cs=closes(max(min(len(days), 252),34 if which=='macd' else 15))
+        dates=days[-len(cs):]
         if which=='rsi':
             diff=[b-a for a,b in zip(cs,cs[1:])]
             g,l=(smooth([max(0,sign*x) for x in diff],14,1/14) for sign in (1,-1))
@@ -131,10 +133,17 @@ def calculate(audience, calendar, bars, indices, *, day, listed, basis, usd_vwap
             if len(piv)>=2:
                 a,b=piv[-2:]
                 if osc[a] is not None and osc[b] is not None:
-                    events.append((b,-sign if sign*(cs[b]-cs[a])>0 and sign*(osc[b]-osc[a])<0 else 0))
+                    events.append((b,a,-sign if sign*(cs[b]-cs[a])>0 and sign*(osc[b]-osc[a])<0 else 0))
         if not events:
             raise Missing('CONFIRMED_PIVOT_PAIR_MISSING')
-        return max(events)[1]
+        b,a,signal=max(events)
+        pivot_dates[which] = dict(first_pivot_day=dates[a].isoformat(), last_pivot_day=dates[b].isoformat(),
+                                 confirmed_day=dates[b+3].isoformat())
+        if b-a > 63:
+            raise Missing('PIVOT_PAIR_TOO_FAR')
+        if len(cs)-1-(b+3) > 21:
+            raise Missing('PIVOT_CONFIRMATION_STALE')
+        return signal
 
     def drawdown():
         peak=worst=0
@@ -193,15 +202,16 @@ def calculate(audience, calendar, bars, indices, *, day, listed, basis, usd_vwap
         scalar('stochastic',k,'PERCENT',lambda:fmean(stochastic(i) for i in range(n)),label(50))
     for k in ('rsi','macd'):
         scalar('divergence',k,'SIGN',lambda:divergence(k),label(0))
-    scalar('atr','price','PRICE',lambda:directional(False),label(0))
-    scalar('atr','normalized','RATIO',lambda:directional(False)/closes(1)[0],label(0))
-    scalar('band_width','width','RATIO',lambda:4*pstdev(closes(20))/fmean(closes(20)),label(0))
-    scalar('max_drawdown','loss','RATIO',drawdown,label(0))
+        out[-1].update(pivot_dates.get(k, dict(first_pivot_day=None,last_pivot_day=None,confirmed_day=None)))
+    scalar('atr','price','PRICE',lambda:directional(False),None)
+    scalar('atr','normalized','RATIO',lambda:directional(False)/closes(1)[0],None)
+    scalar('band_width','width','RATIO',lambda:4*pstdev(closes(20))/fmean(closes(20)),None)
+    scalar('max_drawdown','loss','RATIO',drawdown,None)
     for scope in ('market','sector','industry'):
         scalar('beta','beta','RATIO',lambda:indexed(scope,True),label(1),scope)
         scalar('relative_strength','rebased','INDEX',lambda:indexed(scope,False),label(100),scope)
     scalar('obv','normalized_change','RATIO',obv,label(0))
-    scalar('turnover','mean','USD_PER_TRADING_DAY',turnover,label(0))
+    scalar('turnover','mean','USD_PER_TRADING_DAY',turnover,None)
     scalar('volume_profile','modal_distance','RATIO',profile,label(0))
     scalar('mfi','mfi','INDEX',mfi,label(50))
     return out

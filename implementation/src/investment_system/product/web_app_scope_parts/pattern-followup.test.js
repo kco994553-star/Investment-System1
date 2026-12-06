@@ -24,3 +24,12 @@ test('dated sloping boundaries and bearish confirmation',()=>{
   assert.equal(run([10,10],[{...obj,invalidSlope:4}]).objects[0].state,'EXPIRED');
   assert.equal(run([10,7],[{...obj,direction:'DOWN',confirm:8,invalidate:11}]).objects[0].state,'CONFIRMED_OBSERVING');
 });
+test('confirmed convergence survives the apex; active invalidation line still moves',()=>{
+  const wedge={...obj,confirm:10,invalidate:5,confirmSlope:-1,invalidSlope:1};
+  const read=cs=>replay('PRIVATE',days,Object.fromEntries(cs.map((close,i)=>[days[i],{complete:true,close}])),
+    days[cs.length-1],[wedge],{wait:3,observe:4}).objects[0];
+  const active=read([9,9.5,9.6,9.7]);
+  assert.deepEqual([active.state,active.confirmedDay,active.confirmLine,active.invalidLine,active.endedDay],
+    ['CONFIRMED_OBSERVING','02',7,8,null]);
+  assert.deepEqual([read([9,9.5,9.6,7]).state,read([9,9.5,9.6,7]).endedDay],['FAILED','04']);
+});

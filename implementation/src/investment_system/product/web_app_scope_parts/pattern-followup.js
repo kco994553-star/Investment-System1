@@ -18,8 +18,10 @@ function replay(audience, sessions, bars, day, objects, profile) {
     seen.add(o.id);
     const confirmSlope=o.confirmSlope ?? 0, invalidSlope=o.invalidSlope ?? 0;
     if(!Number.isFinite(confirmSlope)||!Number.isFinite(invalidSlope))throw Error('INVALID_GEOMETRY');
+    let lastIndex=start;
     let state='FORMED',reason=null,confirmedDay=null,confirmationIndex=null;
     for(let i=start;i<dates.length;i++){
+      lastIndex=i;
       const b=bars[dates[i]];
       if (!b || b.complete!==true || !Number.isFinite(b.close) || b.close<=0){
         state=null;reason='SESSION_GAP';break;
@@ -27,7 +29,7 @@ function replay(audience, sessions, bars, day, objects, profile) {
       if(i===start)continue;
       const up=o.direction==='UP';
       const confirm=o.confirm+confirmSlope*(i-start), invalidate=o.invalidate+invalidSlope*(i-start);
-      if(up ? confirm<=invalidate : confirm>=invalidate){state='EXPIRED';break;}
+      if(state==='FORMED' && (up ? confirm<=invalidate : confirm>=invalidate)){state='EXPIRED';break;}
       const invalid=up?b.close<invalidate:b.close>invalidate;
       if(state==='FORMED'){
         if(i-start>profile.wait){state='EXPIRED';break;}
@@ -40,7 +42,10 @@ function replay(audience, sessions, bars, day, objects, profile) {
         if(i-confirmationIndex>=profile.observe){state='OBSERVATION_ENDED';break;}
       }
     }
-    rows.push({id:o.id,kind:o.kind,direction:o.direction,day,state,reason,confirmedDay});
+    rows.push({id:o.id,kind:o.kind,direction:o.direction,day,state,reason,confirmedDay,knownDay:o.knownDay,
+      endedDay:state && !['FORMED','CONFIRMED_OBSERVING'].includes(state)?dates[lastIndex]:null,
+      boundaryDay:dates[lastIndex],confirmLine:o.confirm+confirmSlope*(lastIndex-start),
+      invalidLine:o.invalidate+invalidSlope*(lastIndex-start)});
   }
   const active=rows.filter(r=>r.state==='FORMED'||r.state==='CONFIRMED_OBSERVING');
   active.sort((a,b)=>Number(b.state==='CONFIRMED_OBSERVING')-Number(a.state==='CONFIRMED_OBSERVING')

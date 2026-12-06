@@ -93,3 +93,22 @@ def test_candidate_detection_counts_are_reproducible():
     assert screen('PUBLIC',None)=={'status':'PRIVATE_ONLY'}
     assert candidate_counts()==(294,{'inside_breakout':1,'narrowest_seven':40,
                                      'efficiency10':156,'close_location':0})
+
+
+def test_confirmed_pivot_dates_and_expiry():
+    days,bars=fixture()
+    def set_peaks(indices):
+        for i,d in enumerate(days):
+            price=100+i*.01+(5 if i in indices else 0)
+            bars[d].update(close=price,high=price+1,low=price-1)
+    for a,b,reason in [(-29,-5,None),(-45,-26,'PIVOT_CONFIRMATION_STALE'),(-75,-4,'PIVOT_PAIR_TOO_FAR')]:
+        set_peaks({len(days)+a,len(days)+b})
+        for kind in ('rsi','macd'):
+            r=trial(days,bars)['divergence',kind,None]
+            assert r['first_pivot_day']==days[a].isoformat()
+            assert r['last_pivot_day']==days[b].isoformat()
+            assert r['confirmed_day']==days[b+3].isoformat()
+            assert r['reason']==reason
+            assert (r['value'] is None)==(reason is not None)
+    bars[days[0]]['complete']=False
+    assert trial(days,bars)['atr','price',None]['value'] is not None
