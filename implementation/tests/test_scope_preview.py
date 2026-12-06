@@ -60,7 +60,11 @@ class ScopePreviewTest(unittest.TestCase):
     def test_unloaded_parts_are_published_and_pinned_before_the_page_loads_them(self):
         # Owner 12/6 ("기반을 만들어"), the #707 step: part B is published and pinned; the consultant's screen PR adds the script
         # tag after sec-disclosures.js (part B reads SecDisclosures) and moves the pair into PUBLISHED_PARTS.
-        self.assertEqual(self.tool.PUBLISHED_UNLOADED_PARTS, (('scope-part-operating-disclosures.js', 'operating-disclosures.js'),))
+        # DC-109 P2 (docs/scope/PRIVATE_HOOKUP_CONTRACT_20261206.md): the private hookup joins the same way; its synthetic pack
+        # module is never published.
+        self.assertEqual(self.tool.PUBLISHED_UNLOADED_PARTS, (('scope-part-operating-disclosures.js', 'operating-disclosures.js'),
+                                                              ('scope-part-private-hookup.js', 'private-hookup.js')))
+        self.assertNotIn('private-pack-synthetic.js', {s for _, s in self.tool.PUBLISHED_PARTS + self.tool.PUBLISHED_UNLOADED_PARTS})
         scripts = self.tool.page_refs((self.scoped / self.tool.PAGE).read_text(encoding='utf-8')).scripts
         for name, source in self.tool.PUBLISHED_UNLOADED_PARTS:
             payload = (self.tool.PARTS / source).read_bytes()
@@ -105,7 +109,7 @@ class ScopePreviewTest(unittest.TestCase):
         receipt = self.guard.scan_artifact(self.scoped)
         self.assertEqual(receipt['pages_artifact_guard'], 'PASS', receipt)
         live_only = {n for n in self.guard.ALLOWED_NAMES if n.endswith('.json')} - {p.name for p in self.scoped.iterdir()}
-        self.assertEqual((receipt['files_scanned'], len(live_only)), (184, 9))  # 193 of 200 deployed (12/6 A-2: + the live-only sec-qgv2-official.json; 12/6: + scope-part-operating-disclosures.js and the live-only sec-disclosures-operating.json; 186 before PR-C, 189 before the first published part)
+        self.assertEqual((receipt['files_scanned'], len(live_only)), (185, 9))  # 194 of 200 deployed (12/6 DC-109 P2: + scope-part-private-hookup.js; 12/6 A-2: + the live-only sec-qgv2-official.json; 12/6: + scope-part-operating-disclosures.js and the live-only sec-disclosures-operating.json; 186 before PR-C, 189 before the first published part)
         self.assertEqual(self.guard.scan_artifact(self.default)['files_scanned'], 179)
         self.assertEqual(self.guard.MAX_ENTRIES, 200)
 
@@ -123,14 +127,20 @@ class ScopePreviewTest(unittest.TestCase):
         self.assertEqual(page.inline, 0)
         self.assertEqual(page.scripts, ['core.js', 'parts.js', 'qgv-v2.js', 'type-config-defaults.js', 'dcf-parameters-defaults.js',
                                         'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js',
-                                        'macro-evidence.js', 'screen-prompts-live.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js', 'scope-part-qgv-detail.js',
-                                        'app-scope.js'])
+                                        'macro-evidence.js', 'screen-prompts-live.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js',
+                                        # DC-109 P2: the owner-private reader the private hookup's kisSupplier is given
+                                        'kis-private.js', 'scope-part-qgv-detail.js', 'app-scope.js'])
         self.assertEqual(page.styles, ['app-scope.css'])
         self.assertEqual([m['content'] for m in page.metas if m.get('http-equiv') == 'Content-Security-Policy'], [self.tool.CSP])
         self.assertEqual([m['content'] for m in page.metas if m.get('name') == 'robots'], ['noindex, nofollow'])
-        # Owner 12/4: this site's own files only (connect-src 'self'), no Worker, Google or other host.
-        self.assertIn("connect-src 'self';", self.tool.CSP)
-        self.assertNotRegex(self.tool.CSP, r'https?:|\*')
+        # Owner 12/4: this site's own files (connect-src 'self'); DC-109 (bundle A item 2, §3 value narrowed): + the private Worker
+        # origin, the one host, in connect-src only. No Google sign-in, KIS or other host, no wildcard.
+        worker = 'https://private-investment-history.kco994553.workers.dev'
+        self.assertEqual(self.guard.EXAMPLE_PREVIEW_WORKER_ORIGIN, worker)
+        self.assertIn("connect-src 'self' " + worker + ";", self.tool.CSP)
+        self.assertEqual(re.findall(r'https?:[^ ;]*', self.tool.CSP), [worker])
+        self.assertNotIn('*', self.tool.CSP)
+        self.assertNotIn('google', self.tool.CSP)
         self.assertNotIn('unsafe', self.tool.CSP)
         self.assertIn('예시 자료', text)
         # Every reference is a plain local name the site publishes.

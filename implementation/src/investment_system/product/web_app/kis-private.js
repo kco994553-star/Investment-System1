@@ -3,7 +3,8 @@
    Worker routes (owner 2026-11-05 narrow exception: this file only, the routes below — status, chart, analysis, technical,
    qgv, and since 2026-11-20 stock, the technical panel's one read —, requests only after a click, Bearer header only; tests/test_private_boundary_static.py pins it). The public Pages
    preview publishes this file under the narrow Pages guard exception (owner 2026-11-15: this root file only, at its pinned
-   bytes, exactly these six routes and the six SCHEMA names below; tools/pages_artifact_guard.py PAGES_PRIVATE_EXCEPTIONS).
+   bytes, exactly the routes and the six SCHEMA names below; tools/pages_artifact_guard.py PAGES_PRIVATE_EXCEPTIONS; since
+   2026-12-06 the routes are status, stock, pack and the account data route).
    - A click asks for the owner's Google token (scope exactly openid email, include_granted_scopes false; NO_ZT §4.2), keeps it
      in this module's memory only, and reads the routes of the private Worker, which checks the owner on the server before it
      reads anything. 연결 끊기 drops the token; an expired token is dropped before use.
@@ -25,17 +26,23 @@
      cache 'no-store', no referrer.
    - Account storage (owner 2026-12-05, DC-117; docs/frontend_v2/ACCOUNT_STORAGE_DESIGN_20261205.md §3, §5.1, §7): the
      client's accountIndex / accountRead / accountWrite are the transport of the Worker's account data route (ACCOUNT_ROUTE,
-     the one more path the two narrow exceptions list). Nothing else here calls them; the old screen never does. */
+     the one more path the two narrow exceptions list). Nothing else here calls them; the old screen never does.
+   - Screen pack (owner 2026-12-05 DC-109 bundle A, R1; docs/scope/PRIVATE_HOOKUP_CONTRACT_20261206.md P1): the client's
+     get('pack') reads the operating population's prepared pack (ROUTE.pack with the one fixed query of PARTS.pack, no symbol)
+     for the new screen's hookup (private-hookup.js kisSupplier). The answer must pass validatePack (screen-population-pack/2,
+     OWNER_PRIVATE, the operating population, an evaluation day, the company table's columns and equal-length rows) or the read
+     fails SECTION_INVALID; nothing else is checked or kept here. A Worker without the route (404) fails with its own code. */
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else{const I=root.IS2=root.IS2||{};I.kisPrivate=api;}})(typeof globalThis==='object'?globalThis:this,function(){
 'use strict';
 const SCHEMA=Object.freeze({BARS:'kis-bars/1',ANALYSIS:'kis-bars/1/analysis',MEASURES:'kis-technical-measures/1',QGV:'kis-qgv/1',STATUS:'kis-status/1',STOCK:'kis-stock-view/1'});
 // The two routes the panels read (owner 2026-11-22: the four older per-file routes, which no panel read since the 2026-11-20
 // screen switch, are removed here first and from the Worker afterwards). The stock route also answers ?part=qgv (PARTS).
-const ROUTE=Object.freeze({status:'/kis/status',stock:'/kis/stock'});
+const ROUTE=Object.freeze({status:'/kis/status',stock:'/kis/stock',pack:'/kis/pack'});
 // Routes that take ?symbol=<SYM>; the others take no query.
 const BY_SYMBOL=Object.freeze(['stock']);
 // The stock route's other answer (owner 2026-11-21): the QGV object of the same release generation, read by the KIS V panel.
-const PARTS=Object.freeze({stockQgv:Object.freeze({route:'stock',query:'?part=qgv'})});
+// The pack route takes exactly this one query (the operating population; the candidate population is not served).
+const PARTS=Object.freeze({stockQgv:Object.freeze({route:'stock',query:'?part=qgv'}),pack:Object.freeze({route:'pack',query:'?population=operating'})});
 const SCOPES=Object.freeze(['email','openid']);
 const SYMBOL=/^[A-Z][A-Z0-9-]{0,9}$/;
 // The two class shares (owner 2026-11-15): KIS names them BRK/B and BF/B (stored under the folder keys BRK_B / BF_B); the app
@@ -378,6 +385,26 @@ function qgvView(q,code){const c=q.coverage,n=c.codes;
    total:['Q','G','V'].some(ax=>r.axes[ax].score===null)||r.total_reason===THREE_AXES?'총점 미산출 · 세 축 필요':r.total===null?'총점 미산출':'QGV '+(Math.round(r.total*10)/10),
    price:st==='SUPPLIED'?'KIS 가격 반영':st?'가격 미반영 · '+reasonText(st):null}):null});}
 
+/* screen-population-pack/2 (docs/research/screen_phase0/OPERATING_PACK_V2.md), the skeleton the hookup relies on: the schema, the
+   owner-private data kind, the operating population, the generation and evaluation day, and the company table (unique column
+   names once, every row an array of their length). hookup_sections, when present, is an object (each section is checked by
+   the hookup). Values are not read, recomputed or logged. */
+const PACK_SCHEMA='screen-population-pack/2';
+const validatePack=wrap(p=>{const at='$';
+ need(p,['schema','data_kind','population_id','generation_id','evaluation_day','companies'],at);
+ if(p.schema!==PACK_SCHEMA)refuse('SCHEMA_VERSION',at+'.schema');
+ if(p.data_kind!=='OWNER_PRIVATE')refuse('ENUM',at+'.data_kind');
+ if(p.population_id!=='operating')refuse('ENUM',at+'.population_id');
+ if(typeof p.generation_id!=='string'||!p.generation_id)refuse('TYPE',at+'.generation_id');
+ if(!isDay(p.evaluation_day)||new Date(p.evaluation_day+'T00:00:00Z').toISOString().slice(0,10)!==p.evaluation_day)refuse('DATE',at+'.evaluation_day');
+ need(p.companies,['columns','rows'],at+'.companies');
+ const cols=strArr(p.companies.columns,at+'.companies.columns');
+ if(!cols.length||cols.some(c=>!c)||new Set(cols).size!==cols.length)refuse('COLUMNS',at+'.companies.columns');
+ if(!Array.isArray(p.companies.rows))refuse('TYPE',at+'.companies.rows');
+ p.companies.rows.forEach((r,i)=>{if(!Array.isArray(r)||r.length!==cols.length)refuse('ROW_LENGTH',at+'.companies.rows['+i+']');});
+ if(own(p,'hookup_sections')&&!isObj(p.hookup_sections))refuse('TYPE',at+'.hookup_sections');
+ return p;});
+
 /* Account storage transport (DC-117, design §3.1-§3.3, §5.1): the index, one kind's read, one kind's write or delete (body null),
    in the six kinds of the design. Transport only: the screen decides when, asks, merges and words it; nothing here keeps, stores,
    logs or retries anything. Signed in only: without a live token, with another kind or with a malformed write, nothing is sent.
@@ -445,7 +472,12 @@ function createClient({win,clientId,origin,send,now=()=>Date.now()}={}){
   if(res.status===401||res.status===403){const code=body&&body.error&&typeof body.error.code==='string'?body.error.code:'AUTH_FORBIDDEN';if(code==='AUTH_FORBIDDEN'||code==='ORIGIN_FORBIDDEN')drop();throw Error(code==='ORIGIN_FORBIDDEN'?'AUTH_FORBIDDEN':code);}
   if(!res.ok){const coded=!!(body&&body.error&&typeof body.error.code==='string'&&/^[A-Z][A-Z0-9_]{1,63}$/.test(body.error.code));
    if(!coded&&res.status>=500)throw unreachable();throw Error(coded?body.error.code:'UPSTREAM_UNAVAILABLE');}
-  if(!isObj(body))throw Error('KIS_SERIES_INVALID');return body;}
+  // The pack fails closed before the common check: any answer that is not screen-population-pack/2 of the operating population
+  // (null, an array, a string or an unreadable body included) is SECTION_INVALID, and the session is checked again (expiry
+  // included) right before it is handed on, so a pack of an earlier session is never returned.
+  if(part===PARTS.pack){if(!validatePack(body).ok)throw Error('SECTION_INVALID');if(session()!==mine)throw Error('CANCELED');return body;}
+  if(!isObj(body))throw Error('KIS_SERIES_INVALID');
+  return body;}
  // The current sign-in session: a number that changes on every sign-in, sign-out, server 403 and expiry.
  const session=()=>{connected();return epoch;};
  // Account storage (see ACCOUNT_ROUTE): put = the PUT text or null (a GET). One try; a sign-out, a new sign-in, an expiry or the
@@ -484,5 +516,5 @@ function createClient({win,clientId,origin,send,now=()=>Date.now()}={}){
   return typeof put==='string'?account(kind,put,opts):fail('REQUEST_INVALID');}
  return Object.freeze({state,connect,disconnect,get,session,accountIndex,accountRead,accountWrite,subscribe:f=>{listeners.add(f);return()=>listeners.delete(f);}});}
 
-return Object.freeze({SCHEMA,ROUTE,PARTS,ACCOUNT_KINDS,ACCOUNT_CODES,ADJUSTED_NOTE,BASIS_TEXT,SETTINGS_BY_BASIS,CLASS_SHARES,ETFS,QGV_FIELDS,QGV_OPTIONAL,TOTAL_POLICY,VERIFICATION,TIER,requestSymbol,universeCode,displayOf,analysisTiers,measuresTiers,validateTokenStatus,tokenStatusView,validateBars,validateAnalysis,validateMeasures,validateQgv,stockParts,basisCompare,basisAgreement,barsMeta,analysisView,measuresView,qgvView,reasonText,createClient});
+return Object.freeze({SCHEMA,ROUTE,PARTS,PACK_SCHEMA,ACCOUNT_KINDS,ACCOUNT_CODES,ADJUSTED_NOTE,BASIS_TEXT,SETTINGS_BY_BASIS,CLASS_SHARES,ETFS,QGV_FIELDS,QGV_OPTIONAL,TOTAL_POLICY,VERIFICATION,TIER,requestSymbol,universeCode,displayOf,analysisTiers,measuresTiers,validateTokenStatus,tokenStatusView,validateBars,validateAnalysis,validateMeasures,validateQgv,validatePack,stockParts,basisCompare,basisAgreement,barsMeta,analysisView,measuresView,qgvView,reasonText,createClient});
 });

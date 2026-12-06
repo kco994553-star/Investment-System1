@@ -415,3 +415,58 @@ test('#721 a18b4ea8 review: once every waiter aborted, a retry starts its own re
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(h.peek('stat_radar').state, 'AVAILABLE');
 });
+
+test('P1: the real owner reader (kis-private.js) behind kisSupplier: the pack once per session, 404 FAILED, a broken pack FAILED SECTION_INVALID', async () => {
+  const kisPrivate = require('../web_app/kis-private.js');
+  const ORIGIN = 'https://private-worker.example';
+  const good = {schema: 'screen-population-pack/2', population_id: 'operating', data_kind: 'OWNER_PRIVATE', generation_id: 'synthetic-generation',
+    evaluation_day: DAY, companies: clone(pack.sections.operating_pack.companies),
+    hookup_sections: {peer_comparisons: clone(pack.sections.peer_comparisons)}};
+  const make = answers => {
+    const sent = [], queue = [...answers];
+    const google = {accounts: {oauth2: {initTokenClient: cfg => ({requestAccessToken: () => cfg.callback({access_token: 'synthetic-token', expires_in: '3600', scope: 'openid email'})})}}};
+    const send = async (url, init) => { sent.push({url, init}); const a = queue.shift(); return {status: a.status, ok: a.status >= 200 && a.status < 300, json: async () => clone(a.body)}; };
+    const client = kisPrivate.createClient({win: {google}, clientId: 'synthetic-client', origin: ORIGIN, send, now: NOW});
+    return {sent, h: hookup.createHookup({supplier: hookup.kisSupplier({kisPrivate, client}), now: NOW})};
+  };
+  // A Worker without the route (the private Worker change not deployed yet): FAILED with the Worker's code, nothing kept.
+  let {sent, h} = make([{status: 404, body: {error: {code: 'ROUTE_NOT_FOUND'}}}, {status: 404, body: {error: {code: 'KIS_SERIES_NOT_FOUND'}}}]);
+  assert.deepEqual([(await h.read('operating_pack')).state, (await h.read('operating_pack')).reason], ['NOT_SIGNED_IN', 'AUTH_REQUIRED']);
+  assert.equal(sent.length, 0);
+  await h.connect();
+  let r = await h.read('operating_pack');
+  assert.deepEqual([r.state, r.reason, r.value], ['FAILED', 'ROUTE_NOT_FOUND', null]);
+  r = await h.read('market_snapshot');
+  assert.deepEqual([r.state, r.reason, r.value], ['FAILED', 'NOT_PUBLISHED', null]);
+  assert.deepEqual(sent.map(x => x.url), [ORIGIN + kisPrivate.ROUTE.pack + '?population=operating', ORIGIN + kisPrivate.ROUTE.pack + '?population=operating']);
+  // A pack: one request for every pack section of the session; hookup_sections are taken off the operating_pack value.
+  ({sent, h} = make([{status: 200, body: good}]));
+  await h.connect();
+  const [op, peers, radarR] = await Promise.all([h.read('operating_pack'), h.read('peer_comparisons'), h.read('stat_radar')]);
+  assert.deepEqual([op.state, op.boundary, op.priceSource, op.asOf], ['AVAILABLE', 'OWNER_PRIVATE', 'KIS', DAY]);
+  assert.equal(Object.hasOwn(op.value, 'hookup_sections'), false);
+  assert.equal(peers.state, 'AVAILABLE');
+  assert.deepEqual([radarR.state, radarR.reason], ['FAILED', 'NOT_PUBLISHED']);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].init.headers, {Authorization: 'Bearer synthetic-token'});
+  // A pack that is not /2 of the operating population fails closed for every pack section.
+  ({sent, h} = make([{status: 200, body: {...good, schema: 'screen-population-pack/1'}}]));
+  await h.connect();
+  r = await h.read('operating_pack');
+  assert.deepEqual([r.state, r.reason, r.value], ['FAILED', 'SECTION_INVALID', null]);
+});
+
+test('Codex #728 review: a pack answer of null, an array, a string or an unreadable body is FAILED SECTION_INVALID through the real reader', async () => {
+  const kisPrivate = require('../web_app/kis-private.js');
+  for (const [label, answer] of [['null', () => null], ['array', () => []], ['string', () => 'x'], ['unparsable', () => { throw new SyntaxError('bad'); }]]) {
+    const google = {accounts: {oauth2: {initTokenClient: cfg => ({requestAccessToken: () => cfg.callback({access_token: 'synthetic-token', expires_in: '3600', scope: 'openid email'})})}}};
+    const send = async () => ({status: 200, ok: true, json: async () => answer()});
+    const client = kisPrivate.createClient({win: {google}, clientId: 'synthetic-client', origin: 'https://private-worker.example', send, now: NOW});
+    const h = hookup.createHookup({supplier: hookup.kisSupplier({kisPrivate, client}), now: NOW});
+    await h.connect();
+    for (const section of ['operating_pack', 'market_snapshot']) {
+      const r = await h.read(section);
+      assert.deepEqual([r.state, r.reason, r.value], ['FAILED', 'SECTION_INVALID', null], label + ' ' + section);
+    }
+  }
+});

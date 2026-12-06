@@ -16,10 +16,10 @@ is checked before it is committed; a plain walk if git is unavailable), `.gz` me
   (owner 2026-11-05, answer "좁은 예외 승인"; the owner-private area integration of 2026-11-15 keeps five of those routes, and the owner 2026-11-20 묶음 adds stock for the timing button;
   owner 2026-11-22: the four older per-file routes no panel reads are dropped, status and stock remain; owner 2026-12-05 DC-117
   adds the account data route, ACCOUNT_STORAGE_DESIGN_20261205.md §7 item 2):
-  web_app/kis-private.js may name exactly the three owner-checked routes below, each once as a single-quoted literal; any other
+  web_app/kis-private.js may name exactly the four owner-checked routes below, each once as a single-quoted literal; any other
   private path there, or any private path in any other web file, still fails. The Pages guard has its own matching narrow
   exception (owner 2026-11-15, tools/pages_artifact_guard.py PAGES_PRIVATE_EXCEPTIONS: the same file at the artifact root,
-  pinned bytes, the same three routes and its schema names), so the public preview publishes it. The scope screen
+  pinned bytes, the same four routes and its schema names; owner 2026-12-05 DC-109 adds the screen pack route), so the public preview publishes it. The scope screen
   (web_app_scope/) is checked like web_app/.
 - the two KIS Secret names (any spelling, GUARD.KIS_SECRET_NAME) appear in no public code, config, workflow or data file:
   the KIS keys live only in the private repository investment-system1-kis-private (owner 2026-10-31); only Markdown
@@ -241,11 +241,12 @@ def workflow_findings(pairs) -> list:
 
 
 PRIVATE_READER_FILE = "implementation/src/investment_system/product/web_app/kis-private.js"
-PRIVATE_READER_ROUTES = tuple("'/" + "k" + "is/" + r + "'" for r in ("status", "stock")) + ("'/" + "priv" + "ate/data'",)
+# Owner 2026-12-05 (DC-109 bundle A §5 item 3; docs/scope/PRIVATE_HOOKUP_CONTRACT_20261206.md P1): the screen pack route joins.
+PRIVATE_READER_ROUTES = tuple("'/" + "k" + "is/" + r + "'" for r in ("status", "stock")) + ("'/" + "priv" + "ate/data'", "'/" + "k" + "is/pack'")
 
 
 def private_reader_rest(text: str) -> str:
-    """The reader's text without its three allowed route literals; each must be there exactly once."""
+    """The reader's text without its four allowed route literals; each must be there exactly once."""
     for literal in PRIVATE_READER_ROUTES:
         if text.count(literal) != 1:
             return text                          # missing or repeated: nothing is excused
@@ -335,11 +336,11 @@ def test_push_workflow_runs_only_this_test_with_no_secret():
 
 
 def test_private_reader_exception_is_exact():
-    assert len(PRIVATE_READER_ROUTES) == len(set(PRIVATE_READER_ROUTES)) == 3, "exactly three routes, each distinct"
+    assert len(PRIVATE_READER_ROUTES) == len(set(PRIVATE_READER_ROUTES)) == 4, "exactly four routes, each distinct"
     ok = "const R={a:" + ",b:".join(PRIVATE_READER_ROUTES) + "};"
     assert web_private_path_files([(PRIVATE_READER_FILE, ok)]) == []
     extra = ok + "f('/" + "k" + "is/other')"
-    assert web_private_path_files([(PRIVATE_READER_FILE, extra)]) == [PRIVATE_READER_FILE], "a third private path"
+    assert web_private_path_files([(PRIVATE_READER_FILE, extra)]) == [PRIVATE_READER_FILE], "a fifth private path"
     for old in ("chart", "analysis", "technical", "qgv"):  # owner 2026-11-22: the four older routes are no longer excused
         again = ok + "f('/" + "k" + "is/" + old + "')"
         assert web_private_path_files([(PRIVATE_READER_FILE, again)]) == [PRIVATE_READER_FILE], "a dropped route: " + old

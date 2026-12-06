@@ -1,7 +1,9 @@
 // The new screen's private hookup (contract: implementation/docs/scope/PRIVATE_HOOKUP_CONTRACT_20261206.md).
 // One reader, view.private.read(section, params), over a supplier: today the owner-private reader (IS2.kisPrivate client) or
 // the synthetic pack; later a public price supplier with the same section shapes. RAM only: no DOM, no storage, no log, no
-// request of its own (the kis supplier calls the existing client, which alone names the Worker routes). Not published yet.
+// request of its own (the kis supplier calls the existing client, which alone names the Worker routes). Published and pinned
+// as scope-part-private-hookup.js before the page loads it (build_scope_preview PUBLISHED_UNLOADED_PARTS, DC-109 P2); the
+// synthetic pack module is never published. The screen picks the supplier in one place, the createHookup argument.
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -17,7 +19,7 @@
   const BOUNDARIES = Object.freeze({OWNER_PRIVATE: 'KIS', SYNTHETIC: 'SYNTHETIC', PUBLIC_RELEASE: 'PUBLIC_CENTRAL_V'});
   const APPROVED_BOUNDARIES = Object.freeze(['OWNER_PRIVATE', 'SYNTHETIC']);
   const PACK_SCHEMA = 'scope-hookup-pack/1';
-  // The key the owner reader will carry for the pack route once kis-private.js is re-pinned (follow-up; not named here).
+  // The key the owner reader (kis-private.js) carries for the pack route (the route itself is not named here).
   const PACK_READER_KEY = 'pack';
   const LOCKED_CODES = Object.freeze(['PUBLIC_AUDIENCE', 'SUPPLIER_NOT_CONFIGURED', 'READER_PENDING', 'PUBLIC_SUPPLIER_NOT_APPROVED']);
   const SIGN_IN_CODES = Object.freeze(['AUTH_REQUIRED', 'AUTH_FORBIDDEN', 'LOGIN_CANCELED', 'LOGIN_REFUSED', 'LOGIN_UNAVAILABLE']);
