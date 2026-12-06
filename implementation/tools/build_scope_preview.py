@@ -39,13 +39,12 @@ WEB_APP, WEB_ASSETS = PRODUCT / 'web_app', PRODUCT / 'web_assets'
 # bundle (it names no data file and never fetches): published beside it as separate files, copied byte for byte from the parts
 # folder and pinned by the guard; the page loads them by name like a current reader (#437 12/6).
 PARTS = PRODUCT / 'web_app_scope_parts'
-PUBLISHED_PARTS = (('scope-part-qgv-detail.js', 'qgv-detail.js'),)
+PUBLISHED_PARTS = (('scope-part-qgv-detail.js', 'qgv-detail.js'), ('scope-part-operating-disclosures.js', 'operating-disclosures.js'))
 # Parts published and pinned before the page loads them (the #707 step; owner 12/6 "기반을 만들어"): the consultant's screen PR
 # adds each script tag (after sec-disclosures.js, which part B reads as SecDisclosures) and moves the pair into PUBLISHED_PARTS.
-# The private hookup (docs/scope/PRIVATE_HOOKUP_CONTRACT_20261206.md, DC-109 P2) joins them the same way; its synthetic pack module
-# (private-pack-synthetic.js, tests only) is never published.
-PUBLISHED_UNLOADED_PARTS = (('scope-part-operating-disclosures.js', 'operating-disclosures.js'),
-                            ('scope-part-private-hookup.js', 'private-hookup.js'))
+# The private hookup (docs/scope/PRIVATE_HOOKUP_CONTRACT_20261206.md, DC-109 P2) is published and pinned the same way before the
+# page loads it; its synthetic pack module (private-pack-synthetic.js, tests only) is never published.
+PUBLISHED_UNLOADED_PARTS = (('scope-part-private-hookup.js', 'private-hookup.js'),)
 EXAMPLES = IMPL / 'docs/research/screen_phase0/examples'
 
 PAGE, SCRIPT, STYLE = 'app-scope.html', 'app-scope.js', 'app-scope.css'
