@@ -239,7 +239,7 @@ APPROVED_SHA256 = {
     "tech-screen.js": "663891a183e88355fd7d8a8ac0858aa4ee3fdab2ba4b8282f05c42c6972fce8c",
     # Scope screen preview (PR-C publishes it; owner 12/4: public zone partly real data, see EXAMPLE_PREVIEW_FILES below).
     "app-scope.css": "412a9089f0ecafd736e5b50b48b1ea5e5dcaa4a48e522e38f6c53e10d3ded8dd",
-    "app-scope.html": "db75ba02eee55f4820916908f6f440fbc1f7cd84a235a401f843e6948720a2fb",
+    "app-scope.html": "65cc120c84a0559a98a2aca84d6d20a54c864ed39e56f5b72cd77e0f3741bb93",
     "app-scope.js": "b7d33bf860aee31c9a92b3dbd24de6be23a9433e9ef8b2e8f7fe577da07631b6",
     # Screen parts published beside the scope preview (DC-118; build_scope_preview.PUBLISHED_PARTS): the exact bytes of the
     # parts-folder source. Not EXAMPLE_PREVIEW_FILES: every general rule runs on them unchanged.
@@ -263,16 +263,23 @@ if not EXAMPLE_PREVIEW_FILES <= APPROVED_SHA256.keys():
 # example_preview_boundary, for these three names only (added checks; nothing else changes):
 # - the 「예시 자료」 marker in the page and the bundle;
 # - the page: exactly one Content-Security-Policy meta equal to EXAMPLE_PREVIEW_CSP (connect-src 'self', owner 12/4: only this
-#   site's own published files; no Worker, KIS, Google or other host), exactly one robots meta equal to EXAMPLE_PREVIEW_ROBOTS,
-#   no inline script;
+#   site's own published files; since DC-109 bundle A item 2 (owner 12/5, BUNDLE_A_PRIVATE_READS_20261204.md §3, narrowed as
+#   it allows) plus the private Worker origin EXAMPLE_PREVIEW_WORKER_ORIGIN only; no KIS, Google or other host), exactly one
+#   robots meta equal to EXAMPLE_PREVIEW_ROBOTS, no inline script;
 # - all three: no data-file name (every public data file is a .json name), no exchange-code shape (NYSE:ABC, any 2-8 capital
 #   letters, a colon and a capital or digit; or a known exchange name and a colon in any case), no Worker host, and none of the
 #   private pack's KIS-rank, price-derived or group-index column names.
+# The one Worker-host exception (DC-109 bundle A §3 guard item 3, "가드는 필요한 최소만 푼다"): in app-scope.html only, the exact
+# attribute content="<EXAMPLE_PREVIEW_CSP>" is skipped by the refused patterns when it is there exactly once (and the page's one
+# CSP meta equals the constant). Any other Worker host in the page (another meta, a comment, a script src, a second copy of the
+# CSP), and any in app-scope.js / app-scope.css, still counts.
 EXAMPLE_PREVIEW_MARKER = "예시 자료"
 EXAMPLE_PREVIEW_MARKED = frozenset({"app-scope.html", "app-scope.js"})
 EXAMPLE_PREVIEW_PAGE = "app-scope.html"
-EXAMPLE_PREVIEW_CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; "
-                       "frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'")
+EXAMPLE_PREVIEW_WORKER_ORIGIN = "https://private-investment-history.kco994553.workers.dev"
+EXAMPLE_PREVIEW_CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' " + EXAMPLE_PREVIEW_WORKER_ORIGIN
+                       + "; img-src 'self' data:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'")
+EXAMPLE_PREVIEW_CSP_ATTRIBUTE = 'content="' + EXAMPLE_PREVIEW_CSP + '"'
 EXAMPLE_PREVIEW_ROBOTS = "noindex, nofollow"
 EXAMPLE_PREVIEW_REFUSED = (
     re.compile(r"[A-Za-z0-9_.-]*\.json(?![A-Za-z0-9_])", re.I),
@@ -303,11 +310,17 @@ def example_preview_violations(name: str, text: str) -> int:
     if name not in EXAMPLE_PREVIEW_FILES:
         return 0
     count = int(name in EXAMPLE_PREVIEW_MARKED and EXAMPLE_PREVIEW_MARKER not in text)
-    count += sum(len(pattern.findall(text)) for pattern in EXAMPLE_PREVIEW_REFUSED)
+    page = None
     if name == EXAMPLE_PREVIEW_PAGE:
         page = _PreviewPage()
         page.feed(text)
         page.close()
+    # The Worker origin's one allowed place (see above): the page's single pinned CSP attribute, there exactly once.
+    rest = text
+    if page is not None and page.csp == [EXAMPLE_PREVIEW_CSP] and text.count(EXAMPLE_PREVIEW_CSP_ATTRIBUTE) == 1:
+        rest = text.replace(EXAMPLE_PREVIEW_CSP_ATTRIBUTE, 'content=""')
+    count += sum(len(pattern.findall(rest)) for pattern in EXAMPLE_PREVIEW_REFUSED)
+    if page is not None:
         count += int(page.csp != [EXAMPLE_PREVIEW_CSP]) + int(page.robots != [EXAMPLE_PREVIEW_ROBOTS]) + page.inline
     return count
 

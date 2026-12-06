@@ -133,9 +133,14 @@ class ScopePreviewTest(unittest.TestCase):
         self.assertEqual(page.styles, ['app-scope.css'])
         self.assertEqual([m['content'] for m in page.metas if m.get('http-equiv') == 'Content-Security-Policy'], [self.tool.CSP])
         self.assertEqual([m['content'] for m in page.metas if m.get('name') == 'robots'], ['noindex, nofollow'])
-        # Owner 12/4: this site's own files only (connect-src 'self'), no Worker, Google or other host.
-        self.assertIn("connect-src 'self';", self.tool.CSP)
-        self.assertNotRegex(self.tool.CSP, r'https?:|\*')
+        # Owner 12/4: this site's own files (connect-src 'self'); DC-109 (bundle A item 2, §3 value narrowed): + the private Worker
+        # origin, the one host, in connect-src only. No Google sign-in, KIS or other host, no wildcard.
+        worker = 'https://private-investment-history.kco994553.workers.dev'
+        self.assertEqual(self.guard.EXAMPLE_PREVIEW_WORKER_ORIGIN, worker)
+        self.assertIn("connect-src 'self' " + worker + ";", self.tool.CSP)
+        self.assertEqual(re.findall(r'https?:[^ ;]*', self.tool.CSP), [worker])
+        self.assertNotIn('*', self.tool.CSP)
+        self.assertNotIn('google', self.tool.CSP)
         self.assertNotIn('unsafe', self.tool.CSP)
         self.assertIn('예시 자료', text)
         # Every reference is a plain local name the site publishes.

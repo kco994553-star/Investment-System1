@@ -73,10 +73,13 @@ REUSED_SCRIPTS = (('core.js', WEB_APP), ('parts.js', WEB_APP), ('qgv-v2.js', WEB
 REUSED_STYLES: tuple[tuple[str, Path], ...] = ()
 # app-scope.css loads the self-hosted Jua subset by name (the same file the old screen publishes); it is a current file too.
 REUSED_OTHER = (('jua-regular-ksx1001.woff2', WEB_APP),)
-# Owner 12/4: connect-src 'self' (was 'none', owner 11/30) so the public zone reads this site's own published files; still no
-# Worker, KIS, Google or any other host (bundle A asks for those separately).
-CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; "
-       "frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'")
+# Owner 12/4: connect-src 'self' (was 'none', owner 11/30) so the public zone reads this site's own published files; no
+# KIS, Google or other host.
+# DC-109 (owner approval of bundle A, item 2; BUNDLE_A_PRIVATE_READS_20261204.md §3): + the private Worker origin in connect-src, for
+# the owner-private reads of kis-private.js. The §3 value's Google sign-in sources (oauth2.googleapis.com, the GIS script, style and
+# frame) are left out: the screen loads no sign-in script and the tests use none (narrowing, allowed without a new approval).
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://private-investment-history.kco994553.workers.dev; "
+       "img-src 'self' data:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'")
 ROBOTS = 'noindex, nofollow'
 MARKER = '예시 자료'
 

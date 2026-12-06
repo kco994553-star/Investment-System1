@@ -1147,11 +1147,16 @@ class ExamplePreviewGuardTests(unittest.TestCase):
     def test_page_needs_the_fixed_csp_noindex_and_no_inline_script(self):
         guard = self.guard()
         csp = guard.EXAMPLE_PREVIEW_CSP
-        # Owner 12/4: connect-src 'self' (this site's own files only); any other host, or none at all, is a different value.
-        self.assertIn("connect-src 'self';", csp)
+        # Owner 12/4: connect-src 'self'; DC-109 (bundle A item 2): + the Worker origin only. Any other host, the stage-0 value or
+        # none at all is a different value.
+        worker = guard.EXAMPLE_PREVIEW_WORKER_ORIGIN
+        self.assertEqual(worker, "https://private-investment-history.kco994553." + "workers" + ".dev")
+        self.assertIn("connect-src 'self' " + worker + ";", csp)
         cases = {
-            "weaker csp": self.mutated("app-scope.html", "connect-src 'self'", "connect-src 'self' https://private-investment-history.kco994553.workers.dev"),
-            "old csp": self.mutated("app-scope.html", "connect-src 'self'", "connect-src 'none'"),
+            "weaker csp": self.mutated("app-scope.html", "connect-src 'self' " + worker, "connect-src 'self' " + worker + " https://oauth2.googleapis.com"),
+            "stage-0 csp": self.mutated("app-scope.html", "connect-src 'self' " + worker, "connect-src 'self'"),
+            "old csp": self.mutated("app-scope.html", "connect-src 'self' " + worker, "connect-src 'none'"),
+            "another worker": self.mutated("app-scope.html", worker, "https://other.kco994553." + "workers" + ".dev"),
             "no csp": self.mutated("app-scope.html", f'<meta http-equiv="Content-Security-Policy" content="{csp}" />', ""),
             "two csp": self.mutated("app-scope.html", '<meta name="robots"', f'<meta http-equiv="Content-Security-Policy" content="{csp}" />\n<meta name="robots"'),
             "no noindex": self.mutated("app-scope.html", '<meta name="robots" content="noindex, nofollow" />', ""),
@@ -1160,6 +1165,40 @@ class ExamplePreviewGuardTests(unittest.TestCase):
         }
         for label, payload in cases.items():
             self.assertGreaterEqual(self.check("app-scope.html", payload)["example_preview_boundary"], 1, label)
+
+    def test_worker_origin_is_allowed_only_once_inside_the_page_csp_meta(self):
+        # DC-109 bundle A §3 guard item 3 ("가드는 필요한 최소만 푼다"): the published page passes with the Worker origin in its
+        # one CSP meta; the same origin anywhere else, or a second copy of the CSP, is refused.
+        guard = self.guard()
+        worker, csp = guard.EXAMPLE_PREVIEW_WORKER_ORIGIN, guard.EXAMPLE_PREVIEW_CSP
+        page = (self.site / "app-scope.html").read_text(encoding="utf-8")
+        self.assertEqual(page.count(worker), 1)
+        self.assertEqual(page.count('content="' + csp + '"'), 1)
+        self.assertEqual(self.check("app-scope.html", page.encode("utf-8"), repin=False), Counter())
+        self.assertEqual(guard.example_preview_violations("app-scope.html", page), 0)
+        # Without the exception the page would hit the Worker-host refusal once (the allowed position is the only one).
+        self.assertEqual(sum(len(p.findall(page)) for p in guard.EXAMPLE_PREVIEW_REFUSED), 1)
+        refused = {
+            "comment": page.replace("</body>", "<!-- " + worker + " --></body>"),
+            "script src": page.replace("</body>", '<script defer src="' + worker + '/x.js"></script></body>'),
+            "other meta": page.replace('<meta name="robots"', '<meta name="x" content="' + worker + '" />\n<meta name="robots"'),
+            "title": page.replace("<title>", "<title>" + worker + " "),
+            "second csp copy in a comment": page.replace("</body>", '<!-- content="' + csp + '" --></body>'),
+            "bare host": page.replace("</body>", "private-investment-history.kco994553." + "workers" + ".dev</body>"),
+        }
+        for label, text in refused.items():
+            with self.subTest(position=label):
+                self.assertNotEqual(text, page, label)
+                self.assertGreaterEqual(self.check("app-scope.html", text.encode("utf-8"))["example_preview_boundary"], 1, label)
+        # The same origin or the whole CSP attribute in the bundle or the stylesheet: still refused there (page only).
+        for name in ("app-scope.js", "app-scope.css"):
+            for extra in (worker, 'content="' + csp + '"'):
+                with self.subTest(file=name, extra=extra[:20]):
+                    text = (self.site / name).read_text(encoding="utf-8") + "\n/* " + extra + " */\n"
+                    self.assertGreaterEqual(self.check(name, text.encode("utf-8"))["example_preview_boundary"], 1)
+        # Other pages are not EXAMPLE_PREVIEW_FILES: the exception does not reach them (their own rules are unchanged).
+        self.assertNotIn("app.html", guard.EXAMPLE_PREVIEW_FILES)
+        self.assertEqual(guard.example_preview_violations("app.html", page), 0)
 
     def test_data_names_exchange_codes_worker_host_and_private_columns_are_refused(self):
         host = "example." + "workers" + ".dev"
