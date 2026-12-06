@@ -57,6 +57,21 @@ class ScopePreviewTest(unittest.TestCase):
             self.assertLess(scripts.index('sec-qgv2.js'), scripts.index(name))
             self.assertLess(scripts.index(name), scripts.index(self.tool.SCRIPT))
 
+    def test_unloaded_parts_are_published_and_pinned_before_the_page_loads_them(self):
+        # Owner 12/6 ("기반을 만들어"), the #707 step: part B is published and pinned; the consultant's screen PR adds the script
+        # tag after sec-disclosures.js (part B reads SecDisclosures) and moves the pair into PUBLISHED_PARTS.
+        self.assertEqual(self.tool.PUBLISHED_UNLOADED_PARTS, (('scope-part-operating-disclosures.js', 'operating-disclosures.js'),))
+        scripts = self.tool.page_refs((self.scoped / self.tool.PAGE).read_text(encoding='utf-8')).scripts
+        for name, source in self.tool.PUBLISHED_UNLOADED_PARTS:
+            payload = (self.tool.PARTS / source).read_bytes()
+            self.assertFalse((self.default / name).exists(), name)
+            self.assertEqual((self.scoped / name).read_bytes(), payload, name)
+            self.assertEqual(hashlib.sha256(payload).hexdigest(), self.guard.APPROVED_SHA256[name], name)
+            self.assertNotIn(name, self.guard.EXAMPLE_PREVIEW_FILES)
+            self.assertNotIn(name, scripts)
+            self.assertNotIn(name, {n for n, _ in self.tool.PUBLISHED_PARTS})
+        self.assertIn('sec-disclosures.js', {n for n, _ in self.tool.REUSED_SCRIPTS})
+
     # ---- publishing is on (PR-C, owner 12/4 DC-101) ----
     def test_publishing_is_on_and_the_deploy_build_writes_the_three_files(self):
         self.assertIs(self.builder.SCOPE_PREVIEW_PUBLISH, True)
@@ -78,7 +93,7 @@ class ScopePreviewTest(unittest.TestCase):
 
     def test_the_preview_only_adds_three_files_and_leaves_app_and_index_byte_identical(self):
         added = {p.name for p in self.scoped.iterdir()} - {p.name for p in self.default.iterdir()}
-        self.assertEqual(added, set(self.tool.FILES) | {name for name, _ in self.tool.PUBLISHED_PARTS})
+        self.assertEqual(added, set(self.tool.FILES) | {name for name, _ in self.tool.PUBLISHED_PARTS + self.tool.PUBLISHED_UNLOADED_PARTS})
         self.assertEqual({p.name for p in self.default.iterdir()} - {p.name for p in self.scoped.iterdir()}, set())
         for p in self.default.iterdir():
             if p.suffix != '.json':  # public data carry their own build time; the preview writes none of them
@@ -90,7 +105,7 @@ class ScopePreviewTest(unittest.TestCase):
         receipt = self.guard.scan_artifact(self.scoped)
         self.assertEqual(receipt['pages_artifact_guard'], 'PASS', receipt)
         live_only = {n for n in self.guard.ALLOWED_NAMES if n.endswith('.json')} - {p.name for p in self.scoped.iterdir()}
-        self.assertEqual((receipt['files_scanned'], len(live_only)), (183, 7))  # 190 of 192 deployed (186 before PR-C, 189 before the first published part)
+        self.assertEqual((receipt['files_scanned'], len(live_only)), (184, 8))  # 192 of 192 deployed (12/6: + scope-part-operating-disclosures.js and the live-only sec-disclosures-operating.json; 186 before PR-C, 189 before the first published part)
         self.assertEqual(self.guard.scan_artifact(self.default)['files_scanned'], 179)
         self.assertEqual(self.guard.MAX_ENTRIES, 192)
 
