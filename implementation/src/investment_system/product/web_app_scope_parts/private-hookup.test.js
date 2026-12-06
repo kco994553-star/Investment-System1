@@ -455,3 +455,18 @@ test('P1: the real owner reader (kis-private.js) behind kisSupplier: the pack on
   r = await h.read('operating_pack');
   assert.deepEqual([r.state, r.reason, r.value], ['FAILED', 'SECTION_INVALID', null]);
 });
+
+test('Codex #728 review: a pack answer of null, an array, a string or an unreadable body is FAILED SECTION_INVALID through the real reader', async () => {
+  const kisPrivate = require('../web_app/kis-private.js');
+  for (const [label, answer] of [['null', () => null], ['array', () => []], ['string', () => 'x'], ['unparsable', () => { throw new SyntaxError('bad'); }]]) {
+    const google = {accounts: {oauth2: {initTokenClient: cfg => ({requestAccessToken: () => cfg.callback({access_token: 'synthetic-token', expires_in: '3600', scope: 'openid email'})})}}};
+    const send = async () => ({status: 200, ok: true, json: async () => answer()});
+    const client = kisPrivate.createClient({win: {google}, clientId: 'synthetic-client', origin: 'https://private-worker.example', send, now: NOW});
+    const h = hookup.createHookup({supplier: hookup.kisSupplier({kisPrivate, client}), now: NOW});
+    await h.connect();
+    for (const section of ['operating_pack', 'market_snapshot']) {
+      const r = await h.read(section);
+      assert.deepEqual([r.state, r.reason, r.value], ['FAILED', 'SECTION_INVALID', null], label + ' ' + section);
+    }
+  }
+});

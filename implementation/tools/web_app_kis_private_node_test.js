@@ -793,6 +793,40 @@ const ok = async (name, fn) => { await fn(); n++; console.log('PASS ' + name); }
       assert.match(String(e), re, String(answer.status)); assert.equal(!!e.unreachable, unreachable);
     }
   });
+  // Codex #728 review: the pack check runs before the common object check, so a 200 answer of any other shape is a pack format
+  // error (SECTION_INVALID), never the series error KIS_SERIES_INVALID; the stock route keeps its own code.
+  const rawClient = (answer, clock = { now: 1_000_000 }) => {
+    const google = { accounts: { oauth2: { initTokenClient: (cfg) => ({ requestAccessToken: () => cfg.callback({ access_token: 'synthetic-token', expires_in: '3600', scope: 'openid email' }) }) } } };
+    const sent = [];
+    const send = async (url, init) => { sent.push(url); return { status: 200, ok: true, json: async () => answer(clock) }; };
+    return { c: KP.createClient({ win: { google }, clientId: 'synthetic-client', origin: ORIGIN, send, now: () => clock.now }), sent, clock };
+  };
+  await ok('pack: a 200 answer of JSON null, an array, a string or an unreadable body fails SECTION_INVALID (not the series code)', async () => {
+    for (const [label, answer] of [['null', () => null], ['array', () => []], ['string', () => 'screen-population-pack/2'],
+      ['unparsable', () => { throw new SyntaxError('Unexpected token'); }]]) {
+      const h = rawClient(answer); await h.c.connect();
+      const e = await h.c.get('pack', null).then(() => null, (x) => x);
+      assert.equal(e && e.message, 'SECTION_INVALID', label); assert.equal(!!e.unreachable, false, label);
+      assert.equal(h.sent.length, 1, label);
+      const st = rawClient(answer); await st.c.connect();
+      await assert.rejects(st.c.get('stock', 'NVDA'), /^Error: KIS_SERIES_INVALID$/, 'stock keeps its code: ' + label);
+    }
+  });
+  await ok('pack: the session is checked again right before the pack is handed on (an expiry while the answer arrives is CANCELED)', async () => {
+    // The token runs out while the body is read: the answer of that session is not returned, and the token is dropped.
+    const h = rawClient((clock) => { clock.now += 3600 * 1000; return pack(); });
+    await h.c.connect();
+    const before = h.c.session();
+    await assert.rejects(h.c.get('pack', null), /^Error: CANCELED$/);
+    assert.notEqual(h.c.session(), before); assert.equal(h.c.state().connected, false);
+    // A sign-out while the body is read: CANCELED too.
+    let c2;
+    const g = rawClient(() => { c2.disconnect(); return pack(); }); c2 = g.c; await g.c.connect();
+    await assert.rejects(g.c.get('pack', null), /^Error: CANCELED$/);
+    // In the same live session the pack is returned.
+    const ok2 = rawClient(() => pack()); await ok2.c.connect();
+    assert.deepEqual(await ok2.c.get('pack', null), pack());
+  });
   await ok('pack: no log, no store and no value in an error while reading (RAM only)', async () => {
     const logged = [], saved = { ...console };
     for (const k of ['log', 'info', 'warn', 'error', 'debug']) console[k] = (...a) => logged.push(a);

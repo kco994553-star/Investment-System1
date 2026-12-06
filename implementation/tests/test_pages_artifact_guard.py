@@ -906,7 +906,7 @@ class PagesArtifactGuardTests(unittest.TestCase):
     # Owner 2026-12-05 (DC-109 bundle A §5 item 3, PRIVATE_HOOKUP_CONTRACT_20261206.md P1): the screen pack route joins them.
     KIS_PATHS = tuple("/" + "k" + "is/" + route for route in ("status", "stock")) + (ACCOUNT_PATH, "/" + "k" + "is/pack")
     # The approved bytes of kis-private.js (the screen pack reader, DC-109 P1).
-    EXCEPTED_SHA256 = "3a5ce857b0ef21a1f15e0dd776d8194dc5c75a79d5ae3a189da77081ef5ce2d0"
+    EXCEPTED_SHA256 = "4d61d82edb405327efa1b4f6f1abb26e9fe79ca45e94d4f087eec52be67e5621"
     KIS_SCHEMAS = tuple("k" + "is-" + name for name in ("bars/1", "bars/1/analysis", "technical-measures/1", "qgv/1", "status/1", "stock-view/1"))
 
     def repinned(self, guard, name, payload, exception=True):

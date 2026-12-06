@@ -472,9 +472,11 @@ function createClient({win,clientId,origin,send,now=()=>Date.now()}={}){
   if(res.status===401||res.status===403){const code=body&&body.error&&typeof body.error.code==='string'?body.error.code:'AUTH_FORBIDDEN';if(code==='AUTH_FORBIDDEN'||code==='ORIGIN_FORBIDDEN')drop();throw Error(code==='ORIGIN_FORBIDDEN'?'AUTH_FORBIDDEN':code);}
   if(!res.ok){const coded=!!(body&&body.error&&typeof body.error.code==='string'&&/^[A-Z][A-Z0-9_]{1,63}$/.test(body.error.code));
    if(!coded&&res.status>=500)throw unreachable();throw Error(coded?body.error.code:'UPSTREAM_UNAVAILABLE');}
+  // The pack fails closed before the common check: any answer that is not screen-population-pack/2 of the operating population
+  // (null, an array, a string or an unreadable body included) is SECTION_INVALID, and the session is checked again (expiry
+  // included) right before it is handed on, so a pack of an earlier session is never returned.
+  if(part===PARTS.pack){if(!validatePack(body).ok)throw Error('SECTION_INVALID');if(session()!==mine)throw Error('CANCELED');return body;}
   if(!isObj(body))throw Error('KIS_SERIES_INVALID');
-  // The pack fails closed: an answer that is not screen-population-pack/2 of the operating population is never handed on.
-  if(part===PARTS.pack&&!validatePack(body).ok)throw Error('SECTION_INVALID');
   return body;}
  // The current sign-in session: a number that changes on every sign-in, sign-out, server 403 and expiry.
  const session=()=>{connected();return epoch;};
