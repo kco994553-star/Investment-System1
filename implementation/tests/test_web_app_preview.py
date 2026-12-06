@@ -106,8 +106,8 @@ class WebAppPreviewTest(unittest.TestCase):
         self.assertEqual(scoped['pages_artifact_guard'], 'PASS', scoped)
         live_only = {n for n in self.guard.ALLOWED_NAMES if n.endswith('.json')} - {p.name for p in self.with_scope.iterdir()}
         self.assertLessEqual(scoped['files_scanned'] + len(live_only), self.guard.MAX_ENTRIES)
-        self.assertEqual((scoped['files_scanned'], len(live_only)), (183, 8))  # 191 of 192 (12/6 A-2: + sec-qgv2-official.json, the pinned SEC input; 12/6: + scope-part-qgv-detail.js, DC-118; owner 11/30: + app-scope.html/.js/.css, published by PR-C; 2026-11-22: + common-taxonomy.js; 2026-11-15: +2)
-        self.assertEqual(self.guard.MAX_ENTRIES, 192)
+        self.assertEqual((scoped['files_scanned'], len(live_only)), (183, 8))  # 191 of 200 (12/6 A-2: + sec-qgv2-official.json, the pinned SEC input; 12/6: + scope-part-qgv-detail.js, DC-118; owner 11/30: + app-scope.html/.js/.css, published by PR-C; 2026-11-22: + common-taxonomy.js; 2026-11-15: +2)
+        self.assertEqual(self.guard.MAX_ENTRIES, 200)
         self.assertEqual(self.guard.MAX_FILE_BYTES, 2 * 1024 * 1024)
         for name in self.added():
             digest = hashlib.sha256((self.with_preview / name).read_bytes()).hexdigest()

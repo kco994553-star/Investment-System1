@@ -319,13 +319,14 @@ ALLOWED_NAMES = frozenset(APPROVED_SHA256) | {SEC_PUBLIC_FILENAME, UNIVERSE_SHAR
 MAX_FILE_BYTES = 2 * 1024 * 1024
 # 8 MiB (was 4 MiB, owner approval 2026-10-23): the price-free build alone reached about 4.0 MiB as a tar, so screen
 # PRs hit the old ceiling. This limit only applies to the tar mode below (raw artifact.tar checks and tests); the deploy
-# guard runs in directory mode with the per-file 2 MiB and 192-entry limits, which stay. Above the 6 MiB warning line the
+# guard runs in directory mode with the per-file 2 MiB and 200-entry limits, which stay. Above the 6 MiB warning line the
 # check still passes but the CLI prints a CI warning so the growth is reported.
 MAX_ARCHIVE_BYTES = 8 * 1024 * 1024
 ARCHIVE_WARN_BYTES = 6 * 1024 * 1024
-# 192 (was 128, owner approval 2026-10-20): a real deploy (build + ledger/public data) reached about 131 entries with the
-# chart renderer. Only the entry count changes; the allow-list, pinned hashes, size limits and price/personal checks stay.
-MAX_ENTRIES = 192
+# 200 (was 192, owner approval 2026-12-06 16:57 KST, #437): the operating-504 filing list (#718), the pinned official SEC
+# input (#719) and screen part A reach 193–195 entries. Before that 192 (was 128, owner approval 2026-10-20). Only the entry
+# count changes; the allow-list, pinned hashes, size limits and price/personal checks stay.
+MAX_ENTRIES = 200
 MAX_JSON_DEPTH = 64
 
 SENSITIVE_KEYS = frozenset({
