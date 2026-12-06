@@ -153,6 +153,9 @@ const stat = (page, k) => page.evaluate((k) => [document.querySelector(`[data-st
   ...['mean', 'median'].map((r) => document.querySelector(`[data-stat-row=${r}] [data-stat=${k}]`).textContent.trim()),
   document.querySelector(`[data-valid=${k}]`).textContent.trim() + ' / ' + document.querySelector('[data-members]').textContent.trim()], k);
 const heads = (page) => page.$$eval('[data-rank-table] thead th', (h) => h.map((x) => x.textContent.trim()));
+// 「더 보기」 lengthens the page 20 rows at a time (decision 103): press it until the whole list is on the screen.
+async function showAll(page) { for (let i = 0; i < 60 && await page.locator('[data-k=more]').count(); i++) await page.click('[data-k=more]'); }
+const pagePos = (page) => page.$eval('[data-page-pos]', (e) => e.textContent);
 const counts = (page, sel = '[data-table-counts]') => page.$eval(sel, (e) => e.textContent.trim());
 
 async function enterSmall(page, name, pc) {
@@ -170,6 +173,47 @@ async function openFilter(page, pc) {
   const g = await page.$eval('[data-sheet]', (s) => { const b = s.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, role: s.getAttribute('role'), modal: s.getAttribute('aria-modal'), h: innerHeight }; });
   ok(g.role === 'dialog' && g.modal === 'true' && g.top > 0 && Math.abs(g.bottom - g.h) < 1, 'filter sheet rises from the bottom');
   return page.locator('[data-sheet]');
+}
+
+// #723 reviews (Codex d7f01f1b, bot fb3959ce): the pager row stays inside the card on every page — a 320px phone, the
+// three-column PC layout at 1024px (touch or mouse), a wide screen, and a window resized after the page opened. The number of
+// page numbers follows the row's measured width (3 to 7), each target 44px, one row.
+async function narrowPager(browser, server) {
+  const measure = (page) => page.$eval('[data-pager]', (n) => {
+    const card = n.closest('[data-card]'), box = card.getBoundingClientRect(), cs = getComputedStyle(card), left = box.left + parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth), right = box.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth);
+    const b = [...n.querySelectorAll('button')].map((x) => x.getBoundingClientRect()), tap = parseFloat(getComputedStyle(n).getPropertyValue('--tap'));
+    return { inside: b.every((r) => r.left >= left - 0.5 && r.right <= right + 0.5), fits: n.scrollWidth <= n.clientWidth, small: b.filter((r) => r.width < tap || r.height < tap).length, tap,
+      rows: new Set(b.map((r) => Math.round(r.top))).size, numbers: b.length - 2, room: Math.max(3, Math.min(7, Math.floor((n.clientWidth - 2 * tap - 26) / tap))),
+      text: [...n.querySelectorAll('button')].map((x) => x.textContent + (x.getAttribute('aria-current') ? '*' : '')).join(' '), over: document.documentElement.scrollWidth - innerWidth };
+  });
+  const check = async (page, label, touch = true, pages = 6) => {
+    const m = await measure(page);
+    same([m.inside, m.fits, m.small, m.rows, m.numbers, m.over <= 0, m.tap >= (touch ? 44 : 1)], [true, true, 0, 1, Math.min(pages, m.room), true, true], `${label}: inside the card, one row, full-size targets (${m.tap}px), as many numbers as fit — ${m.text}`);
+    ok(m.text.includes('1') && m.text.includes(String(pages)) && m.text.includes('*'), `${label}: first, last and this page are there`);
+    return m;
+  };
+  const seen = new Set();
+  for (const [width, touch] of [[320, true], [349, true], [350, true], [379, true], [380, true], [414, true], [1024, true], [1024, false], [1100, false], [1440, false]]) {
+    const context = await browser.newContext({ viewport: { width, height: 700 }, hasTouch: touch }), page = await context.newPage();
+    await page.addInitScript(trap);
+    await page.goto(server.base + 'app-scope.html');
+    await page.waitForSelector('[data-pager]');
+    for (const step of ['first', 'next', 'next', 'last']) {
+      if (step === 'next') await page.click('[data-k=page-next]');
+      if (step === 'last') await page.click('[data-k=page-6]');
+      seen.add((await check(page, `${width}px${touch ? ' touch' : ''} pager (${step})`, touch)).numbers);
+    }
+    if (width === 414) { // a window made narrower after the page opened draws the row again
+      await page.setViewportSize({ width: 320, height: 700 });
+      await page.waitForFunction(() => document.querySelectorAll('[data-pager] button').length === 5);
+      await check(page, '414px → 320px pager');
+      await page.setViewportSize({ width: 414, height: 700 });
+      await page.waitForFunction(() => document.querySelectorAll('[data-pager] button').length === 7);
+      await check(page, '320px → 414px pager');
+    }
+    await context.close();
+  }
+  same([...seen].sort(), [3, 4, 5, 6], 'the widths tried reach three, four, five and all six numbers');
 }
 
 async function walk(browser, server, width, height) {
@@ -194,7 +238,26 @@ async function walk(browser, server, width, height) {
   same((await crumbs(page))[0], '전체 시장', 'path starts at 전체 시장');
   same(await stat(page, 'total'), ['종합', '48.6', '48', '117 / 120'], 'group score: Codex median 48, 117 of 120');
   same((await tableRows(page)).length, 20, 'the first 20 rows');
+  // Pages of 20 (decision 103): ‹ 1 2 … 6 ›, the position, 「더 보기」 lengthens this page, a new sort starts at page 1.
+  same(await page.$$eval('[data-pager] button', (b) => b.map((x) => x.textContent + (x.getAttribute('aria-current') ? '*' : '') + (x.disabled ? '-' : ''))), ['‹-', '1*', '2', '3', '4', '5', '6', '›'].filter((x) => pc || x !== '5'), 'pager at page 1 (a phone row holds five numbers: 1 2 3 4 … 6)');
+  same(await pagePos(page), '1–20 / 120', 'position, page 1');
+  await page.click('[data-k=page-6]');
+  same([await pagePos(page), (await tableRows(page)).length, (await tableRows(page))[0][0]], ['101–120 / 120', 20, '101'], 'last page');
+  same([await page.locator('[data-k=more]').count(), await page.locator('[data-k=page-next]').isDisabled()], [0, true], 'last page: nothing more, no next');
+  await page.click('[data-k=page-prev]');
+  await page.click('[data-k=page-prev]');
+  same(await page.$$eval('[data-pager] button', (b) => b.map((x) => x.textContent + (x.getAttribute('aria-current') ? '*' : ''))), pc ? ['‹', '1', '2', '3', '4*', '5', '6', '›'] : ['‹', '1', '3', '4*', '5', '6', '›'], 'pager in the middle: first, the run around this page, last');
+  same(await page.$eval('[data-pager]', (n) => [n.scrollWidth <= n.clientWidth, new Set([...n.children].map((c) => Math.round(c.getBoundingClientRect().top + c.getBoundingClientRect().height / 2))).size]), [true, 1], 'the pager is one row that fits');
   await page.click('[data-k=more]');
+  same([await pagePos(page), (await tableRows(page)).length, (await tableRows(page))[0][0]], ['61–100 / 120', 40, '61'], '더 보기 lengthens the page');
+  await page.click('[data-k=page-next]');
+  same([await pagePos(page), (await tableRows(page)).length], ['81–100 / 120', 20], 'next page starts 20 on');
+  await page.click('[data-k=sort-total]');
+  same(await pagePos(page), '1–20 / 120', 'a new sort starts at page 1');
+  await page.click('[data-k=sort-rank]');
+  same([await pagePos(page), (await tableRows(page))[0][0]], ['1–20 / 120', '1'], 'back in rank order');
+  await invariants(page, L('pager'));
+  await showAll(page);
   const market = await tableRows(page);
   same(market.length, 120, '더 보기: all 120 example companies');
   ok(market.every((r) => r[1].startsWith('예시')), 'names start with 예시');
@@ -203,6 +266,7 @@ async function walk(browser, server, width, height) {
   same((await codeLines(page)).slice(-3), ['example-113 · QG 참고 1', 'example-112 · QG 참고 2', 'example-111 · QG 참고 3'], 'code small under the name, then the QG reference order');
   // #643 review 1: the reversed official rank reverses only the 117 ranked rows; the 3 NA stay last in QG order 1, 2, 3.
   await page.click('[data-k=sort-rank]');
+  await showAll(page);
   const reversed = await tableRows(page);
   same(await page.$eval('[data-k=sort-rank]', (b) => b.closest('th').getAttribute('aria-sort')), 'descending', 'rank reversed: aria-sort descending');
   same(reversed.slice(0, 117).map((r) => r[0]), market.slice(0, 117).map((r) => r[0]).reverse(), 'rank reversed: the 117 ranked rows only');
@@ -212,10 +276,12 @@ async function walk(browser, server, width, height) {
   const q = (await tableRows(page)).map((r) => r[3]);
   same([await page.$eval('[data-k=sort-q]', (b) => b.closest('th').getAttribute('aria-sort')), q.slice(0, 2)], ['descending', ['81', '80']], 'Q first sort: 81 → 80, aria-sort descending');
   await page.click('[data-k=sort-q]');
+  await showAll(page);
   const qUp = (await tableRows(page)).map((r) => r[3]), qNum = qUp.filter((x) => x !== 'NA').map(Number);
   same([await page.$eval('[data-k=sort-q]', (b) => b.closest('th').getAttribute('aria-sort')), qNum.every((x, i) => i === 0 || qNum[i - 1] <= x), qUp.indexOf('NA') === -1 || qUp.slice(qUp.indexOf('NA')).every((x) => x === 'NA')],
     ['ascending', true, true], 'Q second sort: low to high, aria-sort ascending, any NA last');
   await page.click('[data-k=sort-rank]');
+  await showAll(page);
   same(await tableRows(page), market, 'rank sort restores the official order');
   // #643 review 4: tapping or pressing NA shows its reason on the screen (not only a hover title), and does not open the row.
   const naBtn = page.locator('tr[data-row] td:first-child [data-na]').last();
@@ -246,6 +312,24 @@ async function walk(browser, server, width, height) {
   phase = L('QGV filter');
   const panel = await openFilter(page, pc);
   const sideCounts = pc ? '[data-filter=side] [data-counts]' : '[data-sheet-counts]';
+  // Comparison group (decision 102): 시장 · 섹터 · 하위 산업; the scope's own level is the default and names no group.
+  {
+    const here = (await tableRows(page)).map((r) => Number(r[2])), n = (lo) => here.filter((v) => v >= lo).length;
+    same(await panel.locator('[data-group-pick] button').evaluateAll((b) => b.map((x) => x.textContent + (x.getAttribute('aria-pressed') === 'true' ? '*' : ''))), ['시장', '섹터', '하위 산업*'], 'group: the scope level is picked');
+    await panel.locator('[data-k=f-group-market]').click();
+    await panel.locator('[data-k=f-add]').click();
+    same(await panel.locator('[data-cond=median]').evaluate((e) => e.firstChild.textContent), '종합 중앙값 이상 · 시장 전체', 'chip names the group');
+    same(await counts(page, sideCounts), `충족 ${n(48)} / 평가 가능 14 / 전체 14`, 'against the market median (48)');
+    await panel.locator('[data-cond=median] .sc-x').click();
+    await panel.locator('[data-k=f-group-sector]').click();
+    same(await panel.locator('[data-group-note]').textContent(), '섹터마다 중앙값이 다릅니다 · 낼 수 있는 섹터 1 / 1', 'group note');
+    await panel.locator('[data-k=f-add]').click();
+    same(await counts(page, sideCounts), `충족 ${n(59)} / 평가 가능 14 / 전체 14`, 'against the sector median (59)');
+    ok(n(48) >= n(59) && n(48) > 0, 'a higher line never meets more');
+    await panel.locator('[data-cond=median] .sc-x').click();
+    await panel.locator('[data-k=f-group-industry]').click();
+    same(await panel.locator('[data-group-pick]').getAttribute('data-group-pick'), 'industry', 'back to the scope level');
+  }
   // Deciles (14 valid values): 상위 30% = D8~D10 = Codex's buckets example-079, 080, 081.
   await panel.locator('[data-k=f-mode-decile]').click();
   await panel.locator('[data-k=f-top30]').click();
@@ -545,7 +629,7 @@ async function liveWalk(browser, server, width, height) {
   same(await page.$$eval('[data-no-classification]', (l) => l.length), 1, 'no sector card before the public classification file');
   same(await page.$$eval('[data-small]', (l) => l.length), 0, 'no sector or 그 밖 card is made up');
   same((await tableRows(page)).length, Math.min(20, codes.length), 'the first 20 rows');
-  if (codes.length > 20) await page.click('[data-k=more]');
+  if (codes.length > 20) await showAll(page);
   const rows = await tableRows(page);
   same(rows.map((r) => r[1]), order.map((k) => (title(k).endsWith(' · ' + sym(k)) ? title(k).slice(0, -(' · ' + sym(k)).length) : title(k))), 'rows in the publication\'s rank order, then QG reference order (names from the names table without the trailing code, else the ticker)');
   same(rows.map((r) => r[0]), order.map((k) => (Number.isInteger(P.rows[k].rank) ? String(P.rows[k].rank) : 'NA')), 'ranks exactly as published');
@@ -638,6 +722,7 @@ async function liveWalk(browser, server, width, height) {
   const pf2 = await openFilter(page, pc);
   await pf2.locator('[data-cond=median] .sc-x').click();
   if (!pc) { await page.click('[data-k=sheet-show]'); await page.waitForFunction(() => !document.querySelector('[data-sheet]')); }
+  await showAll(page);
   same((await tableRows(page)).length, shownBefore, 'filter removed');
   await page.locator(`[data-k="row-${top}"]`).click();
   if (pc) await page.locator(`[data-k="row-${top}"]`).click();
@@ -1032,6 +1117,7 @@ async function newsEdges(browser, server, width, height) {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined });
   try {
     for (const [w, h] of [[390, 844], [1440, 1000]]) await walk(browser, server, w, h);
+    await narrowPager(browser, server);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await liveWalk(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await newsEdges(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await lightsEdges(browser, server, w, h);
@@ -1109,7 +1195,7 @@ async function newsEdges(browser, server, width, height) {
       await openDetail(KEY);
       same([await dp.$$eval('[data-card=qgv-detail] [data-detail-factor]', (l) => l.length), await dp.$$eval('[data-metric-role=FACTOR_INPUT] .sc-qd-val b', (l) => l.length),
         await dp.$eval('[data-detail-metric=roic] .sc-na', (b) => b.title), await dp.$eval('[data-detail-factor=q_profitability] .sc-qd-score b', (b) => b.textContent)],
-        [16, 0, '원지표 파일이 게시본과 다른 판', String(Number(pinned.rows[KEY].factors.q_profitability.score.toFixed ? pinned.rows[KEY].factors.q_profitability.score : Number(pinned.rows[KEY].factors.q_profitability.score)))].map((x, i) => i === 3 ? (Number.isInteger(Number(x)) ? String(Number(x)) : Number(x).toFixed(1)) : x),
+        [16, 0, '점수를 낸 판의 원지표 파일이 아직 게시되지 않음 · 다음 공식 게시부터 보임', String(Number(pinned.rows[KEY].factors.q_profitability.score.toFixed ? pinned.rows[KEY].factors.q_profitability.score : Number(pinned.rows[KEY].factors.q_profitability.score)))].map((x, i) => i === 3 ? (Number.isInteger(Number(x)) ? String(Number(x)) : Number(x).toFixed(1)) : x),
         `${w}: a SEC file other than the pinned one shows the published scores and no raw value`);
       // 2) The pinned file: every raw metric of the company, read once, the publication not asked again.
       secBodyNow = secBody; secAsked = 0; officialAsked = 0;

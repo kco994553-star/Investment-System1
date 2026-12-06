@@ -128,6 +128,52 @@ eq(A.bucketSizes(23), [3, 3, 3, 2, 2, 2, 2, 2, 2, 2], 'N=23');
   eq(A.stats(rows, 'q_profitability'), { members: 10, valid: 0, sum: null, median: null, mean: null, buckets: null }, 'all NA');
 }
 
+// 6b. Comparison group of a median or decile condition (screen spec decision 102): the whole market, each company's own sector
+// or its own industry, measured over every row of the population. Checked against an independent re-computation (integers).
+{
+  const all = ST.model(DATA).rows, K = 1000, iv = (r, m) => (r[m] === null || r[m] === undefined ? null : Math.round(Number(r[m]) * K));
+  const keyOf = (r, g) => (g === 'market' ? '*' : g === 'sector' ? r.sector_id : r.industry_id) ?? null;
+  const refGroups = (g, m) => { const by = new Map(); for (const r of all) { const k = keyOf(r, g); if (k === null || iv(r, m) === null) continue; if (!by.has(k)) by.set(k, []); by.get(k).push(r); }
+    for (const l of by.values()) l.sort((x, y) => iv(x, m) - iv(y, m) || (x.company_id < y.company_id ? -1 : 1)); return by; };
+  const refMedian = (g, m, side) => { const by = refGroups(g, m); return (r) => { const k = keyOf(r, g), l = k === null ? null : by.get(k), v = iv(r, m); if (!l || v === null) return null;
+    const n = l.length, twice = n % 2 ? 2 * iv(l[(n - 1) / 2], m) : iv(l[n / 2 - 1], m) + iv(l[n / 2], m); return side === 'ge' ? 2 * v >= twice : 2 * v <= twice; }; };
+  const refDecile = (g, m, want) => { const by = refGroups(g, m); return (r) => { const k = keyOf(r, g), l = k === null ? null : by.get(k); if (!l || l.length < 10 || iv(r, m) === null) return null;
+    const q = Math.floor(l.length / 10), rem = l.length % 10; let at = l.findIndex((x) => x.company_id === r.company_id), d = 0; while (at >= 0) { d++; at -= q + (d <= rem ? 1 : 0); } return want.includes(d); }; };
+  const scopes = [{ kind: 'market' }];
+  const sectors = [...new Set(all.map((r) => r.sector_id).filter((x) => x !== null && x !== undefined))], industries = [...new Set(all.map((r) => r.industry_id).filter((x) => x !== null && x !== undefined))];
+  scopes.push({ kind: 'sector', sector: sectors[0] }, { kind: 'sector', sector: sectors[sectors.length - 1] }, { kind: 'industry', industry: industries[0] });
+  ok(sectors.length > 1 && industries.length > 1, 'the example has several sectors and industries');
+  let undetermined = 0, small = 0;
+  for (const sc of scopes) for (const group of A.GROUPS) for (const metric of ['total', 'q', 'v']) {
+    const rows = A.members(all, sc), label = sc.kind + ' / ' + group + ' / ' + metric;
+    for (const side of ['ge', 'le']) {
+      const f = A.applyFilter(rows, sc, [{ kind: 'median', metric, side, group }], all), ref = refMedian(group, metric, side);
+      eq(rows.map((r) => f.verdict.get(r.company_id)), rows.map(ref), 'grouped median ' + side + ': ' + label);
+    }
+    const f = A.applyFilter(rows, sc, [{ kind: 'decile', metric, deciles: [8, 9, 10], group }], all), ref = refDecile(group, metric, [8, 9, 10]);
+    const got = rows.map((r) => f.verdict.get(r.company_id));
+    eq(got, rows.map(ref), 'grouped decile: ' + label);
+    undetermined += got.filter((x) => x === null).length; small += group === 'industry' ? 1 : 0;
+    // The group at the scope's own level is the scope itself: the same verdicts as the condition without a group.
+    if (group === sc.kind) for (const c of [{ kind: 'median', metric, side: 'ge' }, { kind: 'decile', metric, deciles: [1, 2, 3] }]) {
+      const plain = A.applyFilter(rows, sc, [c]), named = A.applyFilter(rows, sc, [{ ...c, group }], all);
+      eq([...named.verdict], [...plain.verdict], 'own-level group = no group: ' + label + ' ' + c.kind);
+    }
+  }
+  ok(undetermined > 0 && small > 0, 'the example reaches undetermined companies (no value, no group, or a group under 10)');
+  { // A company with no sector is undetermined under a sector group; a group under 10 valid values has no deciles.
+    const lone = { ...all[0], company_id: 'COMPANY:NO-SECTOR', sector_id: null, industry_id: null }, plus = [...all, lone], sc = { kind: 'market' };
+    eq(A.applyFilter(plus, sc, [{ kind: 'median', metric: 'total', side: 'ge', group: 'sector' }], plus).verdict.get(lone.company_id), null, 'no sector: undetermined');
+    eq(A.applyFilter(plus, sc, [{ kind: 'median', metric: 'total', side: 'ge', group: 'market' }], plus).verdict.get(lone.company_id) !== null, true, 'no sector: still judged against the market');
+    const nine = all.slice(0, 9).map((r, i) => ({ ...r, sector_id: 'S9', industry_id: 'I9', company_id: 'COMPANY:N' + i })), sc9 = { kind: 'sector', sector: 'S9' };
+    eq(A.usable({ kind: 'decile', metric: 'total', deciles: [10], group: 'industry' }, sc9, nine, nine), { ok: false, reason: 'UNDER_TEN', groups: { usable: 0, total: 1 } }, 'nine in the group: no deciles');
+    eq(A.usable({ kind: 'median', metric: 'total', side: 'ge', group: 'industry' }, sc9, nine, nine).groups, { usable: 1, total: 1 }, 'nine in the group: a median');
+    eq(A.usable({ kind: 'median', metric: 'total', side: 'ge', group: 'sector' }, { kind: 'other', sector: null }, [], all), { ok: false, reason: 'OTHER_SCOPE' }, '그 밖: no grouped condition either');
+    assert.throws(() => A.applyFilter(all, sc, [{ kind: 'median', metric: 'total', side: 'ge', group: 'sector' }]), /ALL_ROWS_REQUIRED/); checks++;
+    assert.throws(() => A.applyFilter(all, sc, [{ kind: 'median', metric: 'total', side: 'ge', group: 'country' }], all), /CONDITION_INVALID/); checks++;
+  }
+}
+
 // 7. The bundled example data = Codex's public preview file (pinned hash), and its expected aggregates and ranks, exactly.
 const PREVIEW = read('public-preview'), PX = read('public-preview-expected');
 const m = ST.model(DATA);
