@@ -33,7 +33,7 @@ def run(path, summary=None):
 
 
 def test_limits_are_the_guards_and_unchanged():
-    assert LIMIT == 2 * 1024 * 1024 and TOOL.guard.MAX_ENTRIES == 192
+    assert LIMIT == 2 * 1024 * 1024 and TOOL.guard.MAX_ENTRIES == 200
     assert TOOL.limit_of('jua-regular-ksx1001.woff2') == TOOL.guard.FONT_MAX_BYTES == 256 * 1024
     assert TOOL.limit_of('sec-qgv2.json') == LIMIT
     assert (TOOL.WARN_RATIO, TOOL.ALERT_RATIO) == (0.80, 0.95)
@@ -47,7 +47,7 @@ def test_lines_carry_name_size_limit_ratio_only_largest_first(tmp_path):
     sized = [l for l in lines if l.startswith('PAGES_SIZE ')]
     assert len(sized) == 3 and all(LINE.fullmatch(l) for l in sized)
     assert sized[0] == f'PAGES_SIZE file=b.json bytes={LIMIT // 2} limit={LIMIT} ratio=50.0%'
-    assert lines[-1] == f'PAGES_SIZE_TOTAL entries=3/192 bytes={1000 + LIMIT // 2 + 27} warn=0 alert=0'
+    assert lines[-1] == f'PAGES_SIZE_TOTAL entries=3/200 bytes={1000 + LIMIT // 2 + 27} warn=0 alert=0'
     assert not any('secret_value' in l or '123456789' in l for l in lines)  # never reads content
     assert not any(l.startswith('::warning') for l in lines)
 

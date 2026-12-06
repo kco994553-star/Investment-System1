@@ -59,7 +59,7 @@ class PagesArtifactGuardTests(unittest.TestCase):
 
     def test_entry_count_above_the_cap_is_rejected(self):
         guard = self.guard()
-        self.assertEqual(guard.MAX_ENTRIES, 192)
+        self.assertEqual(guard.MAX_ENTRIES, 200)
         present = sum(1 for _ in self.site.iterdir())
         for n in range(guard.MAX_ENTRIES - present + 1):
             (self.site / f"extra-{n}.txt").write_text("x", encoding="utf-8")
@@ -954,7 +954,7 @@ class PagesArtifactGuardTests(unittest.TestCase):
                          (0, 0, 0))
         self.assertEqual(self.check_with(guard, "private-expand-live.js", expand.encode("utf-8")), Counter())
         # Nothing else moves: limits stay.
-        self.assertEqual((guard.MAX_FILE_BYTES, guard.MAX_ENTRIES), (2 * 1024 * 1024, 192))
+        self.assertEqual((guard.MAX_FILE_BYTES, guard.MAX_ENTRIES), (2 * 1024 * 1024, 200))
 
     def test_pages_private_exception_fails_an_extra_kis_path_even_when_repinned(self):
         published = (self.baseline / self.EXCEPTED).read_bytes()
@@ -1123,7 +1123,7 @@ class ExamplePreviewGuardTests(unittest.TestCase):
             self.assertIn(name, guard.ALLOWED_NAMES)
             self.assertNotIn(name, guard.PAGES_PRIVATE_EXCEPTIONS)  # no private exception
             self.assertEqual(self.check(name, (self.site / name).read_bytes(), repin=False), Counter())
-        self.assertEqual(guard.MAX_ENTRIES, 192)
+        self.assertEqual(guard.MAX_ENTRIES, 200)
         # Absent: each one is missing_files now that it is required.
         for name in self.NAMES:
             (self.site / name).rename(Path(self.temp.name) / name)
