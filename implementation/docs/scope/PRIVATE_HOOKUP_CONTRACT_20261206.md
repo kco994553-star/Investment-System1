@@ -47,9 +47,12 @@
 | `LOADING` | 읽는 중(`peek`·`subscribe`에서만 보임) | null |
 | `AVAILABLE` | 모양 검사 통과, 평가일이 신선 | null |
 | `STALE` | 모양 검사 통과, 평가일이 오늘(UTC)보다 `staleAfterDays`(기본 4) 달력일 넘게 지남. 값은 그대로 주되 화면은 「갱신 지연」을 표시 | null |
-| `FAILED` | 그 밖 | `NOT_PUBLISHED`(팩·Worker에 이 구역이나 종목이 없음; Worker의 `KIS_SERIES_NOT_FOUND`도 이것) · `SECTION_INVALID`(모양 검사 실패, 미래 평가일) · `SECTION_UNKNOWN` · `REQUEST_INVALID`(params 오류) · `CANCELED`(읽는 중 로그아웃·재로그인·signal 중단) · `RATE_LIMITED` · `UPSTREAM_UNAVAILABLE` · `ROUTE_NOT_FOUND` · `NETWORK_UNAVAILABLE` · `ACCOUNT_*`(계정 저장소 코드 그대로) · `PRIVATE_READ_FAILED`(코드가 아닌 오류) |
+| `FAILED` | 그 밖 | `NOT_PUBLISHED`(팩·Worker에 이 구역이나 종목이 없음; Worker의 `KIS_SERIES_NOT_FOUND`도 이것) · `SECTION_INVALID`(모양 검사 실패, 미래 평가일) · `SECTION_UNKNOWN` · `REQUEST_INVALID`(params 오류) · `SYMBOL_MISMATCH`(가격 답의 종목이 요청과 다름) · `CANCELED`(읽는 중 로그아웃·재로그인·signal 중단) · `RATE_LIMITED` · `UPSTREAM_UNAVAILABLE` · `ROUTE_NOT_FOUND` · `NETWORK_UNAVAILABLE` · `ACCOUNT_*`(계정 저장소 코드 그대로) · `PRIVATE_READ_FAILED`(코드가 아닌 오류) |
 
-- 실패는 RAM에 남지 않는다(다음 `read`가 다시 읽는다). AVAILABLE·STALE만 그 세션 동안 남는다.
+- 실패는 RAM에 남지 않는다(다음 `read`가 다시 읽는다). 검사를 통과한 값만 그 세션 동안 남는다.
+- AVAILABLE·STALE은 **전달할 때마다**(`read`·`peek`·`subscribe`, RAM 사본 포함) 그 값의 평가일과 현재 시계로 다시 정한다. 처음에 AVAILABLE로 읽은 값도 4일이 지나면 다시 읽지 않아도 STALE이 된다(#721 검토).
+- `signal`이 이미 중단됐으면 공급처를 부르지 않고 `FAILED CANCELED`. 읽는 중 중단되면 답을 받아도 `CANCELED`이고 RAM에 남기지 않는다.
+- `company_prices`는 답의 종목이 요청한 종목과 다르면(`requestSymbol` 기준, `private-expand-live.js`와 같음) `FAILED SYMBOL_MISMATCH`이고 남기지 않는다.
 - 세션 번호가 바뀌면(로그인·로그아웃·만료·403) RAM 사본을 모두 버린다. 이전 세션에서 시작한 읽기의 답은 `CANCELED`이고 남지 않는다.
 - 오류 원문·응답 본문은 결과에 싣지 않는다. 사유 코드만.
 

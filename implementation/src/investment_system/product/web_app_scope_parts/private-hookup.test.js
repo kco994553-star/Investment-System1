@@ -45,7 +45,7 @@ test('AVAILABLE for every section, read once per session and frozen in RAM', asy
     assert.ok(Object.isFrozen(r.value === null ? r : r.value));
   }
   const a = await h.read('stat_radar'), b = await h.read('stat_radar');
-  assert.equal(a, b, 'second read is the RAM copy');
+  assert.equal(a.value, b.value, 'second read is the RAM copy');
   assert.equal((await h.read('holdings')).asOf, null);
   assert.equal(h.peek('quotes').state, 'AVAILABLE');
 });
@@ -174,7 +174,8 @@ test('the owner reader supplier: LOCKED until the pack reader exists; stock and 
   const view = {symbol: 'SYN001'};
   const kisPrivate = {ROUTE: {status: 1, stock: 1}, PARTS: {},
     stockParts: v => ({ok: v === view, value: {chart: 'chart'}}),
-    validateBars: c => ({ok: c === 'chart', value: {price_basis_date: '2099-08-08', basis: 'RAW', currency: 'USD',
+    requestSymbol: v => v,
+    validateBars: c => ({ok: c === 'chart', value: {symbol: view.symbol, price_basis_date: '2099-08-08', basis: 'RAW', currency: 'USD',
       bars: [{date: '2099-08-08', open: '1', high: '2', low: '1', close: '2', volume: null}]}})};
   let connected = true, session = 7, packBody = null;
   const client = {
@@ -225,4 +226,63 @@ test('RAM only: no storage, DOM or console use while reading', async () => {
     Object.assign(console, original);
     for (const [name, d] of Object.entries(saved)) { if (d) Object.defineProperty(globalThis, name, d); else delete globalThis[name]; }
   }
+});
+
+test('#721 review: a RAM copy turns STALE when the clock passes the window (read, peek and subscribe agree)', async () => {
+  let clock = Date.parse(DAY + 'T00:00:00Z');
+  const h = hookup.createHookup({supplier: hookup.syntheticSupplier(pack), now: () => clock});
+  const seen = [];
+  h.subscribe(r => seen.push(r.state));
+  assert.equal((await h.read('stat_radar')).state, 'AVAILABLE');
+  assert.equal(h.peek('stat_radar').state, 'AVAILABLE');
+  clock += 4 * 86400000;
+  assert.equal((await h.read('stat_radar')).state, 'AVAILABLE', 'exactly 4 days is still fresh');
+  clock += 86400000;
+  const r = await h.read('stat_radar');
+  assert.deepEqual([r.state, r.asOf], ['STALE', DAY]);
+  assert.ok(r.value);
+  assert.equal(h.peek('stat_radar').state, 'STALE');
+  assert.equal((await h.readRadar('SYN001')).state, 'STALE');
+  assert.deepEqual(seen, ['LOADING', 'AVAILABLE', 'AVAILABLE', 'STALE', 'STALE']);
+});
+
+test('#721 review: a stock answer for another symbol is FAILED SYMBOL_MISMATCH and never kept', async () => {
+  let answered = 'SYN002';
+  const view = {};
+  const kisPrivate = {ROUTE: {stock: 1}, PARTS: {}, requestSymbol: v => v,
+    stockParts: () => ({ok: true, value: {chart: 'chart'}}),
+    validateBars: () => ({ok: true, value: {symbol: answered, price_basis_date: '2099-08-08', basis: 'RAW', currency: 'USD',
+      bars: [{date: '2099-08-08', open: '1', high: '1', low: '1', close: '1', volume: '1'}]}})};
+  const client = {state: () => ({ready: true, connected: true}), session: () => 1, connect: async () => {}, disconnect: () => {},
+    get: async () => view, accountRead: async () => ({ok: false, code: 'ROUTE_NOT_FOUND'})};
+  const h = hookup.createHookup({supplier: hookup.kisSupplier({kisPrivate, client}), now: NOW});
+  const r = await h.read('company_prices', {symbol: 'SYN001'});
+  assert.deepEqual([r.state, r.reason, r.value], ['FAILED', 'SYMBOL_MISMATCH', null]);
+  assert.equal(h.peek('company_prices', {symbol: 'SYN001'}), null);
+  answered = 'SYN001';
+  assert.equal((await h.read('company_prices', {symbol: 'SYN001'})).state, 'AVAILABLE');
+});
+
+test('#721 review: an aborted signal is CANCELED before the fetch and after it, and nothing is kept', async () => {
+  let fetched = 0;
+  const base = hookup.syntheticSupplier(pack);
+  const supplier = {...base, fetch: async (...a) => { fetched++; return base.fetch(...a); }};
+  const h = hookup.createHookup({supplier, now: NOW});
+  const before = new AbortController();
+  before.abort();
+  const r1 = await h.read('quotes', undefined, {signal: before.signal});
+  assert.deepEqual([r1.state, r1.reason, r1.value, fetched], ['FAILED', 'CANCELED', null, 0]);
+  assert.equal(h.peek('quotes'), null);
+  let release;
+  const gateP = new Promise(r => { release = r; });
+  const slow = {...base, fetch: async (...a) => { await gateP; return base.fetch(...a); }};
+  const h2 = hookup.createHookup({supplier: slow, now: NOW});
+  const during = new AbortController();
+  const pending = h2.read('quotes', undefined, {signal: during.signal});
+  during.abort();
+  release();
+  const r2 = await pending;
+  assert.deepEqual([r2.state, r2.reason, r2.value], ['FAILED', 'CANCELED', null]);
+  assert.equal(h2.peek('quotes'), null, 'nothing kept');
+  assert.equal((await h2.read('quotes')).state, 'AVAILABLE', 'the next read fetches again');
 });

@@ -180,6 +180,10 @@
           const bars = kisPrivate.validateBars(parts.value.chart);
           if (!bars.ok) fail('SECTION_INVALID');
           const c = bars.value;
+          // The answer must be the company asked for (as private-expand-live.js checks) before its bars are relabelled;
+          // stockParts already ties the chart's symbol to the view's.
+          const asked = typeof kisPrivate.requestSymbol === 'function' ? kisPrivate.requestSymbol : x => x;
+          if (asked(c.symbol) !== params.symbol) fail('SYMBOL_MISMATCH');
           return {symbol: params.symbol, price_day: c.price_basis_date, basis: c.basis, currency: c.currency, price_source: 'KIS',
             bars: c.bars.map(b => ({day: b.date, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume}))};
         }
@@ -227,6 +231,14 @@
       if (s !== cacheSession) { cache.clear(); cacheSession = s; }
       return s;
     }
+    // AVAILABLE or STALE from the section's day and the clock NOW, recomputed on every delivery (read, peek, subscribe), also
+    // for a RAM copy: a value read fresh turns STALE once the window passes, without a new read.
+    function deliver(section, kept) {
+      const today = new Date(now()).toISOString().slice(0, 10);
+      if (kept.day !== null && kept.day > today) return result(section, 'FAILED', 'SECTION_INVALID');
+      return result(section, kept.day !== null && daysBetween(kept.day, today) > staleAfterDays ? 'STALE' : 'AVAILABLE', null, kept.day, kept.value);
+    }
+    const aborted = signal => !!(signal && signal.aborted);
     async function read(section, params, {signal} = {}) {
       const g = gate(section);
       if (g) return result(section, g === 'SECTION_UNKNOWN' ? 'FAILED' : 'LOCKED', g);
@@ -235,37 +247,41 @@
       const s = sessionNow();
       if (s === null || s === undefined) return result(section, 'NOT_SIGNED_IN', 'AUTH_REQUIRED');
       const key = keyOf(section, p), hit = cache.get(key);
-      if (hit) return hit.promise || hit.result;
-      const loading = result(section, 'LOADING', null);
-      const entry = {result: loading, promise: null};
+      if (hit) {
+        if (hit.kept) { const out = deliver(section, hit.kept); notify(out); return out; }
+        return hit.promise;
+      }
+      // A caller that already gave up gets CANCELED: nothing is fetched and nothing is kept.
+      if (aborted(signal)) return result(section, 'FAILED', 'CANCELED');
+      const entry = {kept: null, promise: null};
       entry.promise = (async () => {
-        let out;
+        let out, kept = null;
         try {
           const raw = copy(await supplier.fetch(section, p, signal));
-          if (supplier.session() !== s) out = result(section, 'FAILED', 'CANCELED');
+          if (supplier.session() !== s || aborted(signal)) out = result(section, 'FAILED', 'CANCELED');
           else {
-            const day = checks[section](raw, supplier, p);
-            const today = new Date(now()).toISOString().slice(0, 10);
-            if (day !== null && day > today) out = result(section, 'FAILED', 'SECTION_INVALID');
-            else out = result(section, day !== null && daysBetween(day, today) > staleAfterDays ? 'STALE' : 'AVAILABLE', null, day, raw);
+            kept = freeze({day: checks[section](raw, supplier, p), value: freeze(raw)});
+            out = deliver(section, kept);
+            if (out.state === 'FAILED') kept = null;
           }
         } catch (e) {
-          const code = signal && signal.aborted ? 'CANCELED' : reasonOf(e);
+          const code = aborted(signal) ? 'CANCELED' : reasonOf(e);
           out = result(section, stateOf(code), code);
         }
-        // Only a kept answer of the same session stays in RAM; a failure is read again on the next call.
+        // Only a checked, not cancelled answer of the same session stays in RAM; a failure is read again on the next call.
         if (cache.get(key) === entry) {
-          if ((out.state === 'AVAILABLE' || out.state === 'STALE') && supplier.session() === s) { entry.result = out; entry.promise = null; }
+          if (kept && supplier.session() === s && !aborted(signal)) { entry.kept = kept; entry.promise = null; }
           else cache.delete(key);
         }
         notify(out);
         return out;
       })();
       cache.set(key, entry);
-      notify(loading);
+      notify(result(section, 'LOADING', null));
       return entry.promise;
     }
-    // The last known result of a section without reading (LOADING while a read runs); null when never read this session.
+    // The current result of a section without reading: LOADING while a read runs, AVAILABLE / STALE recomputed from the day
+    // now, null when never read this session.
     function peek(section, params) {
       const g = gate(section);
       if (g) return result(section, g === 'SECTION_UNKNOWN' ? 'FAILED' : 'LOCKED', g);
@@ -274,7 +290,7 @@
       const s = sessionNow();
       if (s === null || s === undefined) return result(section, 'NOT_SIGNED_IN', 'AUTH_REQUIRED');
       const hit = cache.get(keyOf(section, p));
-      return hit ? hit.result : null;
+      return !hit ? null : hit.kept ? deliver(section, hit.kept) : result(section, 'LOADING', null);
     }
     // The stat radar part's reader (stat-radar-values.js view.readRadar): one company's record, in that part's own states.
     async function readRadar(companyId) {
