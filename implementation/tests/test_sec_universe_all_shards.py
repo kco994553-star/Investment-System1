@@ -371,7 +371,9 @@ def test_workflow_dispatch_input_and_final_coverage_step():
     body = jobs[step:jobs.index('- name:', step + 10)]
     # Scheduled runs: the expression is '' and the command is the daily one; only a dispatch with the box ticked adds the flag.
     assert "ALL_SHARDS_FLAG: ${{ github.event_name == 'workflow_dispatch' && inputs.all_shards && '--all-shards' || '' }}" in body
-    assert 'python implementation/tools/sec_universe_shares.py --live --out "$RUNNER_TEMP/public-cockpit" $ALL_SHARDS_FLAG\n' in body
+    # --operating-stage (owner 2026-12-06): a private runner folder outside the artifact, read by sec_operating_disclosures.py.
+    assert ('python implementation/tools/sec_universe_shares.py --live --out "$RUNNER_TEMP/public-cockpit" '
+            '--operating-stage "$RUNNER_TEMP/operating-disclosures-stage" $ALL_SHARDS_FLAG\n') in body
     assert text.count('sec_universe_shares.py --live') == 1 and text.count('--all-shards') == 1
     collect = jobs[jobs.index('\n  collect:\n'):jobs.index('\n  verify:\n')]
     assert "timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && inputs.all_shards && 120 || 40 }}" in collect

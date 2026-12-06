@@ -162,6 +162,7 @@ jobs:
           python implementation/tools/universe_domains_pipeline.py --preserve-only --out "$RUNNER_TEMP/public-cockpit"
           python implementation/tools/company_logos_pipeline.py --preserve-only --out "$RUNNER_TEMP/public-cockpit"
           python implementation/tools/sec_disclosures.py --preserve-only --out "$RUNNER_TEMP/public-cockpit"
+          python implementation/tools/sec_operating_disclosures.py --preserve-only --out "$RUNNER_TEMP/public-cockpit"
           python implementation/tools/news_signals.py --preserve-only --out "$RUNNER_TEMP/public-cockpit"
           python implementation/tools/macro_evidence.py --preserve-only --out "$RUNNER_TEMP/public-cockpit"
           python implementation/tools/qgv_official_publish.py --preserve-only --out "$RUNNER_TEMP/public-cockpit"
@@ -253,6 +254,8 @@ jobs:
       # earlier inputs_as_of, is OLDER (refused); an artifact copy failing the strict reader is refused. A live publication
       # that is invalid or missing from the artifact withholds the publication only (PAGES_FRESHNESS_PUBLICATION_WITHHELD,
       # D-CV16 (a)) and the rest of the deploy goes on. qgv-official-status.json is never compared.
+      # sec-qgv2-official.json (A-2, 2026-12-06), when present, must be exactly the SEC input that artifact publication pins
+      # (else PIN_MISMATCH, refused); absent while the live copy is the input of that same publication -> MISSING, refused.
       - name: Refuse to deploy public data older than the live Pages copy
         run: |
           mkdir "$RUNNER_TEMP/deploy-check"

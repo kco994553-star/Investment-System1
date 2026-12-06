@@ -44,8 +44,8 @@ const O = require('./qgv_official_fixture.js');
 // Chromium logs a fetch answered 404 as a console error; only that line, for the two data files, is expected.
 const notFound = (t) => /Failed to load resource: the server responded with a status of 404/.test(t);
 const SCOPE_FILES = ['app-scope.html', 'app-scope.js', 'app-scope.css'];
-// Screen parts published beside the three files (build_scope_preview.PUBLISHED_PARTS, DC-118).
-const PART_FILES = ['scope-part-qgv-detail.js'];
+// Screen parts published beside the three files (build_scope_preview.PUBLISHED_PARTS, DC-118; PUBLISHED_UNLOADED_PARTS, owner 12/6).
+const PART_FILES = ['scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js'];
 const YELLOW = /rgba?\(255, 228, 92/;
 
 function buildPages() {
@@ -1189,7 +1189,7 @@ async function newsEdges(browser, server, width, height) {
       await dp.addInitScript(trap);
       let secAsked = 0, officialAsked = 0, secBodyNow = '{"not":"the pinned file"}';
       await dctx.route('**/qgv-official.json*', (r) => { officialAsked++; return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(pinned) }); });
-      await dctx.route('**/sec-qgv2.json*', (r) => { secAsked++; return r.fulfill({ status: 200, contentType: 'application/json', body: secBodyNow }); });
+      await dctx.route('**/sec-qgv2-official.json*', (r) => { secAsked++; return r.fulfill({ status: 200, contentType: 'application/json', body: secBodyNow }); });
       const openDetail = async (key) => { await dp.goto(server.base + 'app-scope.html'); await dp.locator('[data-band=live]').waitFor(); await dp.fill('[data-k=search]', key.split(':')[1]); await dp.locator(`[data-hit="${key}"]`).click(); await dp.locator('[data-card=company]').waitFor(); await dp.click('[data-k=tab-qgv]'); await dp.locator('[data-card=qgv-detail] [data-detail-factor]').first().waitFor(); };
       // 1) A file that is not the pinned one: scores stay, raw values are refused with the reason.
       await openDetail(KEY);

@@ -1,0 +1,202 @@
+# 새 화면 비공개 연결점 계약 (2026-12-06)
+
+- 작성: Main, 2026-12-06. 근거: 오너 12/6 16:57 결정 「비공개 영역에서는 다 구현을 진행할 수 있다. 공개 구역은 비공개 구역으로 기반을 다 만들고 거기에 정보 공급처만 넣으면 된다.」 자문 세션 요청 「판독 함수 이름과 합성 팩 형식을 먼저 정해 알려 주세요」에 대한 답.
+- 코드: `implementation/src/investment_system/product/web_app_scope_parts/private-hookup.js`(어댑터), `private-pack-synthetic.js`(합성 팩을 실행 중에 만드는 모듈), `private-hookup.test.js`(node 시험), `implementation/tests/test_scope_private_hookup.py`(게시되지 않음·가드 거절 확인).
+- 이 문서와 코드는 가드 규칙·CSP·Worker 경로를 바꾸지 않는다. 필요한 변경은 8절 후속 작업에 적었다.
+- 표시: **[확인]** 코드에서 직접 확인, **[가정]** 제안·추정.
+
+---
+
+## 1. 연결점 하나: `view.private`
+
+화면은 부품에 `view.private` 하나를 넘긴다. 이것은 `IS2ScopeParts.privateHookup.createHookup({supplier, now, staleAfterDays})`가 만든 객체다.
+
+| 이름 | 형태 | 뜻 |
+|---|---|---|
+| `view.private.read(section, params?, {signal}?)` | `Promise<Result>` | **유일한 판독 함수.** 구역 이름 하나와(가격 시계열만) `{symbol}`을 받아 결과 하나를 돌려준다. 같은 로그인 세션 안에서 같은 구역은 한 번만 읽고 RAM 사본을 다시 준다. 절대 거부(reject)하지 않는다. |
+| `view.private.peek(section, params?)` | `Result \| null` | 읽지 않고 마지막 결과(읽는 중이면 LOADING). 이번 세션에 읽은 적이 없으면 null. |
+| `view.private.readRadar(companyId)` | `Promise<record>` | 스탯창 레이더 부품(`stat-radar-values.js`)의 `view.readRadar`에 그대로 넘기는 함수. `stat_radar` 구역에서 한 회사 기록을 꺼내 그 부품의 상태(`LIVE/STALE/NOT_COLLECTED/OUT_OF_SCOPE/UNAVAILABLE`)로 바꾼다. |
+| `view.private.audience` | `'PRIVATE' \| 'PUBLIC'` | 부품에 넘기는 청중 표지(3절). |
+| `view.private.boundary`, `.priceSource` | 문자열 \| null | 공급처의 경계(`OWNER_PRIVATE`/`SYNTHETIC`)와 가격 출처(`KIS`/`SYNTHETIC`). |
+| `view.private.SECTIONS` | 배열 | 아래 8개 구역 이름. |
+| `view.private.connect()` | `Promise` | 로그인(반드시 클릭 안에서 부른다. 기존 `kis-private.js` 클라이언트의 `connect`와 같음). 공개 화면에서는 `LOGIN_UNAVAILABLE`로 거부. |
+| `view.private.disconnect()` | — | 연결 끊기. RAM 사본을 모두 지운다. |
+| `view.private.subscribe(fn)` | 해제 함수 | 결과가 바뀔 때(LOADING 포함) `fn(Result)`. |
+
+이름을 `read`로 정한 이유: 기존 `kis-private.js`의 클라이언트는 낮은 층 `get(route, symbol, signal, opts)`(Worker 경로 키)와 `accountRead(kind)`를 이미 쓴다. 화면은 경로가 아니라 **구역**을 고르므로 한 층 위의 `read(section)`로 둔다. Worker 경로 이름은 여전히 `kis-private.js` 한 파일만 쓴다(어댑터는 경로를 적지 않는다) [확인].
+
+### 1.1 결과 `Result` (얼린 객체)
+
+```
+{ section, state, reason, asOf, boundary, priceSource, audience, value }
+```
+
+| 필드 | 형태 | 규칙 |
+|---|---|---|
+| `state` | 아래 6개 중 하나 | |
+| `reason` | `^[A-Z][A-Z0-9_]{1,63}$` 또는 null | AVAILABLE·STALE·LOADING이면 null |
+| `asOf` | `YYYY-MM-DD` 또는 null | 구역의 평가일(구역마다 2절에 적은 필드). 보유 장부는 null |
+| `value` | 구역 값 또는 null | **AVAILABLE·STALE일 때만** 값, 그 밖은 늘 null. 깊게 얼린 사본 |
+
+## 2. 상태와 사유
+
+| 상태 | 언제 | 사유 코드 |
+|---|---|---|
+| `LOCKED` | 읽을 수 없게 잠김(로그인으로 풀리지 않음) | `PUBLIC_AUDIENCE`(공급처 없음 = 공개 화면) · `SUPPLIER_NOT_CONFIGURED`(Worker 주소·클라이언트·팩이 없음) · `READER_PENDING`(Worker 경로는 있으나 `kis-private.js`에 판독 키가 아직 없음) · `PUBLIC_SUPPLIER_NOT_APPROVED`(공개 가격 공급처, 오너 승인 전) |
+| `NOT_SIGNED_IN` | 로그인 안 됨·만료·서버가 오너 확인 거부 | `AUTH_REQUIRED` · `AUTH_FORBIDDEN` · `LOGIN_CANCELED` · `LOGIN_REFUSED` · `LOGIN_UNAVAILABLE` |
+| `LOADING` | 읽는 중(`peek`·`subscribe`에서만 보임) | null |
+| `AVAILABLE` | 모양 검사 통과, 평가일이 신선 | null |
+| `STALE` | 모양 검사 통과, 평가일이 오늘(UTC)보다 `staleAfterDays`(기본 4) 달력일 넘게 지남. 값은 그대로 주되 화면은 「갱신 지연」을 표시 | null |
+| `FAILED` | 그 밖 | `NOT_PUBLISHED`(팩·Worker에 이 구역이나 종목이 없음; Worker의 `KIS_SERIES_NOT_FOUND`도 이것) · `SECTION_INVALID`(모양 검사 실패, 미래 평가일) · `SECTION_UNKNOWN` · `REQUEST_INVALID`(params 오류) · `SYMBOL_MISMATCH`(가격 답의 종목이 요청과 다름) · `CANCELED`(읽는 중 로그아웃·재로그인·signal 중단) · `RATE_LIMITED` · `UPSTREAM_UNAVAILABLE` · `ROUTE_NOT_FOUND` · `NETWORK_UNAVAILABLE` · `ACCOUNT_*`(계정 저장소 코드 그대로) · `PRIVATE_READ_FAILED`(코드가 아닌 오류) |
+
+- 실패는 RAM에 남지 않는다(다음 `read`가 다시 읽는다). 검사를 통과한 값만 그 세션 동안 남는다.
+- AVAILABLE·STALE은 **전달할 때마다**(`read`·`peek`·`subscribe`, RAM 사본 포함) 그 값의 평가일과 현재 시계로 다시 정한다. 처음에 AVAILABLE로 읽은 값도 4일이 지나면 다시 읽지 않아도 STALE이 된다(#721 검토).
+- 중단은 **호출자별**이다. 각 호출의 `signal`이 그 호출의 결과만 정한다: 이미 중단된 `signal`이면 RAM 사본이 있어도 공급처·사본을 쓰지 않고 `FAILED CANCELED`, 읽는 중 중단되면 그 호출은 곧바로 `CANCELED`. 같은 구역을 함께 기다리는 다른 호출은 그대로 값을 받는다. 공급처 요청은 구역당 하나를 함께 쓰고, 기다리는 호출이 **모두** 중단했을 때만 그 요청을 중단하며 그때는 그 요청을 **곧바로 RAM에서 내려** 다음 읽기가 새 요청을 시작한다(늦게 끝난 취소 요청은 아무것도 다시 쓰지 않고 구독자에게도 알리지 않음)(#721 재검토).
+- 오너 비공개 공급처의 팩 읽기는 세션당 하나를 **모든 팩 구역이 함께** 쓴다. 이 요청은 자체 `signal`을 가지며, 모든 구역에 걸쳐 그 팩을 기다리는 읽기가 **모두** 중단했고 아직 끝나지 않았을 때만 중단·폐기된다. 한 구역(예: `stat_radar`)의 읽기가 모두 중단돼도 다른 구역(예: `market_snapshot`)이 기다리면 팩 요청은 그대로 가고 그 구역은 AVAILABLE이다(#722 검토).
+- `company_prices`는 답의 종목이 요청한 종목과 다르면(`requestSymbol` 기준, `private-expand-live.js`와 같음) `FAILED SYMBOL_MISMATCH`이고 남기지 않는다.
+- 세션 번호는 공급처가 매 로그인마다 **새로** 낸다(연결 끊기 뒤 다시 로그인해도 이전 번호를 다시 쓰지 않음). 세션 번호가 바뀌면(로그인·로그아웃·만료·403) RAM 사본을 모두 버린다. 이전 세션에서 시작한 읽기의 답은 `CANCELED`이고 남지 않는다.
+- 오류 원문·응답 본문은 결과에 싣지 않는다. 사유 코드만.
+
+## 3. 청중 표지 `audience`
+
+- `view.private.audience`가 `'PRIVATE'`인 것은 공급처 경계가 `OWNER_PRIVATE`(오너 비공개) 또는 `SYNTHETIC`(합성 시험)일 때뿐이다. 공급처가 없으면(공개 화면) `'PUBLIC'`.
+- 부품은 이 값을 그대로 첫 인자로 받는다. 예: `privateMarketPhase.calculate(view.private.audience, snapshot, history)` — `'PUBLIC'`이면 입력에 손대지 않고 `PRIVATE_ONLY` [확인: `private-market-phase.js`].
+- 이 표지는 **표시 분기**일 뿐 접근 권한이 아니다. 접근은 Worker의 서버 쪽 오너 확인(구글 토큰 `tokeninfo`, `ALLOWED_EMAIL`)이 통제한다. 공개 화면에는 공급처가 없으므로 비공개 값이 처음부터 없다.
+- 결과의 `boundary`는 `qgv-detail.js` `privateDetail(snapshot, expected, …)`의 `expected.boundary`로 그대로 쓴다(`OWNER_PRIVATE`이면 `priceSource` `KIS`, `SYNTHETIC`이면 `SYNTHETIC`) [확인].
+
+## 4. RAM 전용 규칙
+
+- 값은 이 모듈과 화면의 메모리에만 있다. **DOM 데이터 속성(`data-*`), `localStorage`·`sessionStorage`·IndexedDB·Cache API·쿠키, `console`·오류 보고·분석 도구, URL·해시·제목**에 넣지 않는다. 화면이 값을 그릴 때는 기존 규칙처럼 `[data-ram-price]` 요소의 **텍스트**로만(속성 값 금지) [확인: `private-expand-live.js`].
+- 어댑터는 스스로 요청하지 않는다. 비공개 요청은 기존 `kis-private.js` 클라이언트(`credentials:'omit'`, `cache:'no-store'`, `referrerPolicy:'no-referrer'`, `redirect:'error'`)만 보낸다 [확인].
+- 새로 고침·연결 끊기·로그아웃이면 사라진다. 다시 들어오면 팩 1회를 다시 읽는다(묶음 A 2.1의 예산 그대로).
+- node 시험 「RAM only」가 저장소·`document`·`console`을 함정 객체로 바꾸고 모든 구역을 읽어 손대지 않음을 확인한다.
+
+## 5. 구역과 정확한 JSON 모양
+
+공통 규칙
+- **NA는 0이 아니다.** 값이 없으면 `value: null`과 `reason` 코드. 숫자 0은 유효한 값(예: 배당수익률 0).
+- 값 칸 `{value, reason}`: `value`가 유한 숫자이면 `reason: null`, `value: null`이면 `reason`은 코드. 둘 다 있거나 둘 다 없으면 `SECTION_INVALID`.
+- 날짜 `YYYY-MM-DD`, 시각 `YYYY-MM-DDTHH:MM:SSZ`(UTC). 가격·수량 원문은 십진수 문자열(`^-?\d{1,24}(\.\d{1,18})?$`)이고, 계산 입력(시장 위치)과 점수는 JSON 숫자다(각 부품 계약이 그렇다).
+- 어댑터 검사는 「화면이 기대도 되는 뼈대」만 본다. 각 부품은 자기 검증을 그대로 한다(같은 값을 다시 계산하지 않는다).
+
+| 구역 | params | `asOf` 근거 | 소비자 | 출처(오너 비공개) |
+|---|---|---|---|---|
+| `operating_pack` | 없음 | `evaluation_day` | 범위 화면, 포트폴리오(`pack`) | 운영 팩 `screen-population-pack/2`(`/kis/pack?population=operating`) |
+| `market_snapshot` | 없음 | `snapshot.session_day` | `private-market-phase.js` | 운영 팩의 `hookup_sections.market_snapshot` [가정, 후속] |
+| `valuation_rows` | 없음 | `priceDay` | `qgv-detail.js` `privateDetail`, 개인 V·손실 표시(#702·#708) | 운영 팩의 `hookup_sections.valuation_rows` [가정, 후속] |
+| `stat_radar` | 없음 | 회사 기록 `asOf`의 최댓값 | `stat-radar-values.js`(부품 D) | 운영 팩의 `hookup_sections.stat_radar` [가정, 후속] |
+| `peer_comparisons` | 없음 | `evaluation_day` | `portfolio.js` `comparisons` | 운영 팩의 `hookup_sections.peer_comparisons` [가정, 후속] |
+| `quotes` | 없음 | `price_day` | 포트폴리오 평가액(`DeviceMarket.withRamQuotes`) | 운영 팩의 `hookup_sections.quotes` [가정, 후속] |
+| `company_prices` | `{symbol}` | `price_day` | 기술 분석, 사건 전후 가격 변화, 안전마진 | 기존 `/kis/stock?symbol=`(`kis-stock-view/1`) [확인] |
+| `holdings` | 없음 | 없음(null) | `portfolio.js` `account` | 계정 저장소 `holdings` 종류(`/private/data/holdings`) [확인] |
+
+### 5.1 `operating_pack`
+
+생산자 계약 `implementation/docs/research/screen_phase0/OPERATING_PACK_V2.md` 그대로(`schema: 'screen-population-pack/2'`). 어댑터 검사: `schema`, `data_kind`(오너 비공개 `OWNER_PRIVATE`, 합성 `SYNTHETIC`, 공급처와 일치), `evaluation_day`, `companies.columns`·`companies.rows` 배열. 오너 비공개 팩에 붙은 `hookup_sections`는 이 구역 값에서 떼어 낸다(각 구역으로 따로 읽음). 합성 팩의 것은 열 10개만 있는 축소판이다(전체 /2 열은 `tests/research/test_operating_population_pack.py`의 합성 입력으로 만든다).
+
+### 5.2 `market_snapshot` — 주식시장 위치·순환매
+
+`privateMarketPhase.calculate(audience, snapshot, history)`의 두 인자 그대로:
+
+```
+{ snapshot: {
+    as_of: 시각, session_day: 날짜(= sessions 마지막), previous_as_of: 시각 | null,
+    sessions: [날짜, …]   // 오름차순, 봉이 없는 날도 자리 유지, 마지막이 session_day
+    market:  { 날짜: Bar }   // 시장 지수
+    sectors: { SECTOR_ID: { 날짜: Bar } }   // 10개 프로젝트 섹터(GROUPS)
+    members: [ { issuer_id: 문자열, prices: { 날짜: Bar } } ] },
+  history: { observations: { 날짜: 이전 calculate().market }, monthEnds: [날짜] } }
+Bar = { close: 양수 숫자, complete: 불리언, available_at: 시각 }
+```
+
+- 계열은 **희소해도 된다**: 계산이 쓰는 날짜만 있으면 된다(시장 최근 200일, 섹터 t·t−21·t−42·t−63·t−84, 발행사 t·t−21·t−42). 없는 날짜는 결측(사유는 부품이 낸다).
+- **기준값 100으로 바꾼 지수여도 된다**: 계산은 계열마다 비율·크기 비교만 하므로 계열별 배율에 영향받지 않는다. 그래서 생산자는 운영 팩 규칙(「종가 원문은 팩에 넣지 않는다」)을 지키면서 이 구역을 실을 수 있다 [확인: 계산식] [가정: 생산자 채택].
+
+### 5.3 `valuation_rows` — 개인 V·배수·손실 표시
+
+`qgv-detail.js` `privateDetail`의 `snapshot` 그대로 + 개인 선택별 결과:
+
+```
+{ boundary: 'OWNER_PRIVATE'|'SYNTHETIC', publicationId: 문자열, priceDay: 날짜, priceSource: 'KIS'|'SYNTHETIC', cutoff: 시각,
+  rows: [ { companyId, priceDay(= 위), publicationId(= 위),
+            sector: {id, name} | null, industry: {id, name} | null,
+            metrics: { per|ev_ebitda|peg|p_fcf|pbr|psr|dividend_yield: {value: 숫자|null, reason} },
+            multipleView: valuation-multiple-view/1 display_row 결과 | null } ],
+  personal: { '<slot>:<metric>': { slot, metric, label: '내 설정 · 공식 아님', official: false,
+              rows: { companyId: { cohort, valid_issuers, signal: 십진수 문자열|null, percentile: 숫자|null, reason,
+                                   personal_v: 숫자|null, personal_total: 숫자|null, loss_years_5fy: 정수|null, gate: 불리언 } } } } }
+```
+
+- `multipleView`는 `research/valuation_multiple_view.py` `display_row`의 출력(`audience 'PRIVATE'`, `price_source 'KIS'`, `cutoff`, `metrics.<id>.{value 문자열|null, reason, personal_signal, unit}`)이다. 지금 `privateDetail`은 이 칸에 `price_source 'KIS'`만 받으므로 합성 팩에는 `null`로 두고 값은 `metrics`에 둔다(8절 C3).
+- `personal`은 오너가 고를 수 있는 7개 조합(`earnings:per|ev_ebitda|peg`, `cash_flow:p_fcf`, `industry_value:pbr|psr`, `shareholder_return:dividend_yield`)을 생산자가 미리 계산해 싣는다. `score_personal_multiples` 행에서 `personal_v`는 `v.score`를 펼친 값이다. 화면은 오너 설정에 맞는 키 하나를 고른다. 순위·공식 값은 바뀌지 않는다.
+
+### 5.4 `stat_radar` — 부품 D
+
+```
+{ companies: { companyId: 기록 } }
+```
+
+기록은 `stat-radar-values.md`의 입력 `{companyId, companyName, state 'LIVE'|'STALE', asOf, axes, comparisons}` 그대로(축 6개, `market/sector/subindustry/same_type`, `median` 선 포함). 어댑터 검사: 키와 `companyId` 일치. 구역이 STALE이면 `readRadar`가 `LIVE`를 `STALE`로 낮춘다. 명부 밖 회사는 `{state:'OUT_OF_SCOPE', reason:'NOT_IN_PACK'}`, 구역 미게시는 `NOT_COLLECTED`, 그 밖은 `UNAVAILABLE`(사유 = 연결점 사유).
+
+### 5.5 `peer_comparisons` — 포트폴리오 비교
+
+`portfolio.js`의 `view.comparisons` 그대로: `{evaluation_day, generation_id, type_version, companies: {companyId: {confirmed_type, axes, market:{population_id:'operating', axes}, sector:{sector_id, axes}, industry:{industry_id, axes}}}}`, `axes`는 `total|q|g|v` → `{value: 숫자|null, n: 정수, reason}`.
+
+### 5.6 `quotes` — 보유 평가용 종가
+
+```
+{ price_day: 날짜, price_source: 'KIS'|'SYNTHETIC',
+  quotes: [ { security_reference: {scheme, value}, price: 십진수 문자열, currency, as_of: '<price_day>T00:00:00Z',
+              available_at: 시각, source: 'WORKER_CLOSE', time_status: 'SESSION_CLOSE' } ] }
+```
+
+`DeviceMarket.withRamQuotes(market, catalog, quotes, now)`에 그대로 넣는 RAM 덧씌우기 형식이다(`WORKER_CLOSE`는 저장 기록에서 거절되고 RAM에서만 허용) [확인]. 환율은 기기 기록을 그대로 쓴다(이 구역에 없음).
+
+### 5.7 `company_prices` — 한 종목 가격 시계열
+
+```
+{ symbol, price_day: 날짜(= 마지막 봉), basis: 'RAW'|'SPLIT_ADJUSTED', currency, price_source,
+  bars: [ { day: 날짜, open, high, low, close, volume } ] }   // 값은 십진수 문자열 또는 null, day 오름차순
+```
+
+오너 비공개 공급처는 기존 `/kis/stock?symbol=` 응답을 `kisPrivate.stockParts` → `validateBars`로 검사한 뒤 이 중립 모양으로 옮긴다(지표 열·분석 객체는 기존 기술 패널 판독기를 계속 쓴다). 기술 분석·사건 전후 가격 변화·안전마진 계산은 이 모양만 받는다.
+
+### 5.8 `holdings` — 계정 장부
+
+계정 저장소 `holdings` 종류의 본문: `account-actual-holdings/1`(`ownership 'USER_ACCOUNT_PRIVATE'`) 또는 한 번도 쓰지 않았으면 `null`. `portfolio.js` `view.account`로 그대로. 어댑터 검사: `schema`, `ownership`. 해시·계보 검사는 `portfolio.js`가 한다.
+
+## 6. 공급처 교체 자리 (supplier swap)
+
+```
+supplier = { boundary, priceSource, ready(): null|사유, session(): 번호|null,
+             connect(): Promise, disconnect(), fetch(section, params, signal): Promise<구역 값> }
+```
+
+- 지금 둘: `kisSupplier({kisPrivate, client})`(오너 비공개, `IS2.kisPrivate`와 그 `createClient` 결과) · `syntheticSupplier(pack)`(합성 팩).
+- 나중에 공개 가격 공급처는 같은 `fetch`로 **같은 구역 모양**을 돌려주면 된다(경계 `PUBLIC_RELEASE`, 가격 출처 `PUBLIC_CENTRAL_V`). 계산 부품과 화면은 바뀌지 않는다. 지금은 연결점이 이 경계를 알아보되 `LOCKED PUBLIC_SUPPLIER_NOT_APPROVED`로 막는다. 오너가 공개 가격을 승인하면 바뀌는 것은 ① 어댑터의 승인 경계 목록, ② 그 경계일 때 청중 표지 규칙, ③ 각 부품의 공개 분기(예: `private-market-phase.js`의 `PRIVATE_ONLY`)뿐이다.
+- 공개 공급처는 비공개 값을 다시 쓰지 않는다. 비공개 값은 비공개 저장소·Worker·이 RAM에만 있다.
+
+## 7. 합성 팩
+
+- 위치: `implementation/src/investment_system/product/web_app_scope_parts/private-pack-synthetic.js`의 `syntheticPack()`(node 전용). 팩 JSON 파일은 커밋하지 않고 **실행 중에 만든다**: 채워진 보유 장부 모양이 저장소 내용에 들어가면 자율 관문 A의 기기 보유 보호 검사(`autonomy_gate_a_guard.py`)가 거절하기 때문이다(#721). 아래 모양은 이 함수가 돌려주는 객체의 모양이다.
+- 모양: `{schema:'scope-hookup-pack/1', data_kind:'SYNTHETIC', data_label:'합성 자료 · 실제 값 아님', boundary:'SYNTHETIC', price_source:'SYNTHETIC', generation_id, evaluation_day, sections:{<8개 구역>}}`. 모든 값은 지어낸 것이다: 발행사 `SYN001`~`SYN006`, 섹터 `SYN-SECTOR-A`, 날짜는 2099년 연속 달력일(실제 거래일이 아님), 지수는 100 기준.
+- 화면 만들기: `createHookup({supplier: syntheticSupplier(pack), now: () => Date.parse(pack.evaluation_day + 'T23:59:00Z')})`. `now`를 고정하지 않으면 2099년 날짜라 `FAILED SECTION_INVALID`(미래 평가일)가 된다 — 실수로 실화면에 섞이지 않게 하는 장치다. `signedIn:false`로 NOT_SIGNED_IN, 구역을 지우면 NOT_PUBLISHED, `now`를 늦추면 STALE을 볼 수 있다.
+- 합성 팩으로 확인한 결과(node 시험): 시장 위치 `RISING`·`EARLY`, 순환매 `ROTATING`(이전 `EARLY` → 현재 `MID`), 레이더 4선, QGV 상세 `per` 시장 유효 5곳, 보유 종가 2개 RAM 덧씌우기.
+- **게시되지 않는다**: `build_scope_preview.py`는 `PUBLISHED_PARTS`(지금 `qgv-detail.js` 하나)만 Pages에 복사하고, 묶음은 `web_app_scope/`만 읽는다. 두 파일 이름은 가드 `ALLOWED_NAMES`에 없어 산출물에 들어가면 `unexpected_entries`로 거절된다. `tests/test_scope_private_hookup.py`가 셋 다 확인한다. 어댑터와 합성 팩에는 Worker 경로·KIS 표지·비공개 스키마 이름이 없다(같은 시험).
+
+## 8. 후속 작업 (이 PR에 없음)
+
+비공개 저장소·Worker·가드 규칙·CSP를 바꾸는 일이라 각각 따로 PR·승인이 필요하다.
+
+| # | 할 일 | 어디 | 승인 |
+|---|---|---|---|
+| P1 | `kis-private.js`에 팩 판독 키 `pack`(`ROUTE` 또는 `PARTS`)과 `screen-population-pack/2` 판독기 추가, `PAGES_PRIVATE_EXCEPTIONS['kis-private.js']`의 경로에 `/kis/pack` 추가·해시 재고정, `tests/test_private_boundary_static.py` 경로 고정 갱신. Worker `/kis/pack`은 이미 있다 [확인: `worker/src/index.js`] | 공개 저장소(가드) | 묶음 A 승인 범위(DC-109) — 가드 변경 PR |
+| P2 | 새 화면(`app-scope.html`) CSP에 Worker 주소·`oauth2.googleapis.com`·GIS 추가, `REUSED_SCRIPTS`에 `kis-private.js`, `PUBLISHED_PARTS`에 `private-hookup.js`(합성 팩은 게시하지 않음) | 공개 저장소(가드·빌드) | 묶음 A 3절 값 그대로 |
+| P3 | 운영 팩에 `hookup_sections`(`market_snapshot`, `valuation_rows`, `stat_radar`, `peer_comparisons`, `quotes`) 추가 — 키 없는 view 생성 단계에서 생산, 시장·섹터·발행사 계열은 100 기준 재기준(5.2), 팩 판 올림 | 비공개 저장소 `kis-stock-publish` + Codex 생산자 계약 | 팩 계약 PR(Codex) + 비공개 워크플로 PR. 크기 상한 1,800,000 B 재측정 |
+| P4 | `stat_radar` 가격 세 축(`price_stability`, `drawdown_defense`, `relative_strength`)과 중앙값 표, `peer_comparisons` 범위별 평균의 생산자 | Codex(연구 모듈) → P3 | — |
+| P5 | `valuation_rows.personal` 7개 조합 사전 계산(`score_personal_multiples`)과 `multipleView` 연결 | Codex → P3 | — |
+| C1 | 화면 결선: 범위·기업·포트폴리오 화면에서 `view.private`를 만들어 부품에 넘김(`readRadar`, `audience`, `boundary`) | 자문 세션 | — |
+| C3 | `qgv-detail.js` `privateDetail`이 합성 경계에서 `multipleView.price_source 'SYNTHETIC'`도 받도록(지금은 `KIS`만) | 자문 세션 | — |
+| O1 | 공개 가격 공급처(`PUBLIC_RELEASE`) 승인 여부와 시기 | 오너 | 오너 결정 |
+
+예산은 묶음 A 그대로다: 범위 화면은 팩 1회(세션당), 기업 화면은 팩 + `company_prices` 최대 2회, Worker 5초 간격·1분 12회 공유.

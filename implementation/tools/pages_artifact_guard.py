@@ -8,6 +8,10 @@ quotation code is an asset, never permission to publish device data.
 GSQ-024 (owner decision 2026-10-23, guard PR approved separately): the central QGV publication `qgv-official.json` and its
 attempt record `qgv-official-status.json` are allowed names with their own strict validators, and the ONE sensitive-key
 exception is the official rank at the exact path rows.<code>.rank of `qgv-official.json` (PUBLIC_SCORE_PATHS below).
+Pinned SEC input (owner approval 2026-12-06, A-2): `sec-qgv2-official.json` is one more allowed name, optional, never in
+APPROVED_SHA256. Its own validator is the strict sec-qgv2.json one (require_qgv2), and across files (_check_official_sec_input)
+its bytes must be exactly the input the `qgv-official.json` of the same artifact pins (sha256 = inputs[0].sha256, as_of and
+calc_version equal); without a valid publication in the artifact the file is refused. No other rule changes.
 
 Private area (owner approval 2026-10-31, design docs/private_area/PRIVATE_AREA_KIS_DESIGN_20261031.md §7, §18.3, §20.1):
 KIS markers, private-area schema names and private Worker paths fail the build in every public file (added checks only).
@@ -40,6 +44,8 @@ from investment_system.product.sec_m2_candidates import require_public_candidate
 from investment_system.product.dart_public import FILENAMES as DART_FILENAMES, require_public as require_dart_public
 from investment_system.product.news_signals import FILENAME as NEWS_SIGNALS_FILENAME, require_news_signals
 from investment_system.product.sec_disclosures import FILENAME as DISCLOSURES_FILENAME, require_sec_disclosures
+from investment_system.product.sec_disclosures_operating import (FILENAME as OPERATING_DISCLOSURES_FILENAME,
+                                                                 require_operating_disclosures)
 from investment_system.universe.sec_qgv2 import FILENAME as QGV2_FILENAME, require_qgv2
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from public_sec_inputs import FILENAME as SEC_PUBLIC_FILENAME, require_public_inputs
@@ -54,7 +60,9 @@ from investment_system.universe.universe_domains import FILENAME as UNIVERSE_DOM
 from investment_system.product.company_logos import FILENAME as COMPANY_LOGOS_FILENAME, require_company_logos
 from investment_system.macro.evidence_lines import FILENAME as MACRO_EVIDENCE_FILENAME, require_macro_evidence
 from investment_system.qgv.qgv_official import (FILENAME as QGV_OFFICIAL_FILENAME, STATUS_FILENAME as QGV_OFFICIAL_STATUS_FILENAME,
-                                                require_qgv_official, require_status as require_qgv_official_status)
+                                                SEC_INPUT_FILENAME as QGV_OFFICIAL_SEC_INPUT_FILENAME, parse as parse_qgv_official,
+                                                require_qgv_official, require_sec_input as require_qgv_official_sec_input,
+                                                require_status as require_qgv_official_status)
 
 # Reviewed public output, not hashes derived from potentially changed inputs.
 APPROVED_SHA256 = {
@@ -235,7 +243,10 @@ APPROVED_SHA256 = {
     "app-scope.js": "b7d33bf860aee31c9a92b3dbd24de6be23a9433e9ef8b2e8f7fe577da07631b6",
     # Screen parts published beside the scope preview (DC-118; build_scope_preview.PUBLISHED_PARTS): the exact bytes of the
     # parts-folder source. Not EXAMPLE_PREVIEW_FILES: every general rule runs on them unchanged.
-    "scope-part-qgv-detail.js": "3f3fdf7add46ea8eb2c2e5fe05f51e9be7b40e35b8d91a7d890de9d76434176d",
+    "scope-part-qgv-detail.js": "f17e228178258e679bfcea6a9e99a27ba13b80e3e4419fc8e8441d3a82316139",
+    # Part B (operating 504 filing list; build_scope_preview.PUBLISHED_UNLOADED_PARTS, owner 12/6): published and pinned before
+    # the page loads it, like scope-part-qgv-detail.js in #707. It reads sec-disclosures-operating.json.
+    "scope-part-operating-disclosures.js": "b7dcf581e5e00f6be28532b3a4a33392321a8804cadfb6d7bf24553dff197622",
 }
 # Stage-0 scope screen preview (owner 11/30; SCREEN_SPEC_20261129.md §10, DC-95): three root files that hold 예시 자료
 # only (tools/build_scope_preview.py). Published since PR-C (build_pages_cockpit.SCOPE_PREVIEW_PUBLISH is True; owner 12/4
@@ -307,8 +318,11 @@ def example_preview_violations(name: str, text: str) -> int:
 # including the fonts' OFL licence texts, still goes through all text checks.
 FONT_FILES = frozenset({"jua-regular-ksx1001.woff2", "gaegu-regular-ksx1001.woff2"})
 FONT_MAX_BYTES = 256 * 1024  # pinned subsets are 187,292 and 83,968 bytes; tighter than MAX_FILE_BYTES on purpose
-# The two central QGV files (GSQ-024) are optional: absent before the first publication, never in APPROVED_SHA256.
-ALLOWED_NAMES = frozenset(APPROVED_SHA256) | {SEC_PUBLIC_FILENAME, UNIVERSE_SHARES_FILENAME, UNIVERSE_QG_FILENAME, CLASSIFICATION_FILENAME, FORWARD_LEDGER_FILENAME, UNIVERSE_CODES_FILENAME, COMPANY_NAMES_FILENAME, UNIVERSE_DOMAINS_FILENAME, COMPANY_LOGOS_FILENAME, QGV2_FILENAME, DISCLOSURES_FILENAME, NEWS_SIGNALS_FILENAME, MACRO_EVIDENCE_FILENAME, QGV_OFFICIAL_FILENAME, QGV_OFFICIAL_STATUS_FILENAME} | set(SCREEN_FILENAMES) | set(DART_FILENAMES) | EXAMPLE_PREVIEW_FILES
+# The two central QGV files (GSQ-024) and the pinned SEC input (A-2, 2026-12-06) are optional: absent before the first
+# publication, never in APPROVED_SHA256.
+# sec-disclosures-operating.json (screen part B, owner instruction 2026-12-06): optional too (absent until the daily run
+# writes it), never pinned, always checked by its strict reader below (operating_disclosures_boundary). Added name only.
+ALLOWED_NAMES = frozenset(APPROVED_SHA256) | {SEC_PUBLIC_FILENAME, UNIVERSE_SHARES_FILENAME, UNIVERSE_QG_FILENAME, CLASSIFICATION_FILENAME, FORWARD_LEDGER_FILENAME, UNIVERSE_CODES_FILENAME, COMPANY_NAMES_FILENAME, UNIVERSE_DOMAINS_FILENAME, COMPANY_LOGOS_FILENAME, QGV2_FILENAME, DISCLOSURES_FILENAME, OPERATING_DISCLOSURES_FILENAME, NEWS_SIGNALS_FILENAME, MACRO_EVIDENCE_FILENAME, QGV_OFFICIAL_FILENAME, QGV_OFFICIAL_STATUS_FILENAME, QGV_OFFICIAL_SEC_INPUT_FILENAME} | set(SCREEN_FILENAMES) | set(DART_FILENAMES) | EXAMPLE_PREVIEW_FILES
 MAX_FILE_BYTES = 2 * 1024 * 1024
 # 8 MiB (was 4 MiB, owner approval 2026-10-23): the price-free build alone reached about 4.0 MiB as a tar, so screen
 # PRs hit the old ceiling. This limit only applies to the tar mode below (raw artifact.tar checks and tests); the deploy
@@ -712,6 +726,9 @@ def _check_payload(name: str, payload: bytes, violations: Counter) -> None:
         elif name == QGV2_FILENAME:
             try: require_qgv2(value)
             except ValueError: violations['qgv2_boundary'] += 1
+        elif name == QGV_OFFICIAL_SEC_INPUT_FILENAME:
+            try: require_qgv2(value)
+            except ValueError: violations['qgv_official_sec_input_boundary'] += 1
         elif name == COMPANY_LOGOS_FILENAME:
             try: require_company_logos(value)
             except ValueError: violations['company_logos_boundary'] += 1
@@ -724,6 +741,9 @@ def _check_payload(name: str, payload: bytes, violations: Counter) -> None:
         elif name == DISCLOSURES_FILENAME:
             try: require_sec_disclosures(value)
             except ValueError: violations['sec_disclosures_boundary'] += 1
+        elif name == OPERATING_DISCLOSURES_FILENAME:
+            try: require_operating_disclosures(value)
+            except ValueError: violations['operating_disclosures_boundary'] += 1
         elif name == NEWS_SIGNALS_FILENAME:
             try: require_news_signals(value)
             except ValueError: violations['news_signals_boundary'] += 1
@@ -748,6 +768,23 @@ def _check_payload(name: str, payload: bytes, violations: Counter) -> None:
         violations["invalid_format"] += 1
 
 
+# Files whose raw bytes the cross-file check below needs (A-2): the publication and the SEC input it pins.
+PINNED_PAIR = (QGV_OFFICIAL_FILENAME, QGV_OFFICIAL_SEC_INPUT_FILENAME)
+
+
+def _check_official_sec_input(payloads: dict, violations: Counter) -> None:
+    """A-2 (owner approval 2026-12-06): `sec-qgv2-official.json` only beside a valid `qgv-official.json` of the same artifact,
+    and only as exactly the bytes that publication pins (qgv_official.require_sec_input). Absent file: nothing to check."""
+    body = payloads.get(QGV_OFFICIAL_SEC_INPUT_FILENAME)
+    if body is None:
+        return
+    try:
+        official = parse_qgv_official(payloads[QGV_OFFICIAL_FILENAME])
+        require_qgv_official_sec_input(official, body)
+    except (KeyError, ValueError):
+        violations['qgv_official_sec_input_pin'] += 1
+
+
 def _read_regular(fd: int, limit: int, violations: Counter) -> bytes | None:
     metadata = os.fstat(fd)
     if not stat.S_ISREG(metadata.st_mode):
@@ -769,6 +806,7 @@ def scan_artifact(artifact_dir: str | Path) -> dict:
     violations = Counter()
     files_scanned = 0
     seen = set()
+    pinned = {}
     try:
         # Directory fd and no-follow child opens also prevent check/open races.
         root_fd = os.open(artifact_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -797,10 +835,13 @@ def scan_artifact(artifact_dir: str | Path) -> dict:
                         if payload is not None:
                             files_scanned += 1
                             _check_payload(name, payload, violations)
+                            if name in PINNED_PAIR:
+                                pinned[name] = payload
                     except OSError:
                         violations["unreadable_entries"] += 1
         finally:
             os.close(root_fd)
+        _check_official_sec_input(pinned, violations)
         missing = len(APPROVED_SHA256.keys() - seen)
         if missing:
             violations["missing_files"] += missing
@@ -891,6 +932,7 @@ def validate_pages_tar(archive_path: str | Path) -> dict:
     violations = Counter()
     files_scanned = 0
     seen = set()
+    pinned = {}
     root_seen = False
     try:
         fd = os.open(archive_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -949,6 +991,9 @@ def validate_pages_tar(archive_path: str | Path) -> dict:
                             continue
                         files_scanned += 1
                         _check_payload(name, payload, violations)
+                        if name in PINNED_PAIR:
+                            pinned[name] = payload
+                _check_official_sec_input(pinned, violations)
         finally:
             os.close(fd)
         missing = len(APPROVED_SHA256.keys() - seen)

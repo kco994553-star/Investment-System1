@@ -52,6 +52,10 @@ SCHEMA = 'qgv-official/1'
 KIND = 'QGV_OFFICIAL'
 FILENAME = 'qgv-official.json'
 STATUS_FILENAME = 'qgv-official-status.json'
+# Owner approval 2026-12-06 (A-2): the exact `sec-qgv2.json` bytes the current publication was scored from, published beside the
+# daily-refreshed live `sec-qgv2.json` so a screen can show the raw factors of THAT publication. Its bytes must hash to the
+# publication's own inputs[0].sha256 (require_sec_input); it is never published without the publication it pins.
+SEC_INPUT_FILENAME = 'sec-qgv2-official.json'
 STATUS_SCHEMA = 'qgv-official-status/1'
 STATUS_KIND = 'QGV_OFFICIAL_STATUS'
 MAX_BYTES = 2 * 1024 * 1024
@@ -937,6 +941,22 @@ def parse(body: bytes):
         raise ValueError('OFFICIAL_INVALID') from None
     require_qgv_official(payload)
     return payload
+
+
+def require_sec_input(official, body) -> dict:
+    """`body` = the bytes of SEC_INPUT_FILENAME, `official` = the require_qgv_official-valid publication of the same artifact.
+    The bytes must be exactly the input the publication pins: sha256 equal to inputs[0].sha256, the strict sec-qgv2.json reader
+    (no duplicate keys, no NaN, size, require_qgv2) and as_of / calc_version equal to the pin. -> the parsed sec-qgv2 payload.
+    Anything else: ValueError('SEC_INPUT_PIN_INVALID')."""
+    from ..universe import sec_qgv2
+    try:
+        pin = official['inputs'][0]
+        _need(type(body) is bytes and pin['file'] == qi.FILE and sha256_bytes(body) == pin['sha256'])
+        payload = sec_qgv2.require_qgv2(sec_qgv2.parse_json(body))
+        _need(payload['as_of'] == pin['as_of'] and payload.get('calc_version') == pin['calc_version'])
+        return payload
+    except (ValueError, TypeError, KeyError, IndexError, AttributeError):
+        raise ValueError('SEC_INPUT_PIN_INVALID') from None
 
 
 # ---- status file ----------------------------------------------------------------------------------------------------
