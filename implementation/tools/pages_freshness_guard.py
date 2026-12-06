@@ -95,6 +95,10 @@ Both sides are read through the strict reader `qgv_official.parse` (no duplicate
   validated live bytes here would need a new upload in the deploy job, an owner decision);
 - live 404 -> NO_LIVE (first publication: an artifact with or without a publication passes);
 - qgv-official-status.json is never compared (an attempt record, not data);
+- sec-qgv2-official.json (the pinned SEC input, owner approval 2026-12-06, A-2) follows the publication it pins and is never
+  compared with the live copy: when the artifact carries it, its bytes must be exactly the input of the artifact's own
+  qgv-official.json (qgv_official.require_sec_input), else PIN_MISMATCH (also with no valid publication beside it), refused.
+  An artifact without it is not checked (the screen then shows no raw factors; no line, no verdict);
 - an unreachable live read is refused like every other file (fail closed).
 
 Live copy: 404 -> NO_LIVE (first publication, nothing to roll back: pass). Served (200) but oversized, not JSON or
@@ -292,6 +296,24 @@ def _artifact_official(folder):
         return 'VALID', body, qo.parse(body)
     except Exception:
         return 'INVALID', None, None
+
+
+def compare_sec_input(folder, artifact):
+    """`artifact` = _artifact_official(folder). -> None when the artifact has no sec-qgv2-official.json, else
+    {'kind': 'PINNED'|'PIN_MISMATCH', 'verdict': 'PASS'|'REFUSED'}."""
+    path = folder / qo.SEC_INPUT_FILENAME
+    if not path.exists() and not path.is_symlink():
+        return None
+    kind = 'PIN_MISMATCH'
+    if artifact[0] == 'VALID' and not path.is_symlink() and path.is_file():
+        with path.open('rb') as handle:
+            body = handle.read(qo.MAX_BYTES + 1)
+        try:
+            qo.require_sec_input(artifact[2], body)
+            kind = 'PINNED'
+        except ValueError:
+            pass
+    return {'kind': kind, 'verdict': 'PASS' if kind == 'PINNED' else 'REFUSED'}
 
 
 def _official_basis(payload):
@@ -513,8 +535,10 @@ def compare(artifact_dir, *, open_response=None, environ=None):
     nonce = _run_nonce(environ)
     reads = [(entry, _live(*entry[:4], nonce, open_response)) for entry in ROW_FILES + (LEDGER_FILE,)]
     live_official = _live_official(nonce, open_response)
+    artifact_official = _artifact_official(artifact_dir)
     out = {'rows': [], 'ledger_markers': [], 'ledger_lists': [], 'live_invalid': [], 'artifact_invalid': [],
-           'official': compare_official(live_official, _artifact_official(artifact_dir))}
+           'official': compare_official(live_official, artifact_official),
+           'sec_input': compare_sec_input(artifact_dir, artifact_official)}
     for (name, _, limit, *rest), (state, live) in reads:
         if state == 'LIVE_INVALID':
             out['live_invalid'].append(name)
@@ -603,6 +627,10 @@ def run(artifact_dir, *, open_response=None, environ=None):
         print(f"PAGES_FRESHNESS file={qo.FILENAME} section=publication verdict={official['verdict']} kind={official['kind']} "
               f"artifact_basis={_text(_day(official['artifact_basis']))} live_basis={_text(_day(official['live_basis']))}")
         verdicts.append(official['verdict'])
+    sec_input = result.get('sec_input')
+    if sec_input is not None:
+        print(f"PAGES_FRESHNESS file={qo.SEC_INPUT_FILENAME} section=pin verdict={sec_input['verdict']} kind={sec_input['kind']}")
+        verdicts.append(sec_input['verdict'])
     rows_compared = sum(r['counts']['compared'] for r in result['rows'])
     rows_regressed = sum(len(r['regressions']) for r in result['rows'])
     records_compared = sum(r['counts']['live_records'] for r in result['ledger_lists'])
