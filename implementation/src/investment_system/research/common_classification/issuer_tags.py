@@ -27,11 +27,43 @@ def _place(raw, codes):
     return {"raw_code": raw, "country_code": code, "country_name_ko": name, "status": status}
 
 
+def _country_codes():
+    with Path(__file__).with_name("edgar_countries_v2.csv").open(encoding="utf-8", newline="") as stream:
+        return {r["edgar_code"]: (r["country_code"] or None, r["country_name_ko"] or None)
+                 for r in csv.DictReader(stream)}
+
+
+def market_tag_keys(issuers):
+    """Stock-row aggregation keys, including historical snapshots without v2 tags."""
+    codes = _country_codes()
+    result = {}
+    for issuer in issuers:
+        places = [_place(issuer.get(field), codes)
+                  for field in ("incorporation_code", "business_address_code")]
+        form = (issuer.get("recent_reporting_form") or "").removesuffix("/A")
+        result[issuer["cik"]] = (
+            *(place["country_code"] or place["status"] for place in places),
+            form if form in ("10-K", "20-F", "40-F") else "OTHER",
+        )
+    return result
+
+
+def count_stock_tags(rows, tag_keys):
+    incorporation, headquarters = Counter(), Counter()
+    forms = dict.fromkeys(("10-K", "20-F", "40-F", "OTHER"), 0)
+    for row in rows:
+        cik = row["issuer_id"]
+        country, hq, form = tag_keys[cik] if cik is not None else ("UNLINKED", "UNLINKED", "OTHER")
+        incorporation[country] += 1
+        headquarters[hq] += 1
+        forms[form] += 1
+    return {"incorporation": dict(sorted(incorporation.items())),
+            "headquarters": dict(sorted(headquarters.items())), "reporting_form": forms}
+
+
 def summarize_issuer_tags(rows, issuers):
     """Return private tags by linked CIK and a separately publishable count summary."""
-    with Path(__file__).with_name("edgar_countries_v2.csv").open(encoding="utf-8", newline="") as stream:
-        codes = {r["edgar_code"]: (r["country_code"] or None, r["country_name_ko"] or None)
-                 for r in csv.DictReader(stream)}
+    codes = _country_codes()
     securities = Counter(row["issuer_id"] for row in rows if row["issuer_id"] is not None)
     unlinked = len(rows) - sum(securities.values())
     by_cik = {}

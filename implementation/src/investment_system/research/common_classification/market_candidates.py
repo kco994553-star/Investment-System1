@@ -6,7 +6,7 @@ import json
 import re
 from urllib.parse import urlparse
 
-from .issuer_tags import validate_tags
+from .issuer_tags import count_stock_tags, market_tag_keys, validate_tags
 from .subindustry import distribution, load_dictionary
 
 VENUES = {"NASDAQ": "NAS", "NYSE": "NYS", "NYSE AMERICAN": "AMS", "NYSE MKT": "AMS"}
@@ -103,7 +103,38 @@ def _multiple_listings(issuer_counts):
             "securities_of_these_issuers": sum(multiples)}
 
 
-def _coverage(rows, groups):
+# Ordered public histogram. Raw per-scope reasons remain available for private review.
+PRIMARY_REASONS = ("ISSUER_UNLINKED", "SIC_MISSING", "SECTOR_DEFERRED",
+                   "SECTOR_ONLY", "SECURITY_TYPE_UNVERIFIED", "OUT_OF_SCOPE")
+
+
+def _primary_reason(cik, sic, boundary_reasons, outcome):
+    if outcome["industry_id"]:
+        return None
+    if cik is None:
+        return "ISSUER_UNLINKED"
+    if sic is None:
+        return "SIC_MISSING"
+    if sic in boundary_reasons:
+        return boundary_reasons[sic]
+    if outcome["status"] == "NOT_APPLICABLE":
+        return "OUT_OF_SCOPE"
+    if outcome["reason"] in {"COMMON_NOT_VERIFIED", "SECURITY_TYPE_CONFLICT"}:
+        return "SECURITY_TYPE_UNVERIFIED"
+    # A present but unmapped SIC or an unresolved currency is neither missing nor excluded.
+    return outcome["reason"]
+
+
+def _coverage(rows, groups, tag_keys):
+    by_reason = {reason: [] for reason in PRIMARY_REASONS}
+    exceptions = Counter()
+    remaining = [r for r in rows if not r["industry_id"]]
+    for row in remaining:
+        reason = row["primary_unclassified_reason"]
+        if reason in by_reason:
+            by_reason[reason].append(row)
+        else:
+            exceptions[reason] += 1
     assigned = Counter(r["issuer_id"] for r in rows if r["industry_id"])
     return {
         "sector_rows": sum(bool(r["sector_id"]) for r in rows),
@@ -111,6 +142,12 @@ def _coverage(rows, groups):
         "sector_only_rows": sum(bool(r["sector_id"]) and not r["industry_id"] for r in rows),
         "industry_rows": sum(assigned.values()), "industry_issuers": len(assigned),
         "remaining_rows": len(rows) - sum(assigned.values()),
+        "unclassified_reason_rows": {reason: len(items) for reason, items in by_reason.items()},
+        "unclassified_rows_by_tag": count_stock_tags(remaining, tag_keys),
+        "unclassified_by_reason_and_tag": {reason: count_stock_tags(items, tag_keys)
+                                          for reason, items in by_reason.items()},
+        "unclassified_reason_exceptions": dict(sorted(exceptions.items())),
+        "unclassified_reasons_complete": not exceptions,
         "by_status": dict(Counter(r["status"] for r in rows)),
         "remaining_reasons": dict(Counter(r["reason"] for r in rows if r["reason"])),
         "assigned_multiple_listings": _multiple_listings(assigned),
@@ -140,6 +177,11 @@ def classify_market(master, issuers, security_evidence):
             exact[code].append(g)
         for code in g["sic_requires_activity"]:
             needs_activity[code].append(g)
+    boundary_reasons = {
+        sic: "SECTOR_ONLY" if _issuer_assignment(sic, exact, needs_activity)["sector_id"] else "SECTOR_DEFERRED"
+        for sic in needs_activity
+    }
+    tag_keys = market_tag_keys(by_cik.values())
     master_keys = Counter((market, symbol.strip().upper()) for market, symbol, *_ in master)
     activity_counts = dict.fromkeys(sorted(needs_activity), 0)
     rows = []
@@ -149,7 +191,7 @@ def classify_market(master, issuers, security_evidence):
         symbol = raw_symbol.strip().upper()
         key = market, symbol
         candidates = listings[key]
-        cik = None
+        cik = sic = None
         security_type = "UNVERIFIED"
         if master_keys[key] != 1:
             candidate = _outcome("DUPLICATE_MASTER_KEY")
@@ -177,15 +219,20 @@ def classify_market(master, issuers, security_evidence):
         strict = candidate
         if cik and currency == "USD" and security_type == "UNVERIFIED" and candidate["status"] != "NOT_APPLICABLE":
             strict = _outcome("COMMON_NOT_VERIFIED")
-        rows.append(dict(market=market, symbol=symbol, issuer_id=cik, **strict,
+        # The two scopes can assign different industries but use the same fact priority.
+        candidate_reason = _primary_reason(cik, sic, boundary_reasons, candidate)
+        strict_reason = _primary_reason(cik, sic, boundary_reasons, strict)
+        candidate = dict(candidate, primary_unclassified_reason=candidate_reason)
+        rows.append(dict(primary_unclassified_reason=strict_reason, market=market, symbol=symbol, issuer_id=cik, **strict,
                          security_type=security_type, issuer_candidate=candidate, master_dr_flag=dr_flag,
                          grade="CANDIDATE", accounting_model="UNKNOWN"))
 
-    strict_counts = _coverage(rows, groups)
-    candidate_counts = _coverage([dict(issuer_id=r["issuer_id"], **r["issuer_candidate"]) for r in rows], groups)
+    strict_counts = _coverage(rows, groups, tag_keys)
+    candidate_counts = _coverage([dict(issuer_id=r["issuer_id"], **r["issuer_candidate"]) for r in rows], groups, tag_keys)
     linked = Counter(r["issuer_id"] for r in rows if r["issuer_id"])
     # Preserve the original strict row and count fields for existing private readers.
     return rows, {
+        "stock_rows_by_tag": count_stock_tags(rows, tag_keys),
         "stock_rows": len(rows), "linked_rows": sum(linked.values()), "linked_issuers": len(linked),
         "linked_multiple_listings": _multiple_listings(linked),
         "linked_security_types": dict(Counter(r["security_type"] for r in rows if r["issuer_id"])),
