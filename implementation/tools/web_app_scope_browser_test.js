@@ -217,6 +217,28 @@ async function narrowPager(browser, server) {
   same([...seen].sort(), [3, 4, 5, 6], 'the widths tried reach three, four, five and all six numbers');
 }
 
+// #727 review: the screen reads the operating filing list under the operating roster's pin (hash and size). A file made for
+// another roster is refused: the 공시 목록 card and the company events say the list could not be read, nothing is listed.
+async function rosterPin(browser, server) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true }), page = await context.newPage();
+  await page.addInitScript(trap);
+  await O.routeOfficial(context);
+  const keys = Object.keys(O.PUB.rows).filter((k) => !k.startsWith('TARGET:'));
+  let doc = OP_FIX.payload(keys, undefined, 'c'.repeat(64));
+  await context.route('**/' + OP_FIX.FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(doc) }));
+  await page.goto(server.base + 'app-scope.html');
+  await page.waitForSelector('[data-rank-table]');
+  await page.click('[data-k=tab-news]');
+  await page.locator('[data-op-failed]').waitFor();
+  same(await page.$eval('[data-card=filings]', (c) => [c.querySelector('[data-op-failed]').dataset.opFailed, c.querySelectorAll('[data-filing]').length]), ['OPERATING_UNAVAILABLE', 0], 'roster pin: a file of another roster hash is refused, nothing listed');
+  doc = OP_FIX.payload(keys);
+  await page.click('[data-k=op-retry]');
+  await page.locator('[data-op-list]').waitFor();
+  same(await page.$eval('[data-op-list]', (e) => e.dataset.opList), String(doc.events.length), 'roster pin: the file of the pinned roster is read');
+  same([OP_FIX.ROSTER.roster_size, doc.securities.length, doc.roster_sha256 === OP_FIX.ROSTER.roster_sha256], [504, 504, true], 'roster pin: the fixture carries the pinned hash and 504 securities');
+  await context.close();
+}
+
 async function walk(browser, server, width, height) {
   const pc = width >= 1024;
   // A phone is a finger device (pointer: coarse); PC is a mouse (pointer: fine).
@@ -737,6 +759,10 @@ async function liveWalk(browser, server, width, height) {
     same([waiting.n, waiting.unknown, waiting.count, waiting.text.includes('없다는 뜻이 아닙니다')], [0, 'NOT_COLLECTED', null, true], 'events: not collected yet is never 0');
     const unlinked = await open(ranked[4]);
     same([unlinked.n, unlinked.unknown, unlinked.text.includes('CIK_UNRESOLVED')], [0, 'UNAVAILABLE', true], 'events: no issuer link says why');
+    // #727 review: a source failure with no earlier receipt is not an empty period.
+    const failed = await open(ranked[5]);
+    same([failed.n, failed.empty, failed.unknown, failed.late, failed.count, failed.text.includes('단정하지 않습니다'), failed.text.includes('이 기간에 접수된 공시가 없습니다')],
+      [0, false, 'SOURCE_FAILED', 'SOURCE_FAILED', '', true, false], 'events: a failed source with nothing received says the history is not known, never an empty period');
     await invariants(page, L('company events states'));
     same(asked(OP_FIX.FILE), 1, 'events: still one read');
     await page.click('[data-crumb="0"]'); await page.waitForFunction(() => document.querySelectorAll('.sc-crumbs li').length === 1);
@@ -1187,6 +1213,7 @@ async function newsEdges(browser, server, width, height) {
   try {
     for (const [w, h] of [[390, 844], [1440, 1000]]) await walk(browser, server, w, h);
     await narrowPager(browser, server);
+    await rosterPin(browser, server);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await liveWalk(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await newsEdges(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await lightsEdges(browser, server, w, h);
