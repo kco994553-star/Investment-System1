@@ -1403,7 +1403,7 @@ const upZone=()=>R.Z.filter(z=>z.lo>R.last).sort((a,b)=>a.lo-b.lo)[0],dnZone=()=
 /* ---------- the chart: everything picked below is drawn here ---------- */
 let G=null;const SUBS=['volu','rsi','macd'],MAIN=['mom','vola','boll','rel'];
 function drawChart(){
- const svg=$('chart'),b=R.b,L=b.length,Wd=svg.clientWidth||340,pc=HOST.clientWidth>=720,pH=pc?330:186,sH=S.sub?(pc?92:58):0,H=pH+sH+4,pad={l:4,r:42,t:8};
+ const svg=$('chart'),b=R.b,L=b.length,Wd=svg.clientWidth||340,pc=HOST.clientWidth>=720,pH=pc?330:186,subs=SUBS.filter(k=>S.on.has(k)),one=pc?92:58,sH=subs.length*one,H=pH+sH+4,pad={l:4,r:42,t:8};
  const want=S.range?(S.tf==='W'?Math.round(S.range/5):S.range):L,n=Math.max(12,Math.min(L,want)),end=Math.max(n,Math.min(L,L-S.off)),st=end-n,vis=b.slice(st,end),last=L-1;
  let lo=Math.min(...vis.map(q=>q.l)),hi=Math.max(...vis.map(q=>q.h));
  if(S.on.has('boll')&&S.tab==='ind')for(let i=st;i<end;i++)if(R.boll[i]){lo=Math.min(lo,R.boll[i].lo);hi=Math.max(hi,R.boll[i].up);}
@@ -1463,16 +1463,16 @@ function drawChart(){
  const lg=[];if(S.on.has('ma'))lg.push('━ '+R.m1+'선','┅ '+R.m2+'선');if(has('boll'))lg.push('볼린저');if(lg.length&&!has('vola'))svg.append(T(pad.l+4,pad.t+12,lg.join('  '),{fill:'var(--muted)'}));
  svg.append(el('text',{x:pad.l,y:pH-2,'font-size':10,fill:'var(--muted)'},b[st].t),el('text',{x:Wd-pad.r-2,y:pH-2,'font-size':10,fill:'var(--muted)','text-anchor':'end'},b[end-1].t));
  // sub pane: one of 거래량 / RSI / MACD
- if(S.sub){const y0=pH+4,hh=sH-6;svg.append(el('line',{x1:0,x2:Wd,y1:y0-2,y2:y0-2,stroke:'#D6D6D6'}));
-  if(S.sub==='volu'){const w=per(par('volu')),avg=b.slice(-w).reduce((a,q)=>a+q.v,0)/Math.min(w,L),mx=Math.max(...vis.map(q=>q.v)),yy=v=>y0+hh-v/mx*(hh-12);
+ subs.forEach(function(sub,si){const y0=pH+4+si*one,hh=one-6;svg.append(el('line',{x1:0,x2:Wd,y1:y0-2,y2:y0-2,stroke:'#D6D6D6'}));
+  if(sub==='volu'){const w=per(par('volu')),avg=b.slice(-w).reduce((a,q)=>a+q.v,0)/Math.min(w,L),mx=Math.max(...vis.map(q=>q.v)),yy=v=>y0+hh-v/mx*(hh-12);
    for(let i=st;i<end;i++)svg.append(el('rect',{x:x(i)-bw/2,y:yy(b[i].v),width:bw,height:y0+hh-yy(b[i].v),fill:b[i].v>avg*1.5?'var(--ink)':'var(--dash)','fill-opacity':b[i].v>avg*1.5?0.9:0.4}));
    svg.append(el('line',{x1:0,x2:Wd-pad.r,y1:yy(avg),y2:yy(avg),stroke:'var(--ink)','stroke-dasharray':'5 4'}),T(pad.l+2,y0+10,'거래량 · 점선 = '+w+'봉 평균 · 진한 막대 = 1.5배 넘은 날',{'font-weight':700}));}
-  if(S.sub==='rsi'){const yy=v=>y0+hh-v/100*(hh-2);svg.append(el('rect',{x:0,width:Wd-pad.r,y:yy(100),height:yy(70)-yy(100),fill:'#B4231C','fill-opacity':0.13}),el('rect',{x:0,width:Wd-pad.r,y:yy(30),height:yy(0)-yy(30),fill:'#2457C5','fill-opacity':0.13}));
+  if(sub==='rsi'){const yy=v=>y0+hh-v/100*(hh-2);svg.append(el('rect',{x:0,width:Wd-pad.r,y:yy(100),height:yy(70)-yy(100),fill:'#B4231C','fill-opacity':0.13}),el('rect',{x:0,width:Wd-pad.r,y:yy(30),height:yy(0)-yy(30),fill:'#2457C5','fill-opacity':0.13}));
    let d='';for(let i=st;i<end;i++)if(R.rsi[i]!==null)d+=(d?'L':'M')+x(i)+' '+yy(R.rsi[i]);svg.append(el('path',{d,fill:'none',stroke:'var(--ink)','stroke-width':2}),T(pad.l+2,y0+10,'RSI '+par('rsi')+' · 위 띠 = 많이 오른 상태(70↑) · 아래 띠 = 많이 내린 상태(30↓)',{'font-weight':700}),el('text',{x:Wd-pad.r+3,y:yy(70)+4,'font-size':10,fill:'var(--muted)'},'70'),el('text',{x:Wd-pad.r+3,y:yy(30)+4,'font-size':10,fill:'var(--muted)'},'30'));}
-  if(S.sub==='macd'){const hs=R.macd.hist.slice(st,end).filter(v=>v!==null),mx=Math.max(0.0001,...hs.map(Math.abs),...R.macd.m.slice(st,end).filter(v=>v!==null).map(Math.abs)),yy=v=>y0+hh/2-v/mx*(hh/2-8)+4;
+  if(sub==='macd'){const hs=R.macd.hist.slice(st,end).filter(v=>v!==null),mx=Math.max(0.0001,...hs.map(Math.abs),...R.macd.m.slice(st,end).filter(v=>v!==null).map(Math.abs)),yy=v=>y0+hh/2-v/mx*(hh/2-8)+4;
    for(let i=st;i<end;i++){const v=R.macd.hist[i];if(v!==null)svg.append(el('rect',{x:x(i)-bw/2,y:Math.min(yy(v),yy(0)),width:bw,height:Math.abs(yy(v)-yy(0)),fill:v>=0?'#B4231C':'#2457C5','fill-opacity':0.55}));}
    const l2=(arr,dash)=>{let d='';for(let i=st;i<end;i++)if(arr[i]!==null)d+=(d?'L':'M')+x(i)+' '+yy(arr[i]);svg.append(el('path',{d,fill:'none',stroke:'var(--ink)','stroke-width':1.8,...(dash?{'stroke-dasharray':dash}:{})}));};l2(R.macd.m);l2(R.macd.sig,'4 3');
-   svg.append(el('line',{x1:0,x2:Wd-pad.r,y1:yy(0),y2:yy(0),stroke:'var(--dash)'}),T(pad.l+2,y0+10,'MACD '+par('macd').join('·')+' · 막대가 0 위 = 힘이 붙는 중',{'font-weight':700}));}}
+   svg.append(el('line',{x1:0,x2:Wd-pad.r,y1:yy(0),y2:yy(0),stroke:'var(--dash)'}),T(pad.l+2,y0+10,'MACD '+par('macd').join('·')+' · 막대가 0 위 = 힘이 붙는 중',{'font-weight':700}));}});
  svg.append(el('line',{id:'cross',x1:0,x2:0,y1:0,y2:H,stroke:'var(--ink)','stroke-dasharray':'3 3',visibility:'hidden'}));
 }
 /* pointer: read a bar, drag to move, pinch / wheel / buttons to zoom, tap to place my line */
@@ -1486,12 +1486,12 @@ stage.addEventListener('pointermove',e=>{if(PT.has(e.pointerId))PT.set(e.pointer
  if(pinch&&PT.size===2){const[a,b]=[...PT.values()],total=D.length,next=Math.max(20,Math.min(total,Math.round(pinch.range*pinch.d/(Math.abs(a-b)||1))));S.range=next>=total?0:next;drawChart();return;}
  const a=at(e),q=R.b[a.i];if(drag&&Math.abs(e.clientX-drag.x)>8&&!S.draw){drag.moved=true;const w=(G.Wd-G.pad.l-G.pad.r)/G.n;S.off=Math.max(0,Math.min(R.b.length-G.n,drag.off+Math.round((e.clientX-drag.x)/w)));drawChart();return;}
  const c=$('cross');if(c){c.setAttribute('x1',G.x(a.i));c.setAttribute('x2',G.x(a.i));c.setAttribute('visibility','visible');}
- $('read').textContent=q.t+' 시 '+f2(q.o)+' 고 '+f2(q.h)+' 저 '+f2(q.l)+' 종 '+f2(q.c)+(S.on.has('ma')&&R.ma1[a.i]!==null?' · '+R.m1+'선 '+f2(R.ma1[a.i]):'')+(S.sub==='rsi'&&R.rsi[a.i]!==null?' · RSI '+f1(R.rsi[a.i]):'');});
+ $('read').textContent=q.t+' 시 '+f2(q.o)+' 고 '+f2(q.h)+' 저 '+f2(q.l)+' 종 '+f2(q.c)+(S.on.has('ma')&&R.ma1[a.i]!==null?' · '+R.m1+'선 '+f2(R.ma1[a.i]):'')+(S.on.has('rsi')&&R.rsi[a.i]!==null?' · RSI '+f1(R.rsi[a.i]):'');});
 const lift=e=>{PT.delete(e.pointerId);if(PT.size<2)pinch=null;};stage.addEventListener('pointercancel',lift);
 stage.addEventListener('pointerup',e=>{lift(e);const d=drag;drag=null;if(d&&!d.moved&&S.draw){const a=at(e);if(a.py<G.pH){S.lines.push(a.price);drawChart();panel();}}});
 
 /* ---------- the panel: four parts; every row can be put on the chart and has its own sensitivity ---------- */
-function toggle(id){if(S.on.has(id)){S.on.delete(id);if(S.sub===id)S.sub=null;}else{S.on.add(id);if(MAIN.includes(id)){const m=[...S.on].filter(k=>MAIN.includes(k));if(m.length>2)S.on.delete(m[0]);}if(SUBS.includes(id)){for(const s of SUBS)if(s!==id)S.on.delete(s);S.sub=id;}
+function toggle(id){if(S.on.has(id)){S.on.delete(id);if(S.sub===id)S.sub=null;}else{S.on.add(id);if(SUBS.includes(id))S.sub=id;
   const need=id==='mom'?Math.max(...par('mom'))+12:id==='rel'?par('rel')+12:0;if(need&&(S.range&&S.range<need)){S.range=need>=D.length?0:need;S.off=0;press('[data-r]',null);}}
  drawChart();panel();}
 const GROUPS=[['시장',504],['섹터',71],['산업',32]];
