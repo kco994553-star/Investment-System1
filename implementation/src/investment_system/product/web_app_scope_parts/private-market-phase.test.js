@@ -57,3 +57,18 @@ test('market stage uses dimensionless level and direction and exposes both expla
     assert.ok(Math.abs(market.distance_from_sma200_pct - 100 * (price / ((19900 + price)/200) - 1)) < 1e-10);
   }
 });
+test('four research buffers use consecutive sessions and leave production selection pending',()=>{
+  const {compareBuffers} = require('./private-market-phase.js');
+  assert.deepEqual(compareBuffers('PUBLIC'),{status:'PRIVATE_ONLY'});
+  const days=fixture().sessions.slice(0,23);
+  const obs=Object.fromEntries(days.map((d,i)=>[d,{status:'ESTIMATED',phase:i<10?'RISING':'FALLING',
+    distance_from_sma200_pct:i<10?3:(i===10?-2:-3)}]));
+  delete obs[days[11]];
+  const {rows,years}=compareBuffers('PRIVATE',days,obs,new Set([days[9],days[22]]));
+  assert.equal(rows[10].candidates.SMA_BAND,'RISING');
+  assert.equal(rows[20].candidates.TEN_SESSIONS,'RISING');
+  assert.equal(rows[21].candidates.TEN_SESSIONS,'FALLING');
+  assert.equal(rows[22].confirmed,null);
+  assert.equal(years['2025'].TEN_SESSIONS.mean_delay_sessions,9);
+  assert.equal(years['2025'].MONTH_END.changes,1);
+});

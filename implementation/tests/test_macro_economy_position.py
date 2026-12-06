@@ -113,3 +113,12 @@ def test_direction_uses_identical_indicators_within_each_family():
     out = econ._position((current, None), (previous, None), at, at)
     assert "PO" in out["families"]
     assert out["direction"] == 0
+
+
+def test_month_confirmation_requires_adjacent_valid_months(monkeypatch):
+    phases = iter(["확장", "확장", "둔화", None, "둔화", "둔화", "둔화"])
+    monkeypatch.setattr(econ, "_position", lambda *args: {"phase": next(phases), "reason": None})
+    cutoffs = [f"2026-{m:02}-01T00:00:00Z" for m in [1, 2, 3, 4, 5, 7, 8]]
+    rows = econ.confirmed_economy([], cutoffs)
+    assert [r["pending_months"] for r in rows] == [1, 0, 1, 0, 1, 1, 0]
+    assert [r["confirmed"] for r in rows] == [None, "확장", "확장", "확장", "확장", "확장", "둔화"]

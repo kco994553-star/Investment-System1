@@ -133,3 +133,31 @@ def economy_positions(archive: list[Vintage], as_of: str) -> dict:
         comparison = months_before(cutoff, 3)
         points.append(_position(_vintage_at(archive, cutoff), _vintage_at(archive, comparison), cutoff, comparison))
     return {"version": VERSION, "status": "CANDIDATE", "official": False, "as_of": as_of, "points": points}
+
+
+def confirmed_economy(archive, monthly_cutoffs):
+    """Evaluate the issued monthly decisions in order, with each month's own as-of archive."""
+    confirmed = pending = last_month = None
+    streak = 0
+    rows = []
+    for cutoff in monthly_cutoffs:
+        moment = evidence.parse_iso(cutoff)
+        month = moment.year * 12 + moment.month
+        if last_month is not None and month <= last_month:
+            raise ValueError("monthly cutoffs must increase by calendar month")
+        if last_month is not None and month != last_month + 1:
+            pending, streak = None, 0
+        last_month = month
+        point = _position(_vintage_at(archive, moment), _vintage_at(archive, months_before(moment, 3)),
+                          moment, months_before(moment, 3))
+        phase = point["phase"]
+        if phase is None or phase == confirmed:
+            pending, streak = None, 0
+        else:
+            streak = streak + 1 if phase == pending else 1
+            pending = phase
+            if streak == 2:
+                confirmed, pending, streak = phase, None, 0
+        rows.append({"as_of": cutoff, "provisional": phase, "confirmed": confirmed,
+                     "pending_months": streak, "reason": point["reason"]})
+    return rows
