@@ -108,3 +108,40 @@ test('dated roster may shrink or expand; the size and hash must agree with the a
     assert.equal(await read(doc,pin),null);
   }
 });
+
+test('company home pages distinct events while retaining original and amendment evidence', async () => {
+  const { companyEvents } = require('./operating-disclosures.js');
+  const doc = sample(), original = doc.events[1];
+  const originals = Array.from({length:7}, (_, i) => {
+    const row = [...original], accession = original[1].slice(0, -1) + (8-i);
+    row[1] = accession;
+    row[9] = original[9].replaceAll(original[1],accession)
+      .replace(original[1].replaceAll('-',''),accession.replaceAll('-',''));
+    return row;
+  });
+  const correction = [...doc.events[0]];
+  correction[4] = '2026-09-07T12:00:00Z';
+  // Accession 2 is the correction; move the last original to accession 1.
+  originals[6] = original;
+  correction[8] = original[1];
+  doc.events = [correction, ...originals];
+  doc.issuers[0][4] = 8;
+  doc.issuers[0][5] = 0;
+  const data = await read(doc);
+  const compact = companyEvents(data,'TEST:S0'), full = companyEvents(data,'TEST:S1',true);
+  assert.deepEqual([compact.totalEvents, compact.hiddenRetained, compact.events.length], [7,2,5]);
+  assert.deepEqual(compact.events, full.events.slice(0,5));
+  assert.deepEqual([full.events.length, full.hiddenRetained, full.events[0].filings.length], [7,0,2]);
+  assert.equal(full.events[0].filings[0].accepted_at, correction[4]);
+  assert.equal(companyEvents(data,'TEST:S2').totalEvents,0);
+  assert.equal(companyEvents(data,'TEST:S3').totalEvents,null);
+  assert.throws(() => companyEvents(data,null), /SECURITY_KEY_REQUIRED/);
+  correction[8] = null;
+  const unresolved = companyEvents(await read(doc),'TEST:S0');
+  assert.deepEqual([unresolved.totalEvents, unresolved.unlinked.length, unresolved.retainedEvents], [null,1,7]);
+  doc.issuers[0][4]++;
+  doc.issuers[0][5]++;
+  correction[8] = original[1];
+  const truncated = companyEvents(await read(doc),'TEST:S0');
+  assert.deepEqual([truncated.totalEvents,truncated.retainedEvents,truncated.omittedFilings],[null,7,1]);
+});

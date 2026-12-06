@@ -165,5 +165,30 @@
       eventCount: incomplete && !rows.length ? null : groups.size, unresolvedAmendments: incomplete && !rows.length ? null : unresolved,
       acquiredAt: issuer?.acquired_at ?? null };
   }
-  return Object.freeze({ filename, load, select });
+  // Company-home list. A verified issuer has at most 20 retained filings.
+  function companyEvents(data, securityKey, expanded = false, confirmationByCik = new Map()) {
+    if (typeof securityKey !== 'string') throw new TypeError('SECURITY_KEY_REQUIRED');
+    const result = select(data, securityKey, 20, confirmationByCik);
+    const groups = new Map(), unlinked = [];
+    for (const filing of result.events) {
+      if (!filing.underlying) {
+        unlinked.push(filing);
+        continue;
+      }
+      // Input order is latest acceptance first, with accession and CIK as tie breakers.
+      if (!groups.has(filing.underlying)) groups.set(filing.underlying, []);
+      groups.get(filing.underlying).push(filing);
+    }
+    const available = [...groups.entries()];
+    const visible = expanded ? available : available.slice(0, 5);
+    const complete = result.count !== null && result.omitted === 0 && unlinked.length === 0;
+    return {
+      state: result.state, reason: result.reason, acquiredAt: result.acquiredAt,
+      totalEvents: complete ? available.length : null, retainedEvents: result.eventCount,
+      hiddenRetained: available.length - visible.length, omittedFilings: result.omitted,
+      unresolvedAmendments: result.unresolvedAmendments, unlinked,
+      events: visible.map(([eventId, filings]) => ({eventId, filings})),
+    };
+  }
+  return Object.freeze({ filename, load, select, companyEvents });
 });
