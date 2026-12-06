@@ -162,6 +162,7 @@ jobs:
           python implementation/tools/universe_domains_pipeline.py --preserve-only --out "$RUNNER_TEMP/public-cockpit"
           python implementation/tools/company_logos_pipeline.py --preserve-only --out "$RUNNER_TEMP/public-cockpit"
           python implementation/tools/sec_disclosures.py --preserve-only --out "$RUNNER_TEMP/public-cockpit"
+          python implementation/tools/sec_operating_disclosures.py --preserve-only --out "$RUNNER_TEMP/public-cockpit"
           python implementation/tools/news_signals.py --preserve-only --out "$RUNNER_TEMP/public-cockpit"
           python implementation/tools/macro_evidence.py --preserve-only --out "$RUNNER_TEMP/public-cockpit"
           python implementation/tools/qgv_official_publish.py --preserve-only --out "$RUNNER_TEMP/public-cockpit"

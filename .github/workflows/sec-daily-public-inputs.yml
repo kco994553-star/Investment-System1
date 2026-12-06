@@ -101,6 +101,8 @@ jobs:
           python implementation/tools/dart_daily.py --out "$RUNNER_TEMP/public-cockpit" --qgv2-history
           python implementation/tools/pages_artifact_guard.py --artifact-dir "$RUNNER_TEMP/public-cockpit"
       # One paced fetch per shard issuer feeds both price-free files: sec-universe-shares.json and sec-universe-qg.json (TARGET Q·G path).
+      # --operating-stage (owner 2026-12-06, screen part B): the same submissions bytes also give each shard issuer's filing
+      # metadata, written to a private runner folder OUTSIDE the artifact for the operating-504 filing step below (no request).
       # A manual dispatch with all_shards=true collects every shard in this one step (one-off publication under the
       # current calculation rules); scheduled runs pass no flag and collect today's shard only.
       - name: Collect Universe504 SEC shard (price-free shares and Q·G factor projections)
@@ -109,7 +111,7 @@ jobs:
           RAW_REPO_TOKEN: ${{ secrets.RAW_REPO_TOKEN }}
           ALL_SHARDS_FLAG: ${{ github.event_name == 'workflow_dispatch' && inputs.all_shards && '--all-shards' || '' }}
         run: |
-          python implementation/tools/sec_universe_shares.py --live --out "$RUNNER_TEMP/public-cockpit" $ALL_SHARDS_FLAG
+          python implementation/tools/sec_universe_shares.py --live --out "$RUNNER_TEMP/public-cockpit" --operating-stage "$RUNNER_TEMP/operating-disclosures-stage" $ALL_SHARDS_FLAG
           python implementation/tools/pages_artifact_guard.py --artifact-dir "$RUNNER_TEMP/public-cockpit"
       - name: Project collected DART inputs with the same QGV v2 formulae (reference only)
         run: |
@@ -197,6 +199,20 @@ jobs:
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
         run: |
           python implementation/tools/sec_disclosures.py --live --out "$RUNNER_TEMP/public-cockpit"
+          python implementation/tools/pages_artifact_guard.py --artifact-dir "$RUNNER_TEMP/public-cockpit"
+      # Operating-504 filing list (owner instruction 2026-12-06 "기반을 만들어"; screen part B, schema sec-disclosures-operating/1):
+      # merges the shard step's private stage (filing metadata of today's shard issuers) into the live Pages copy. No SEC
+      # request, no Secret, no new host. Issuers outside today's shard keep their last rows and acquisition time (STALE after
+      # 48 hours). It continues on error: a missing stage or a failed merge carries the live copy byte for byte, and a file the
+      # guard refuses is removed (the guard then re-checks the artifact) so it never stops the steps after it. Only a
+      # confirmed 404 of the live copy starts a first publication: an unreadable or invalid live copy writes nothing, and the
+      # deploy's freshness guard keeps a valid live copy (MISSING refused) rather than lose the other shards' filings
+      # (#718 Codex; fixed codes and counts only).
+      - name: Build the operating-504 SEC filing list from the shard's submissions metadata (no request)
+        continue-on-error: true
+        run: |
+          python implementation/tools/sec_operating_disclosures.py --stage "$RUNNER_TEMP/operating-disclosures-stage" --out "$RUNNER_TEMP/public-cockpit" || echo 'SEC_OPERATING_DISCLOSURES_STEP_NOT_REBUILT'
+          python implementation/tools/pages_artifact_guard.py --artifact-dir "$RUNNER_TEMP/public-cockpit" || { echo 'SEC_OPERATING_DISCLOSURES_GUARD_REFUSED'; echo '::warning title=SEC operating disclosures::the guard refused the file; it was removed'; rm -f "$RUNNER_TEMP/public-cockpit/sec-disclosures-operating.json"; }
           python implementation/tools/pages_artifact_guard.py --artifact-dir "$RUNNER_TEMP/public-cockpit"
       - name: Collect news signals for TARGET (GDELT DOC 2.0 and company IR feeds; title, link and time only, never a score input)
         continue-on-error: true

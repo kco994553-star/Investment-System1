@@ -44,6 +44,8 @@ from investment_system.product.sec_m2_candidates import require_public_candidate
 from investment_system.product.dart_public import FILENAMES as DART_FILENAMES, require_public as require_dart_public
 from investment_system.product.news_signals import FILENAME as NEWS_SIGNALS_FILENAME, require_news_signals
 from investment_system.product.sec_disclosures import FILENAME as DISCLOSURES_FILENAME, require_sec_disclosures
+from investment_system.product.sec_disclosures_operating import (FILENAME as OPERATING_DISCLOSURES_FILENAME,
+                                                                 require_operating_disclosures)
 from investment_system.universe.sec_qgv2 import FILENAME as QGV2_FILENAME, require_qgv2
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from public_sec_inputs import FILENAME as SEC_PUBLIC_FILENAME, require_public_inputs
@@ -242,6 +244,9 @@ APPROVED_SHA256 = {
     # Screen parts published beside the scope preview (DC-118; build_scope_preview.PUBLISHED_PARTS): the exact bytes of the
     # parts-folder source. Not EXAMPLE_PREVIEW_FILES: every general rule runs on them unchanged.
     "scope-part-qgv-detail.js": "f17e228178258e679bfcea6a9e99a27ba13b80e3e4419fc8e8441d3a82316139",
+    # Part B (operating 504 filing list; build_scope_preview.PUBLISHED_UNLOADED_PARTS, owner 12/6): published and pinned before
+    # the page loads it, like scope-part-qgv-detail.js in #707. It reads sec-disclosures-operating.json.
+    "scope-part-operating-disclosures.js": "b7dcf581e5e00f6be28532b3a4a33392321a8804cadfb6d7bf24553dff197622",
 }
 # Stage-0 scope screen preview (owner 11/30; SCREEN_SPEC_20261129.md §10, DC-95): three root files that hold 예시 자료
 # only (tools/build_scope_preview.py). Published since PR-C (build_pages_cockpit.SCOPE_PREVIEW_PUBLISH is True; owner 12/4
@@ -315,7 +320,9 @@ FONT_FILES = frozenset({"jua-regular-ksx1001.woff2", "gaegu-regular-ksx1001.woff
 FONT_MAX_BYTES = 256 * 1024  # pinned subsets are 187,292 and 83,968 bytes; tighter than MAX_FILE_BYTES on purpose
 # The two central QGV files (GSQ-024) and the pinned SEC input (A-2, 2026-12-06) are optional: absent before the first
 # publication, never in APPROVED_SHA256.
-ALLOWED_NAMES = frozenset(APPROVED_SHA256) | {SEC_PUBLIC_FILENAME, UNIVERSE_SHARES_FILENAME, UNIVERSE_QG_FILENAME, CLASSIFICATION_FILENAME, FORWARD_LEDGER_FILENAME, UNIVERSE_CODES_FILENAME, COMPANY_NAMES_FILENAME, UNIVERSE_DOMAINS_FILENAME, COMPANY_LOGOS_FILENAME, QGV2_FILENAME, DISCLOSURES_FILENAME, NEWS_SIGNALS_FILENAME, MACRO_EVIDENCE_FILENAME, QGV_OFFICIAL_FILENAME, QGV_OFFICIAL_STATUS_FILENAME, QGV_OFFICIAL_SEC_INPUT_FILENAME} | set(SCREEN_FILENAMES) | set(DART_FILENAMES) | EXAMPLE_PREVIEW_FILES
+# sec-disclosures-operating.json (screen part B, owner instruction 2026-12-06): optional too (absent until the daily run
+# writes it), never pinned, always checked by its strict reader below (operating_disclosures_boundary). Added name only.
+ALLOWED_NAMES = frozenset(APPROVED_SHA256) | {SEC_PUBLIC_FILENAME, UNIVERSE_SHARES_FILENAME, UNIVERSE_QG_FILENAME, CLASSIFICATION_FILENAME, FORWARD_LEDGER_FILENAME, UNIVERSE_CODES_FILENAME, COMPANY_NAMES_FILENAME, UNIVERSE_DOMAINS_FILENAME, COMPANY_LOGOS_FILENAME, QGV2_FILENAME, DISCLOSURES_FILENAME, OPERATING_DISCLOSURES_FILENAME, NEWS_SIGNALS_FILENAME, MACRO_EVIDENCE_FILENAME, QGV_OFFICIAL_FILENAME, QGV_OFFICIAL_STATUS_FILENAME, QGV_OFFICIAL_SEC_INPUT_FILENAME} | set(SCREEN_FILENAMES) | set(DART_FILENAMES) | EXAMPLE_PREVIEW_FILES
 MAX_FILE_BYTES = 2 * 1024 * 1024
 # 8 MiB (was 4 MiB, owner approval 2026-10-23): the price-free build alone reached about 4.0 MiB as a tar, so screen
 # PRs hit the old ceiling. This limit only applies to the tar mode below (raw artifact.tar checks and tests); the deploy
@@ -734,6 +741,9 @@ def _check_payload(name: str, payload: bytes, violations: Counter) -> None:
         elif name == DISCLOSURES_FILENAME:
             try: require_sec_disclosures(value)
             except ValueError: violations['sec_disclosures_boundary'] += 1
+        elif name == OPERATING_DISCLOSURES_FILENAME:
+            try: require_operating_disclosures(value)
+            except ValueError: violations['operating_disclosures_boundary'] += 1
         elif name == NEWS_SIGNALS_FILENAME:
             try: require_news_signals(value)
             except ValueError: violations['news_signals_boundary'] += 1

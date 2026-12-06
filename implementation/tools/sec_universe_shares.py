@@ -73,6 +73,8 @@ from investment_system.universe.sec_universe_shares import (
 )
 from investment_system.universe import sec_universe_qg as qg
 from investment_system.universe import sec_qgv2 as qgv2
+from investment_system.product import sec_disclosures_operating as operating_disclosures
+import sec_operating_disclosures as operating_tool
 
 SOURCE = 'https://kco994553-star.github.io/Investment-System1/' + FILENAME
 QG_SOURCE = 'https://kco994553-star.github.io/Investment-System1/' + qg.FILENAME
@@ -197,12 +199,15 @@ def open_registry(*, user_agent, client_kwargs=None):
 
 
 def collect(*, user_agent, now=_utc_now, client_kwargs=None, raw_dir=None, config=None, qg_updates=None, qgv2_updates=None,
-            shard_index=None, registry=None, client=None):
+            shard_index=None, registry=None, client=None, operating=None):
     """Collect one shard. Returns (updates, unlisted_updates, unresolved_codes, registry_sha256, shard_index, counts).
 
     The shard is today's (New York date ordinal mod shard_count, see `shard_day`) unless `shard_index` names one
     explicitly. `registry` and `client` (from open_registry) let one run collect several shards with one registry fetch and one paced client.
-    With `qg_updates` (a dict), the same fetched bytes also fill that dict with this shard's Q·G rows (no extra request)."""
+    With `qg_updates` (a dict), the same fetched bytes also fill that dict with this shard's Q·G rows (no extra request).
+    With `operating` (a dict, owner instruction 2026-12-06), the same submissions bytes also give each issuer's filing metadata
+    for sec-disclosures-operating.json (`collected`: cik -> (acquired, rows); `failed`: cik -> fixed code; `securities`: the
+    roster's code -> CIK links of this registry). No extra request; a failure there never reaches the other files."""
     cfg = config or load_config()
     started = now()
     if shard_index is None:
@@ -221,6 +226,11 @@ def collect(*, user_agent, now=_utc_now, client_kwargs=None, raw_dir=None, confi
     transient = set()
 
     def save(issuer, facts, submissions, acquired):
+        if operating is not None:
+            try:
+                operating['collected'][issuer.cik] = (acquired, operating_disclosures.extract(issuer.cik, submissions, acquired))
+            except Exception:
+                operating['failed'][issuer.cik] = 'SUBMISSIONS_INVALID'
         if qg_updates is not None:
             # Same bytes, same issuer binding. A Q·G failure never reaches the shares path below.
             try:
@@ -265,6 +275,12 @@ def collect(*, user_agent, now=_utc_now, client_kwargs=None, raw_dir=None, confi
                              'sha256': {name: hashlib.sha256(body).hexdigest() for name, body in files.items()}})
 
     result = collect_partition(client, issuers, on_success=save)
+    if operating is not None:
+        operating['securities'] = operating_disclosures.roster_links(registry)
+        for company_index, code in result.failures:
+            cik = issuers[company_index - 1].cik
+            if cik not in operating['collected']:
+                operating['failed'].setdefault(cik, code)
     # Owner decision 2026-10-17: an issuer whose SEC response named another CIK (or that the client refused as outside
     # the registry scope) is an identity conflict, not a transient failure. Its codes get NOT_AVAILABLE rows with the
     # reason and are passed to the merges as conflicts, so no earlier row is carried for them.
@@ -349,8 +365,27 @@ def _qg_summary(payload):
             f"withdrawn={sum(1 for r in rows if is_withdrawal(r))} factor_scores={scored}")
 
 
+def new_operating():
+    return {'collected': {}, 'failed': {}, 'securities': None}
+
+
+def write_operating_stage(directory, operating, *, now):
+    """The private stage for tools/sec_operating_disclosures.py (outside the Pages artifact). Fixed codes and counts only;
+    a failure here never changes the shares, Q·G or QGV v2 files."""
+    try:
+        if operating['securities'] is None:
+            raise ValueError('SEC_OPERATING_DISCLOSURES_STAGE_INVALID')
+        stage = operating_disclosures.stage_payload(as_of=now(), securities=operating['securities'],
+                                                    collected=operating['collected'], failed=operating['failed'])
+        operating_tool.write_stage(directory, stage)
+        print(f"SEC_OPERATING_DISCLOSURES STAGE_WRITTEN collected_issuers={len(stage['collected'])} "
+              f"failed_issuers={len(stage['failed'])}")
+    except Exception:
+        print('SEC_OPERATING_DISCLOSURES STAGE_FAILED')
+
+
 def run(out, *, live, preserve_only=False, environ=None, now=_utc_now, client_kwargs=None,
-        open_previous=None, open_upload=None, all_shards=False):
+        open_previous=None, open_upload=None, all_shards=False, operating_stage=None):
     environ = os.environ if environ is None else environ
     try:
         cfg = load_config()
@@ -443,15 +478,16 @@ def run(out, *, live, preserve_only=False, environ=None, now=_utc_now, client_kw
     if all_shards:
         return _run_all_shards(out, cfg=cfg, environ=environ, now=now, client_kwargs=client_kwargs, token=token,
                                open_upload=open_upload, previous=previous, previous_qg=previous_qg,
-                               previous_qgv2=previous_qgv2, staged_target=staged_target)
+                               previous_qgv2=previous_qgv2, staged_target=staged_target, operating_stage=operating_stage)
     with tempfile.TemporaryDirectory(prefix='sec-universe-raw-') as private:
         raw_dir = Path(private) / 'raw' if token else None
         qg_updates, qgv2_updates = {}, {}
+        operating = new_operating() if operating_stage is not None else None
         stats = {'shares': {}, 'qg': {}, 'qgv2': {}}
         try:
             updates, unlisted_updates, unresolved, registry_sha, index, counts = collect(
                 user_agent=environ.get('SEC_USER_AGENT', ''), now=now, client_kwargs=client_kwargs, raw_dir=raw_dir, config=cfg,
-                qg_updates=qg_updates, qgv2_updates=qgv2_updates)
+                qg_updates=qg_updates, qgv2_updates=qgv2_updates, operating=operating)
         except SecCollectionError as error:
             code = error.args[0] if error.args and error.args[0] in {'SEC_USER_AGENT_INVALID', 'SEC_UNIVERSE_INPUT_INVALID',
                 'SEC_UNIVERSE_CONFIG_INVALID', 'SEC_CONFIG_INVALID', 'SEC_HTTP_RETRIES_EXHAUSTED', 'SEC_TRANSPORT_RETRIES_EXHAUSTED'} else 'SEC_UNIVERSE_FAILED'
@@ -462,6 +498,8 @@ def run(out, *, live, preserve_only=False, environ=None, now=_utc_now, client_kw
             return 0 if previous is not None else 1
         for company_index, code in counts['failures']:
             print(f'SEC_UNIVERSE_FAILURE company_index={company_index} code={code}')
+        if operating is not None:
+            write_operating_stage(operating_stage, operating, now=now)
         try:
             payload = merge(previous, updates, as_of=now(), shard_index=index, registry_sha256=registry_sha,
                             unresolved=unresolved, config=cfg, unlisted_updates=unlisted_updates,
@@ -578,7 +616,7 @@ def withdrawal_line(scope, stats):
 
 
 def _run_all_shards(out, *, cfg, environ, now, client_kwargs, token, open_upload, previous, previous_qg, previous_qgv2,
-                    staged_target):
+                    staged_target, operating_stage=None):
     """One-off: every shard 0..shard_count-1 in one run, one registry fetch, one paced client (serial requests)."""
     count = cfg['shard_count']
     try:
@@ -600,6 +638,7 @@ def _run_all_shards(out, *, cfg, environ, now, client_kwargs, token, open_upload
     partitions = {index: daily_partition(registry, shard_count=count, shard_index=index) for index in range(count)}
     shard_codes = {index: {code for issuer in issuers for code in issuer.codes} for index, issuers in partitions.items()}
     shard_report = {}
+    operating = new_operating() if operating_stage is not None else None
     day = shard_day(now()).isoformat()
     for index in range(count):
         s_updates, s_unlisted, s_qg, s_qgv2 = {}, {}, {}, {}
@@ -608,7 +647,8 @@ def _run_all_shards(out, *, cfg, environ, now, client_kwargs, token, open_upload
             try:
                 s_updates, s_unlisted, _, _, _, counts = collect(
                     user_agent=environ.get('SEC_USER_AGENT', ''), now=now, raw_dir=raw_dir, config=cfg,
-                    qg_updates=s_qg, qgv2_updates=s_qgv2, shard_index=index, registry=registry, client=client)
+                    qg_updates=s_qg, qgv2_updates=s_qgv2, shard_index=index, registry=registry, client=client,
+                    operating=operating)
             except Exception:
                 failed_shards.append(index)
                 shard_report[index] = ('SHARD_FAILED', 0, len(partitions[index]))
@@ -645,6 +685,8 @@ def _run_all_shards(out, *, cfg, environ, now, client_kwargs, token, open_upload
                 print(f'shard={index} ' + upload_raw(raw_dir, tag=tag, token=token, open_response=open_upload))
             else:
                 print(f'RAW_UPLOAD_SKIPPED shard={index} no_collected_companies')
+    if operating is not None:
+        write_operating_stage(operating_stage, operating, now=now)
     last = max(ok_shards) if ok_shards else (previous or {}).get('last_shard_index')
     scope = (f"shard=all/{count} shards_ok={len(ok_shards)} shards_failed={len(failed_shards)}"
              + (' failed_shards=' + ','.join(str(i) for i in failed_shards) if failed_shards else ''))
@@ -715,10 +757,13 @@ def main(argv=None):
     parser.add_argument('--preserve-only', action='store_true')
     parser.add_argument('--all-shards', action='store_true',
                         help='one-off: collect every shard 0..shard_count-1 in this run (default: today\'s shard only)')
+    parser.add_argument('--operating-stage', type=Path,
+                        help='private folder (outside --out) for the operating-504 filing stage of sec_operating_disclosures.py')
     args = parser.parse_args(argv)
+    stage = {'operating_stage': args.operating_stage} if args.operating_stage is not None else {}
     if args.all_shards:
-        return run(args.out, live=args.live, preserve_only=args.preserve_only, all_shards=True)
-    return run(args.out, live=args.live, preserve_only=args.preserve_only)
+        return run(args.out, live=args.live, preserve_only=args.preserve_only, all_shards=True, **stage)
+    return run(args.out, live=args.live, preserve_only=args.preserve_only, **stage)
 
 
 if __name__ == '__main__':

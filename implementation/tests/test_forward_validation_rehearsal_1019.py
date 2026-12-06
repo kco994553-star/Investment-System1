@@ -179,8 +179,9 @@ LEDGER_INPUT_TOOLS = ('build_pages_cockpit', 'public_screens_pipeline', 'dart_da
 # Central QGV publication (GSQ-024, PR-C): after the ledger, before the unrelated steps; both continue on error. Offline here: the
 # Secrets are not configured, so the publisher records NOT_RUN in its status file and the history step skips.
 CENTRAL_V_TOOLS = ('qgv_official_publish', 'qgv_official_history')
+# sec_operating_disclosures (#718, screen part B): no request, reads the Universe shard's private stage; continues on error.
 UNRELATED_TOOLS = ('public_classification_pipeline', 'universe_domains_pipeline', 'company_logos_pipeline', 'sec_13f_managers',
-                   'sec_disclosures', 'news_signals')
+                   'sec_disclosures', 'sec_operating_disclosures', 'news_signals')
 # Counts-only report of the final artifact (owner instruction 2026-10-15): last before the upload, never a gate.
 REPORT_TOOLS = ('pages_size_report', 'published_coverage')
 RAW_SETTING = 'synthetic private release setting'
@@ -570,6 +571,7 @@ def test_collect_job_runs_ledger_inputs_and_ledger_before_unrelated_required_ste
     assert [t for t in ('public_classification_pipeline', 'universe_domains_pipeline', 'sec_13f_managers')
             if by_tool[t]['continue']] == []
     assert by_tool['sec_disclosures']['continue'] and by_tool['news_signals']['continue'] and by_tool['dart_daily']['continue']
+    assert by_tool['sec_operating_disclosures']['continue'] and not by_tool['sec_operating_disclosures']['env']
     # The private-release setting and its selector live only where they are used; no other step gets them.
     assert by_tool['forward_validation_ledger']['env'] == {'RAW_REPO_TOKEN': '${{ secrets.RAW_REPO_TOKEN }}',
                                                            'FORWARD_LEDGER_PREVIOUS_SOURCE': 'RAW_FIRST'}

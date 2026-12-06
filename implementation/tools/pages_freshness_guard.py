@@ -104,6 +104,14 @@ Both sides are read through the strict reader `qgv_official.parse` (no duplicate
   the rule of every file here: an unreachable live copy refuses the deploy;
 - an unreachable live read is refused like every other file (fail closed).
 
+sec-disclosures-operating.json (screen part B, #718; compare_operating): the producer builds on the live copy because each
+daily shard collects about a seventh of the 504 issuers, so a file built without it would drop the other shards' filings.
+Only a confirmed 404 starts a first publication there; any other previous-copy failure writes nothing. Here: live 404 ->
+NO_LIVE (no check counted); live served but invalid -> WITHHELD (deploy continues, the file leaves the site, the next run starts
+from the 404); live valid and the artifact without the file or with a file failing the strict reader -> REFUSED (the live
+copy stays); otherwise every issuer the live copy holds `acquired_at` for and the artifact still links must keep an
+`acquired_at` at least as recent (LOST_RECORD / OLDER -> REFUSED). An unreachable live read is refused.
+
 Live copy: 404 -> NO_LIVE (first publication, nothing to roll back: pass). Served (200) but oversized, not JSON or
 rejected by the file's strict validator (the same one its daily previous-copy reader applies) ->
 PAGES_FRESHNESS_LIVE_INVALID and the deploy is refused: nothing can be compared, and this guard never passes blind.
@@ -135,11 +143,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import forward_validation_ledger as ledger_tool
 import preserve_public_sec_inputs as target_tool
 import qgv_official_publish as official_tool
+import sec_operating_disclosures as operating_tool
 import sec_universe_shares as universe_tool
 from sec_universe_shares import _fetch_body  # the daily tools' live Pages reader (404 -> None, other failure -> OSError)
 
 fl = ledger_tool.fl
 qo = official_tool.qo
+od = operating_tool.op
 MAX_DETAIL = 20
 ROW_KINDS = ('newer', 'equal', 'older', 'missing', 'lost_record')
 ROW_REGRESSIONS = ('OLDER', 'MISSING', 'LOST_RECORD', 'WITHDRAWAL_MISMATCH', 'PRESERVED_MISMATCH', 'CHANGED')
@@ -284,6 +294,52 @@ def _live_official(nonce, open_response):
         return 'VALID', body, qo.parse(body)
     except Exception:
         return 'LIVE_INVALID', None, None
+
+
+def _valid_operating(body):
+    return od.require_operating_disclosures(od.parse_json(body))
+
+
+def compare_operating(live_read, artifact_dir):
+    """sec-disclosures-operating.json (screen part B, #718), issuer by issuer on the CIK -> {kind, verdict, regressions, compared}.
+
+    Live 404 -> NO_LIVE (first publication; not counted as a check). Live served but failing the strict reader ->
+    LIVE_INVALID, WITHHELD: the deploy goes on without the file (the producer never writes over a copy it could not read, so
+    the next run starts from a confirmed 404). Live valid: an artifact without the file (MISSING: the producer could not read
+    the live copy and wrote nothing) or failing the strict reader (ARTIFACT_INVALID) is REFUSED, so the live copy stays; so
+    is every issuer the live copy holds an acquisition for that the artifact still links to a security but without an
+    acquisition (LOST_RECORD) or with an earlier one (OLDER). An issuer the artifact no longer links is not compared."""
+    state, live = live_read
+    if state == 'NO_LIVE':
+        return {'kind': 'NO_LIVE', 'verdict': 'NO_LIVE', 'regressions': [], 'compared': 0}
+    if state == 'LIVE_INVALID':
+        return {'kind': 'LIVE_INVALID', 'verdict': 'WITHHELD', 'regressions': [], 'compared': 0}
+    path = Path(artifact_dir) / od.FILENAME
+    if not path.exists() and not path.is_symlink():
+        return {'kind': 'MISSING', 'verdict': 'REFUSED', 'regressions': [], 'compared': 0}
+    try:
+        if path.is_symlink() or not path.is_file():
+            raise ValueError('not a file')
+        mine = _payload(path.read_bytes(), od.MAX_BYTES)
+        if mine is None:
+            raise ValueError('not a payload')
+        mine = od.require_operating_disclosures(mine)
+    except Exception:
+        return {'kind': 'ARTIFACT_INVALID', 'verdict': 'REFUSED', 'regressions': [], 'compared': 0}
+    linked = {row[1] for row in mine['securities'] if row[1] is not None}
+    ours = {row[0]: _instant(row[3]) for row in mine['issuers']}
+    regressions, compared = [], 0
+    for row in live['issuers']:
+        theirs = _instant(row[3])
+        if theirs is None or row[0] not in linked:
+            continue
+        compared += 1
+        got = ours.get(row[0])
+        if got is None:
+            regressions.append((row[0], 'LOST_RECORD', None, theirs))
+        elif got < theirs:
+            regressions.append((row[0], 'OLDER', got, theirs))
+    return {'kind': 'ROWS', 'verdict': 'REFUSED' if regressions else 'PASS', 'regressions': regressions, 'compared': compared}
 
 
 def _artifact_official(folder):
@@ -561,10 +617,12 @@ def compare(artifact_dir, *, open_response=None, environ=None):
     reads = [(entry, _live(*entry[:4], nonce, open_response)) for entry in ROW_FILES + (LEDGER_FILE,)]
     live_official = _live_official(nonce, open_response)
     live_sec_input = _live_sec_input(nonce, open_response)
+    live_operating = _live(od.FILENAME, operating_tool.SOURCE, od.MAX_BYTES, _valid_operating, nonce, open_response)
     artifact_official = _artifact_official(artifact_dir)
     out = {'rows': [], 'ledger_markers': [], 'ledger_lists': [], 'live_invalid': [], 'artifact_invalid': [],
            'official': compare_official(live_official, artifact_official),
-           'sec_input': compare_sec_input(artifact_dir, artifact_official, live_sec_input)}
+           'sec_input': compare_sec_input(artifact_dir, artifact_official, live_sec_input),
+           'operating': compare_operating(live_operating, artifact_dir)}
     for (name, _, limit, *rest), (state, live) in reads:
         if state == 'LIVE_INVALID':
             out['live_invalid'].append(name)
@@ -657,6 +715,16 @@ def run(artifact_dir, *, open_response=None, environ=None):
     if sec_input is not None:
         print(f"PAGES_FRESHNESS file={qo.SEC_INPUT_FILENAME} section=pin verdict={sec_input['verdict']} kind={sec_input['kind']}")
         verdicts.append(sec_input['verdict'])
+    operating = result.get('operating')
+    if operating is not None:
+        if operating['verdict'] == 'WITHHELD':
+            print(f"PAGES_FRESHNESS_PUBLICATION_WITHHELD file={od.FILENAME} kind={operating['kind']} deploy=CONTINUES")
+        print(f"PAGES_FRESHNESS file={od.FILENAME} section=issuers verdict={operating['verdict']} kind={operating['kind']} "
+              f"compared={operating['compared']} regressed={len(operating['regressions'])}")
+        _details(od.FILENAME, 'issuers', [f'cik={_key(key)} kind={kind} artifact={_text(ours)} live={_text(theirs)}'
+                                          for key, kind, ours, theirs in operating['regressions']])
+        if operating['verdict'] != 'NO_LIVE':  # a 404 adds no check, so the totals of a site without the file are unchanged
+            verdicts.append(operating['verdict'])
     rows_compared = sum(r['counts']['compared'] for r in result['rows'])
     rows_regressed = sum(len(r['regressions']) for r in result['rows'])
     records_compared = sum(r['counts']['live_records'] for r in result['ledger_lists'])
