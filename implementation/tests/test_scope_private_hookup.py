@@ -1,8 +1,10 @@
 """The scope screen's private hookup (docs/scope/PRIVATE_HOOKUP_CONTRACT_20261206.md): its adapter and synthetic pack live in the
-parts folder and are NOT published. Pages never picks them up (build_scope_preview publishes only PUBLISHED_PARTS), and the Pages
-guard would refuse them if they were put in an artifact (not allowed names). The node tests are private-hookup.test.js."""
+parts folder. Since DC-109 P2 the adapter is published and pinned as scope-part-private-hookup.js before the page loads it
+(build_scope_preview PUBLISHED_UNLOADED_PARTS, the #707 step); the synthetic pack is NOT published, and the Pages guard would
+refuse it if it were put in an artifact (not an allowed name). The node tests are private-hookup.test.js."""
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import shutil
@@ -17,6 +19,8 @@ TOOLS = IMPL / 'tools'
 PARTS = IMPL / 'src/investment_system/product/web_app_scope_parts'
 # The synthetic pack is a module that builds the pack at run time; no pack JSON is committed (autonomy gate A device-actual guard).
 FILES = ('private-hookup.js', 'private-pack-synthetic.js')
+PUBLISHED = {'private-hookup.js': 'scope-part-private-hookup.js'}
+UNPUBLISHED = ('private-pack-synthetic.js',)
 
 
 def load(name: str):
@@ -37,26 +41,37 @@ class PrivateHookupNotPublishedTest(unittest.TestCase):
         for name in FILES:
             self.assertTrue((PARTS / name).is_file(), name)
 
-    def test_the_scope_build_does_not_publish_them(self):
-        sources = {source for _, source in self.tool.PUBLISHED_PARTS}
-        published = set(self.tool.part_outputs()) | set(self.tool.FILES)
-        for name in FILES:
+    def test_the_scope_build_publishes_the_adapter_only(self):
+        outputs = self.tool.part_outputs()
+        # The adapter: published unloaded (the page does not load it yet), byte-identical to its source and pinned.
+        for source, name in PUBLISHED.items():
+            self.assertIn((name, source), self.tool.PUBLISHED_UNLOADED_PARTS)
+            self.assertNotIn(source, {s for _, s in self.tool.PUBLISHED_PARTS})
+            self.assertEqual(outputs[name], (PARTS / source).read_bytes())
+            self.assertEqual(self.guard.APPROVED_SHA256[name], hashlib.sha256(outputs[name]).hexdigest())
+            self.assertNotIn(name, self.tool.page_refs(self.tool.page_bytes().decode('utf-8')).scripts)
+        # The synthetic pack is never published, under any name.
+        sources = {source for _, source in self.tool.PUBLISHED_PARTS + self.tool.PUBLISHED_UNLOADED_PARTS}
+        published = set(outputs) | set(self.tool.FILES)
+        for name in UNPUBLISHED:
             self.assertNotIn(name, sources)
             self.assertNotIn(name, published)
             self.assertNotIn('scope-part-' + name, published)
         # The bundle reads web_app_scope/ only, never the parts folder.
         self.assertNotIn(b'privateHookup', self.tool.bundle_bytes())
 
-    def test_the_guard_refuses_them_by_name(self):
+    def test_the_guard_refuses_the_synthetic_pack_and_the_adapter_under_its_source_name(self):
         for name in FILES:
             self.assertNotIn(name, self.guard.ALLOWED_NAMES)
-            self.assertNotIn('scope-part-' + name, self.guard.ALLOWED_NAMES)
+        self.assertNotIn('scope-part-private-pack-synthetic.js', self.guard.ALLOWED_NAMES)
+        self.assertIn('scope-part-private-hookup.js', self.guard.ALLOWED_NAMES)
         with tempfile.TemporaryDirectory() as tmp:
             for name in FILES:
                 (Path(tmp) / name).write_bytes((PARTS / name).read_bytes())
+            (Path(tmp) / 'scope-part-private-pack-synthetic.js').write_bytes((PARTS / 'private-pack-synthetic.js').read_bytes())
             receipt = self.guard.scan_artifact(tmp)
         self.assertEqual(receipt['pages_artifact_guard'], 'FAIL')
-        self.assertEqual(receipt['violations'].get('unexpected_entries'), len(FILES))
+        self.assertEqual(receipt['violations'].get('unexpected_entries'), len(FILES) + 1)
 
     def test_no_worker_path_kis_marker_or_private_schema_in_them(self):
         for name in FILES:
