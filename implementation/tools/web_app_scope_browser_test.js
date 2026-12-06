@@ -44,6 +44,8 @@ const O = require('./qgv_official_fixture.js');
 // Chromium logs a fetch answered 404 as a console error; only that line, for the two data files, is expected.
 const notFound = (t) => /Failed to load resource: the server responded with a status of 404/.test(t);
 const SCOPE_FILES = ['app-scope.html', 'app-scope.js', 'app-scope.css'];
+// Screen parts published beside the three files (build_scope_preview.PUBLISHED_PARTS, DC-118).
+const PART_FILES = ['scope-part-qgv-detail.js'];
 const YELLOW = /rgba?\(255, 228, 92/;
 
 function buildPages() {
@@ -58,7 +60,7 @@ function buildPages() {
   fs.rmSync(off, { recursive: true });
   execFileSync('python3', ['-c', 'import sys; sys.path.insert(0, sys.argv[1]); import build_pages_cockpit as b; b.build_public_cockpit(sys.argv[2], scope_preview=False)',
     path.join(ROOT, 'implementation/tools'), off], { stdio: ['ignore', 'ignore', 'inherit'] });
-  same(built.filter((f) => !fs.readdirSync(off).includes(f)).sort(), [...SCOPE_FILES].sort(), 'the preview adds exactly the three files');
+  same(built.filter((f) => !fs.readdirSync(off).includes(f)).sort(), [...SCOPE_FILES, ...PART_FILES].sort(), 'the preview adds exactly the three files and the published parts');
   // Pinned bytes: the three files and the two existing entry points equal their APPROVED_SHA256 pins.
   const pins = JSON.parse(execFileSync('python3', ['-c', 'import json, sys; sys.path.insert(0, sys.argv[1]); import pages_artifact_guard as g; '
     + 'print(json.dumps({n: g.APPROVED_SHA256[n] for n in sys.argv[2:]}))', path.join(ROOT, 'implementation/tools'), ...SCOPE_FILES, 'app.html', 'index.html'], { encoding: 'utf8' }));
