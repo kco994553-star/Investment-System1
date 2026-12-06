@@ -1123,7 +1123,10 @@ function placeholder(tabId){
    client id, the server address and the sign-in script come with the login step, DC-109 §3), so no client is made and every
    section reads LOCKED · SUPPLIER_NOT_CONFIGURED: said in words, no request is sent. Values stay in RAM: nothing private goes
    into a data attribute, storage, the address or a log; a private value is drawn only as the text of a [data-ram-price] element. */
-let PRIV=null,PV={asked:false,results:Object.create(null),login:null};
+let PRIV=null,PV={asked:false,results:Object.create(null),login:null,gate:null};
+// Where the session stands now, by the hookup's own answer (peek judges the supplier and the session before anything kept):
+// locked, signed out, or signed in. What the screen keeps belongs to the gate it was asked under.
+function privGate(P){let k=null;try{k=P.peek('operating_pack');}catch(_){return'IN';}return!k?'IN':k.state==='LOCKED'?'LOCKED':k.state==='NOT_SIGNED_IN'?'OUT':'IN';}
 function privateView(){
  if(PRIV)return PRIV;
  const HK=W.IS2ScopeParts&&W.IS2ScopeParts.privateHookup;
@@ -1139,14 +1142,14 @@ const PRIV_SECTIONS=[['operating_pack','운영 기업 묶음'],['market_snapshot
  ['peer_comparisons','포트폴리오 비교'],['quotes','보유 평가용 종가'],['holdings','보유 장부']];
 function askPrivate(){
  const P=privateView();if(!P||PV.asked)return;
- PV.asked=true;const mine=PV;
+ PV.asked=true;PV.gate=privGate(P);const mine=PV;
  for(const[id]of PRIV_SECTIONS){
   mine.results[id]={state:'LOADING',reason:null,asOf:null};
   Promise.resolve().then(()=>P.read(id)).then(r=>({state:r.state,reason:r.reason,asOf:r.asOf}),()=>({state:'FAILED',reason:'PRIVATE_READ_FAILED',asOf:null}))
    .then(r=>{if(PV!==mine)return;mine.results[id]=r;if(V.zone==='private')render();});
  }
 }
-const privReset=(login=null)=>{PV={asked:false,results:Object.create(null),login};};
+const privReset=(login=null)=>{PV={asked:false,results:Object.create(null),login,gate:null};};
 const PRIV_WHY={PUBLIC_AUDIENCE:'공개 화면',SUPPLIER_NOT_CONFIGURED:'로그인 연결 전 · 이 화면에는 아직 비공개 서버 설정과 로그인이 없습니다',READER_PENDING:'판독기 준비 전',PUBLIC_SUPPLIER_NOT_APPROVED:'공개 가격 공급처 승인 전',
  AUTH_REQUIRED:'로그인이 필요합니다',AUTH_FORBIDDEN:'이 계정은 볼 수 없습니다',LOGIN_CANCELED:'로그인을 취소했습니다',LOGIN_REFUSED:'로그인이 거부됐습니다',LOGIN_UNAVAILABLE:'로그인을 쓸 수 없습니다',
  NOT_PUBLISHED:'아직 게시 전',ROUTE_NOT_FOUND:'서버 경로 준비 전',SECTION_INVALID:'형식이 맞지 않아 받지 않았습니다',CANCELED:'읽기가 중단됐습니다',RATE_LIMITED:'요청이 많아 잠시 뒤 다시',UPSTREAM_UNAVAILABLE:'서버가 응답하지 않습니다',NETWORK_UNAVAILABLE:'연결할 수 없습니다'};
@@ -1161,7 +1164,9 @@ function privateZone(){
  // the day); when one no longer holds, everything kept is dropped and the sections are asked again.
  const holds=(id)=>{const r=PV.results[id];if(!r||(r.state!=='AVAILABLE'&&r.state!=='STALE'))return true;let k=null;try{k=P.peek(id);}catch(_){k=null;}
   if(!k||(k.state!=='AVAILABLE'&&k.state!=='STALE'))return false;PV.results[id]={state:k.state,reason:k.reason,asOf:k.asOf};return true;};
- if(PV.asked&&!PRIV_SECTIONS.every(([id])=>holds(id)))privReset();
+ // The same for answers without a value (a failure, 로그인 필요): they stand only while the session stands where it stood when
+ // they were asked (a sign-out or expiry elsewhere after seven failures shows 로그인 필요, not the old failures).
+ if(PV.asked&&(PV.gate!==privGate(P)||!PRIV_SECTIONS.every(([id])=>holds(id))))privReset();
  askPrivate();
  const rs=PRIV_SECTIONS.map(([id,ko])=>[id,ko,PV.results[id]||{state:'LOADING',reason:null,asOf:null}]),states=new Set(rs.map(x=>x[2].state));
  const signedOut=states.has('NOT_SIGNED_IN'),locked=!signedOut&&[...states].every(s=>s==='LOCKED'),open=!signedOut&&!locked&&!states.has('LOADING');

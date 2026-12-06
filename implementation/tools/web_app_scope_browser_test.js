@@ -223,8 +223,8 @@ async function narrowPager(browser, server) {
 async function privateZone(browser, server) {
   const PACK = require(path.join(ROOT, 'implementation/src/investment_system/product/web_app_scope_parts/private-pack-synthetic.js')).syntheticPack();
   const SRC = fs.readFileSync(path.join(ROOT, 'implementation/src/investment_system/product/web_app_scope_parts/private-hookup.js'), 'utf8');
-  const copy = ({ signedIn = true, lateDays = 0, drop = null } = {}) => {
-    const pack = JSON.parse(JSON.stringify(PACK)); if (drop) delete pack.sections[drop];
+  const copy = ({ signedIn = true, lateDays = 0, drop = null, empty = false } = {}) => {
+    const pack = JSON.parse(JSON.stringify(PACK)); if (drop) delete pack.sections[drop]; if (empty) pack.sections = {};
     return SRC + `\n;(function(){const api=globalThis.IS2ScopeParts.privateHookup,PACK=${JSON.stringify(pack)},NOW=Date.parse(PACK.evaluation_day+'T23:59:00Z')+${lateDays}*86400000;`
       // __endSession is the test's own handle on the supplier (outside the screen): a session that ends without the screen's button.
       + `let SUP=null;globalThis.__endSession=()=>SUP.disconnect();`
@@ -299,6 +299,19 @@ async function privateZone(browser, server) {
     same([radar[1], radar[2], radar[3].includes('아직 게시 전') && radar[3].includes('NOT_PUBLISHED')], ['FAILED', null, true], L('a section the pack does not carry: 읽지 못함 · 아직 게시 전, no value'));
     await invariants(gone.page, L('one section missing'));
     await gone.context.close();
+
+    // #730 review 2: seven failures (nothing published), then the session ends elsewhere: 로그인 필요, not the old failures.
+    const none = await open(width, { empty: true });
+    await settled(none.page, 'FAILED');
+    same((await board(none.page)).buttons, ['priv-logout', 'priv-reload'], L('nothing published: seven 읽지 못함, 다시 읽기 and 연결 끊기'));
+    await none.page.click('[data-k=zone-public]');
+    await none.page.locator('[data-rank-table]').waitFor();
+    await none.page.evaluate(() => window.__endSession());
+    await none.page.click('[data-k=zone-private]');
+    await settled(none.page, 'NOT_SIGNED_IN');
+    const after = await board(none.page);
+    same([after.head, after.buttons, after.common, after.rows.filter((r) => r[1] === 'FAILED').length], ['로그인 필요', ['priv-login'], 'AUTH_REQUIRED', 0], L('failures of an ended session are not kept: 로그인 필요 and the 로그인 button'));
+    await none.context.close();
 
     const out = await open(width, { signedIn: false });
     await settled(out.page, 'NOT_SIGNED_IN');
