@@ -328,6 +328,55 @@ test('#721 re-review: each caller\'s own signal decides its result, also on a sh
   assert.equal(h2.peek('quotes').state, 'AVAILABLE', 'kept: a caller still wanted it');
 });
 
+test('#722 f2679964 review: one section aborting does not cancel the pack request another section still waits on', async () => {
+  // The owner supplier over a stand-in client whose pack read honours its signal, serving the synthetic pack.
+  const packBody = {...clone(pack.sections.operating_pack), data_kind: 'OWNER_PRIVATE',
+    hookup_sections: {stat_radar: clone(pack.sections.stat_radar), market_snapshot: clone(pack.sections.market_snapshot)}};
+  const releases = [];
+  let packCalls = 0;
+  const client = {
+    state: () => ({ready: true, gis: true, connected: true}), session: () => 1, connect: async () => {}, disconnect: () => {},
+    get: (route, symbol, signal) => {
+      assert.equal(route, 'pack');
+      packCalls++;
+      return new Promise((resolve, reject) => {
+        if (signal) signal.addEventListener('abort', () => reject(Error('CANCELED')), {once: true});
+        releases.push(() => resolve(clone(packBody)));
+      });
+    },
+    accountRead: async () => ({ok: false, code: 'ROUTE_NOT_FOUND'}),
+  };
+  const kisPrivate = {ROUTE: {stock: 1, pack: 1}, PARTS: {}};
+  const h = hookup.createHookup({supplier: hookup.kisSupplier({kisPrivate, client}), now: NOW});
+  // Codex repro: stat_radar with a signal, market_snapshot without, abort only the first.
+  const ctrl = new AbortController();
+  const radarRead = h.read('stat_radar', undefined, {signal: ctrl.signal});
+  const phaseRead = h.read('market_snapshot');
+  ctrl.abort();
+  assert.deepEqual([(await radarRead).state, (await radarRead).reason], ['FAILED', 'CANCELED']);
+  releases[0]();
+  const phase = await phaseRead;
+  assert.equal(phase.state, 'AVAILABLE', 'the other section keeps the shared pack request');
+  assert.equal(packCalls, 1, 'the pack is fetched once');
+  // The kept pack serves the aborted section on a fresh read without a new request.
+  assert.equal((await h.read('stat_radar')).state, 'AVAILABLE');
+  assert.equal(packCalls, 1);
+
+  // When every reader of every section has aborted, the pack request is aborted and the next read starts a new one.
+  const h2 = hookup.createHookup({supplier: hookup.kisSupplier({kisPrivate, client}), now: NOW});
+  const a = new AbortController(), b = new AbortController();
+  const ra = h2.read('stat_radar', undefined, {signal: a.signal}), rb = h2.read('market_snapshot', undefined, {signal: b.signal});
+  a.abort();
+  b.abort();
+  assert.equal((await ra).reason, 'CANCELED');
+  assert.equal((await rb).reason, 'CANCELED');
+  const retry = h2.read('market_snapshot');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(packCalls, 3, 'the cancelled pack request is not reused');
+  releases[2]();
+  assert.equal((await retry).state, 'AVAILABLE');
+});
+
 test('#721 a18b4ea8 review: a pending synthetic answer of a session ended by disconnect + connect is CANCELED', async () => {
   let release;
   const gateP = new Promise(r => { release = r; });

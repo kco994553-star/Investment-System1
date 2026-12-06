@@ -147,25 +147,44 @@
      screen builds it. Pack sections come from one pack read per sign-in session (hookup_sections of the pack, beside the /2
      tables); company_prices from the existing stock route; holdings from the account store. */
   function kisSupplier({kisPrivate, client} = {}) {
-    let packSession = null, packPromise = null;
+    // The one pack request of a session, shared by every pack section. It carries its own signal, aborted only when every
+    // reader waiting on it, across all sections, has aborted (a reader without a signal never does) and it has not settled;
+    // then it is dropped so the next reader starts a new request. Each reader's own signal decides only that reader.
+    let shared = null;
     const st = () => (client && typeof client.state === 'function' ? client.state() : null);
     const hasPackReader = () => !!kisPrivate && ((isObj(kisPrivate.ROUTE) && own(kisPrivate.ROUTE, PACK_READER_KEY))
       || (isObj(kisPrivate.PARTS) && own(kisPrivate.PARTS, PACK_READER_KEY)));
     async function pack(signal) {
+      if (signal && signal.aborted) fail('CANCELED');
       const s = client.session();
-      if (packSession !== s || !packPromise) {
-        packSession = s;
-        packPromise = client.get(PACK_READER_KEY, null, signal, {session: s});
-        packPromise.catch(() => { if (packSession === s) packPromise = null; });
+      if (!shared || shared.session !== s) {
+        const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+        const req = {session: s, ctrl, waiting: 0, settled: false, promise: null};
+        req.promise = client.get(PACK_READER_KEY, null, ctrl ? ctrl.signal : undefined, {session: s});
+        req.promise.then(() => { req.settled = true; }, () => { req.settled = true; if (shared === req) shared = null; });
+        shared = req;
       }
-      return packPromise;
+      const req = shared;
+      if (!signal) { req.waiting = Infinity; return req.promise; }
+      req.waiting++;
+      let onAbort;
+      const gaveUp = new Promise((_, reject) => {
+        onAbort = () => {
+          if (--req.waiting === 0 && !req.settled) { if (shared === req) shared = null; if (req.ctrl) req.ctrl.abort(); }
+          reject(Error('CANCELED'));
+        };
+        signal.addEventListener('abort', onAbort, {once: true});
+      });
+      gaveUp.catch(() => {});
+      try { return await Promise.race([req.promise, gaveUp]); }
+      finally { signal.removeEventListener('abort', onAbort); }
     }
     return Object.freeze({
       boundary: 'OWNER_PRIVATE', priceSource: 'KIS',
       ready: () => { const s = st(); return kisPrivate && s && s.ready ? null : 'SUPPLIER_NOT_CONFIGURED'; },
       session: () => { const s = st(); return s && s.connected ? client.session() : null; },
       connect: () => client.connect(),
-      disconnect: () => { packSession = null; packPromise = null; client.disconnect(); },
+      disconnect: () => { if (shared && shared.ctrl && !shared.settled) shared.ctrl.abort(); shared = null; client.disconnect(); },
       async fetch(section, params, signal) {
         if (PACK_SECTIONS.includes(section)) {
           if (!hasPackReader()) fail('READER_PENDING');
