@@ -25,7 +25,7 @@ const OP_FIX = require('./operating_disclosures_fixture');
 const { ROOT } = require('./web_app_reuse');
 
 const OWN = new Set(['app-scope.html', 'app.css', 'app-scope.css', 'core.js', 'parts.js', 'qgv-v2.js', 'type-config-defaults.js',
-  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js', 'macro-evidence.js', 'screen-prompts-live.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js', 'kis-private.js', 'chart-bars.js', 'chart-indicators.js', 'pattern-config-defaults.js', 'pattern-engine.js', 'scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js', 'scope-part-private-hookup.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
+  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js', 'macro-evidence.js', 'screen-prompts-live.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js', 'kis-private.js', 'chart-bars.js', 'chart-indicators.js', 'pattern-config-defaults.js', 'pattern-engine.js', 'scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js', 'scope-part-private-hookup.js', 'scope-part-stat-radar-values.js', 'scope-part-event-price-response.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
 const OFFICIAL_FILE = 'qgv-official.json', NAMES_FILE = 'company-names-ko.json', SEC_FILE = 'sec-disclosures.json', NEWS_FILE = 'news-signals.json',
   MACRO_FILE = 'macro-evidence.json', LIGHTS_FILE = 'macro-screen.json',
   DATA = new Set([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE, MACRO_FILE, LIGHTS_FILE, 'sec-disclosures-operating.json']);
@@ -364,7 +364,8 @@ async function privateDetail(browser, server) {
   const KEY = 'NASDAQ:ABNB', OUTSIDE = 'NASDAQ:AEP';
   const keys = [KEY, ...Object.keys(pinned.rows).filter((k) => !k.startsWith('TARGET:') && k !== KEY && k !== OUTSIDE)].slice(0, 6);
   const toScreen = (publicationId) => (pack) => { const v = pack.sections.valuation_rows; v.publicationId = publicationId; const ids = v.rows.map((r) => r.companyId); v.rows.forEach((r, i) => { r.companyId = keys[i]; r.publicationId = publicationId; });
-    for (const sel of Object.values(v.personal)) sel.rows = Object.fromEntries(Object.entries(sel.rows).map(([id, row]) => [keys[ids.indexOf(id)], row])); };
+    for (const sel of Object.values(v.personal)) sel.rows = Object.fromEntries(Object.entries(sel.rows).map(([id, row]) => [keys[ids.indexOf(id)], row]));
+    const radar = pack.sections.stat_radar; if (radar) radar.companies = Object.fromEntries(Object.entries(radar.companies).map(([id, rec]) => [keys[ids.indexOf(id)], { ...rec, companyId: keys[ids.indexOf(id)] }])); };
   const open = async (width, publicationId, more = null) => {
     const context = await browser.newContext({ viewport: { width, height: 800 }, hasTouch: width < 1024 }), page = await context.newPage();
     await page.addInitScript(trap);
@@ -651,6 +652,66 @@ async function privateDetail(browser, server) {
       await out.page.locator('[data-not-ready]').waitFor();
       same(await out.page.$$eval('[data-card=tech], canvas', (l) => l.length), 0, L('tech 공개: the tab says private only, no card'));
       for (const c of [a2, flat, few, out]) await c.context.close();
+    }
+
+    // 스탯 레이더 (private, company home): the radar part over the hookup's stat_radar section — four lines on a canvas, the
+    // values as RAM text, the same elements whatever the record says.
+    {
+      const home = async (c, key) => { await c.page.goto(server.base + 'app-scope.html'); await c.page.locator('[data-band=live]').waitFor();
+        await c.page.click('[data-k=zone-private]'); await c.page.waitForFunction(() => { const e = document.querySelector('[data-priv-strip]'); return !!e && !e.textContent.includes('읽는 중'); });
+        await c.page.fill('[data-k=search]', key.split(':')[1]); await c.page.locator(`[data-hit="${key}"]`).click(); await c.page.locator('[data-card=radar]').waitFor();
+        await c.page.waitForFunction(() => !document.querySelector('[data-card=radar] [data-radar-line]').textContent.includes('읽는 중')); };
+      const look = (page) => page.$eval('[data-card=radar]', (c) => { const cv = c.querySelector('canvas'), d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; let ink = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200 && d[i] < 60 && d[i + 1] < 60 && d[i + 2] < 60) ink++;
+        const texts = (sel) => [...c.querySelectorAll(sel)].map((e) => e.textContent);
+        return { ink, lines: texts('[data-radar-line]'), axes: texts('[data-radar-axis] .sc-tech-val'), ram: [...c.querySelectorAll('[data-radar-line], [data-radar-axis] .sc-tech-val')].every((e) => e.textContent === e.querySelector('[data-ram-price]').textContent),
+          shape: [c, ...c.querySelectorAll('*')].map((e) => e.tagName + ' ' + [...e.attributes].map((a) => a.name + '=' + a.value).sort().join(' ')).slice(1) }; });
+      const c = await open(width, pinned.publication_id);
+      await c.detail(KEY);
+      await c.page.click('[data-k=tab-leaderboard]');
+      same(await c.page.$$eval('[data-card=radar], [data-radar-chart]', (l) => l.length), 0, L('공개: no radar card'));
+      await home(c, KEY);
+      const r0 = await look(c.page);
+      same([r0.lines.length, r0.axes.length, r0.ram], [4, 6, true], L('radar: four legend lines and six axis rows, all RAM text'));
+      same(r0.axes[0], '기업 10 · 시장 49 (유효 6) · 섹터 41 (유효 5) · 하위 산업 NA · 중앙값 게시 전', L('radar: the Q row as the record gives it'));
+      ok(r0.ink > 400 && r0.lines[1].includes('시장 · 합성 운영 · 비교 기업 6곳 · 중앙값') && r0.lines[3].includes('NA · 중앙값 게시 전'), L('radar: lines drawn, the legend names each comparison — ' + r0.ink));
+      same(await c.page.evaluate(() => [window.__storage, [...document.querySelectorAll('[data-card=radar] *')].flatMap((e) => [...e.attributes].map((x) => x.value)).filter((v) => /\d{4}-\d\d-\d\d|합성/.test(v)).length]), [0, 0], L('radar: nothing stored, nothing of the record in an attribute'));
+      await invariants(c.page, L('radar'));
+      await home(c, keys[3]);
+      const r3 = await look(c.page);
+      same([r3.axes[2].startsWith('기업 NA · 가격 축 생산 전'), r3.shape], [true, r0.shape], L('radar: an axis without a value — NA with its reason, the same elements and attributes'));
+      await home(c, OUTSIDE);
+      const rOut = await look(c.page);
+      same([rOut.ink < r0.ink / 2, rOut.lines.every((t) => t.startsWith('레이더를 읽지 못했습니다 · 범위 밖')), rOut.shape], [true, true, r0.shape], L('radar: a company outside the private file — said in every line, only the grid, the same elements'));
+      await c.page.evaluate(() => window.__endSession());
+      await c.page.waitForFunction(() => document.querySelectorAll('[data-card=radar], canvas, [data-ram-price]').length === 0 && !!document.querySelector('[data-login]'), null, { timeout: 5000 });
+      await c.context.close();
+    }
+
+    // 사건 줄의 주가 반응 (private, company home): the event part over market_snapshot's sessions and the company's bars — one
+    // RAM sentence per event, by date; what the pack does not state yet is said as a reason.
+    {
+      const pricesOn = (basis) => (pack) => { const one = Object.values(pack.sections.company_prices)[0], days = []; let t = Date.parse(one.price_day + 'T00:00:00Z');
+        while (days.length < 120) { days.unshift(new Date(t).toISOString().slice(0, 10)); t -= 864e5; }
+        pack.sections.company_prices = { ABNB: { ...one, symbol: 'ABNB', basis, bars: days.map((day, i) => ({ day, open: String(100 + i), high: String(102 + i), low: String(99 + i), close: String(101 + i), volume: '1000' })) } }; };
+      const events = async (basis) => { const c = await open(width, pinned.publication_id, pricesOn(basis));
+        const day = hookupCopy().pack.sections.company_prices.SYN001.price_day, doc = OP_FIX.payload([KEY, ...keys.slice(1)], day + 'T23:00:00Z');
+        await c.context.route('**/' + OP_FIX.FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(doc) }));
+        await c.page.goto(server.base + 'app-scope.html'); await c.page.locator('[data-band=live]').waitFor();
+        await c.page.click('[data-k=zone-private]'); await c.page.waitForFunction(() => { const e = document.querySelector('[data-priv-strip]'); return !!e && !e.textContent.includes('읽는 중'); });
+        await c.page.fill('[data-k=search]', KEY.split(':')[1]); await c.page.locator(`[data-hit="${KEY}"]`).click(); await c.page.locator('[data-ev-list]').waitFor();
+        await c.page.waitForFunction(() => [...document.querySelectorAll('[data-ev-price]')].every((e) => !e.textContent.includes('읽는 중')));
+        return c; };
+      const lines = (page) => page.$$eval('[data-ev]', (rows) => rows.map((r) => { const p = r.querySelector('[data-ev-price]'); return { text: p.textContent, ram: p.textContent === p.querySelector('[data-ram-price]').textContent, shape: [r, ...r.querySelectorAll('*')].map((e) => e.tagName + ' ' + [...e.attributes].map((a) => a.name).sort().join(' ')) }; }));
+      const adj = await events('SPLIT_ADJUSTED'), la = await lines(adj.page);
+      ok(la.length === 5 && la.every((x) => x.ram && x.text.startsWith('공시 뒤 주가 (날짜 기준 · 배당 미반영) · 전날 → +1거래일 ')), L('events: five rows, each with one RAM sentence — ' + la.map((x) => x.text.slice(0, 60)).join(' | ')));
+      ok(la.every((x) => /전날 → \+1거래일 \+\d+\.\d% · \+5거래일 (\+\d+\.\d%|NA \(아직 그만큼 지나지 않음\)) · 시장 대비 NA \(비교 지수의 기준 미확인\)/.test(x.text) && x.text.includes('섹터 대비 NA (분류 연결 전)')), L('events: the stock change is a number, the benchmark and the sector are reasons'));
+      const raw = await events('RAW'), lr = await lines(raw.page);
+      ok(lr.every((x) => x.text.includes('전날 → +1거래일 NA (분할 이력 미확인) · +5거래일 NA (') && x.text.includes(' · 시장 대비 NA (분할 이력 미확인)')), L('events: unadjusted bars without a split history — no number, the reason'));
+      same(lr.map((x) => x.shape), la.map((x) => x.shape), L('events: the same elements and attribute names for both inputs'));
+      await raw.page.click('[data-k=zone-public]'); await raw.page.locator('[data-ev-list]').waitFor();
+      same(await raw.page.$$eval('[data-ev-price], [data-ram-price]', (l) => l.length), 0, L('events 공개: no price sentence'));
+      await invariants(adj.page, L('events'));
+      await adj.context.close(); await raw.context.close();
     }
 
     // A snapshot made for another publication is refused by the detail part: the reason, no value.

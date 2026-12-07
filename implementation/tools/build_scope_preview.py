@@ -40,14 +40,16 @@ WEB_APP, WEB_ASSETS = PRODUCT / 'web_app', PRODUCT / 'web_assets'
 # folder and pinned by the guard; the page loads them by name like a current reader (#437 12/6).
 PARTS = PRODUCT / 'web_app_scope_parts'
 PUBLISHED_PARTS = (('scope-part-qgv-detail.js', 'qgv-detail.js'), ('scope-part-operating-disclosures.js', 'operating-disclosures.js'),
-                   ('scope-part-private-hookup.js', 'private-hookup.js'))
+                   ('scope-part-private-hookup.js', 'private-hookup.js'),
+                   # loaded by the page from the private zone's 스탯 레이더 card and the event rows (published by #740 first)
+                   ('scope-part-stat-radar-values.js', 'stat-radar-values.js'),
+                   ('scope-part-event-price-response.js', 'event-price-response.js'))
 # Parts published and pinned before the page loads them (the #707 step; owner 12/6 "기반을 만들어"): the consultant's screen PR
 # adds each script tag (after sec-disclosures.js, which part B reads as SecDisclosures) and moves the pair into PUBLISHED_PARTS.
 # The private hookup (docs/scope/PRIVATE_HOOKUP_CONTRACT_20261206.md, DC-109 P2) is published and pinned the same way before the
 # page loads it; its synthetic pack module (private-pack-synthetic.js, tests only) is never published.
 # Owner 12/7 (#437 7481684342 / 7482170412, consultant agreed): two more parts the same way, one entry each.
-PUBLISHED_UNLOADED_PARTS = (('scope-part-stat-radar-values.js', 'stat-radar-values.js'),
-                            ('scope-part-event-price-response.js', 'event-price-response.js'))
+PUBLISHED_UNLOADED_PARTS = ()
 # The chart family as ONE published file (the 200-entry cap, owner 12/6): the parts-folder sources joined in this fixed order,
 # each byte for byte, after one line that sets IS2ScopeParts.indicatorSettings to indicator-settings.json (chart-sensitivity
 # reads it when it installs). The page needs PatternEngine and PatternConfigDefaults (REUSED_SCRIPTS) before this file.
