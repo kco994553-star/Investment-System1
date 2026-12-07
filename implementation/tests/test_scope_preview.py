@@ -160,7 +160,8 @@ class ScopePreviewTest(unittest.TestCase):
                                         'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js',
                                         'macro-evidence.js', 'screen-prompts-live.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js',
                                         # DC-109 P2: the owner-private reader the private hookup's kisSupplier is given
-                                        'kis-private.js', 'scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js',
+                                        'kis-private.js', 'chart-bars.js', 'chart-indicators.js', 'pattern-config-defaults.js', 'pattern-engine.js',
+                                        'scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js',
                                         'scope-part-private-hookup.js', 'app-scope.js'])
         self.assertEqual(page.styles, ['app-scope.css'])
         self.assertEqual([m['content'] for m in page.metas if m.get('http-equiv') == 'Content-Security-Policy'], [self.tool.CSP])

@@ -76,7 +76,11 @@ REUSED_SCRIPTS = (('core.js', WEB_APP), ('parts.js', WEB_APP), ('qgv-v2.js', WEB
                   ('sec-qgv2.js', WEB_ASSETS),
                   # the owner-private reader (IS2.kisPrivate) the private hookup's kisSupplier is given (DC-109 P2): the one
                   # file that names the Worker routes; it requests nothing until a click signs in
-                  ('kis-private.js', WEB_APP))
+                  ('kis-private.js', WEB_APP),
+                  # the chart engine of the old screen, reused unchanged by the private 기술적 분석 tab (decision 12/7): bar model,
+                  # indicator lines, the frozen pattern rules and the pattern engine, in the order they depend on each other
+                  ('chart-bars.js', WEB_ASSETS), ('chart-indicators.js', WEB_ASSETS), ('pattern-config-defaults.js', WEB_ASSETS),
+                  ('pattern-engine.js', WEB_ASSETS))
 # Owner 12/5 (DC-106): no style of the old screen; app-scope.css carries the 시안 style itself.
 REUSED_STYLES: tuple[tuple[str, Path], ...] = ()
 # app-scope.css loads the self-hosted Jua subset by name (the same file the old screen publishes); it is a current file too.

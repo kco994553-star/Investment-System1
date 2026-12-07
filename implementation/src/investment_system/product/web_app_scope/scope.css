@@ -223,6 +223,16 @@ td:first-child .sc-na{text-align:left}
 .sc-priv-price{margin:6px 0}
 .sc-priv-chart{display:block;width:100%;height:auto;border:1px solid var(--hair);border-radius:10px;background:var(--bg)}
 .sc-priv-group{margin:4px 0;font-size:13px;line-height:1.5}
+/* 기술적 분석 tab: the chart stays on top while the rows scroll under it (owner 12/5, chart-fixed layout) */
+.sc-tech-fixed{position:sticky;top:var(--sc-top-h,0px);z-index:3;background:var(--bg);padding:4px 0 8px;border-bottom:1px solid var(--hair);margin-bottom:10px}
+.sc-tech-chart{width:auto;height:auto;max-width:100%;max-height:36vh;margin:0 auto}
+.sc-tech-head{margin:6px 0;overflow-wrap:anywhere}
+.sc-tech-list{display:grid;gap:8px}
+.sc-tech-row{border:1px solid var(--hair);border-radius:12px;padding:10px 12px;display:grid;gap:2px;min-width:0}
+.sc-tech-row b{font-size:15px}
+.sc-tech-what{color:var(--muted);font-size:12.5px}
+.sc-tech-val{margin:4px 0 0;font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+.sc-tech-wait{pointer-events:none;border-style:dashed;color:var(--muted)}
 .sc-priv-personal{margin:10px 0 6px;font-size:15px;line-height:1.55;font-weight:600;overflow-wrap:anywhere}
 .sc-qd-val[data-priv-detail] b{overflow-wrap:anywhere}
 .sc-priv-strip{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;border:2px dashed var(--dash);border-radius:14px;padding:8px 12px;margin:0 0 10px;background:var(--soft)}
