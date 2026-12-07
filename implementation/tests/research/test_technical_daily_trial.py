@@ -29,7 +29,7 @@ def trial(days,bars,**overrides):
 def test_defaults_and_scope_specific_ranks():
     days,bars=fixture()
     rows=trial(days,bars)
-    assert len({k[0] for k in rows})==14
+    assert len({k[0] for k in rows})==15
     assert all(r['reason'] is None for k,r in rows.items() if k[2] in (None,'market'))
     assert all(r['day']==days[-1].isoformat() for r in rows.values())
     assert isclose(rows['beta','beta','market']['value'],1)
@@ -51,7 +51,8 @@ def test_price_and_volume_formulas_on_linear_input():
         r.update(close=100+i,high=101+i,low=99+i,vwap=100+i,volume=2)
     rows=trial(days,bars)
     c=bars[days[-1]]['close']
-    expected={'adx':('adx',100),'atr':('price',2),'obv':('normalized_change',1),
+    assert rows['efficiency10','ratio',None]['filter_state'] is None
+    expected={'efficiency10':('ratio',1),'adx':('adx',100),'atr':('price',2),'obv':('normalized_change',1),
               'turnover':('mean',2*(c-9.5)),'mfi':('mfi',100),'stochastic':('k',100*14/15),
               'max_drawdown':('loss',0),'ichimoku':('cloud_mid_distance',c/((c-26-8.25+c-26-25.5)/2)-1)}
     for key,(comp,val) in expected.items():
@@ -72,6 +73,7 @@ def test_missing_listing_cutoff_and_flat_input():
     assert trial(days,bars)['stochastic','k',None]['reason']=='SESSION_GAP'
     for r in bars.values():
         r.update(high=100,low=100,close=100,complete=True)
+    assert trial(days,bars)['efficiency10','ratio',None]['reason']=='ZERO_DENOMINATOR'
     assert trial(days,bars)['volume_profile','modal_distance',None]['reason']=='ZERO_DENOMINATOR'
     assert trial(days,bars,usd_vwap_scope=False)['turnover','mean',None]['value'] is None
 
@@ -84,15 +86,15 @@ def candidate_counts():
     for i in range(len(rows)):
         result=screen('PRIVATE', rows[:i+1])
         assert result['day']==rows[i]['day']
-        for key,threshold in [('inside_breakout',1),('narrowest_seven',1),('efficiency10',.8),('close_location',.8)]:
+        assert set(result)=={'day','label','inside_breakout','narrowest_seven'}
+        for key,threshold in [('inside_breakout',1),('narrowest_seven',1)]:
             val=result[key]['value']
             counts[key]+=int(val is not None and val>=threshold)
     return len(rows),dict(counts)
 
 def test_candidate_detection_counts_are_reproducible():
     assert screen('PUBLIC',None)=={'status':'PRIVATE_ONLY'}
-    assert candidate_counts()==(294,{'inside_breakout':1,'narrowest_seven':40,
-                                     'efficiency10':156,'close_location':0})
+    assert candidate_counts()==(294,{'inside_breakout':1,'narrowest_seven':40})
 
 
 def test_confirmed_pivot_dates_and_expiry():
