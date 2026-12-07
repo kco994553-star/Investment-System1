@@ -39,7 +39,7 @@ const official=()=>({...QV.PRESETS[QV.DEFAULT_PRESET].weights});
 const V={zone:'public',tab:'leaderboard',path:ST.EMPTY,conditions:[],
  draft:{metric:'total',mode:'median',side:'ge',deciles:[],min:'',max:'',group:null},basis:'headquarters',
  my:{source:'official',preset:QV.DEFAULT_PRESET,weights:official(),locked:null,applied:null},
- sort:{key:'rank',dir:1},more:PAGE,page:1,pageSig:null,pageSlots:3,evOpen:null,opMore:30,newsKind:'all',newsMore:30,metricOpen:false,detailOpen:null,techSub:'ind',favs:new Set(),recent:[],deviceNote:null,macroCycle:'economy',macroMore:10,pr:{scope:null,domain:'',starter:false,more:12,open:null,vals:Object.create(null),checked:false,confirmed:null},q:'',preview:null,expanded:null,sheet:false,notice:null};
+ sort:{key:'rank',dir:1},more:PAGE,page:1,pageSig:null,pageSlots:3,evOpen:null,opMore:30,privBoard:false,newsKind:'all',newsMore:30,metricOpen:false,detailOpen:null,techSub:'ind',favs:new Set(),recent:[],deviceNote:null,macroCycle:'economy',macroMore:10,pr:{scope:null,domain:'',starter:false,more:12,open:null,vals:Object.create(null),checked:false,confirmed:null},q:'',preview:null,expanded:null,sheet:false,notice:null};
 
 /* ---------- small parts ---------- */
 // A connected tab on real data carries the real basis day; every other card keeps 「예시 자료」 (owner 12/4).
@@ -147,7 +147,8 @@ function searchHits(q){
  return hits.sort((a,b)=>exact(a)-exact(b)||String(a.display_name).localeCompare(String(b.display_name),'ko')||(a.company_id<b.company_id?-1:1));
 }
 function searchList(q){
- if(V.zone!=='public')return[h('p',{dataset:{searchNone:''}},'비공개 구역은 로그인 필요')];
+ // Signed in, the private zone is the same screens: search works there too.
+ if(V.zone!=='public'&&!privSignedIn())return[h('p',{dataset:{searchNone:''}},'비공개 구역은 로그인 필요')];
  const hits=searchHits(q);if(hits===null)return deviceList();
  if(!hits.length)return[h('p',{dataset:{searchNone:''}},'찾는 기업이 없습니다')];
  const list=hits.slice(0,8).map((r,i)=>h('button',{type:'button',dataset:{k:'q-hit-'+i,hit:r.company_id},onclick:e=>{remember(e,r.company_id);V.q='';leaveSearch();openCompany(r.company_id);}},
@@ -643,6 +644,37 @@ function detailGroups(r,factorId,m){
     h('dt',null,'유효 / 구성'),h('dd',{dataset:{stat:'count'}},g.validCount+' / '+g.memberCount)));
  });
 }
+/* 개인 V · 배수 in the private zone (hookup section valuation_rows, contract 5.3): the price-derived rows of the QGV detail
+   (valuation inputs and multiples) take their value from the private snapshot through the detail part's own privateDetail,
+   which checks the boundary, the publication this screen shows and the price day before it answers. Official scores and
+   ranks are untouched. Every private number is the text of a [data-ram-price] element; nothing derived from it goes into an
+   attribute (no bar heights, no aria text with counts). null = this row is not a private row here. */
+function privMetric(r,factorId,m){
+ if(m.role!=='PERSONAL_MULTIPLE'&&m.role!=='VALUATION_INPUT')return null;
+ const P=privSignedIn();if(!P)return null;
+ let res=null;try{res=P.peek('valuation_rows');}catch(_){res=null;}
+ if(!res||(res.state!=='AVAILABLE'&&res.state!=='STALE')){const kept=PV.results.valuation_rows;return{state:'WAIT',reason:res&&res.reason?res.reason:kept&&kept.reason?kept.reason:kept&&kept.state==='LOADING'?'LOADING':'NOT_READ'};}
+ const Part=W.IS2ScopeParts&&W.IS2ScopeParts.qgvDetail;
+ if(!Part||typeof Part.privateDetail!=='function')return{state:'WAIT',reason:'DETAIL_READER_MISSING'};
+ const snap=res.value,pub=M.data&&M.data.source&&typeof M.data.source.publication_id==='string'?M.data.source.publication_id:null;
+ let d=null;try{d=Part.privateDetail(snap,{boundary:P.boundary,publicationId:pub,priceDay:snap.priceDay,cutoff:snap.cutoff},r.company_id,factorId,m.id);}catch(_){d=null;}
+ return d&&typeof d.state==='string'?{...d,stale:res.state==='STALE',asOf:res.asOf}:{state:'PRIVATE_SOURCE_UNAVAILABLE'};
+}
+const PRIV_DETAIL_WHY={PRIVATE_SOURCE_UNAVAILABLE:'비공개 자료가 지금 게시본과 다른 판이거나 받아들일 수 없습니다',OUTSIDE_SCOPE:'비공개 자료에 이 기업이 없습니다',UNKNOWN_METRIC:'비공개 자료에 없는 지표입니다'};
+const privDetailWhy=(pd)=>pd.state==='WAIT'?(pd.reason==='LOADING'?'비공개 자료를 읽는 중':'비공개 자료를 읽지 못했습니다 · '+(privWhy(pd.reason)||pd.reason)):PRIV_DETAIL_WHY[pd.state]||('사유 '+pd.state);
+const ram=(text)=>h('span',{dataset:{ramPrice:''}},text);
+function privGroups(m,pd){
+ const GROUP_KO={market:'시장',sector:'섹터',industry:'하위 산업'};
+ return['market','sector','industry'].map(k=>{
+  const g=pd.groups[k],title=h('p',{class:'sc-qd-gname'},h('b',null,GROUP_KO[k]),g.name?' '+g.name:'');
+  if(g.reason)return h('div',{class:'sc-qd-group',dataset:{detailGroup:k,groupState:g.reason}},title,h('p',{class:'reason'},detailWhy(g.reason)));
+  const vals=g.members.map(x=>x.value).filter(Number.isFinite);
+  return h('div',{class:'sc-qd-group',dataset:{detailGroup:k,groupState:'OK'}},title,
+   h('dl',{class:'sc-qd-stat'},h('dt',null,'중앙값'),h('dd',null,ram(metricText(m,g.median))),h('dt',null,'평균'),h('dd',null,ram(metricText(m,g.mean))),
+    h('dt',null,'가장 낮음 ~ 높음'),h('dd',null,ram(metricText(m,Math.min(...vals))+' ~ '+metricText(m,Math.max(...vals)))),
+    h('dt',null,'유효 / 구성'),h('dd',null,ram(g.validCount+' / '+g.memberCount))));
+ });
+}
 function qgvDetailCard(r){
  const title='QGV 상세 · 원지표';
  if(!M.live)return card('qgv-detail',{label:title},head(title),reason('예시 자료에는 원지표가 없습니다.'));
@@ -654,26 +686,29 @@ function qgvDetailCard(r){
  if(!inv||inv.state!=='IN_SCOPE')return card('qgv-detail',{label:title},head(title),h('p',{class:'pending',dataset:{detailState:'outside'}},'이 기업은 공식 게시본의 운영 범위 밖입니다.'));
  const FO=Object.keys(FACTOR_KO),order=id=>FO.includes(id)?FO.indexOf(id):FO.length;
  const axisOf=id=>id==='shareholder_return'?'v':id[0],AX_KO={q:'Q 품질',g:'G 성장',v:'V 가치'};
- let shown=0;
+ let shown=0,privRows=0;
  const factorBlock=(f)=>{
   const items=f.options.filter(m=>m.applicable||m.role==='PERSONAL_MULTIPLE');shown+=items.length;
   return h('div',{class:'sc-qd-factor',dataset:{detailFactor:f.id}},
    h('p',{class:'sc-qd-fhead'},h('b',null,FACTOR_KO[f.id]||(f.id==='shareholder_return'?'주주 환원':f.id)),h('span',{class:'sc-qd-score'},f.score===null||f.score===undefined?na(f.reason?detailWhy(f.reason):'점수 없음'):['점수 ',h('b',null,num(f.score))])),
    ...items.map(m=>{
-    const id=f.id+'|'+m.id,open=V.detailOpen===id,has=m.value!==null&&m.value!==undefined,numeric=has&&Number.isFinite(m.value);
+    const pd=privMetric(r,f.id,m),pv=pd&&pd.state==='IN_SCOPE'?pd.metric:null;if(pd)privRows++;
+    const id=f.id+'|'+m.id,open=V.detailOpen===id,has=pd?!!pv&&pv.value!==null:m.value!==null&&m.value!==undefined,numeric=has&&Number.isFinite(pd?pv.value:m.value);
     return h('div',{class:'sc-qd-row'+(m.officialInput?' use':''),dataset:{detailMetric:m.id,metricRole:m.role}},
      h('span',{class:'sc-qd-name'},metricName(m),' ',h('span',{class:'sc-tag'+(m.officialInput?' on':'')},m.officialInput?'공식 입력':ROLE_KO[m.role]||m.role),h('small',null,PERIOD_KO[m.period]||m.period)),
-     h('span',{class:'sc-qd-val'},has?h('b',null,metricText(m,m.value)):na(detailWhy(m.reason||'METRIC_MISSING'))),
+     h('span',{class:'sc-qd-val',dataset:pd?{privDetail:pd.state}:{}},pd?(has?h('b',{dataset:{ramPrice:''}},metricText(m,pv.value)):na(pv?detailWhy(pv.reason||'METRIC_MISSING'):privDetailWhy(pd)))
+      :has?h('b',null,metricText(m,m.value)):na(detailWhy(m.reason||'METRIC_MISSING'))),
      h('button',{type:'button',class:'btn sc-btn sc-qd-more',dataset:{k:'qd-'+id},'aria-expanded':String(open),disabled:!numeric,title:numeric?'':'값이 없어 비교할 수 없습니다',
       onclick:()=>{V.detailOpen=open?null:id;render();}},open?'접기':'상세'),
-     open&&numeric?h('div',{class:'sc-qd-detail',dataset:{detailOpen:id}},...detailGroups(r,f.id,m)):null);
+     open&&numeric?h('div',{class:'sc-qd-detail',dataset:{detailOpen:id}},...(pd?privGroups(m,pd):detailGroups(r,f.id,m))):null);
    }));
  };
  const blocks=['q','g','v'].map(a=>h('div',{class:'sc-qd-axis',dataset:{detailAxis:a}},h('h3',{class:'sc-qd-ax'},AX_KO[a]),...inv.factors.filter(f=>axisOf(f.id)===a).sort((x,y)=>order(x.id)-order(y.id)).map(factorBlock)));
  return card('qgv-detail',{label:title},head(title),
   h('p',{class:'reason',dataset:{detailCount:String(shown)}},'원지표 '+shown+'개 · 점수는 공식 게시본 값이고, 원지표는 SEC 재무 자료에서 읽은 값입니다 · 「상세」를 누르면 시장·섹터·하위 산업의 분포, 중앙값, 평균이 나옵니다'),
   ...blocks,
-  reason('V의 평가 입력과 멀티플은 가격에서 나온 값이라 공개 구역에는 없습니다 · 섹터와 하위 산업 비교는 공개 분류가 게시되면 나옵니다 · 여기 값은 QGV 점수를 바꾸지 않습니다'));
+  privRows?h('p',{class:'reason',dataset:{privDetailNote:String(privRows)}},'V의 평가 입력과 멀티플 '+privRows+'줄은 비공개 자료에서 읽은 값입니다 · 이 화면의 메모리에만 있고 새로 고치면 사라집니다 · 공식 점수와 순위는 바뀌지 않습니다')
+  :reason('V의 평가 입력과 멀티플은 가격에서 나온 값이라 공개 구역에는 없습니다 · 섹터와 하위 산업 비교는 공개 분류가 게시되면 나옵니다 · 여기 값은 QGV 점수를 바꾸지 않습니다'));
 }
 
 /* ---------- screens ---------- */
@@ -1155,6 +1190,43 @@ const PRIV_WHY={PUBLIC_AUDIENCE:'공개 화면',SUPPLIER_NOT_CONFIGURED:'로그�
  NOT_PUBLISHED:'아직 게시 전',ROUTE_NOT_FOUND:'서버 경로 준비 전',SECTION_INVALID:'형식이 맞지 않아 받지 않았습니다',CANCELED:'읽기가 중단됐습니다',RATE_LIMITED:'요청이 많아 잠시 뒤 다시',UPSTREAM_UNAVAILABLE:'서버가 응답하지 않습니다',NETWORK_UNAVAILABLE:'연결할 수 없습니다'};
 const PRIV_STATE={LOCKED:'잠김',NOT_SIGNED_IN:'로그인 필요',LOADING:'읽는 중',AVAILABLE:'읽음',STALE:'갱신 지연',FAILED:'읽지 못함'};
 const privWhy=(code)=>code?(PRIV_WHY[code]||'사유 코드')+' ('+code+')':null;
+function privSync(P){
+ const holds=(id)=>{const r=PV.results[id];if(!r||(r.state!=='AVAILABLE'&&r.state!=='STALE'))return true;let k=null;try{k=P.peek(id);}catch(_){k=null;}
+  if(!k||(k.state!=='AVAILABLE'&&k.state!=='STALE'))return false;PV.results[id]={state:k.state,reason:k.reason,asOf:k.asOf};return true;};
+ // The same for answers without a value (a failure, 로그인 필요): they stand only while the session stands where it stood when
+ // they were asked (a sign-out or expiry elsewhere after seven failures shows 로그인 필요, not the old failures).
+ if(PV.asked&&(PV.gate!==privGate(P)||!PRIV_SECTIONS.every(([id])=>holds(id))))privReset();
+ askPrivate();
+}
+const privSignedIn=()=>{if(V.zone!=='private')return null;const P=privateView();return P&&privGate(P)==='IN'?P:null;};
+const privSourceText=(P)=>P.priceSource==='SYNTHETIC'?'합성 자료 · 실제 값 아님':P.priceSource==='KIS'?'가격 출처 KIS · 소유자 전용':'가격 출처 없음';
+const privEnd=(P)=>{try{P.disconnect();}catch(_){/* nothing to end */}privReset();V.privBoard=false;render();};
+/* Signed in, the private zone is the same screens with the private values added where they belong (spec: 비공개 = 같은 화면 +
+   가격에서 나온 값). A strip on top says where the values come from and how the seven sections stand; the full board opens
+   from it. Locked or signed out, the zone is the sign-in card and the board alone (privateZone). */
+function privateStrip(P){
+ const rs=PRIV_SECTIONS.map(([id])=>PV.results[id]||{state:'LOADING'}),n=(st)=>rs.filter(r=>r.state===st).length;
+ const sum=[['AVAILABLE','읽음'],['STALE','갱신 지연'],['FAILED','읽지 못함'],['LOADING','읽는 중']].filter(([st])=>n(st)).map(([st,ko])=>ko+' '+n(st)).join(' · ');
+ return h('section',{class:'sc-priv-strip',dataset:{privStrip:P.priceSource||''},'aria-label':'비공개 자료'},
+  h('span',{class:'chip'},'비공개'),h('span',{class:'sc-priv-strip-text'},privSourceText(P)+' · '+sum),
+  btn('priv-board',V.privBoard?'상태 접기':'상태 보기',()=>{V.privBoard=!V.privBoard;render();},{'aria-expanded':String(!!V.privBoard)}),
+  btn('priv-logout','연결 끊기',()=>privEnd(P)));
+}
+function privateBoard(P){
+ const rs=PRIV_SECTIONS.map(([id,ko])=>[id,ko,PV.results[id]||{state:'LOADING',reason:null,asOf:null}]);
+ const reasons=new Set(rs.map(x=>x[2].reason)),common=reasons.size===1&&!reasons.has(null)?[...reasons][0]:null;
+ const row=([id,ko,r])=>h('li',{class:'sc-priv-row',dataset:{privSection:id,privState:r.state}},
+  h('span',{class:'sc-priv-name'},ko),
+  h('span',{class:'sc-badge'+(r.state==='AVAILABLE'?' sc-badge-d':r.state==='STALE'?' sc-badge-late':'')},PRIV_STATE[r.state]||r.state),
+  r.asOf?h('span',{class:'sc-priv-day'},'기준일 ',h('span',{dataset:{ramPrice:''}},r.asOf)):null,
+  r.reason&&!common?h('span',{class:'sc-priv-why'},privWhy(r.reason)):null);
+ return card('private',{label:'비공개 자료 상태'},head('비공개 자료 상태'),
+  reason('구역마다 한 번 읽습니다 · 읽지 못한 것은 0이나 빈 값으로 채우지 않고 사유를 적습니다'),
+  common?h('p',{class:'pending',dataset:{privCommon:common}},privWhy(common)):null,
+  h('ul',{class:'sc-priv-list',dataset:{privList:''}},...rs.map(row)),
+  h('div',{class:'sc-row'},btn('priv-reload','다시 읽기',()=>{privReset();render();})),
+  reason('기업 가격은 기업 화면에서 그 기업만 따로 읽습니다 · 개인 V와 배수는 기업의 QGV 설정 탭 「QGV 상세」에 나옵니다'));
+}
 function privateZone(){
  const P=privateView();
  const loginCard=(text,...kids)=>h('section',{class:'sk sc-login',dataset:{login:''},'aria-label':'비공개'},h('span',{class:'chip'},'비공개'),h('p',{class:'sc-login-text'},h('b',null,text)),...kids);
@@ -1162,12 +1234,7 @@ function privateZone(){
  // A session can end without this screen's 연결 끊기 (expiry, a sign-out elsewhere): what was read then is not shown as read
  // now. Each value state kept here is checked against the hookup's own current answer (peek, which re-judges the session and
  // the day); when one no longer holds, everything kept is dropped and the sections are asked again.
- const holds=(id)=>{const r=PV.results[id];if(!r||(r.state!=='AVAILABLE'&&r.state!=='STALE'))return true;let k=null;try{k=P.peek(id);}catch(_){k=null;}
-  if(!k||(k.state!=='AVAILABLE'&&k.state!=='STALE'))return false;PV.results[id]={state:k.state,reason:k.reason,asOf:k.asOf};return true;};
- // The same for answers without a value (a failure, 로그인 필요): they stand only while the session stands where it stood when
- // they were asked (a sign-out or expiry elsewhere after seven failures shows 로그인 필요, not the old failures).
- if(PV.asked&&(PV.gate!==privGate(P)||!PRIV_SECTIONS.every(([id])=>holds(id))))privReset();
- askPrivate();
+ privSync(P);
  const rs=PRIV_SECTIONS.map(([id,ko])=>[id,ko,PV.results[id]||{state:'LOADING',reason:null,asOf:null}]),states=new Set(rs.map(x=>x[2].state));
  const signedOut=states.has('NOT_SIGNED_IN'),locked=!signedOut&&[...states].every(s=>s==='LOCKED'),open=!signedOut&&!locked&&!states.has('LOADING');
  const word=locked?'로그인 연결 전':signedOut?'로그인 필요':states.has('LOADING')?'읽는 중':'비공개 자료';
@@ -1196,7 +1263,15 @@ function layout(center,left,right){
  return h('div',{class:'sc-layout sc-pc'+(rs.length?'':' sc-no-right')},h('aside',{class:'sc-left','aria-label':'아래 범위'},left),h('div',{class:'sc-center'},...center),rs.length?h('aside',{class:'sc-right','aria-label':'필터와 미리보기'},...rs):null);
 }
 function screen(){
- if(V.zone==='private')return privateZone();
+ if(V.zone!=='private')return publicScreen();
+ const P=privSignedIn();
+ if(!P)return privateZone();
+ privSync(P);
+ // privSync may have found the session gone: then the sign-in card, nothing of the last session.
+ if(privGate(P)!=='IN')return privateZone();
+ return h('div',{class:'sc-priv-wrap'},privateStrip(P),V.privBoard?h('div',{class:'sc-layout'},h('div',{class:'sc-center'},privateBoard(P))):null,publicScreen());
+}
+function publicScreen(){
  const sc=scope(),company=V.path.company!==null?M.byId.get(V.path.company):null;
  if(company){
   const rows=rowsOf(sc),focus=company.company_id,name=sc.kind==='industry'?M.industries.get(sc.industry).name:sc.kind==='sector'?M.sectors.get(sc.sector).name:ST.OTHER_NAME;
@@ -1248,7 +1323,7 @@ function render(){
  if(newsLive()){askNews();if(opLive())askOperating();}
  if(macroLive()){askMacro();askLights();}
  // Company home on the real data: the two one-line summaries (each file once per visit).
- if(M&&M.live&&V.zone==='public'&&V.tab==='leaderboard'&&V.path.company!==null&&S.live){if(typeof S.live.loadLights==='function')askLights();if(typeof S.live.loadNews==='function')askNews();if(opLive())askOperating();}
+ if(M&&M.live&&(V.zone==='public'||privSignedIn())&&V.tab==='leaderboard'&&V.path.company!==null&&S.live){if(typeof S.live.loadLights==='function')askLights();if(typeof S.live.loadNews==='function')askNews();if(opLive())askOperating();}
  if(!M){root.replaceChildren(h('p',{class:'pending',role:'status',dataset:{loading:''}},'공식 게시본을 읽는 중입니다'));return;}
  const active=document.activeElement&&root.contains(document.activeElement)&&document.activeElement.dataset?document.activeElement.dataset.k:null;
  const sheetBody=root.querySelector('.sc-sheet-body'),sheetTop=sheetBody?sheetBody.scrollTop:0,y=W.scrollY;
