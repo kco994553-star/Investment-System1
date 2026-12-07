@@ -105,3 +105,24 @@ test('distinguish initial, interrupted, completed and ongoing rotation spells',(
   assert.equal(read().consecutive_is_lower_bound,false);
   assert.equal(read().changes.at(-1).end_reason,'ONGOING');
 });
+
+test('browser registration preserves other parts and the private calculation contract', () => {
+  const vm = require('node:vm');
+  const fs = require('node:fs');
+  const source = fs.readFileSync(require.resolve('./private-market-phase.js'), 'utf8');
+  const sibling = {};
+  const context = vm.createContext({IS2ScopeParts: {sibling}});
+  vm.runInContext(source, context);
+  vm.runInContext(source, context);
+  assert.equal(context.IS2ScopeParts.sibling, sibling);
+  assert.deepEqual(Object.keys(context), ['IS2ScopeParts']);
+  const browser = context.IS2ScopeParts.privateMarketPhase;
+  const forbidden = new Proxy({}, {get() { throw Error('unexpected public input read'); }});
+  assert.equal(browser.calculate('PUBLIC', forbidden).status, 'PRIVATE_ONLY');
+  const snapshot = fixture();
+  snapshot.market[snapshot.session_day].close = 110;
+  for (const member of snapshot.members) member.prices[snapshot.session_day].close = 120;
+  const result = browser.calculate('PRIVATE', snapshot);
+  assert.equal(result.market.phase, 'RISING');
+  assert.deepEqual(JSON.parse(JSON.stringify(result)), calculate('PRIVATE', snapshot));
+});
