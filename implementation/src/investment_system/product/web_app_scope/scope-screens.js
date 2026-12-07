@@ -971,7 +971,8 @@ function techObjects(m,fam){
  if(!m||!m.run)return[];
  const of={zone:['SUPPORT_RESISTANCE_ZONE'],box:['BOX_BREAKOUT_UP','BOX_BREAKDOWN'],dbl:['DOUBLE_BOTTOM','DOUBLE_TOP']}[fam],formed=new Map();
  for(const tr of m.run.transitions)if(of.includes(tr.pattern)&&(tr.event==='FORMED'||tr.event==='ACTIVE')&&!formed.has(tr.object_id))formed.set(tr.object_id,tr);
- return m.run.objects.filter(o=>of.includes(o.pattern)&&['ACTIVE','FORMED','CONFIRMED'].includes(o.state)&&formed.has(o.object_id)).map(o=>({o,f:formed.get(o.object_id)}));
+ // (a confirmed signal whose observation window has ended keeps the state CONFIRMED in the engine's output: it is history, not live)
+ return m.run.objects.filter(o=>of.includes(o.pattern)&&['ACTIVE','FORMED','CONFIRMED'].includes(o.state)&&o.last_event!=='OBSERVATION_ENDED'&&formed.has(o.object_id)).map(o=>({o,f:formed.get(o.object_id)}));
 }
 const TECH_WHY={ENGINE_MISSING:'차트 계산 부품을 읽지 못했습니다',CALCULATION_ERROR:'계산 중 오류',INVALID_DAILY_INPUT:'받은 일봉의 형식이 맞지 않습니다',INVALID_OHLC:'받은 일봉의 고가·저가가 맞지 않습니다',BASIS_UNCONFIRMED:'가격 기준을 확인하지 못했습니다',WARMUP:'봉이 모자랍니다'};
 function techIndText(m,id,why){
@@ -1040,7 +1041,7 @@ function drawTechChart(c){
   if(V.techMarks.has('zone'))for(const{f}of techObjects(m,'zone')){const y1=Y(f.detail.high),y2=Y(f.detail.low);if(y2<T||y1>B)continue;g.fillStyle=soft;g.fillRect(L,Math.max(T,y1),R-L,Math.max(2,Math.min(B,y2)-Math.max(T,y1)));g.strokeStyle=dash;g.setLineDash([4,3]);g.strokeRect(L+.5,Math.round(Math.max(T,y1))+.5,R-L-1,Math.max(2,Math.round(Math.min(B,y2)-Math.max(T,y1))));g.setLineDash([]);}
   const level=(v,d)=>{if(!Number.isFinite(v)||v<lo||v>hi)return;g.strokeStyle=ink;g.setLineDash(d);g.beginPath();g.moveTo(L,Math.round(Y(v))+.5);g.lineTo(R,Math.round(Y(v))+.5);g.stroke();g.setLineDash([]);};
   if(V.techMarks.has('box'))for(const{f}of techObjects(m,'box')){level(f.detail.confirm_level,[8,4]);level(f.detail.invalidation_level,[2,4]);}
-  if(V.techMarks.has('dbl'))for(const{f}of techObjects(m,'dbl')){level(f.detail.neckline,[8,4]);
+  if(V.techMarks.has('dbl'))for(const{f}of techObjects(m,'dbl')){level(f.detail.confirm_level,[8,4]);level(f.detail.invalidation_level,[2,4]);
    for(const[d,v]of[[f.detail.p1_at,f.detail.p1],[f.detail.p2_at,f.detail.p2]]){const i=d?at(d):null;if(i===null||!Number.isFinite(v)||view[i].day!==d)continue;g.strokeStyle=ink;g.lineWidth=2;g.beginPath();g.arc(X(i),Y(v),6,0,Math.PI*2);g.stroke();g.lineWidth=1;}}
  }
  // candles: a rising day is hollow, a falling day is filled (one ink, no colour needed to read them)

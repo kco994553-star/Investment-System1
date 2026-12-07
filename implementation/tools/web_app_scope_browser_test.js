@@ -596,6 +596,15 @@ async function privateDetail(browser, server) {
       const pat = await look(a2.page);
       same([pat.rows.map((r) => r[0]), pat.rows.every((r) => r[2]), pat.wait], [['zone', 'box', 'dbl'], true, 17], L('tech 패턴: three rows as RAM text, seventeen waiting'));
       ok(/^\d+개 · /.test(pat.rows[0][1]) && pat.rows[1][1].includes('확인선 ') && pat.rows[2][1].includes('이중 ') && pat.rows.every((r) => r[1].includes('가격 연속성 미확인')), L('tech 패턴: zones, a box and a double are found, continuity said to be unconfirmed — ' + pat.rows.map((r) => r[1].slice(0, 24)).join(' | ')));
+      // #739 review: what is listed is what the engine itself still holds live — a confirmed signal whose observation window
+      // has ended is history and is not listed as 관찰 중. The expected lists come from the same engine run in the test.
+      { const PE = require(path.join(impl, 'src/investment_system/product/web_assets/pattern-engine.js')), RULES = require(path.join(impl, 'src/investment_system/product/web_assets/pattern-config-defaults.js'));
+        const p2 = hookupCopy({ edit: longBars(false) }).pack.sections.company_prices.ABNB, ts = (d) => Date.parse(d + 'T00:00:00Z') / 1000;
+        const run = PE.run({ schema: 'chart-bars/1', timeframe: 'D', symbol: 'ABNB', bars: p2.bars.map((b) => ({ state: 'COMPLETE', ohlc: 'PRESENT', session_date: b.day, timestamp: ts(b.day), open: Number(b.open), high: Number(b.high), low: Number(b.low), close: Number(b.close), volume: Number(b.volume), volume_state: 'REPORTED' })) }, RULES, undefined);
+        const live = (kinds) => run.objects.filter((o) => kinds.includes(o.pattern) && ['ACTIVE', 'FORMED', 'CONFIRMED'].includes(o.state) && o.last_event !== 'OBSERVATION_ENDED'), ended = run.objects.filter((o) => o.state === 'CONFIRMED' && o.last_event === 'OBSERVATION_ENDED').length;
+        const dbl = live(['DOUBLE_BOTTOM', 'DOUBLE_TOP']), watching = dbl.filter((o) => o.state === 'CONFIRMED').length, shown = pat.rows[2][1].split(' / ');
+        ok(ended >= 1, L('tech fixture: the engine has a confirmed signal whose observation ended — ' + ended));
+        same([shown.length, shown.filter((x) => x.includes('확인 · 관찰 중')).length, Number(pat.rows[0][1].split('개 · ')[0])], [Math.min(3, dbl.length), Math.min(3, watching), live(['SUPPORT_RESISTANCE_ZONE']).length], L('tech 패턴: only what is still live is listed (an ended observation is not 관찰 중)')); }
       await a2.page.click('[data-k=tech-mark-zone]'); await a2.page.click('[data-k=tech-mark-box]'); await a2.page.click('[data-k=tech-mark-dbl]');
       ok((await look(a2.page)).ink < pat.ink, L('tech: marks off — fewer dark pixels'));
       await a2.page.click('[data-k=tech-mark-zone]'); await a2.page.click('[data-k=tech-mark-box]'); await a2.page.click('[data-k=tech-mark-dbl]');
