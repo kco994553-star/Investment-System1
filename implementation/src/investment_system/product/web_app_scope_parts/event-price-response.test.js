@@ -1,44 +1,51 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { calculate } = require('./event-price-response');
-const days = ['2026-11-25','2026-11-27','2026-11-30','2026-12-01','2026-12-02','2026-12-03','2026-12-04','2026-12-07'];
-const calendar = {previousClose: '2026-11-24T21:00:00Z', sessions: days.map(day => ({day, closeAt: day + (day.endsWith('-27') ? 'T18' : 'T21') + ':00:00Z'}))};
-const series = step => ({currency:'USD', basis:'RAW', bars:days.map((day,i) => ({day, close:String(100+i*step)}))});
-const original = {eventId:'issuer/base', amended:false, accepted_at:'2026-11-27T17:59:59Z'};
-const amendment = {eventId:'issuer/amend', amended:true, accepted_at:'2026-12-01T19:00:00Z'};
-const group = {eventId:original.eventId, filings:[amendment, original]};
-const run = (stock=series(5), market=series(2), sector=series(1)) => calculate(group, calendar, stock, market, sector);
-test('one original anchor for the group, two aligned windows and arithmetic excess', () => {
-  const r = run();
-  assert.equal(r.anchor, days[1]);
-  for (const [i,w] of r.windows.entries()) {
-    const n = [2,6][i];
-    assert.deepEqual([w.start,w.end],[days[0],days[n]]);
-    for (const [actual,expected] of [[w.stock,5*n],[w.marketExcess,3*n],[w.sectorExcess,4*n]]) {
-      assert.equal(actual.reason,null);
-      assert.ok(Math.abs(actual.value-expected/100)<1e-12);
+const { syntheticPack } = require('./private-pack-synthetic');
+function inputs() {
+  const {market_snapshot, company_prices} = syntheticPack().sections;
+  const snapshot = market_snapshot.snapshot;
+  const sessions = snapshot.sessions.slice(-8);
+  const company = {...company_prices.SYN001, bars:sessions.map((day,i) => ({day, close:String(100+i)}))};
+  const original = {eventId:'a', amended:false, event_date:sessions[1], filing_date:sessions[2]};
+  const group = {eventId:'a', filings:[{eventId:'b',amended:true},original]};
+  const proof = {splitDays:[], marketCurrency:'USD', marketReturnType:'PRICE'};
+  return {group,snapshot,company,proof,sessions,original,run:()=>calculate(group,snapshot,company,proof)};
+}
+test('synthetic hookup index and both return windows', () => {
+  const {run,snapshot,sessions,company}=inputs();
+  for (const basis of ['RAW','SPLIT_ADJUSTED']) {
+    company.basis=basis;
+    const r=run();
+    assert.deepEqual([r.anchor,r.currency,r.basis],[sessions[1],'USD',basis]);
+    for (const w of r.windows) {
+      const end=w.offset+1;
+      assert.equal(w.stock.value,(100+end)/100-1);
+      assert.equal(w.marketExcess.value,w.stock.value-(snapshot.market[sessions[end]].close/snapshot.market[sessions[0]].close-1));
+      assert.deepEqual(w.sectorExcess,{value:null,reason:'SECTOR_UNASSIGNED'});
     }
   }
 });
-test('early close boundary, weekend, coverage and missing original', () => {
-  const at = accepted_at => calculate({...group, filings:[{...original,accepted_at}]},calendar);
-  for (const t of ['2026-11-27T18:00:00Z','2026-11-28T09:00:00Z']) assert.equal(at(t).anchor, days[2]);
-  assert.equal(at('2026-11-20T18:00:00Z').reason,'CALENDAR_COVERAGE');
-  assert.equal(at('2026-12-04T18:00:00Z').windows[1].stock.reason,'WINDOW_TOO_SHORT');
-  assert.equal(calculate({...group, filings:[amendment]},calendar).reason,'ORIGINAL_UNAVAILABLE');
+test('split coverage, metadata and benchmark gaps', () => {
+  const {run,company,proof,snapshot,sessions}=inputs();
+  delete proof.splitDays;
+  assert.equal(run().windows[0].stock.reason,'SPLIT_HISTORY_UNKNOWN');
+  proof.splitDays=[sessions[5]];
+  assert.equal(run().windows[1].stock.reason,'CORPORATE_ACTION_IN_WINDOW');
+  delete snapshot.market[sessions[1]];
+  assert.equal(run().windows[0].marketExcess.reason,'BAR_MISSING');
+  company.currency=null;
+  assert.equal(run().windows[0].stock.reason,'BASIS_UNKNOWN');
 });
-test('independent comparator coverage, halted endpoint, invalid and duplicate closes', () => {
-  const market=series(2),sector=series(1);
-  market.bars.splice(2,1);
-  sector.haltedDays=[days[6]];
-  const r=run(series(5),market,sector);
-  assert.equal(r.windows[0].marketExcess.reason,'BAR_MISSING');
-  assert.deepEqual(r.windows[1].sectorExcess,{value:null,reason:'TRADING_HALT'});
-  assert.equal(r.windows[1].marketExcess.reason,null);
-  assert.equal(run(series(5),{...market,basis:'ADJUSTED'}).windows[1].marketExcess.reason,'BASIS_MISMATCH');
-  const stock=series(1);
-  stock.bars[0].close=null;
-  assert.equal(run(stock).windows[0].stock.reason,'INVALID_CLOSE');
-  stock.bars.push(stock.bars[0]);
-  assert.equal(run(stock).windows[0].stock.reason,'DUPLICATE_BAR');
+test('fallback date, non-session day, short calendar, halt and original group', () => {
+  const {group,original,snapshot,company,run,sessions}=inputs();
+  original.event_date=null;
+  snapshot.sessions=snapshot.sessions.filter(d=>d!==sessions[2]);
+  assert.equal(run().anchor,sessions[3]);
+  company.haltedDays=[sessions[1]];
+  assert.equal(run().windows[0].stock.reason,'TRADING_HALT');
+  assert.equal(run().windows[1].stock.reason,'WINDOW_TOO_SHORT');
+  assert.equal(calculate(group,null,company).reason,'INVALID_CALENDAR');
+  group.filings.pop();
+  assert.equal(run().reason,'ORIGINAL_UNAVAILABLE');
 });
