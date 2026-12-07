@@ -663,18 +663,18 @@ function privMetric(r,factorId,m){
 const PRIV_DETAIL_WHY={PRIVATE_SOURCE_UNAVAILABLE:'비공개 자료가 지금 게시본과 다른 판이거나 받아들일 수 없습니다',OUTSIDE_SCOPE:'비공개 자료에 이 기업이 없습니다',UNKNOWN_METRIC:'비공개 자료에 없는 지표입니다'};
 const privDetailWhy=(pd)=>pd.state==='WAIT'?(pd.reason==='LOADING'?'비공개 자료를 읽는 중':'비공개 자료를 읽지 못했습니다 · '+(privWhy(pd.reason)||pd.reason)):PRIV_DETAIL_WHY[pd.state]||('사유 '+pd.state);
 const ram=(text)=>h('span',{dataset:{ramPrice:''}},text);
+/* 상세 of a private row: always the same three elements with the same attributes, whatever the private input is; only the
+   text differs (the statistics in one sentence, why a group cannot be compared, or that there is no value to compare). So no
+   element, class or attribute tells whether a value exists or how many valid values a group has. */
 function privGroups(m,pd){
- const GROUP_KO={market:'시장',sector:'섹터',industry:'하위 산업'};
+ const GROUP_KO={market:'시장',sector:'섹터',industry:'하위 산업'},ok=!!pd&&pd.state==='IN_SCOPE'&&pd.metric&&Number.isFinite(pd.metric.value);
  return['market','sector','industry'].map(k=>{
-  const g=pd.groups[k],title=h('p',{class:'sc-qd-gname'},h('b',null,GROUP_KO[k]),g.name?' '+g.name:'');
-  // Whether a group can be compared is itself judged from the private values: it is said as private text, and the group's
-  // element carries its fixed name only (no state, no reason in an attribute).
-  if(g.reason)return h('div',{class:'sc-qd-group',dataset:{detailGroup:k}},title,h('p',{class:'reason'},ram(detailWhy(g.reason))));
-  const vals=g.members.map(x=>x.value).filter(Number.isFinite);
-  return h('div',{class:'sc-qd-group',dataset:{detailGroup:k}},title,
-   h('dl',{class:'sc-qd-stat'},h('dt',null,'중앙값'),h('dd',null,ram(metricText(m,g.median))),h('dt',null,'평균'),h('dd',null,ram(metricText(m,g.mean))),
-    h('dt',null,'가장 낮음 ~ 높음'),h('dd',null,ram(metricText(m,Math.min(...vals))+' ~ '+metricText(m,Math.max(...vals)))),
-    h('dt',null,'유효 / 구성'),h('dd',null,ram(g.validCount+' / '+g.memberCount))));
+  const g=ok?pd.groups[k]:null;let text;
+  if(!g)text=GROUP_KO[k]+' · 값이 없어 비교할 수 없습니다';
+  else if(g.reason)text=GROUP_KO[k]+(g.name?' '+g.name:'')+' · '+detailWhy(g.reason);
+  else{const vals=g.members.map(x=>x.value).filter(Number.isFinite);
+   text=GROUP_KO[k]+(g.name?' '+g.name:'')+' · 중앙값 '+metricText(m,g.median)+' · 평균 '+metricText(m,g.mean)+' · 가장 낮음 ~ 높음 '+metricText(m,Math.min(...vals))+' ~ '+metricText(m,Math.max(...vals))+' · 유효 '+g.validCount+' / 구성 '+g.memberCount;}
+  return h('p',{class:'sc-qd-group sc-priv-group',dataset:{detailGroup:k}},ram(text));
  });
 }
 function qgvDetailCard(r){
@@ -698,14 +698,14 @@ function qgvDetailCard(r){
     const id=f.id+'|'+m.id,open=V.detailOpen===id,has=pd?!!pv&&pv.value!==null:m.value!==null&&m.value!==undefined,numeric=has&&Number.isFinite(pd?pv.value:m.value);
     return h('div',{class:'sc-qd-row'+(m.officialInput?' use':''),dataset:{detailMetric:m.id,metricRole:m.role}},
      h('span',{class:'sc-qd-name'},metricName(m),' ',h('span',{class:'sc-tag'+(m.officialInput?' on':'')},m.officialInput?'공식 입력':ROLE_KO[m.role]||m.role),h('small',null,PERIOD_KO[m.period]||m.period)),
-     // A private row carries no state in an attribute (in the snapshot or not, refused or not is judged from private input):
-     // the value, or why there is none, is private text.
-     h('span',{class:'sc-qd-val',dataset:pd?{privDetail:''}:{}},pd?(has?h('b',{dataset:{ramPrice:''}},metricText(m,pv.value)):h('span',{class:'sc-priv-na',dataset:{ramPrice:''}},'NA · '+(pv?detailWhy(pv.reason||'METRIC_MISSING'):privDetailWhy(pd))))
+     // A private row is one element with the same attributes whether it holds a value or not (in the snapshot or not, refused
+     // or not, a value or none are all judged from private input): only its text differs.
+     h('span',{class:'sc-qd-val',dataset:pd?{privDetail:''}:{}},pd?h('b',{dataset:{ramPrice:''}},has?metricText(m,pv.value):'NA · '+(pv?detailWhy(pv.reason||'METRIC_MISSING'):privDetailWhy(pd)))
       :has?h('b',null,metricText(m,m.value)):na(detailWhy(m.reason||'METRIC_MISSING'))),
      h('button',{type:'button',class:'btn sc-btn sc-qd-more',dataset:{k:'qd-'+id},'aria-expanded':String(open),disabled:pd?false:!numeric,title:pd||numeric?'':'값이 없어 비교할 수 없습니다',
       onclick:()=>{V.detailOpen=open?null:id;render();}},open?'접기':'상세'),
      // A private row's 상세 is always pressable (a disabled state would say in an attribute whether a private value exists).
-     open&&(pd||numeric)?h('div',{class:'sc-qd-detail',dataset:{detailOpen:id}},...(pd?(numeric?privGroups(m,pd):[h('p',{class:'reason'},ram('값이 없어 비교할 수 없습니다'))]):detailGroups(r,f.id,m))):null);
+     open&&(pd||numeric)?h('div',{class:'sc-qd-detail',dataset:{detailOpen:id}},...(pd?privGroups(m,pd):detailGroups(r,f.id,m))):null);
    }));
  };
  const blocks=['q','g','v'].map(a=>h('div',{class:'sc-qd-axis',dataset:{detailAxis:a}},h('h3',{class:'sc-qd-ax'},AX_KO[a]),...inv.factors.filter(f=>axisOf(f.id)===a).sort((x,y)=>order(x.id)-order(y.id)).map(factorBlock)));

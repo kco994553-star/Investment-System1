@@ -379,8 +379,8 @@ async function privateDetail(browser, server) {
   };
   const priv = (page) => page.evaluate(() => ({ rows: document.querySelectorAll('[data-priv-detail]').length,
     // A private row's element says nothing in an attribute: the same empty marker whether it holds a value or not.
-    marks: [...new Set([...document.querySelectorAll('[data-priv-detail]')].map((e) => e.dataset.privDetail))], empty: [...new Set([...document.querySelectorAll('[data-priv-detail] .sc-priv-na')].map((e) => e.textContent))],
-    values: [...document.querySelectorAll('[data-priv-detail] b')].map((b) => [b.closest('[data-detail-metric]').dataset.detailMetric, b.textContent, b.hasAttribute('data-ram-price')]),
+    marks: [...new Set([...document.querySelectorAll('[data-priv-detail]')].map((e) => e.dataset.privDetail))], empty: [...new Set([...document.querySelectorAll('[data-priv-detail] b')].map((e) => e.textContent).filter((t) => t.startsWith('NA · ')))],
+    values: [...document.querySelectorAll('[data-priv-detail] b')].filter((b) => !b.textContent.startsWith('NA · ')).map((b) => [b.closest('[data-detail-metric]').dataset.detailMetric, b.textContent, b.hasAttribute('data-ram-price')]),
     ram: document.querySelectorAll('[data-ram-price]').length, note: document.querySelectorAll('[data-priv-detail-note]').length,
     score: (document.querySelector('[data-detail-factor=q_profitability] .sc-qd-score b') || {}).textContent || null, roic: (document.querySelector('[data-detail-metric=roic] .sc-qd-val b') || {}).textContent || null }));
   for (const width of [390, 1440]) {
@@ -393,7 +393,8 @@ async function privateDetail(browser, server) {
     // 비공개 (signed in): the same card, the multiples filled from the private snapshot.
     await a.page.click('[data-k=zone-private]');
     await a.page.locator('[data-priv-strip]').waitFor();
-    await a.page.waitForFunction(() => document.querySelectorAll('[data-priv-detail] b[data-ram-price]').length >= 7);
+    const filled = (page) => page.waitForFunction(() => [...document.querySelectorAll('[data-priv-detail] b[data-ram-price]')].filter((b) => !b.textContent.startsWith('NA · ')).length >= 7);
+    await filled(a.page);
     const got = await priv(a.page), byId = Object.fromEntries(got.values.map((v) => [v[0], v[1]]));
     same([got.score, got.roic], [pub.score, pub.roic], L('scores and public raw values are the same in both zones'));
     same([byId.per, byId.ev_ebitda, byId.peg, byId.p_fcf, byId.pbr, byId.psr], [row.per, row.ev_ebitda, row.peg, row.p_fcf, row.pbr, row.psr].map((x) => x.value.toFixed(1) + '배'), L('the six multiples as the private snapshot gives them'));
@@ -401,38 +402,50 @@ async function privateDetail(browser, server) {
     same(got.marks, [''], L('a private row carries no state in an attribute'));
     // 상세: the three groups' statistics as [data-ram-price] text, no bars (nothing derived in an attribute).
     await a.page.click('[data-k="qd-' + (await a.page.$eval('[data-detail-metric=per]', (e) => e.closest('[data-detail-factor]').dataset.detailFactor)) + '|per"]');
-    const openGroups = (page) => page.$eval('[data-detail-open]', (e) => ({ groups: [...e.querySelectorAll('[data-detail-group]')].map((g) => [g.dataset.detailGroup, Object.keys(g.dataset).sort().join(',')]), bars: e.querySelectorAll('.sc-qd-hist').length,
-      plain: [...e.querySelectorAll('dd')].filter((x) => !x.querySelector('[data-ram-price]')).length, count: e.querySelector('[data-detail-group=market] dd:last-child').textContent,
-      industry: e.querySelector('[data-detail-group=industry]').textContent, industryStats: e.querySelectorAll('[data-detail-group=industry] dd').length }));
-    // Every attribute name and value used anywhere in the card, to compare two private inputs: the set must not tell them apart
-    // (the elements differ, a list of statistics or a sentence, but nothing judged from the private values is in an attribute).
-    const attrs = (page) => page.$eval('[data-card=qgv-detail]', (c) => [...new Set([c, ...c.querySelectorAll('*')].flatMap((e) => [...e.attributes].map((x) => x.name + '=' + x.value)))].sort());
-    const d = await openGroups(a.page), attrsSmall = await attrs(a.page);
-    same([d.groups, d.bars, d.plain, d.count, d.industryStats, d.industry.includes('5곳 미만')], [[['market', 'detailGroup'], ['sector', 'detailGroup'], ['industry', 'detailGroup']], 0, 0, a.rows.filter((r) => r.metrics.per.value !== null).length + ' / ' + a.rows.length, 0, true],
-      L('상세: market and sector statistics as private text; the small industry says why in text; no bars, no state attribute'));
+    const openGroups = (page) => page.$eval('[data-detail-open]', (e) => ({ groups: [...e.querySelectorAll('[data-detail-group]')].map((g) => [g.dataset.detailGroup, Object.keys(g.dataset).sort().join(','), g.textContent]), bars: e.querySelectorAll('.sc-qd-hist').length,
+      plain: [...e.querySelectorAll('[data-detail-group]')].filter((x) => x.textContent !== (x.querySelector('[data-ram-price]') || {}).textContent).length }));
+    // The whole card as elements and attributes in order, without any text: two private inputs must give exactly the same
+    // (the same elements, classes and attributes row by row and group by group; only text may differ).
+    const shape = (page) => page.$eval('[data-card=qgv-detail]', (c) => [c, ...c.querySelectorAll('*')].map((e) => e.tagName + ' ' + [...e.attributes].map((x) => x.name + '=' + x.value).sort().join(' ')));
+    const perCell = (page) => page.$eval('[data-detail-metric=per] [data-priv-detail]', (e) => ({ html: e.outerHTML.replace(/>[^<]*</g, '><'), text: e.textContent }));
+    const d = await openGroups(a.page), shapeSmall = await shape(a.page), cellValue = await perCell(a.page);
+    const valid = a.rows.filter((r) => r.metrics.per.value !== null).length;
+    same([d.groups.map((g) => g.slice(0, 2)), d.bars, d.plain, d.groups[0][2].includes('유효 ' + valid + ' / 구성 ' + a.rows.length), d.groups[0][2].includes('중앙값 '), d.groups[2][2].includes('5곳 미만')],
+      [[['market', 'detailGroup'], ['sector', 'detailGroup'], ['industry', 'detailGroup']], 0, 0, true, true, true],
+      L('상세: three groups as private text — statistics for market and sector, the small industry says why; no bars, no state attribute'));
     await invariants(a.page, L('filled'));
     // #731 review: the session ends while the detail is open and nobody touches the screen: the private numbers leave by themselves.
     await a.page.evaluate(() => window.__endSession());
     await a.page.waitForFunction(() => document.querySelectorAll('[data-ram-price], [data-priv-detail], [data-detail-open]').length === 0 && !!document.querySelector('[data-login]'), null, { timeout: 5000 });
     same(await a.page.$$eval('[data-priv-login]', (l) => l.length) + await a.page.locator('[data-k=priv-login]').count(), 1, L('a session ended with the detail open: no private number left without any action, 로그인 offered'));
-    // #731 review: an industry of five valid values (statistics) and one under five (a reason) differ in text only, never in an attribute.
+    // #731 reviews: private inputs that differ (an industry of five valid values or under five; a PER value or none) give the same
+    // elements, classes and attributes — the same PER cell, the same groups — and differ in text only.
     {
+      const perKey = async (page) => '[data-k="qd-' + (await page.$eval('[data-detail-metric=per]', (e) => e.closest('[data-detail-factor]').dataset.detailFactor)) + '|per"]';
       const big = await open(width, pinned.publication_id, (pack) => { const v = pack.sections.valuation_rows; v.rows.forEach((r) => { r.industry = v.rows[0].industry; r.sector = v.rows[0].sector; }); });
       await big.detail(KEY, 'private');
-      await big.page.waitForFunction(() => document.querySelectorAll('[data-priv-detail] b[data-ram-price]').length >= 7);
-      await big.page.click('[data-k="qd-' + (await big.page.$eval('[data-detail-metric=per]', (e) => e.closest('[data-detail-factor]').dataset.detailFactor)) + '|per"]');
+      await filled(big.page);
+      await big.page.click(await perKey(big.page));
       const g = await openGroups(big.page);
-      same([g.industryStats > 0, g.industry.includes('5곳 미만'), await attrs(big.page)], [true, false, attrsSmall], L('five valid in the industry: statistics in text, every attribute the same as with four'));
+      same([g.groups[2][2].includes('중앙값 '), g.groups[2][2].includes('5곳 미만'), await shape(big.page)], [true, false, shapeSmall], L('five valid in the industry: statistics in text; elements and attributes exactly as with four'));
       await big.context.close();
+      const loss = await open(width, pinned.publication_id, (pack) => { pack.sections.valuation_rows.rows[0].metrics.per = { value: null, reason: 'LOSS' }; });
+      await loss.detail(KEY, 'private');
+      await loss.page.waitForFunction(() => document.querySelectorAll('[data-priv-detail] b[data-ram-price]').length >= 7);
+      await loss.page.click(await perKey(loss.page));
+      const cellNone = await perCell(loss.page), gl = await openGroups(loss.page);
+      same([cellNone.html, cellNone.text.startsWith('NA · '), cellValue.text.endsWith('배'), await shape(loss.page), gl.groups.every((x) => x[2].includes('값이 없어 비교할 수 없습니다'))], [cellValue.html, true, true, shapeSmall, true],
+        L('a PER with no value: the same cell element and attributes as with a value, the same card shape; only the text says NA'));
+      await loss.context.close();
     }
     // A company the snapshot does not carry says so; nothing is shown as 0.
     await a.detail(OUTSIDE, 'private');
-    await a.page.waitForFunction(() => document.querySelectorAll('[data-priv-detail] .sc-priv-na').length > 0);
+    await a.page.waitForFunction(() => [...document.querySelectorAll('[data-priv-detail] b')].some((b) => b.textContent.startsWith('NA · ')));
     const out = await priv(a.page);
     same([out.marks, out.values.length, out.empty], [[''], 0, ['NA · 비공개 자료에 이 기업이 없습니다']], L('a company outside the snapshot: said in private text, no state attribute'));
     // 연결 끊기: the private numbers are gone at once.
     await a.detail(KEY, 'private');
-    await a.page.waitForFunction(() => document.querySelectorAll('[data-priv-detail] b[data-ram-price]').length >= 7);
+    await filled(a.page);
     await a.page.click('[data-k=priv-logout]');
     await a.page.locator('[data-login]').waitFor();
     same(await a.page.$$eval('[data-ram-price], [data-priv-detail]', (l) => l.length), 0, L('연결 끊기: no private number left on the page'));
@@ -441,7 +454,7 @@ async function privateDetail(browser, server) {
     // A snapshot made for another publication is refused by the detail part: the reason, no value.
     const b = await open(width, 'another-publication');
     await b.detail(KEY, 'private');
-    await b.page.waitForFunction(() => document.querySelectorAll('[data-priv-detail] .sc-priv-na').length > 0);
+    await b.page.waitForFunction(() => [...document.querySelectorAll('[data-priv-detail] b')].some((x) => x.textContent.startsWith('NA · ')));
     const other = await priv(b.page);
     same([other.marks, other.values.length, other.empty, other.score], [[''], 0, ['NA · 비공개 자료가 지금 게시본과 다른 판이거나 받아들일 수 없습니다'], pub.score], L('a snapshot of another publication: refused, the scores stay'));
     await b.context.close();
