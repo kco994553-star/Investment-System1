@@ -52,6 +52,7 @@ def test_price_and_volume_formulas_on_linear_input():
     rows=trial(days,bars)
     c=bars[days[-1]]['close']
     assert rows['efficiency10','ratio',None]['filter_state'] is None
+    assert rows['efficiency10','ratio',None]['label'] == '투자 유용성 미검증'
     expected={'efficiency10':('ratio',1),'adx':('adx',100),'atr':('price',2),'obv':('normalized_change',1),
               'turnover':('mean',2*(c-9.5)),'mfi':('mfi',100),'stochastic':('k',100*14/15),
               'max_drawdown':('loss',0),'ichimoku':('cloud_mid_distance',c/((c-26-8.25+c-26-25.5)/2)-1)}
@@ -103,10 +104,11 @@ def test_confirmed_pivot_dates_and_expiry():
         for i,d in enumerate(days):
             price=100+i*.01+(5 if i in indices else 0)
             bars[d].update(close=price,high=price+1,low=price-1)
-    for a,b,reason in [(-29,-5,None),(-45,-26,'PIVOT_CONFIRMATION_STALE'),(-75,-4,'PIVOT_PAIR_TOO_FAR')]:
+    for a,b,reason in [(-67,-4,None),(-68,-4,'PIVOT_PAIR_TOO_FAR'),(-45,-25,None),(-45,-26,'PIVOT_CONFIRMATION_STALE'),(-75,-4,'PIVOT_PAIR_TOO_FAR')]:
         set_peaks({len(days)+a,len(days)+b})
         for kind in ('rsi','macd'):
             r=trial(days,bars)['divergence',kind,None]
+            assert r['settings_label'] == '연구 기본값 · 검증 전'
             assert r['first_pivot_day']==days[a].isoformat()
             assert r['last_pivot_day']==days[b].isoformat()
             assert r['confirmed_day']==days[b+3].isoformat()
