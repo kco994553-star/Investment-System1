@@ -227,8 +227,10 @@ function hookupCopy({ signedIn = true, lateDays = 0, drop = null, empty = false,
   return { pack, body: fs.readFileSync(path.join(PRIVATE_PARTS, 'private-hookup.js'), 'utf8')
     + `\n;(function(){const api=globalThis.IS2ScopeParts.privateHookup,PACK=${JSON.stringify(pack)},NOW=Date.parse(PACK.evaluation_day+'T23:59:00Z')+${lateDays}*86400000;`
     // __endSession is the test's own handle on the supplier (outside the screen): a session that ends without the screen's button.
-    + `let SUP=null;globalThis.__endSession=()=>SUP.disconnect();`
-    + `globalThis.IS2ScopeParts.privateHookup=Object.freeze({...api,kisSupplier:()=>(SUP=api.syntheticSupplier(PACK,{signedIn:${signedIn}})),createHookup:(o)=>api.createHookup({...o,now:()=>NOW})});})();` };
+    // __swapSession replaces the session at once (signed out and in again between two looks of the screen); __fetches lists
+    // what the supplier was asked, in order.
+    + `let SUP=null;globalThis.__endSession=()=>SUP.disconnect();globalThis.__swapSession=()=>{SUP.disconnect();SUP.connect();};globalThis.__fetches=[];`
+    + `globalThis.IS2ScopeParts.privateHookup=Object.freeze({...api,kisSupplier:()=>{SUP=api.syntheticSupplier(PACK,{signedIn:${signedIn}});return Object.freeze({...SUP,fetch:(s,p,g)=>{globalThis.__fetches.push(s);return SUP.fetch(s,p,g);}});},createHookup:(o)=>api.createHookup({...o,now:()=>NOW})});})();` };
 }
 async function privateZone(browser, server) {
   const SECTIONS = ['operating_pack', 'market_snapshot', 'valuation_rows', 'stat_radar', 'peer_comparisons', 'quotes', 'holdings'];
@@ -375,7 +377,7 @@ async function privateDetail(browser, server) {
       await page.fill('[data-k=search]', key.split(':')[1]); await page.locator(`[data-hit="${key}"]`).click(); await page.locator('[data-card=company]').waitFor();
       await page.click('[data-k=tab-qgv]'); await page.locator('[data-card=qgv-detail] [data-detail-factor]').first().waitFor();
     };
-    return { context, page, detail, rows: copy.pack.sections.valuation_rows.rows };
+    return { context, page, detail, rows: (copy.pack.sections.valuation_rows || {}).rows };
   };
   const priv = (page) => page.evaluate(() => ({ rows: document.querySelectorAll('[data-priv-detail]').length,
     // A private row's element says nothing in an attribute: the same empty marker whether it holds a value or not.
@@ -481,6 +483,30 @@ async function privateDetail(browser, server) {
       await c.page.waitForFunction(() => document.querySelectorAll('[data-priv-price], canvas, [data-ram-price]').length === 0 && !!document.querySelector('[data-login]'), null, { timeout: 5000 });
       same(await c.page.evaluate(() => window.__storage), 0, L('prices: nothing stored'));
       await c.context.close();
+      // #732 review: every pack section fails and only the prices are read, so nothing else notices a replaced session. The
+      // kept prices belong to the session they were read in: after the session is replaced they are dropped and read again.
+      const only = await open(width, pinned.publication_id, (pack) => { withPrices(pack); for (const k of Object.keys(pack.sections)) if (k !== 'company_prices') delete pack.sections[k]; });
+      await only.page.goto(server.base + 'app-scope.html'); await only.page.locator('[data-band=live]').waitFor();
+      await only.page.click('[data-k=zone-private]'); await only.page.waitForFunction(() => { const e = document.querySelector('[data-priv-strip]'); return !!e && !e.textContent.includes('읽는 중'); });
+      await only.page.fill('[data-k=search]', KEY.split(':')[1]); await only.page.locator(`[data-hit="${KEY}"]`).click();
+      const priced = () => only.page.waitForFunction(() => { const e = document.querySelector('[data-priv-price] [data-ram-price]'); return !!e && e.textContent.startsWith('일봉 '); });
+      const asked = () => only.page.evaluate(() => window.__fetches.filter((x) => x === 'company_prices').length);
+      await priced();
+      same([await asked(), await only.page.$eval('[data-priv-strip]', (e) => e.textContent.includes('읽지 못함 7'))], [1, true], L('prices alone: read once, the seven sections failed'));
+      await only.page.waitForTimeout(2500);
+      same(await asked(), 1, L('prices alone: the same session — not read again by the watch'));
+      await only.page.evaluate(() => window.__swapSession());
+      await only.page.waitForFunction(() => window.__fetches.filter((x) => x === 'company_prices').length === 2, null, { timeout: 5000 });
+      await priced();
+      ok(true, L('prices alone: a replaced session — the kept prices are dropped and read again without any action'));
+      // The same when the session is replaced while the public zone is shown (no watch there): checked at the next draw.
+      await only.page.click('[data-k=zone-public]'); await only.page.locator('[data-core-chart=price]').waitFor();
+      await only.page.evaluate(() => window.__swapSession());
+      await only.page.click('[data-k=zone-private]');
+      await only.page.waitForFunction(() => window.__fetches.filter((x) => x === 'company_prices').length === 3, null, { timeout: 5000 });
+      await priced();
+      ok(true, L('prices alone: replaced while in the public zone — read again on return'));
+      await only.context.close();
     }
 
     // A snapshot made for another publication is refused by the detail part: the reason, no value.

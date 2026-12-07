@@ -845,16 +845,33 @@ function eventsBlock(){
    the sentence and the pixels differ. No return or reaction is computed here (that rule is a calculation contract to come). */
 const PRICE_SYMBOL=/^[A-Z][A-Z0-9-]{0,9}$/;
 function priceSymbol(r){const t=codeOf(r).toUpperCase().replace(/\./g,'-');return PRICE_SYMBOL.test(t)?t:null;}
+/* What is kept for a company stands only while the hookup itself still holds it for the session of now: a value while the
+   hookup's own answer (peek, which judges the session first) is still a value, a read in flight while it is still in flight.
+   A sign-out and sign-in between two draws, or a session replaced between two looks of the watch, leaves peek empty, and
+   the kept entry is dropped and read again under the new session. A failure holds no value, and the hookup keeps none: it
+   stands for one visit of the company screen (read again on the next visit), and an interrupted read is asked once more. */
+const priceHeld=(x)=>!!x&&(x.state==='AVAILABLE'||x.state==='STALE');
+function priceStands(P,x){
+ if(!x.symbol)return true;
+ let k=null;try{k=P.peek('company_prices',{symbol:x.symbol});}catch(_){k=null;}
+ if(priceHeld(x)){if(!priceHeld(k))return false;x.state=k.state;x.asOf=k.asOf;x.value=k.value;return true;}
+ if(x.state==='LOADING')return!!k&&k.state==='LOADING';
+ return!(x.reason==='CANCELED'&&!x.again)&&x.visit===PRICE_VISIT;
+}
 function askPrices(P,r){
- const id=r.company_id;if(PRICES[id])return;
- const symbol=priceSymbol(r),mine=PRICES;
- if(!symbol){PRICES[id]={state:'FAILED',reason:'REQUEST_INVALID',asOf:null,value:null};return;}
- PRICES[id]={state:'LOADING',reason:null,asOf:null,value:null};
- Promise.resolve().then(()=>P.read('company_prices',{symbol})).then(x=>({state:x.state,reason:x.reason,asOf:x.asOf,value:x.value}),()=>({state:'FAILED',reason:'PRIVATE_READ_FAILED',asOf:null,value:null}))
-  .then(x=>{if(PRICES!==mine)return;mine[id]=x;if(V.zone==='private'&&V.path.company===id)render();});
+ const id=r.company_id,was=PRICES[id];
+ if(was&&priceStands(P,was))return;
+ const symbol=priceSymbol(r),mine=PRICES,visit=PRICE_VISIT,again=!!was&&was.reason==='CANCELED'&&was.visit===visit;
+ if(!symbol){PRICES[id]={state:'FAILED',reason:'REQUEST_INVALID',asOf:null,value:null,symbol:null,visit,again};return;}
+ const now={state:'LOADING',reason:null,asOf:null,value:null,symbol,visit,again};PRICES[id]=now;
+ // The read is started here, in the draw, so that the hookup already answers "in flight" when this entry is looked at again.
+ let asked;try{asked=Promise.resolve(P.read('company_prices',{symbol}));}catch(e){asked=Promise.reject(e);}
+ asked.then(x=>({state:x.state,reason:x.reason,asOf:x.asOf,value:x.value}),()=>({state:'FAILED',reason:'PRIVATE_READ_FAILED',asOf:null,value:null}))
+  .then(x=>{if(PRICES!==mine||mine[id]!==now)return;mine[id]=Object.assign(x,{symbol,visit,again});if(V.zone==='private'&&V.path.company===id)render();});
 }
 function priceBlock(r){
  const P=privSignedIn();if(!P)return null;
+ if(PRICE_AT!==r.company_id){PRICE_AT=r.company_id;PRICE_VISIT++;}
  askPrices(P,r);
  const x=PRICES[r.company_id],ok=x.state==='AVAILABLE'||x.state==='STALE',bars=ok&&x.value&&Array.isArray(x.value.bars)?x.value.bars:[];
  const closes=bars.filter(b=>b&&b.close!==null&&Number.isFinite(Number(b.close)));
@@ -1215,7 +1232,7 @@ function placeholder(tabId){
 let PRIV=null,PV={asked:false,results:Object.create(null),login:null,gate:null};
 // One company's daily bars (hookup section company_prices), read once per company and session; kept in RAM only and dropped
 // with everything else when the session gate changes (privReset).
-let PRICES=Object.create(null);
+let PRICES=Object.create(null),PRICE_VISIT=0,PRICE_AT=null;
 // Where the session stands now, by the hookup's own answer (peek judges the supplier and the session before anything kept):
 // locked, signed out, or signed in. What the screen keeps belongs to the gate it was asked under.
 function privGate(P){let k=null;try{k=P.peek('operating_pack');}catch(_){return'IN';}return!k?'IN':k.state==='LOCKED'?'LOCKED':k.state==='NOT_SIGNED_IN'?'OUT':'IN';}
@@ -1267,7 +1284,8 @@ function privWatch(){
  PRIV_WATCH=W.setInterval(()=>{
   const Q=V.zone==='private'?privateView():null;
   if(!Q||!PV.asked||PV.gate!=='IN'){W.clearInterval(PRIV_WATCH);PRIV_WATCH=null;return;}
-  const lost=privGate(Q)!=='IN'||PRIV_SECTIONS.some(([id])=>{const r=PV.results[id];if(!r||(r.state!=='AVAILABLE'&&r.state!=='STALE'))return false;let k=null;try{k=Q.peek(id);}catch(_){k=null;}return!k||k.state!==r.state;});
+  const lost=privGate(Q)!=='IN'||PRIV_SECTIONS.some(([id])=>{const r=PV.results[id];if(!r||(r.state!=='AVAILABLE'&&r.state!=='STALE'))return false;let k=null;try{k=Q.peek(id);}catch(_){k=null;}return!k||k.state!==r.state;})
+   ||(V.path.company!==null&&priceHeld(PRICES[V.path.company])&&!priceStands(Q,PRICES[V.path.company]));
   if(lost)render();
  },1000);
 }
@@ -1398,6 +1416,7 @@ function render(){
  // Company home on the real data: the two one-line summaries (each file once per visit).
  if(M&&M.live&&(V.zone==='public'||privSignedIn())&&V.tab==='leaderboard'&&V.path.company!==null&&S.live){if(typeof S.live.loadLights==='function')askLights();if(typeof S.live.loadNews==='function')askNews();if(opLive())askOperating();}
  if(!M){root.replaceChildren(h('p',{class:'pending',role:'status',dataset:{loading:''}},'공식 게시본을 읽는 중입니다'));return;}
+ if(V.path.company===null||V.zone!=='private')PRICE_AT=null;   // leaving the company's private screen ends the visit (a failed price read is asked again next time)
  const active=document.activeElement&&root.contains(document.activeElement)&&document.activeElement.dataset?document.activeElement.dataset.k:null;
  const sheetBody=root.querySelector('.sc-sheet-body'),sheetTop=sheetBody?sheetBody.scrollTop:0,y=W.scrollY;
  root.replaceChildren(...[band(),top(),h('main',{class:'sc-main',id:'scope-main',dataset:{zone:V.zone,tab:V.tab,scope:scope().kind}},crumbs(),V.notice?h('p',{class:'reason',role:'status'},V.notice):null,screen()),fab(),V.zone==='public'||privSignedIn()?sheet():null].filter(Boolean));
