@@ -223,6 +223,7 @@ td:first-child .sc-na{text-align:left}
 .sc-priv-price{margin:6px 0}
 .sc-priv-chart{display:block;width:100%;height:auto;border:1px solid var(--hair);border-radius:10px;background:var(--bg)}
 .sc-priv-group{margin:4px 0;font-size:13px;line-height:1.5}
+.sc-priv-personal{margin:10px 0 6px;font-size:15px;line-height:1.55;font-weight:600;overflow-wrap:anywhere}
 .sc-qd-val[data-priv-detail] b{overflow-wrap:anywhere}
 .sc-priv-strip{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;border:2px dashed var(--dash);border-radius:14px;padding:8px 12px;margin:0 0 10px;background:var(--soft)}
 .sc-priv-strip .chip{pointer-events:none}
