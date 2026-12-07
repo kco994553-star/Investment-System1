@@ -225,7 +225,7 @@ function hookupCopy({ signedIn = true, lateDays = 0, drop = null, empty = false,
   const pack = require(path.join(PRIVATE_PARTS, 'private-pack-synthetic.js')).syntheticPack();
   if (drop) delete pack.sections[drop]; if (empty) pack.sections = {}; if (edit) edit(pack);
   return { pack, body: fs.readFileSync(path.join(PRIVATE_PARTS, 'private-hookup.js'), 'utf8')
-    + `\n;(function(){const api=globalThis.IS2ScopeParts.privateHookup,PACK=${JSON.stringify(pack)},NOW=Date.parse(PACK.evaluation_day+'T23:59:00Z')+${lateDays}*86400000;`
+    + `\n;(function(){const api=globalThis.IS2ScopeParts.privateHookup,PACK=${JSON.stringify(pack)};let NOW=Date.parse(PACK.evaluation_day+'T23:59:00Z')+${lateDays}*86400000;globalThis.__late=(d)=>{NOW+=d*86400000;};`
     // __endSession is the test's own handle on the supplier (outside the screen): a session that ends without the screen's button.
     // __swapSession replaces the session at once (signed out and in again between two looks of the screen); __fetches lists
     // what the supplier was asked, in order.
@@ -506,6 +506,11 @@ async function privateDetail(browser, server) {
       await only.page.waitForFunction(() => window.__fetches.filter((x) => x === 'company_prices').length === 3, null, { timeout: 5000 });
       await priced();
       ok(true, L('prices alone: replaced while in the public zone — read again on return'));
+      // #732 review: the prices turn late while the screen stays open (the other sections hold no value): said without any action.
+      const before = await only.page.$eval('[data-priv-price] [data-ram-price]', (e) => e.textContent);
+      await only.page.evaluate(() => window.__late(30));
+      await only.page.waitForFunction(() => document.querySelector('[data-priv-price] [data-ram-price]').textContent.includes('갱신 지연'), null, { timeout: 5000 });
+      same([before.includes('갱신 지연'), await asked()], [false, 3], L('prices alone: turned late on the open screen — 갱신 지연 appears, nothing read again'));
       await only.context.close();
     }
 

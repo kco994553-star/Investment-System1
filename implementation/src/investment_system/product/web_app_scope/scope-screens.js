@@ -858,6 +858,8 @@ function priceStands(P,x){
  if(x.state==='LOADING')return!!k&&k.state==='LOADING';
  return!(x.reason==='CANCELED'&&!x.again)&&x.visit===PRICE_VISIT;
 }
+// For the watch: the price entry of the company on the screen no longer stands, or its state moved (read → late): draw again.
+function priceMoved(P){const x=V.path.company!==null?PRICES[V.path.company]:null;if(!priceHeld(x))return false;const was=x.state;return!priceStands(P,x)||x.state!==was;}
 function askPrices(P,r){
  const id=r.company_id,was=PRICES[id];
  if(was&&priceStands(P,was))return;
@@ -1285,7 +1287,7 @@ function privWatch(){
   const Q=V.zone==='private'?privateView():null;
   if(!Q||!PV.asked||PV.gate!=='IN'){W.clearInterval(PRIV_WATCH);PRIV_WATCH=null;return;}
   const lost=privGate(Q)!=='IN'||PRIV_SECTIONS.some(([id])=>{const r=PV.results[id];if(!r||(r.state!=='AVAILABLE'&&r.state!=='STALE'))return false;let k=null;try{k=Q.peek(id);}catch(_){k=null;}return!k||k.state!==r.state;})
-   ||(V.path.company!==null&&priceHeld(PRICES[V.path.company])&&!priceStands(Q,PRICES[V.path.company]));
+   ||priceMoved(Q);
   if(lost)render();
  },1000);
 }
