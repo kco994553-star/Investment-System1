@@ -7,7 +7,7 @@ function inputs() {
   const snapshot = market_snapshot.snapshot;
   const sessions = snapshot.sessions.slice(-8);
   const company = {...company_prices.SYN001, bars:sessions.map((day,i) => ({day, close:String(100+i)}))};
-  const original = {eventId:'a', amended:false, event_date:sessions[1], filing_date:sessions[2]};
+  const original = {eventId:'a', amended:false, event_date:sessions[0], filing_date:sessions[1]};
   const group = {eventId:'a', filings:[{eventId:'b',amended:true},original]};
   const proof = {splitDays:[], marketCurrency:'USD', marketReturnType:'PRICE'};
   return {group,snapshot,company,proof,sessions,original,run:()=>calculate(group,snapshot,company,proof)};
@@ -37,9 +37,11 @@ test('split coverage, metadata and benchmark gaps', () => {
   company.currency=null;
   assert.equal(run().windows[0].stock.reason,'BASIS_UNKNOWN');
 });
-test('fallback date, non-session day, short calendar, halt and original group', () => {
+test('filing date, non-session day, short calendar, halt and original group', () => {
   const {group,original,snapshot,company,run,sessions}=inputs();
-  original.event_date=null;
+  original.filing_date=null;
+  assert.equal(run().reason,'FILING_DATE_MISSING');
+  original.filing_date=sessions[2];
   snapshot.sessions=snapshot.sessions.filter(d=>d!==sessions[2]);
   assert.equal(run().anchor,sessions[3]);
   company.haltedDays=[sessions[1]];

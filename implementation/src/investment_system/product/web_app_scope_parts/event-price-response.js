@@ -30,14 +30,14 @@
     const original = group?.filings?.find(f => f.eventId === group.eventId && !f.amended);
     const unavailable = reason => ({ anchor: null, reason, windows: [] });
     if (!original) return unavailable('ORIGINAL_UNAVAILABLE');
-    const eventDay = original.event_date ?? original.filing_date;
-    if (!day(eventDay)) return unavailable('EVENT_DATE_MISSING');
+    const filingDay = original.filing_date;
+    if (!day(filingDay)) return unavailable('FILING_DATE_MISSING');
     const sessions = snapshot?.sessions;
     if (!Array.isArray(sessions) || !sessions.length ||
         sessions.some((d, i) => !day(d) || (i > 0 && sessions[i-1] >= d)))
       return unavailable('INVALID_CALENDAR');
-    const anchor = sessions.findIndex(d => eventDay <= d);
-    if (anchor < 0 || eventDay < sessions[0]) return unavailable('CALENDAR_COVERAGE');
+    const anchor = sessions.findIndex(d => filingDay <= d);
+    if (anchor < 0 || filingDay < sessions[0]) return unavailable('CALENDAR_COVERAGE');
     const windows = [1, 5].map(offset => {
       const start = sessions[anchor - 1] ?? null, end = sessions[anchor + offset] ?? null;
       function stockChange() {
