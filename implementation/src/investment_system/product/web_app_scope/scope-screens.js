@@ -1031,11 +1031,15 @@ function drawTechChart(c){
  g.clearRect(0,0,Wd,Ht);g.setLineDash([]);g.lineWidth=1;g.strokeStyle=hair;g.beginPath();g.moveTo(8,Ht-16.5);g.lineTo(Wd-8,Ht-16.5);g.stroke();
  if(!m||m.bars.length<2)return;
  const span=(TECH_RANGES.find(t=>t[0]===V.techRange)||TECH_RANGES[1])[1],from=span?Math.max(0,m.bars.length-span):0,view=m.bars.slice(from),n=view.length;
- const ok=view.filter(b=>[b.o,b.h,b.l,b.c].every(Number.isFinite));if(ok.length<2)return;
+ // Only the candle needs the whole bar: the price range and the lines are made from whatever is there (closes, line values).
+ const ok=view.filter(b=>[b.o,b.h,b.l,b.c].every(Number.isFinite));
  const series=(k)=>m.ind&&m.ind[k]?m.ind[k].values.slice(from):[];
  const lines=[];for(const[k]of TECH_LINES)if(V.techLines.has(k)){if(k==='BOLL')lines.push([series('BOLL_UPPER_20_2'),[2,3]],[series('BOLL_LOWER_20_2'),[2,3]]);else lines.push([series(k),k==='SMA_20'?[]:k==='SMA_60'?[6,3]:[1,3]]);}
- let lo=Math.min(...ok.map(b=>b.l)),hi=Math.max(...ok.map(b=>b.h));
+ let lo=Infinity,hi=-Infinity;
+ for(const b of ok){lo=Math.min(lo,b.l);hi=Math.max(hi,b.h);}
+ for(const b of view)if(Number.isFinite(b.c)){lo=Math.min(lo,b.c);hi=Math.max(hi,b.c);}
  for(const[vals]of lines)for(const v of vals)if(Number.isFinite(v)){lo=Math.min(lo,v);hi=Math.max(hi,v);}
+ if(!Number.isFinite(lo)||!Number.isFinite(hi))return;
  const pad=(hi-lo)*.04||1;lo-=pad;hi+=pad;
  const L=10,R=Wd-10,T=8,B=Ht-22,step=(R-L)/n,X=i=>L+step*(i+.5),Y=v=>B-(B-T)*(v-lo)/(hi-lo),at=(day)=>{const i=view.findIndex(b=>b.day>=day);return i<0?null:i;};
  // marks under the candles: zones as bands, a box as its two edges, a double as its two points and the middle line

@@ -240,7 +240,7 @@ APPROVED_SHA256 = {
     # Scope screen preview (PR-C publishes it; owner 12/4: public zone partly real data, see EXAMPLE_PREVIEW_FILES below).
     "app-scope.css": "ed62949034a4cb2c23a34bbed14cf5077f904854c8cfe714a248557c1a9a0e9d",
     "app-scope.html": "f3b4050fcb3e06c99ffc1a865afefa16b6d3c790701ac7b32cb867b1ac9642a9",
-    "app-scope.js": "3292af47dd1faea5be413f17a780c21139471e348c2677e09b8360d1327fc4f6",
+    "app-scope.js": "21fec86f2c71315592a44eae043ca9e5b9f72b668902f772984855ee2fe50ec2",
     # Screen parts published beside the scope preview (DC-118; build_scope_preview.PUBLISHED_PARTS): the exact bytes of the
     # parts-folder source. Not EXAMPLE_PREVIEW_FILES: every general rule runs on them unchanged.
     "scope-part-qgv-detail.js": "f17e228178258e679bfcea6a9e99a27ba13b80e3e4419fc8e8441d3a82316139",

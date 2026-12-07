@@ -624,6 +624,17 @@ async function privateDetail(browser, server) {
       const holed = await look(gap.page);
       same([holed.rows[0][1], holed.rows[1][1], holed.rows[2][1], holed.rows[3][1]], [ind.rows[0][1], ind.rows[1][1], ind.rows[2][1], ind.rows[3][1]], L('tech 지표: a day without its open — the averages, RSI, MACD and bands are the same as with it'));
       await gap.context.close();
+      // #739 re-review: without whole bars there are no candles, but the lines of the closes are still drawn (opens missing on
+      // every day, and on every day but one)
+      for (const keep of [0, 1]) {
+        const bare2 = await tech((pack) => { longBars(false)(pack); const bars = pack.sections.company_prices.ABNB.bars; pack.sections.company_prices.ABNB.bars = bars.map((b, i) => (keep && i === bars.length - 10 ? b : { ...b, open: null })); });
+        const on = await look(bare2.page);
+        await bare2.page.click('[data-k=tech-line-sma-20]'); await bare2.page.click('[data-k=tech-line-sma-60]');
+        const off = await look(bare2.page);
+        same([on.rows[0][1], on.rows[1][1]], [ind.rows[0][1], ind.rows[1][1]], L('tech 지표: opens missing (' + keep + ' whole bar) — the same values'));
+        ok(on.ink > 300 && off.ink < on.ink / 4, L('tech: opens missing (' + keep + ' whole bar) — the average lines are drawn without candles — ' + on.ink + ' / ' + off.ink));
+        await bare2.context.close();
+      }
       const few = await tech((pack) => { const one = Object.values(pack.sections.company_prices)[0]; pack.sections.company_prices = { ABNB: { ...one, symbol: 'ABNB' } }; });
       const short = await look(few.page);
       await a2.page.click('[data-k=tech-ind]'); await a2.page.click('[data-k=tech-line-sma-20]'); await a2.page.click('[data-k=tech-line-sma-60]'); await a2.page.click('[data-k=tech-range-6m]');
