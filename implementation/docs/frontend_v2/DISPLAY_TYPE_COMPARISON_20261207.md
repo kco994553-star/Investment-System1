@@ -34,3 +34,25 @@
 ```sh
 PYTHONPATH=implementation/src python implementation/tools/display_type_comparison_dec7.py /path/to/sec-qgv2.json
 ```
+
+## 결정 112–115 반영판 · 화면 계약
+
+생산 함수 `six_display_types.operating_display_pack(records, roster, as_of=...)`가 공개 SEC 평가 시각과 운영 명부를 받는다. 기업 홈은 선택한 증권 키의 행을 읽는다. 합성 예시는 다음과 같다.
+
+```json
+{"version":"operating-display-axes/1","as_of":"2026-12-06T00:00:00Z","records":{"TEST:AAA":{"growth":"medium","cycle":"cyclical","tags":["stalwart","cyclical"],"stale":true,"reasons":[]}}}
+```
+
+growth는 low/medium/high, cycle은 cyclical/not_cyclical(경기 민감/경기 민감 아님)이다. 두 축은 독립적으로 null이 될 수 있다. reasons는 축 결측 사유 목록이다. 자료 미수령은 두 축 null, 빈 꼬리표와 SOURCE_UNAVAILABLE이다. stale이 true인 행에는 ‘지연 자료 기준’을 붙인다. reit_asset_review는 리츠 한정 자산형 검토 후보다. 회생 후보는 기준 선택 후 추가한다. 자산 비중과 순손실은 이 화면 계약에서 제외한다.
+
+|성장 구간|경기 민감 아님 (그중 지연)|경기 민감 (그중 지연)|
+|---|---:|---:|
+|낮음|197 (33)|25 (4)|
+|중간|121 (11)|11 (2)|
+|높음|114 (15)|21 (1)|
+
+분류 489/504증권, 유보 15증권(성장만 7, 경기 민감만 2, 양쪽 3, 미수령 3)이다. 지연 67개 중 66개가 두 축에 배정됐다. 고유 발행사는 486/501곳이며 유보 15곳이다.
+
+회생 후보 두 대안은 지연 포함, 3년 EPS CAGR 음수가 확인되는 131곳(최신 113, 지연 18), 최근 결산 순손실이 현재 공개 투입에서 확인되는 2곳, 교집합 0곳이다. 기존 최신 자료의 후보 184곳 안으로만 한정하면 각각 111곳과 2곳, 교집합 0곳이다. 최신 순손실 판정에는 결산 순이익을 양의 평균 자산으로 나눈 ROA의 부호를 사용했다. ROA가 없는 경우 결측만으로 손실을 추정할 수 없다. 이 수는 가격을 사용하지 않는다. 위 재현 명령에 `--approved`를 붙이면 확정판 증권 집계를 얻는다.
+
+순이익 부호는 기존 SEC 결산 순이익 추출 단계에서 도출 가능하다. Main 생산자가 결산일·자료 판·누락 사유와 NEGATIVE/ZERO/POSITIVE/null을 함께 내고, 이후 같은 판·명부를 검산하는 순서를 제안한다. 계약과 합성 시험은 D4 전에 가능하다. 실제 반영일은 Main의 생산 일정과 출력 검증 뒤 정한다.

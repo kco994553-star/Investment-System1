@@ -52,3 +52,53 @@ def trial_counts(records, roster):
         else:
             counts[label] += 1
     return {'version': VERSION, 'counts': counts, 'unknown': sum(reasons.values()), 'reasons': dict(reasons)}
+
+
+def _finite_metric(metrics, key):
+    value = metrics.get(key)
+    return value if type(value) in (int, float) and isfinite(value) else None
+
+
+def display_axes(row, cyclical):
+    """Decision 112–115 display fields. Preserve the known axis when its peer is missing."""
+    stale = row.get('state') == 'STALE'
+    if row.get('state') not in ('LIVE', 'STALE'):
+        return dict(growth=None, cycle=None, tags=[], stale=False, reasons=['SOURCE_UNAVAILABLE'])
+    metrics = row.get('metrics') or {}
+    sales = _finite_metric(metrics, 'revenue_cagr_3y')
+    eps = _finite_metric(metrics, 'eps_cagr_3y')
+    reasons = []
+    growth = None
+    if sales is None:
+        reasons.append('REVENUE_CAGR_MISSING')
+    else:
+        growth = 'low' if sales < .05 else 'medium' if sales < .10 else 'high'
+    cycle = None
+    if type(cyclical) is bool:
+        cycle = 'cyclical' if cyclical else 'not_cyclical'
+    else:
+        reasons.append('CYCLICAL_UNRESOLVED')
+
+    tags = []
+    if eps is not None and sales is not None and min(eps, sales) >= 0:
+        if eps >= .20 and sales >= .10:
+            tags.append('fast_grower')
+        elif eps >= .10 and sales >= .05:
+            tags.append('stalwart')
+        elif eps < .10:
+            tags.append('slow_grower')
+    if cyclical is True:
+        tags.append('cyclical')
+    if str(row.get('sic')) == '6798':
+        tags.append('reit_asset_review')
+    return dict(growth=growth, cycle=cycle, tags=tags, stale=stale, reasons=reasons)
+
+
+def operating_display_pack(records, roster, *, as_of):
+    """Project public SEC records onto an explicit price-free display schema."""
+    if not as_of or len(roster) != 504 or len(set(roster)) != 504 or set(records) != set(roster):
+        raise ValueError('OPERATING_BASIS_REQUIRED')
+    flags = public_display_types(records)['rows']
+    return dict(version='operating-display-axes/1', as_of=as_of, records={
+        code: display_axes(records[code], flags[code]['cyclical']['member']) for code in roster
+    })

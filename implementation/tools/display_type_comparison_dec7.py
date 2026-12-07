@@ -59,14 +59,33 @@ def summarize(rows):
     return dict(cells=cells, tags=tags, multiplicity=multiplicity, recent_loss=losses, asset_weight=assets)
 
 
-def compare(path):
+def compare(path, *, approved=False):
     data = path.read_bytes()
     if hashlib.sha256(data).hexdigest() != PACK_SHA:
         raise ValueError('PACK_MISMATCH')
-    records = json.loads(data)['records']
+    pack = json.loads(data)
+    records = pack['records']
     roster = json.loads(ROSTER.read_text())
     if len(roster) != 504 or set(roster) != set(records) or len(records) != 504:
         raise ValueError('ROSTER_MISMATCH')
+    if approved:
+        from investment_system.research.six_display_types import operating_display_pack
+        projection = operating_display_pack(records, roster, as_of=pack['as_of'])['records']
+        cells, stale_cells, reasons, candidates = (Counter() for _ in range(4))
+        for code, fields in projection.items():
+            if fields['reasons']:
+                reasons['+'.join(fields['reasons'])] += 1
+            else:
+                cell = fields['growth'] + '/' + fields['cycle']
+                cells[cell] += 1
+                stale_cells[cell] += int(fields['stale'])
+            if records[code]['state'] in ('LIVE', 'STALE'):
+                metrics = records[code]['metrics']
+                eps, roa = metrics.get('eps_cagr_3y'), metrics.get('roa')
+                decline = eps is not None and eps < 0
+                loss = roa is not None and roa < 0
+                candidates.update(decline=int(decline), loss=int(loss), overlap=int(decline and loss))
+        return dict(cells=cells, stale_cells=stale_cells, reasons=reasons, candidates=candidates)
     flags = public_display_types(records)['rows']
     groups = defaultdict(set)
     results = []
@@ -85,4 +104,6 @@ def compare(path):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('pack', type=Path)
-    print(json.dumps(compare(parser.parse_args().pack), indent=2))
+    parser.add_argument('--approved', action='store_true')
+    args = parser.parse_args()
+    print(json.dumps(compare(args.pack, approved=args.approved), indent=2))
