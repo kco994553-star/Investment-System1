@@ -46,7 +46,9 @@ const O = require('./qgv_official_fixture.js');
 const notFound = (t) => /Failed to load resource: the server responded with a status of 404/.test(t);
 const SCOPE_FILES = ['app-scope.html', 'app-scope.js', 'app-scope.css'];
 // Screen parts published beside the three files (build_scope_preview.PUBLISHED_PARTS, DC-118; PUBLISHED_UNLOADED_PARTS, owner 12/6).
-const PART_FILES = ['scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js', 'scope-part-private-hookup.js'];
+const PART_FILES = ['scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js', 'scope-part-private-hookup.js',
+  // owner 12/7: published before the page loads them (PUBLISHED_UNLOADED_PARTS, PUBLISHED_BUNDLED_PARTS)
+  'scope-part-stat-radar-values.js', 'scope-part-event-price-response.js', 'scope-part-technical.js'];
 const YELLOW = /rgba?\(255, 228, 92/;
 
 function buildPages() {
