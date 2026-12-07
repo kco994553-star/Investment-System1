@@ -25,7 +25,7 @@ const OP_FIX = require('./operating_disclosures_fixture');
 const { ROOT } = require('./web_app_reuse');
 
 const OWN = new Set(['app-scope.html', 'app.css', 'app-scope.css', 'core.js', 'parts.js', 'qgv-v2.js', 'type-config-defaults.js',
-  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js', 'macro-evidence.js', 'screen-prompts-live.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js', 'kis-private.js', 'scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js', 'scope-part-private-hookup.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
+  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js', 'macro-evidence.js', 'screen-prompts-live.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js', 'kis-private.js', 'chart-bars.js', 'chart-indicators.js', 'pattern-config-defaults.js', 'pattern-engine.js', 'scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js', 'scope-part-private-hookup.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
 const OFFICIAL_FILE = 'qgv-official.json', NAMES_FILE = 'company-names-ko.json', SEC_FILE = 'sec-disclosures.json', NEWS_FILE = 'news-signals.json',
   MACRO_FILE = 'macro-evidence.json', LIGHTS_FILE = 'macro-screen.json',
   DATA = new Set([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE, MACRO_FILE, LIGHTS_FILE, 'sec-disclosures-operating.json']);
@@ -559,6 +559,71 @@ async function privateDetail(browser, server) {
       await o.page.waitForFunction(() => { const e = document.querySelector('[data-priv-personal]'); return !!e && e.textContent.startsWith('NA · '); });
       same((await o.page.$eval('[data-priv-personal]', (e) => e.textContent)), 'NA · 비공개 자료가 지금 게시본과 다른 판이거나 받아들일 수 없습니다', L('개인 V: a snapshot of another publication is refused'));
       await o.context.close();
+    }
+
+    // 기술적 분석 tab (private, a company): the bars go through the old screen's chart engine (reused unchanged); the chart is
+    // a canvas, every value a [data-ram-price] text, and the rows and switches are the same whatever the bars are.
+    {
+      // 300 days ending on the pack's price day (the synthetic pack's own calendar): a fall, a rebound, a second low, a rise, then a range (the engine finds
+      // zones, a box and double bottoms in it). flat: the same days with one price (nothing to find).
+      const longBars = (flat) => (pack) => { const one = Object.values(pack.sections.company_prices)[0], days = []; let t = Date.parse(one.price_day + 'T00:00:00Z');
+        while (days.length < 300) { days.unshift(new Date(t).toISOString().slice(0, 10)); t -= 864e5; }
+        let p = 100; const bars = days.map((day, i) => { const drift = i < 80 ? -0.4 : i < 110 ? 0.5 : i < 140 ? -0.5 : i < 200 ? 0.6 : Math.sin(i / 3) * 1.2, o = p; p = flat ? 100 : Math.max(20, p + drift + Math.sin(i * 1.7) * 0.8);
+          const c = p; return { day, open: o.toFixed(2), high: (Math.max(o, c) + 1).toFixed(2), low: (Math.min(o, c) - 1).toFixed(2), close: c.toFixed(2), volume: '1000' }; });
+        pack.sections.company_prices = { ABNB: { ...one, symbol: 'ABNB', bars } }; };
+      const tech = async (edit, key = KEY) => { const c = await open(width, pinned.publication_id, edit);
+        await c.page.goto(server.base + 'app-scope.html'); await c.page.locator('[data-band=live]').waitFor();
+        await c.page.click('[data-k=zone-private]'); await c.page.waitForFunction(() => { const e = document.querySelector('[data-priv-strip]'); return !!e && !e.textContent.includes('읽는 중'); });
+        await c.page.fill('[data-k=search]', key.split(':')[1]); await c.page.locator(`[data-hit="${key}"]`).click(); await c.page.locator('[data-card=company]').waitFor();
+        await c.page.click('[data-k=tab-technical]'); await c.page.locator('[data-card=tech]').waitFor();
+        await c.page.waitForFunction(() => !document.querySelector('[data-card=tech] .sc-tech-head').textContent.includes('읽는 중'));
+        return c; };
+      const look = (page) => page.$eval('[data-card=tech]', (c) => { const cv = c.querySelector('canvas'), d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height - 24).data; let ink = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200 && d[i] < 60 && d[i + 1] < 60 && d[i + 2] < 60) ink++;
+        return { ink, head: c.querySelector('.sc-tech-head').textContent, rows: [...c.querySelectorAll('[data-tech-row]')].map((r) => [r.dataset.techRow, r.querySelector('.sc-tech-val').textContent, r.querySelector('.sc-tech-val').textContent === r.querySelector('[data-ram-price]').textContent]),
+          wait: c.querySelectorAll('[data-tech-wait] span').length, shape: [c, ...c.querySelectorAll('*')].map((e) => e.tagName + ' ' + [...e.attributes].map((a) => a.name + '=' + a.value).sort().join(' ')) }; });
+      const a2 = await tech(longBars(false)), ind = await look(a2.page);
+      ok(ind.ink > 1500 && ind.head.startsWith('일봉 300개 · ') && ind.head.includes(' · 가격 기준 미조정'), L('tech: candles drawn, the headline names the bars — ' + ind.ink));
+      same([ind.rows.map((r) => r[0]), ind.rows.every((r) => r[2]), ind.wait], [['ma', 'rsi', 'macd', 'boll', 'atr'], true, 15], L('tech 지표: five rows as RAM text, fifteen waiting'));
+      ok(/^5일 \d/.test(ind.rows[0][1]) && /120일 \d/.test(ind.rows[0][1]) && /^\d/.test(ind.rows[1][1]) && ind.rows[2][1].startsWith('MACD ') && ind.rows[3][1].startsWith('상단 ') && /^\d/.test(ind.rows[4][1]), L('tech 지표: every row has its value — ' + ind.rows.map((r) => r[1].slice(0, 18)).join(' | ')));
+      // a line switched off and a shorter range change the picture, not the document's private content
+      await a2.page.click('[data-k=tech-line-sma-20]'); await a2.page.click('[data-k=tech-line-sma-60]');
+      const bare = await look(a2.page);
+      ok(bare.ink !== ind.ink, L('tech: lines off — another picture (the price range follows what is drawn) — ' + bare.ink + ' / ' + ind.ink));
+      await a2.page.click('[data-k=tech-range-3m]');
+      ok((await look(a2.page)).ink !== bare.ink, L('tech: another range draws another picture'));
+      // 차트 패턴: three families with what the engine found, seventeen waiting
+      await a2.page.click('[data-k=tech-range-all]'); await a2.page.click('[data-k=tech-pat]');
+      const pat = await look(a2.page);
+      same([pat.rows.map((r) => r[0]), pat.rows.every((r) => r[2]), pat.wait], [['zone', 'box', 'dbl'], true, 17], L('tech 패턴: three rows as RAM text, seventeen waiting'));
+      ok(/^\d+개 · /.test(pat.rows[0][1]) && pat.rows[1][1].includes('확인선 ') && pat.rows[2][1].includes('이중 ') && pat.rows.every((r) => r[1].includes('가격 연속성 미확인')), L('tech 패턴: zones, a box and a double are found, continuity said to be unconfirmed — ' + pat.rows.map((r) => r[1].slice(0, 24)).join(' | ')));
+      await a2.page.click('[data-k=tech-mark-zone]'); await a2.page.click('[data-k=tech-mark-box]'); await a2.page.click('[data-k=tech-mark-dbl]');
+      ok((await look(a2.page)).ink < pat.ink, L('tech: marks off — fewer dark pixels'));
+      await a2.page.click('[data-k=tech-mark-zone]'); await a2.page.click('[data-k=tech-mark-box]'); await a2.page.click('[data-k=tech-mark-dbl]');
+      same(await a2.page.evaluate(() => [window.__storage, [...document.querySelectorAll('[data-card=tech] *')].flatMap((e) => [...e.attributes].map((x) => x.value)).filter((v) => /\d{4}-\d\d-\d\d|\d+\.\d\d/.test(v)).length]), [0, 0], L('tech: nothing stored, no day or price in an attribute'));
+      // chart-fixed layout: scrolled down the rows, the chart block stays right under the top bar (inside the viewport)
+      await a2.page.evaluate(() => { const rows = document.querySelectorAll('[data-card=tech] .sc-tech-row'); rows[rows.length - 1].scrollIntoView({ block: 'end' }); });
+      const stuck = await a2.page.evaluate(() => { const f = document.querySelector('[data-tech-fixed]').getBoundingClientRect(), t = document.querySelector('.sc-top').getBoundingClientRect(); return { gap: Math.round(f.top - t.bottom), scrolled: window.scrollY > 50, chart: Math.round(document.querySelector('[data-tech-chart]').getBoundingClientRect().height), view: window.innerHeight }; });
+      ok((!stuck.scrolled || Math.abs(stuck.gap) <= 2) && stuck.chart <= stuck.view * 0.37 + 1, L('tech: the chart block sticks under the top bar and takes at most about a third of the height — ' + JSON.stringify(stuck)));
+      await a2.page.evaluate(() => window.scrollTo(0, 0));
+      await invariants(a2.page, L('tech'));
+      // other inputs: one flat price (nothing found), the pack's five bars (too few), a company without prices — same elements
+      const flat = await tech(longBars(true)); await flat.page.click('[data-k=tech-range-all]'); await flat.page.click('[data-k=tech-pat]');
+      const none = await look(flat.page);
+      same([none.rows.map((r) => r[1]), none.shape], [Array(3).fill('지금 살아 있는 것이 없습니다'), pat.shape], L('tech 패턴: a flat price — nothing found, the same elements and attributes — ' + none.rows.map((r) => r[1].slice(0, 30)).join(' | ')));
+      const few = await tech((pack) => { const one = Object.values(pack.sections.company_prices)[0]; pack.sections.company_prices = { ABNB: { ...one, symbol: 'ABNB' } }; });
+      const short = await look(few.page);
+      await a2.page.click('[data-k=tech-ind]'); await a2.page.click('[data-k=tech-line-sma-20]'); await a2.page.click('[data-k=tech-line-sma-60]'); await a2.page.click('[data-k=tech-range-6m]');
+      same([short.rows[1][1], short.shape], ['NA · 봉이 모자랍니다', (await look(a2.page)).shape], L('tech 지표: five bars — NA with the reason, the same elements and attributes as a year of bars'));
+      const out = await tech(longBars(false), OUTSIDE), gone = await look(out.page);
+      // (the card's own label carries the company name, which is public: compared from the second element on)
+      same([gone.ink, gone.head.startsWith('가격을 읽지 못했습니다'), gone.rows.every((r) => r[1] === gone.head), gone.shape.slice(1)], [0, true, true, short.shape.slice(1)], L('tech: no prices for this company — said in every row, no picture, the same elements'));
+      // the session ends with the tab open: everything leaves without any action; the public zone has no such card
+      await a2.page.evaluate(() => window.__endSession());
+      await a2.page.waitForFunction(() => document.querySelectorAll('[data-card=tech], canvas, [data-ram-price]').length === 0 && !!document.querySelector('[data-login]'), null, { timeout: 5000 });
+      await out.page.click('[data-k=zone-public]');
+      await out.page.locator('[data-not-ready]').waitFor();
+      same(await out.page.$$eval('[data-card=tech], canvas', (l) => l.length), 0, L('tech 공개: the tab says private only, no card'));
+      for (const c of [a2, flat, few, out]) await c.context.close();
     }
 
     // A snapshot made for another publication is refused by the detail part: the reason, no value.

@@ -40,6 +40,7 @@ const V={zone:'public',tab:'leaderboard',path:ST.EMPTY,conditions:[],
  draft:{metric:'total',mode:'median',side:'ge',deciles:[],min:'',max:'',group:null},basis:'headquarters',
  my:{source:'official',preset:QV.DEFAULT_PRESET,weights:official(),locked:null,applied:null},
  myV:'earnings:per',
+ techRange:'6m',techLines:new Set(['SMA_20','SMA_60']),techMarks:new Set(['zone','box','dbl']),
  sort:{key:'rank',dir:1},more:PAGE,page:1,pageSig:null,pageSlots:3,evOpen:null,opMore:30,privBoard:false,newsKind:'all',newsMore:30,metricOpen:false,detailOpen:null,techSub:'ind',favs:new Set(),recent:[],deviceNote:null,macroCycle:'economy',macroMore:10,pr:{scope:null,domain:'',starter:false,more:12,open:null,vals:Object.create(null),checked:false,confirmed:null},q:'',preview:null,expanded:null,sheet:false,notice:null};
 
 /* ---------- small parts ---------- */
@@ -924,8 +925,134 @@ function priceBlock(r){
   h('canvas',{class:'sc-priv-chart',width:'640',height:'200',dataset:{privChart:''},role:'img','aria-label':'비공개 일봉 종가 선 · 값은 아래 문장에 있습니다'}),
   h('p',{class:'reason'},ram(text)));
 }
+/* ---------- 기술적 분석 탭 (private zone, a company; owner 12/5 chart-fixed layout: the chart stays on top, 지표 then 차트 패턴) ----------
+   The company's daily bars (hookup section company_prices, the same read as the price line of the company home) go through
+   the chart engine of the old screen, reused unchanged: ResearchIndicators (average lines, RSI, MACD, bands, ATR) and
+   PatternEngine with the frozen rules (구간, 박스권 돌파·이탈, 이중 바닥·천장). Nothing is computed for a score.
+   Everything made from prices is pixels of the canvas or the text of a [data-ram-price] element. The rows, buttons, classes
+   and attributes are fixed lists written here: they are the same whatever the bars are (a read in flight, no bars, a failure
+   and a full year give the same elements). What the viewer switches (range, lines, marks) is the viewer's choice, not data. */
+const TECH_RANGES=[['3m',63,'3개월'],['6m',126,'6개월'],['1y',252,'1년'],['all',0,'전체']];
+const TECH_LINES=[['SMA_20','20일 평균'],['SMA_60','60일 평균'],['SMA_120','120일 평균'],['BOLL','볼린저 밴드']];
+const TECH_MARKS=[['zone','지지·저항 구간'],['box','박스권'],['dbl','이중 바닥·천장']];
+const TECH_ROWS=[['ma','이동평균선','종가가 평균선 위에 있는지, 얼마나 떨어져 있는지'],['rsi','RSI (14일)','최근 오른 폭과 내린 폭의 비율 · 0~100'],
+ ['macd','MACD (12 · 26 · 9)','빠른 평균과 느린 평균의 차이와 그 신호선'],['boll','볼린저 밴드 (20일 · 2σ)','평균에서 표준편차 두 배 위아래 띠 안의 위치'],['atr','ATR (14일)','하루 평균 움직임 폭']];
+const TECH_NEW=['이격도','52주 고점·저점 대비 위치','ADX','일목균형표','스토캐스틱','다이버전스','밴드 폭 좁아짐','고점 대비 최대 낙폭','베타','상대강도 선','OBV','거래대금','매물대','MFI','10일 효율비'];
+const TECH_PAT_ROWS=[['zone','지지·저항 구간','가격이 여러 번 멈춘 자리'],['box','박스권 돌파·이탈','갇혀 있던 범위를 벗어남'],['dbl','이중 바닥·천장','같은 가격에서 두 번 되돌아섬']];
+const TECH_PAT_WAIT=['추세선·채널','갭','되돌림 (재시험)','돌파 실패','머리어깨·역머리어깨','삼중 바닥·천장','원형 바닥·천장','쐐기','삼각 수렴','깃발·페넌트','컵과 손잡이','장악형','망치형·유성형','도지','샛별·저녁별','인사이드 바 상향 확인','NR7 수축'];
+const TECH_MEMO=new WeakMap();
+const fx=(n,d=2)=>Number.isFinite(n)?(n<0?'−':'')+Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}):'NA';
+const pct=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&b!==0?(a/b-1)*100:NaN;
+const sgn=(n,d=1)=>Number.isFinite(n)?(n>0?'+':n<0?'−':'')+fx(Math.abs(n),d)+'%':'NA';
+// The engine's view of the bars kept for this company, made once per value (the hookup hands the same frozen value back).
+function techModel(x){
+ if(!priceHeld(x)||!x.value||!Array.isArray(x.value.bars))return null;
+ const hit=TECH_MEMO.get(x.value);if(hit)return hit;
+ const num=(v)=>v===null||v===undefined||v===''?null:Number(v),ts=(d)=>Date.parse(d+'T00:00:00Z')/1000;
+ const bars=x.value.bars.map(b=>({day:b.day,t:ts(b.day),o:num(b.open),h:num(b.high),l:num(b.low),c:num(b.close),v:num(b.volume)}));
+ const whole=(b)=>[b.o,b.h,b.l,b.c].every(n=>Number.isFinite(n)&&n>0);
+ const m={bars,ind:null,indWhy:null,run:null,runWhy:null,basis:x.value.basis||null,currency:x.value.currency||null};
+ const RI=W.ResearchIndicators,PE=W.PatternEngine,RULES=W.PatternConfigDefaults;
+ try{
+  if(!RI||typeof RI.calculate!=='function')m.indWhy='ENGINE_MISSING';
+  else{const r=RI.calculate(bars.map(b=>({timestamp:b.t,session_status:whole(b)?'COMPLETE':'UNKNOWN',open:b.o,high:b.h,low:b.l,close:b.c,adjusted_close:null})));
+   if(r.state==='NOT_AVAILABLE')m.indWhy=r.reason_code||'NOT_AVAILABLE';else m.ind=Object.fromEntries(r.indicators.map(i=>[i.indicator_id,i]));}
+ }catch(_){m.ind=null;m.indWhy='CALCULATION_ERROR';}
+ try{
+  if(!PE||typeof PE.run!=='function'||!RULES)m.runWhy='ENGINE_MISSING';
+  else m.run=PE.run({schema:'chart-bars/1',timeframe:'D',symbol:x.symbol||'',bars:bars.map(b=>({state:'COMPLETE',ohlc:whole(b)?'PRESENT':'MISSING',session_date:b.day,timestamp:b.t,
+   open:b.o,high:b.h,low:b.l,close:b.c,volume:b.v,volume_state:Number.isFinite(b.v)?'REPORTED':'MISSING'}))},RULES,undefined);
+ }catch(_){m.run=null;m.runWhy='CALCULATION_ERROR';}
+ TECH_MEMO.set(x.value,m);return m;
+}
+const techLast=(m,id)=>{const i=m&&m.ind?m.ind[id]:null;return i&&i.values.length?i.values[i.values.length-1]:null;};
+// The live objects of a pattern family with what the engine said when each was formed (levels) and its state now.
+function techObjects(m,fam){
+ if(!m||!m.run)return[];
+ const of={zone:['SUPPORT_RESISTANCE_ZONE'],box:['BOX_BREAKOUT_UP','BOX_BREAKDOWN'],dbl:['DOUBLE_BOTTOM','DOUBLE_TOP']}[fam],formed=new Map();
+ for(const tr of m.run.transitions)if(of.includes(tr.pattern)&&(tr.event==='FORMED'||tr.event==='ACTIVE')&&!formed.has(tr.object_id))formed.set(tr.object_id,tr);
+ return m.run.objects.filter(o=>of.includes(o.pattern)&&['ACTIVE','FORMED','CONFIRMED'].includes(o.state)&&formed.has(o.object_id)).map(o=>({o,f:formed.get(o.object_id)}));
+}
+const TECH_WHY={ENGINE_MISSING:'차트 계산 부품을 읽지 못했습니다',CALCULATION_ERROR:'계산 중 오류',INVALID_DAILY_INPUT:'받은 일봉의 형식이 맞지 않습니다',INVALID_OHLC:'받은 일봉의 고가·저가가 맞지 않습니다',BASIS_UNCONFIRMED:'가격 기준을 확인하지 못했습니다',WARMUP:'봉이 모자랍니다'};
+function techIndText(m,id,why){
+ if(why)return why;
+ if(!m.ind)return'계산하지 못했습니다 · '+(TECH_WHY[m.indWhy]||m.indWhy||'사유 없음');
+ const last=m.bars.length?m.bars[m.bars.length-1]:null,c=last?last.c:null;
+ if(id==='ma'){const parts=[['SMA_5','5일'],['SMA_20','20일'],['SMA_60','60일'],['SMA_120','120일']].map(([k,ko])=>{const v=techLast(m,k);return ko+' '+(v===null?'NA (봉 부족)':fx(v)+' · 종가가 '+sgn(pct(c,v)));});return parts.join(' / ');}
+ if(id==='rsi'){const v=techLast(m,'RSI_14');return v===null?'NA · 봉이 모자랍니다':fx(v,1)+' · '+(v>=70?'70 이상 (오른 폭이 큼)':v<=30?'30 이하 (내린 폭이 큼)':'30 ~ 70 사이');}
+ if(id==='macd'){const a=techLast(m,'MACD_12_26'),b=techLast(m,'MACD_SIGNAL_9'),hh=techLast(m,'MACD_HISTOGRAM_12_26_9');return a===null||b===null?'NA · 봉이 모자랍니다':'MACD '+fx(a)+' · 신호선 '+fx(b)+' · 막대 '+fx(hh)+(hh>0?' (신호선 위)':hh<0?' (신호선 아래)':'');}
+ if(id==='boll'){const u=techLast(m,'BOLL_UPPER_20_2'),l=techLast(m,'BOLL_LOWER_20_2'),mid=techLast(m,'BOLL_MIDDLE_20');return u===null||l===null?'NA · 봉이 모자랍니다':'상단 '+fx(u)+' · 가운데 '+fx(mid)+' · 하단 '+fx(l)+(Number.isFinite(c)&&u>l?' · 종가는 띠의 '+fx((c-l)/(u-l)*100,0)+'% 높이':'');}
+ const v=techLast(m,'ATR_14');return v===null?'NA · 봉이 모자랍니다':fx(v)+(Number.isFinite(c)&&c>0?' · 종가의 '+fx(v/c*100,1)+'%':'');
+}
+const TECH_STATE={ACTIVE:'살아 있음',FORMED:'형성 · 확인 대기',CONFIRMED:'확인 · 관찰 중'};
+function techPatText(m,fam,why){
+ if(why)return why;
+ if(!m.run)return'찾지 못했습니다 · '+(TECH_WHY[m.runWhy]||m.runWhy||'사유 없음');
+ const list=techObjects(m,fam);
+ if(!list.length)return'지금 살아 있는 것이 없습니다';
+ const open=list.some(({o})=>o.judgement&&o.judgement.state!=='CONFIRMED')?' · 가격 연속성 미확인 (분할 이력을 받지 못함)':'';
+ if(fam==='zone')return list.length+'개 · '+list.slice(-3).map(({f})=>({SUPPORT:'지지',RESISTANCE:'저항',MIXED:'지지·저항'}[f.detail.role]||'구간')+' '+fx(f.detail.low)+' ~ '+fx(f.detail.high)+' (닿은 횟수 '+f.detail.touches+')').join(' / ')+open;
+ const KO={BOX_BREAKOUT_UP:'상향 돌파',BOX_BREAKDOWN:'하향 이탈',DOUBLE_BOTTOM:'이중 바닥',DOUBLE_TOP:'이중 천장'};
+ return list.slice(-3).map(({o,f})=>KO[o.pattern]+' · '+TECH_STATE[o.state]+' · 확인선 '+fx(f.detail.confirm_level)+' · 무효선 '+fx(f.detail.invalidation_level)+' · 형성 '+f.known_at).join(' / ')+open;
+}
+function techCard(r){
+ const P=privSignedIn();if(!P)return null;
+ if(PRICE_AT!==r.company_id){PRICE_AT=r.company_id;PRICE_VISIT++;}
+ askPrices(P,r);
+ const x=PRICES[r.company_id],m=techModel(x),pat=V.techSub==='pat';
+ const why=x.state==='LOADING'?'가격을 읽는 중입니다':!priceHeld(x)?'가격을 읽지 못했습니다 · '+(privWhy(x.reason)||x.state):!m||!m.bars.length?'받은 일봉이 없습니다':null;
+ const last=m&&m.bars.length?m.bars[m.bars.length-1]:null;
+ const headline=why||('일봉 '+m.bars.length+'개 · '+m.bars[0].day+' ~ '+last.day+' · 마지막 종가 '+fx(last.c)+(m.currency?' '+m.currency:'')+' · 가격 기준 '+(m.basis==='SPLIT_ADJUSTED'?'분할 조정':'미조정')+(x.state==='STALE'?' · 갱신 지연':''));
+ const title='기술적 분석 · '+r.display_name;
+ return card('tech',{label:title},head(title),
+  h('div',{class:'sc-tech-fixed',dataset:{techFixed:''}},
+   h('canvas',{class:'sc-priv-chart sc-tech-chart',width:'720',height:'320',dataset:{techChart:''},role:'img','aria-label':'비공개 일봉 차트 · 값은 아래 문장과 줄에 있습니다'}),
+   h('p',{class:'reason sc-tech-head'},ram(headline)),
+   seg('차트 기간',null,...TECH_RANGES.map(([k,,ko])=>segBtn('tech-range-'+k,ko,V.techRange===k,()=>{V.techRange=k;render();})))),
+  seg('보기',null,segBtn('tech-ind','지표',!pat,()=>{V.techSub='ind';render();}),segBtn('tech-pat','차트 패턴',pat,()=>{V.techSub='pat';render();})),
+  h('p',{class:'reason'},pat?'연구 기본값 · 투자 유용성 미검증 · 스위치를 켜면 차트에 그려집니다 (회색 띠 구간 · 긴 점선 확인선 · 짧은 점선 무효선 · 동그라미 두 바닥/천장)':'스위치를 켜면 차트에 선이 그려집니다 (실선 20일 · 긴 점선 60일 · 짧은 점선 120일 · 가는 점선 볼린저) · 점수와 순위에는 쓰지 않습니다'),
+  pat?h('div',{class:'sc-row',dataset:{techSwitch:'marks'}},...TECH_MARKS.map(([k,ko])=>chip('tech-mark-'+k,ko,V.techMarks.has(k),()=>{V.techMarks.has(k)?V.techMarks.delete(k):V.techMarks.add(k);render();})))
+   :h('div',{class:'sc-row',dataset:{techSwitch:'lines'}},...TECH_LINES.map(([k,ko])=>chip('tech-line-'+k.toLowerCase().replace(/_/g,'-'),ko,V.techLines.has(k),()=>{V.techLines.has(k)?V.techLines.delete(k):V.techLines.add(k);render();}))),
+  h('div',{class:'sc-tech-list',dataset:{techList:pat?'pat':'ind'}},
+   ...(pat?TECH_PAT_ROWS:TECH_ROWS).map(([id,name,what])=>h('div',{class:'sc-tech-row',dataset:{techRow:id}},h('b',null,name),h('span',{class:'sc-tech-what'},what),
+    h('p',{class:'sc-tech-val'},ram(pat?techPatText(m,id,why):techIndText(m,id,why))))),
+   h('p',{class:'sc-sub-title'},pat?'기준 대기 · 계산은 준비됐고 세부 기준 숫자를 정하는 중':'자료 대기 · 생산 쪽에서 계산해 비공개 자료에 실리면 값 · 순위 · 분포가 열립니다'),
+   h('div',{class:'sc-row',dataset:{techWait:pat?'pat':'ind'}},...(pat?TECH_PAT_WAIT:TECH_NEW).map(n=>h('span',{class:'chip sc-chip sc-tech-wait'},n))),
+   h('p',{class:'reason'},pat?'인사이드 바 · NR7 · 그 밖의 15종은 「투자 유용성 미검증」 표시와 함께 붙습니다':'다이버전스 한도(두 점 사이 63거래일 · 확정 뒤 21거래일)는 「연구 기본값 · 검증 전」입니다')));
+}
+// The chart of the 기술적 분석 tab: candles, the lines switched on, and the marks of the pattern families switched on.
+function drawTechChart(c){
+ const g=c.getContext&&c.getContext('2d');if(!g)return;
+ const Wd=c.width,Ht=c.height,id=V.path.company,x=id!==null?PRICES[id]:null,m=x?techModel(x):null,css=W.getComputedStyle(root),tok=(n,d)=>css.getPropertyValue(n).trim()||d;
+ const ink=tok('--ink','#161616'),hair=tok('--hair','#D6D6D6'),dash=tok('--dash','#808080'),bg=tok('--bg','#ffffff'),soft=tok('--soft','#F4F4F4');
+ g.clearRect(0,0,Wd,Ht);g.setLineDash([]);g.lineWidth=1;g.strokeStyle=hair;g.beginPath();g.moveTo(8,Ht-16.5);g.lineTo(Wd-8,Ht-16.5);g.stroke();
+ if(!m||m.bars.length<2)return;
+ const span=(TECH_RANGES.find(t=>t[0]===V.techRange)||TECH_RANGES[1])[1],from=span?Math.max(0,m.bars.length-span):0,view=m.bars.slice(from),n=view.length;
+ const ok=view.filter(b=>[b.o,b.h,b.l,b.c].every(Number.isFinite));if(ok.length<2)return;
+ const series=(k)=>m.ind&&m.ind[k]?m.ind[k].values.slice(from):[];
+ const lines=[];for(const[k]of TECH_LINES)if(V.techLines.has(k)){if(k==='BOLL')lines.push([series('BOLL_UPPER_20_2'),[2,3]],[series('BOLL_LOWER_20_2'),[2,3]]);else lines.push([series(k),k==='SMA_20'?[]:k==='SMA_60'?[6,3]:[1,3]]);}
+ let lo=Math.min(...ok.map(b=>b.l)),hi=Math.max(...ok.map(b=>b.h));
+ for(const[vals]of lines)for(const v of vals)if(Number.isFinite(v)){lo=Math.min(lo,v);hi=Math.max(hi,v);}
+ const pad=(hi-lo)*.04||1;lo-=pad;hi+=pad;
+ const L=10,R=Wd-10,T=8,B=Ht-22,step=(R-L)/n,X=i=>L+step*(i+.5),Y=v=>B-(B-T)*(v-lo)/(hi-lo),at=(day)=>{const i=view.findIndex(b=>b.day>=day);return i<0?null:i;};
+ // marks under the candles: zones as bands, a box as its two edges, a double as its two points and the middle line
+ if(V.techSub==='pat'){
+  if(V.techMarks.has('zone'))for(const{f}of techObjects(m,'zone')){const y1=Y(f.detail.high),y2=Y(f.detail.low);if(y2<T||y1>B)continue;g.fillStyle=soft;g.fillRect(L,Math.max(T,y1),R-L,Math.max(2,Math.min(B,y2)-Math.max(T,y1)));g.strokeStyle=dash;g.setLineDash([4,3]);g.strokeRect(L+.5,Math.round(Math.max(T,y1))+.5,R-L-1,Math.max(2,Math.round(Math.min(B,y2)-Math.max(T,y1))));g.setLineDash([]);}
+  const level=(v,d)=>{if(!Number.isFinite(v)||v<lo||v>hi)return;g.strokeStyle=ink;g.setLineDash(d);g.beginPath();g.moveTo(L,Math.round(Y(v))+.5);g.lineTo(R,Math.round(Y(v))+.5);g.stroke();g.setLineDash([]);};
+  if(V.techMarks.has('box'))for(const{f}of techObjects(m,'box')){level(f.detail.confirm_level,[8,4]);level(f.detail.invalidation_level,[2,4]);}
+  if(V.techMarks.has('dbl'))for(const{f}of techObjects(m,'dbl')){level(f.detail.neckline,[8,4]);
+   for(const[d,v]of[[f.detail.p1_at,f.detail.p1],[f.detail.p2_at,f.detail.p2]]){const i=d?at(d):null;if(i===null||!Number.isFinite(v)||view[i].day!==d)continue;g.strokeStyle=ink;g.lineWidth=2;g.beginPath();g.arc(X(i),Y(v),6,0,Math.PI*2);g.stroke();g.lineWidth=1;}}
+ }
+ // candles: a rising day is hollow, a falling day is filled (one ink, no colour needed to read them)
+ const w=Math.max(1,Math.min(9,Math.floor(step*.7)));
+ view.forEach((b,i)=>{if(![b.o,b.h,b.l,b.c].every(Number.isFinite))return;const cx=Math.round(X(i))+.5,up=b.c>=b.o,y1=Y(Math.max(b.o,b.c)),y2=Y(Math.min(b.o,b.c)),hh=Math.max(1,y2-y1);
+  g.strokeStyle=ink;g.beginPath();g.moveTo(cx,Y(b.h));g.lineTo(cx,Y(b.l));g.stroke();
+  if(w>=3){g.fillStyle=up?bg:ink;g.fillRect(cx-w/2,y1,w,hh);g.strokeRect(cx-w/2,y1,w,hh);}});
+ if(V.techSub!=='pat')for(const[vals,d]of lines){g.strokeStyle=ink;g.lineWidth=1.5;g.setLineDash(d);g.beginPath();let pen=false;vals.forEach((v,i)=>{if(!Number.isFinite(v)){pen=false;return;}pen?g.lineTo(X(i),Y(v)):g.moveTo(X(i),Y(v));pen=true;});g.stroke();g.setLineDash([]);g.lineWidth=1;}
+}
 // Draws every private chart on the page from RAM (after each render; a canvas holds pixels, not document text or attributes).
 function drawPrivateCharts(){
+ for(const c of root.querySelectorAll('canvas[data-tech-chart]'))drawTechChart(c);
  for(const c of root.querySelectorAll('canvas[data-priv-chart]')){
   const g=c.getContext&&c.getContext('2d');if(!g)continue;
   const Wd=c.width,Ht=c.height,id=V.path.company,x=id!==null?PRICES[id]:null,css=W.getComputedStyle(root),ink=css.getPropertyValue('--ink').trim()||'#161616',hair=css.getPropertyValue('--hair').trim()||'#D6D6D6',dash=css.getPropertyValue('--dash').trim()||'#808080';
@@ -1411,7 +1538,7 @@ function publicScreen(){
   const peers=company.classification_status==='unpublished'?h('p',{class:'pending',dataset:{noPeers:''}},'공개 분류 게시 전이라 같은 산업 순위표가 없습니다 · 전체 시장 순위는 위에 있습니다')
    :company.classification_status==='outside'?h('p',{class:'pending',dataset:{noPeers:''}},'분류 대상 밖 · 섹터와 하위 산업 비교에서 제외되어 같은 산업 순위표가 없습니다')
    :rankTable({rows,sc,focus,title:'같은 산업 순위표 · '+name});
-  const center=V.tab==='leaderboard'?[companyCard(company),coreCharts(),analysisCards(),moreCard(),askCard(company),peers]:V.tab==='qgv'?[qgvCompanyLine(company),personalCard(company),qgvDetailCard(company)]:promptTab()?[promptCard()]:newsLive()?[newsCard(),opLive()?operatingCard():null].filter(Boolean):macroLive()?[lightsCard(),macroCard()]:[placeholder(V.tab)];
+  const center=V.tab==='leaderboard'?[companyCard(company),coreCharts(),analysisCards(),moreCard(),askCard(company),peers]:V.tab==='qgv'?[qgvCompanyLine(company),personalCard(company),qgvDetailCard(company)]:V.tab==='technical'&&privSignedIn()?[techCard(company)]:promptTab()?[promptCard()]:newsLive()?[newsCard(),opLive()?operatingCard():null].filter(Boolean):macroLive()?[lightsCard(),macroCard()]:[placeholder(V.tab)];
   return layout(center,h('p',{class:'reason sc-left-none'},'기업 화면입니다 · 위 경로로 범위로 돌아갑니다'),[]);
  }
  if(V.tab==='leaderboard'){
@@ -1468,9 +1595,14 @@ function render(){
  if(Math.abs(W.scrollY-y)>1)W.scrollTo(0,y);
  if(active)focusKey(active);
  fitPager();
+ fitTop();
  drawPrivateCharts();
  privWatch();
 }
+// The height of the fixed top bar, for what sticks under it (the chart of 기술적 분석): a layout number of the page itself,
+// set through the style object (allowed by the page's style policy), never made from data.
+let TOP_H=null;
+function fitTop(){const t=document.querySelector('.sc-top'),hh=t?Math.round(t.getBoundingClientRect().height):0;if(hh!==TOP_H){TOP_H=hh;document.documentElement.style.setProperty('--sc-top-h',hh+'px');}}
 // How many page numbers the pager row holds: its measured width less the two arrows and two … marks (13px each), in targets
 // of the size the row really has (44px on a touch screen), between 3 and 7. Draws again only when that number changes (it depends on the width alone, so it settles).
 function fitPager(){
@@ -1481,7 +1613,7 @@ function fitPager(){
 function fromHash(){if(!M)return;const r=ST.parseHash(M,location.hash);V.tab=r.tab;const before=scope();V.path=r.path;if(!sameScope(before,scope())){V.conditions=V.conditions.filter(c=>c.kind!=='sector'&&c.kind!=='industry');V.more=PAGE;V.opMore=30;}V.preview=null;render();}
 W.addEventListener('hashchange',fromHash);
 PC.addEventListener('change',()=>{V.sheet=false;V.preview=null;render();});
-W.addEventListener('resize',fitPager);
+W.addEventListener('resize',fitPager);W.addEventListener('resize',fitTop);
 function start(res){
  if(res&&res.ok){try{M=ST.model(res.data);LOAD={state:'live',reason:null};}catch(_){M=null;res={ok:false,reason:'LIVE_MODEL_INVALID'};}}
  if(!M){M=EXAMPLE;LOAD={state:'failed',reason:res&&res.reason?res.reason:'LIVE_FAILED'};}
