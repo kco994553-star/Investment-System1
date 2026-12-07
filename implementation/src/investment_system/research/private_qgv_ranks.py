@@ -67,6 +67,9 @@ def ranked_reference(packet, financial, classification, *, packet_sha256, classi
     ranking = {}
     for key, record in records.items():
         row = packet['rows'][key]
+        if row['total'] is None and not (
+                isinstance(row['total_reason'], str) and official._REASON.fullmatch(row['total_reason'])):
+            raise ValueError('PRIVATE_RANK_INCOMPLETE_TOTAL')
         if row['total'] is not None and not (row['total_reason'] is None and _finite(row['total']) and all(
                 _finite(row['axes'][axis]['score']) for axis in ('Q', 'G', 'V'))):
             raise ValueError('PRIVATE_RANK_INCOMPLETE_TOTAL')
