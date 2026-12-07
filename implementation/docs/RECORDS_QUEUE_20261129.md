@@ -684,3 +684,4 @@
 - 2026-12-07 17:20 UTC: #741 Codex 요청(본문) 15:34 → 자문 0 16:15 → Main 검토 0 17:19 → 병합 b854bc8d → (아래 커밋). 게시 없음. #740 봇 재검토 0(1da4f5de); 병합은 권한 검사 거부로 오너 판단 대기.
 - 2026-12-07 18:40 UTC: #742 Codex 요청(본문) 17:48 → Main 검토 0 18:12 → 병합 8a775e3a (게시 없음, 연구 코드). #724 오너 결정 대기 약 7시간(회생 기준). #740 오너 판단 대기 유지.
 - 2026-12-07 19:45 UTC: #743 Codex 요청(본문) 19:10 → Main 검토 0 19:12 → 병합 cffcbc0c → 연구 가지 research/sector-qgv-default-20261106 (게시 없음).
+- 2026-12-07 23:11 check: #745 parts (DC-118) consultant review af5c20ab 0 → merged 913248af (CI 7/7, no publish: parts-only). #740 updated e20407da: + scope-part-private-market-phase.js (pin e88df7de…, 189 files, 198/200); bot review requested; merge still waits on owner (session permission check).
