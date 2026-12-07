@@ -667,9 +667,11 @@ function privGroups(m,pd){
  const GROUP_KO={market:'시장',sector:'섹터',industry:'하위 산업'};
  return['market','sector','industry'].map(k=>{
   const g=pd.groups[k],title=h('p',{class:'sc-qd-gname'},h('b',null,GROUP_KO[k]),g.name?' '+g.name:'');
-  if(g.reason)return h('div',{class:'sc-qd-group',dataset:{detailGroup:k,groupState:g.reason}},title,h('p',{class:'reason'},detailWhy(g.reason)));
+  // Whether a group can be compared is itself judged from the private values: it is said as private text, and the group's
+  // element carries its fixed name only (no state, no reason in an attribute).
+  if(g.reason)return h('div',{class:'sc-qd-group',dataset:{detailGroup:k}},title,h('p',{class:'reason'},ram(detailWhy(g.reason))));
   const vals=g.members.map(x=>x.value).filter(Number.isFinite);
-  return h('div',{class:'sc-qd-group',dataset:{detailGroup:k,groupState:'OK'}},title,
+  return h('div',{class:'sc-qd-group',dataset:{detailGroup:k}},title,
    h('dl',{class:'sc-qd-stat'},h('dt',null,'중앙값'),h('dd',null,ram(metricText(m,g.median))),h('dt',null,'평균'),h('dd',null,ram(metricText(m,g.mean))),
     h('dt',null,'가장 낮음 ~ 높음'),h('dd',null,ram(metricText(m,Math.min(...vals))+' ~ '+metricText(m,Math.max(...vals)))),
     h('dt',null,'유효 / 구성'),h('dd',null,ram(g.validCount+' / '+g.memberCount))));
@@ -696,18 +698,21 @@ function qgvDetailCard(r){
     const id=f.id+'|'+m.id,open=V.detailOpen===id,has=pd?!!pv&&pv.value!==null:m.value!==null&&m.value!==undefined,numeric=has&&Number.isFinite(pd?pv.value:m.value);
     return h('div',{class:'sc-qd-row'+(m.officialInput?' use':''),dataset:{detailMetric:m.id,metricRole:m.role}},
      h('span',{class:'sc-qd-name'},metricName(m),' ',h('span',{class:'sc-tag'+(m.officialInput?' on':'')},m.officialInput?'공식 입력':ROLE_KO[m.role]||m.role),h('small',null,PERIOD_KO[m.period]||m.period)),
-     h('span',{class:'sc-qd-val',dataset:pd?{privDetail:pd.state}:{}},pd?(has?h('b',{dataset:{ramPrice:''}},metricText(m,pv.value)):na(pv?detailWhy(pv.reason||'METRIC_MISSING'):privDetailWhy(pd)))
+     // A private row carries no state in an attribute (in the snapshot or not, refused or not is judged from private input):
+     // the value, or why there is none, is private text.
+     h('span',{class:'sc-qd-val',dataset:pd?{privDetail:''}:{}},pd?(has?h('b',{dataset:{ramPrice:''}},metricText(m,pv.value)):h('span',{class:'sc-priv-na',dataset:{ramPrice:''}},'NA · '+(pv?detailWhy(pv.reason||'METRIC_MISSING'):privDetailWhy(pd))))
       :has?h('b',null,metricText(m,m.value)):na(detailWhy(m.reason||'METRIC_MISSING'))),
-     h('button',{type:'button',class:'btn sc-btn sc-qd-more',dataset:{k:'qd-'+id},'aria-expanded':String(open),disabled:!numeric,title:numeric?'':'값이 없어 비교할 수 없습니다',
+     h('button',{type:'button',class:'btn sc-btn sc-qd-more',dataset:{k:'qd-'+id},'aria-expanded':String(open),disabled:pd?false:!numeric,title:pd||numeric?'':'값이 없어 비교할 수 없습니다',
       onclick:()=>{V.detailOpen=open?null:id;render();}},open?'접기':'상세'),
-     open&&numeric?h('div',{class:'sc-qd-detail',dataset:{detailOpen:id}},...(pd?privGroups(m,pd):detailGroups(r,f.id,m))):null);
+     // A private row's 상세 is always pressable (a disabled state would say in an attribute whether a private value exists).
+     open&&(pd||numeric)?h('div',{class:'sc-qd-detail',dataset:{detailOpen:id}},...(pd?(numeric?privGroups(m,pd):[h('p',{class:'reason'},ram('값이 없어 비교할 수 없습니다'))]):detailGroups(r,f.id,m))):null);
    }));
  };
  const blocks=['q','g','v'].map(a=>h('div',{class:'sc-qd-axis',dataset:{detailAxis:a}},h('h3',{class:'sc-qd-ax'},AX_KO[a]),...inv.factors.filter(f=>axisOf(f.id)===a).sort((x,y)=>order(x.id)-order(y.id)).map(factorBlock)));
  return card('qgv-detail',{label:title},head(title),
   h('p',{class:'reason',dataset:{detailCount:String(shown)}},'원지표 '+shown+'개 · 점수는 공식 게시본 값이고, 원지표는 SEC 재무 자료에서 읽은 값입니다 · 「상세」를 누르면 시장·섹터·하위 산업의 분포, 중앙값, 평균이 나옵니다'),
   ...blocks,
-  privRows?h('p',{class:'reason',dataset:{privDetailNote:String(privRows)}},'V의 평가 입력과 멀티플 '+privRows+'줄은 비공개 자료에서 읽은 값입니다 · 이 화면의 메모리에만 있고 새로 고치면 사라집니다 · 공식 점수와 순위는 바뀌지 않습니다')
+  privRows?h('p',{class:'reason',dataset:{privDetailNote:''}},'V의 평가 입력과 멀티플 '+privRows+'줄은 비공개 자료에서 읽은 값입니다 · 이 화면의 메모리에만 있고 새로 고치면 사라집니다 · 공식 점수와 순위는 바뀌지 않습니다')
   :reason('V의 평가 입력과 멀티플은 가격에서 나온 값이라 공개 구역에는 없습니다 · 섹터와 하위 산업 비교는 공개 분류가 게시되면 나옵니다 · 여기 값은 QGV 점수를 바꾸지 않습니다'));
 }
 
@@ -1198,6 +1203,22 @@ function privSync(P){
  if(PV.asked&&(PV.gate!==privGate(P)||!PRIV_SECTIONS.every(([id])=>holds(id))))privReset();
  askPrivate();
 }
+/* A session can end while a private screen stays open (expiry, a sign-out elsewhere). Nothing redraws the screen then, so
+   while the private zone is signed in the gate and the kept value states are looked at every second; when the session is
+   gone (or a value no longer holds) the screen is drawn again at once and every private number leaves the page without any
+   user action. The watch stops with the zone or the session. */
+let PRIV_WATCH=null;
+function privWatch(){
+ const P=V.zone==='private'?privateView():null,on=!!P&&PV.asked&&PV.gate==='IN';
+ if(!on){if(PRIV_WATCH!==null){W.clearInterval(PRIV_WATCH);PRIV_WATCH=null;}return;}
+ if(PRIV_WATCH!==null)return;
+ PRIV_WATCH=W.setInterval(()=>{
+  const Q=V.zone==='private'?privateView():null;
+  if(!Q||!PV.asked||PV.gate!=='IN'){W.clearInterval(PRIV_WATCH);PRIV_WATCH=null;return;}
+  const lost=privGate(Q)!=='IN'||PRIV_SECTIONS.some(([id])=>{const r=PV.results[id];if(!r||(r.state!=='AVAILABLE'&&r.state!=='STALE'))return false;let k=null;try{k=Q.peek(id);}catch(_){k=null;}return!k||k.state!==r.state;});
+  if(lost)render();
+ },1000);
+}
 const privSignedIn=()=>{if(V.zone!=='private')return null;const P=privateView();return P&&privGate(P)==='IN'?P:null;};
 const privSourceText=(P)=>P.priceSource==='SYNTHETIC'?'합성 자료 · 실제 값 아님':P.priceSource==='KIS'?'가격 출처 KIS · 소유자 전용':'가격 출처 없음';
 const privEnd=(P)=>{try{P.disconnect();}catch(_){/* nothing to end */}privReset();V.privBoard=false;render();};
@@ -1294,7 +1315,7 @@ function publicScreen(){
 }
 // Phone: the 필터 button sits in its own bottom bar (owner 12/5: it must not cover card text); the page ends above the bar.
 function fab(){
- if(PC.matches||V.zone!=='public'||V.tab!=='leaderboard'||V.path.company!==null)return null;
+ if(PC.matches||(V.zone!=='public'&&!privSignedIn())||V.tab!=='leaderboard'||V.path.company!==null)return null;
  const{f}=result();
  return h('div',{class:'sc-fabbar',dataset:{fabbar:''}},h('span',{class:'sc-fab-counts'},counts(f)),
   h('button',{type:'button',class:'btn solid sc-fab',dataset:{k:'fab'},'aria-haspopup':'dialog',onclick:()=>{V.sheet=true;render();focusSheet();}},'필터'+(V.conditions.length?' · '+V.conditions.length:'')));
@@ -1327,7 +1348,7 @@ function render(){
  if(!M){root.replaceChildren(h('p',{class:'pending',role:'status',dataset:{loading:''}},'공식 게시본을 읽는 중입니다'));return;}
  const active=document.activeElement&&root.contains(document.activeElement)&&document.activeElement.dataset?document.activeElement.dataset.k:null;
  const sheetBody=root.querySelector('.sc-sheet-body'),sheetTop=sheetBody?sheetBody.scrollTop:0,y=W.scrollY;
- root.replaceChildren(...[band(),top(),h('main',{class:'sc-main',id:'scope-main',dataset:{zone:V.zone,tab:V.tab,scope:scope().kind}},crumbs(),V.notice?h('p',{class:'reason',role:'status'},V.notice):null,screen()),fab(),V.zone==='public'?sheet():null].filter(Boolean));
+ root.replaceChildren(...[band(),top(),h('main',{class:'sc-main',id:'scope-main',dataset:{zone:V.zone,tab:V.tab,scope:scope().kind}},crumbs(),V.notice?h('p',{class:'reason',role:'status'},V.notice):null,screen()),fab(),V.zone==='public'||privSignedIn()?sheet():null].filter(Boolean));
  const body=root.querySelector('.sc-sheet-body');if(body)body.scrollTop=sheetTop;
  const s=root.querySelector('[data-sheet]');if(s)W.requestAnimationFrame(()=>s.classList.add('sc-sheet-up'));
  // While the sheet is open, everything else in the app is inert (no focus, no click), so the dialog is the only target.
@@ -1335,6 +1356,7 @@ function render(){
  if(Math.abs(W.scrollY-y)>1)W.scrollTo(0,y);
  if(active)focusKey(active);
  fitPager();
+ privWatch();
 }
 // How many page numbers the pager row holds: its measured width less the two arrows and two … marks (13px each), in targets
 // of the size the row really has (44px on a touch screen), between 3 and 7. Draws again only when that number changes (it depends on the width alone, so it settles).
