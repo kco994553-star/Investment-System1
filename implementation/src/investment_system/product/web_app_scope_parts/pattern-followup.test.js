@@ -33,3 +33,16 @@ test('confirmed convergence survives the apex; active invalidation line still mo
     ['CONFIRMED_OBSERVING','02',7,8,null]);
   assert.deepEqual([read([9,9.5,9.6,7]).state,read([9,9.5,9.6,7]).endedDay],['FAILED','04']);
 });
+
+test('browser registration preserves sibling parts and matches CommonJS replay', () => {
+  const vm = require('node:vm');
+  const fs = require('node:fs');
+  const source = fs.readFileSync(require.resolve('./pattern-followup'), 'utf8');
+  const context = {IS2ScopeParts: {prior: true}};
+  vm.runInNewContext(source, context);
+  assert.equal(context.IS2ScopeParts.prior, true);
+  assert.equal(context.replay, undefined);
+  const bars = {'01': {close: 10, complete: true}, '02': {close: 12, complete: true}};
+  const args = ['PRIVATE', days, bars, '02', [obj], profile];
+  assert.deepEqual(JSON.parse(JSON.stringify(context.IS2ScopeParts.patternFollowup.replay(...args))), replay(...args));
+});
