@@ -278,6 +278,11 @@ def test_reviewed_primary_activity_with_frozen_evidence(sic, activity, template)
     resolved = issuer_inventory(row, None, None, as_of, activity_review=packet)
     assert resolved["accounting_template"] == template
     assert resolved["sic_first_pass"] == "AMBIGUOUS"
+    for field, invalid in (("reviewer", "  "), ("locator", "\t"), ("locator", 1)):
+        body = json.dumps(json.loads(decision) | {field: invalid}).encode()
+        invalid_review = dict(packet, decision=dict(packet["decision"], body=body, sha256=sha256(body).hexdigest()))
+        with pytest.raises(ValueError, match="PRIMARY_ACTIVITY_REVIEW_REQUIRED"):
+            issuer_inventory(row, None, None, as_of, activity_review=invalid_review)
     origin["body"] = b"other"
     with pytest.raises(ValueError, match="MISMATCH"):
         issuer_inventory(row, None, None, as_of, activity_review=packet)
