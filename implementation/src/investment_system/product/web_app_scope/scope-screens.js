@@ -700,10 +700,11 @@ function personalText(r){
  if(!own(sel.rows,r.company_id))return'NA · '+PRIV_DETAIL_WHY.OUTSIDE_SCOPE;
  const x=sel.rows[r.company_id],late=res.state==='STALE'?' · 갱신 지연':'',day=' · 가격 기준일 '+snap.priceDay;
  const loss=Number.isInteger(x.loss_years_5fy)?' · 최근 5개 회계연도 적자 '+x.loss_years_5fy+'회':'';
- if(!Number.isFinite(x.personal_v))return'개인 V NA · '+(PERSONAL_WHY[x.reason]||'사유 코드 '+(x.reason||'없음'))+loss+day+late;
+ // The two results stand apart: the total can exist while this V has none (the producer weighs the axes that are available).
+ const total=Number.isFinite(x.personal_total)?' · 개인 종합 '+val1(x.personal_total):' · 개인 종합 NA',gate=x.gate===true?' · 가치 함정 관문 걸림':'';
+ if(!Number.isFinite(x.personal_v))return'개인 V NA · '+(PERSONAL_WHY[x.reason]||'사유 코드 '+(x.reason||'없음'))+total+loss+gate+day+late;
  const ind=(snap.rows||[]).map(w=>w&&w.industry).find(i=>i&&i.id===x.cohort),cohort=x.cohort==='operating'?'운영 시장':ind&&ind.name?'하위 산업 '+ind.name:'비교군 '+x.cohort;
- return'개인 V '+val1(x.personal_v)+(Number.isFinite(x.percentile)?' · 백분위 '+val1(x.percentile):'')+' · '+cohort+(Number.isInteger(x.valid_issuers)?' (유효 '+x.valid_issuers+')':'')
-  +(Number.isFinite(x.personal_total)?' · 개인 종합 '+val1(x.personal_total):' · 개인 종합 NA')+loss+(x.gate===true?' · 가치 함정 관문 걸림':'')+day+late;
+ return'개인 V '+val1(x.personal_v)+(Number.isFinite(x.percentile)?' · 백분위 '+val1(x.percentile):'')+' · '+cohort+(Number.isInteger(x.valid_issuers)?' (유효 '+x.valid_issuers+')':'')+total+loss+gate+day+late;
 }
 const val1=(n)=>String(Math.round(n*10)/10);
 function personalCard(r){

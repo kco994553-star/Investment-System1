@@ -535,10 +535,18 @@ async function privateDetail(browser, server) {
       // A company whose result is NA (a loss): the same elements and attributes, another sentence.
       await p.detail(keys[4], 'private'); await settled();
       const loss = await line();
-      same([loss.text.startsWith('개인 V NA · 적자라 이 배수를 쓸 수 없음 · 최근 5개 회계연도 적자 2회'), loss.ram, await cardShape()], [true, true, shape0], L('개인 V: NA with its reason, the same elements and attributes as a value'));
+      same([loss.text.startsWith('개인 V NA · 적자라 이 배수를 쓸 수 없음 · 개인 종합 NA · 최근 5개 회계연도 적자 2회'), loss.ram, await cardShape()], [true, true, shape0], L('개인 V: NA with its reason, the same elements and attributes as a value'));
       // A company outside the private file, and the scope level (the choice only).
       await p.detail(OUTSIDE, 'private'); await settled();
       same([(await line()).text, await cardShape()], ['NA · 비공개 자료에 이 기업이 없습니다', shape0], L('개인 V: a company outside the private file'));
+      // #734 review: this V has no value but the total has one (the producer weighs the available axes): both are said.
+      const t = await open(width, pinned.publication_id, (pack) => Object.assign(pack.sections.valuation_rows.personal['earnings:per'].rows[keys[0]], { personal_v: null, reason: 'INPUT_MISSING', percentile: null, signal: null, personal_total: 61.5 }));
+      await t.detail(KEY, 'private');
+      await t.page.waitForFunction(() => { const e = document.querySelector('[data-priv-personal]'); return !!e && e.textContent.startsWith('개인 V NA'); });
+      const partial = await t.page.$eval('[data-priv-personal]', (e) => e.textContent);
+      ok(partial.startsWith('개인 V NA · 입력이 비어 있음 · 개인 종합 61.5 · '), L('개인 V: NA for this V, the total still shown — ' + partial));
+      same(await t.page.$eval('[data-card=personal-v]', (c) => [c, ...c.querySelectorAll('*')].map((e) => e.tagName + ' ' + [...e.attributes].map((x) => x.name + '=' + x.value).sort().join(' '))), shape0, L('개인 V: the same elements and attributes for that case'));
+      await t.context.close();
       const sc = await open(width, pinned.publication_id);
       await sc.page.goto(server.base + 'app-scope.html'); await sc.page.locator('[data-band=live]').waitFor();
       await sc.page.click('[data-k=zone-private]'); await sc.page.locator('[data-priv-strip]').waitFor(); await sc.page.click('[data-k=tab-qgv]');
