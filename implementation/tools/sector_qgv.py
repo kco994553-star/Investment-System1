@@ -33,6 +33,12 @@ def run(job,output,synthetic=False):
     if mode == 'sic-review-queue':
         from investment_system.research.sector_peer_inventory import sic_review_queue
         return sic_review_queue(json.loads(checked_bytes(job['histogram'])))
+    if mode == 'sic-review-counts':
+        from investment_system.research.sector_peer_inventory import sic_review_counts
+        baseline, outcomes = job['histogram'], job['outcomes']
+        counts = sic_review_counts(json.loads(checked_bytes(baseline)), json.loads(checked_bytes(outcomes)),
+                                   baseline['sha256'])
+        return dict(counts, histogram_sha256=baseline['sha256'], outcomes_sha256=outcomes['sha256'])
     if mode in ('finance-peer-inventory', 'all-sector-peer-inventory'):
         from investment_system.research.sector_qgv_finance import peer_inventory
         return peer_inventory(json.loads(checked_bytes(job['inventory'])), all_sectors=mode == 'all-sector-peer-inventory')
