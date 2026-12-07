@@ -619,6 +619,11 @@ async function privateDetail(browser, server) {
       const flat = await tech(longBars(true)); await flat.page.click('[data-k=tech-range-all]'); await flat.page.click('[data-k=tech-pat]');
       const none = await look(flat.page);
       same([none.rows.map((r) => r[1]), none.shape], [Array(3).fill('지금 살아 있는 것이 없습니다'), pat.shape], L('tech 패턴: a flat price — nothing found, the same elements and attributes — ' + none.rows.map((r) => r[1].slice(0, 30)).join(' | ')));
+      // #739 review: the last day has its close but no open — the close-based rows still have their values (only that candle is missing)
+      const gap = await tech((pack) => { longBars(false)(pack); const bars = pack.sections.company_prices.ABNB.bars; bars[bars.length - 1] = { ...bars[bars.length - 1], open: null }; });
+      const holed = await look(gap.page);
+      same([holed.rows[0][1], holed.rows[1][1], holed.rows[2][1], holed.rows[3][1]], [ind.rows[0][1], ind.rows[1][1], ind.rows[2][1], ind.rows[3][1]], L('tech 지표: a day without its open — the averages, RSI, MACD and bands are the same as with it'));
+      await gap.context.close();
       const few = await tech((pack) => { const one = Object.values(pack.sections.company_prices)[0]; pack.sections.company_prices = { ABNB: { ...one, symbol: 'ABNB' } }; });
       const short = await look(few.page);
       await a2.page.click('[data-k=tech-ind]'); await a2.page.click('[data-k=tech-line-sma-20]'); await a2.page.click('[data-k=tech-line-sma-60]'); await a2.page.click('[data-k=tech-range-6m]');

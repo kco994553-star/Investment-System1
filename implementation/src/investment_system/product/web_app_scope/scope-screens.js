@@ -950,12 +950,14 @@ function techModel(x){
  const hit=TECH_MEMO.get(x.value);if(hit)return hit;
  const num=(v)=>v===null||v===undefined||v===''?null:Number(v),ts=(d)=>Date.parse(d+'T00:00:00Z')/1000;
  const bars=x.value.bars.map(b=>({day:b.day,t:ts(b.day),o:num(b.open),h:num(b.high),l:num(b.low),c:num(b.close),v:num(b.volume)}));
- const whole=(b)=>[b.o,b.h,b.l,b.c].every(n=>Number.isFinite(n)&&n>0);
+ // A day counts for the close-based lines (averages, RSI, MACD, bands) when its close is there, whatever else is missing;
+ // the candle and the pattern engine need the whole bar.
+ const pos=(n)=>Number.isFinite(n)&&n>0,whole=(b)=>[b.o,b.h,b.l,b.c].every(pos);
  const m={bars,ind:null,indWhy:null,run:null,runWhy:null,basis:x.value.basis||null,currency:x.value.currency||null};
  const RI=W.ResearchIndicators,PE=W.PatternEngine,RULES=W.PatternConfigDefaults;
  try{
   if(!RI||typeof RI.calculate!=='function')m.indWhy='ENGINE_MISSING';
-  else{const r=RI.calculate(bars.map(b=>({timestamp:b.t,session_status:whole(b)?'COMPLETE':'UNKNOWN',open:b.o,high:b.h,low:b.l,close:b.c,adjusted_close:null})));
+  else{const r=RI.calculate(bars.map(b=>({timestamp:b.t,session_status:pos(b.c)?'COMPLETE':'UNKNOWN',open:pos(b.o)?b.o:null,high:pos(b.h)?b.h:null,low:pos(b.l)?b.l:null,close:pos(b.c)?b.c:null,adjusted_close:null})));
    if(r.state==='NOT_AVAILABLE')m.indWhy=r.reason_code||'NOT_AVAILABLE';else m.ind=Object.fromEntries(r.indicators.map(i=>[i.indicator_id,i]));}
  }catch(_){m.ind=null;m.indWhy='CALCULATION_ERROR';}
  try{
