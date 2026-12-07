@@ -87,12 +87,12 @@ class ScopePreviewTest(unittest.TestCase):
         # The #707 step: a part is published and pinned before the page loads it; the screen PR then adds the script tag and
         # moves the pair into PUBLISHED_PARTS. Part B (operating filing list) and the private hookup (DC-109 P2,
         # docs/scope/PRIVATE_HOOKUP_CONTRACT_20261206.md) moved on 12/7; nothing waits here now. The synthetic pack module is never published.
-        # Owner 12/7 (#437 7481684342 / 7482170412): two single parts wait here, and the chart family as one bundled file.
+        # Owner 12/7 (#437 7481684342 / 7482170412): three single parts wait here (market phase added after #745), and the chart family as one bundled file.
         self.assertEqual(self.tool.PUBLISHED_UNLOADED_PARTS, (('scope-part-stat-radar-values.js', 'stat-radar-values.js'),
-                                                              ('scope-part-event-price-response.js', 'event-price-response.js')))
+                                                              ('scope-part-event-price-response.js', 'event-price-response.js'),
+                                                              ('scope-part-private-market-phase.js', 'private-market-phase.js')))
         self.assertNotIn('private-pack-synthetic.js', {s for _, s in self.tool.PUBLISHED_PARTS + self.tool.PUBLISHED_UNLOADED_PARTS})
-        # private-market-phase.js is an offline research module (no browser wrapper): not published.
-        self.assertNotIn('private-market-phase.js', {s for _, s in self.tool.PUBLISHED_PARTS + self.tool.PUBLISHED_UNLOADED_PARTS})
+        # private-market-phase.js got its browser wrapper in #745 (IS2ScopeParts.privateMarketPhase) and waits here too.
         scripts = self.tool.page_refs((self.scoped / self.tool.PAGE).read_text(encoding='utf-8')).scripts
         for name, source in self.tool.PUBLISHED_UNLOADED_PARTS:
             payload = (self.tool.PARTS / source).read_bytes()
@@ -140,7 +140,7 @@ class ScopePreviewTest(unittest.TestCase):
         receipt = self.guard.scan_artifact(self.scoped)
         self.assertEqual(receipt['pages_artifact_guard'], 'PASS', receipt)
         live_only = {n for n in self.guard.ALLOWED_NAMES if n.endswith('.json')} - {p.name for p in self.scoped.iterdir()}
-        self.assertEqual((receipt['files_scanned'], len(live_only)), (188, 9))  # 197 of 200 deployed (12/7: + the three parts published before the page loads them; 12/6 DC-109 P2: + scope-part-private-hookup.js; 12/6 A-2: + the live-only sec-qgv2-official.json; 12/6: + scope-part-operating-disclosures.js and the live-only sec-disclosures-operating.json; 186 before PR-C, 189 before the first published part)
+        self.assertEqual((receipt['files_scanned'], len(live_only)), (189, 9))  # 198 of 200 (12/7: + market phase part after #745) deployed (12/7: + the three parts published before the page loads them; 12/6 DC-109 P2: + scope-part-private-hookup.js; 12/6 A-2: + the live-only sec-qgv2-official.json; 12/6: + scope-part-operating-disclosures.js and the live-only sec-disclosures-operating.json; 186 before PR-C, 189 before the first published part)
         self.assertEqual(self.guard.scan_artifact(self.default)['files_scanned'], 179)
         self.assertEqual(self.guard.MAX_ENTRIES, 200)
 
