@@ -155,3 +155,19 @@ def test_operating_history_scopes_only_eligible_representatives(inputs):
     assert rows['NASDAQ:ADBE']['scope_rank_reason'] == 'BEFORE_CONFIRM'
     assert rows['NASDAQ:ADBE']['private_rank_industry'] is None
     assert rows['NASDAQ:ADBE']['private_rank_market'] == 3
+
+
+@pytest.mark.parametrize('reason', [None, '', ' ', False])
+def test_null_total_requires_a_reason_code(inputs, reason):
+    packet, financial, classification = inputs
+    changed = deepcopy(packet)
+    row = changed['rows']['NASDAQ:ABNB']
+    row.update(total=None, total_reason=reason)
+    row['axes']['V']['score'] = None
+    with pytest.raises(ValueError, match='PRIVATE_RANK_INCOMPLETE_TOTAL'):
+        build(changed, financial, classification)
+
+    row['total_reason'] = 'THREE_AXES_REQUIRED'
+    ranked = build(changed, financial, classification)['rows']['NASDAQ:ABNB']
+    assert ranked['total_reason'] == 'THREE_AXES_REQUIRED'
+    assert ranked['private_rank_market'] is None
