@@ -145,6 +145,11 @@ def calculate(audience, calendar, bars, indices, *, day, listed, basis, usd_vwap
             raise Missing('PIVOT_CONFIRMATION_STALE')
         return signal
 
+    def efficiency10():
+        prices = closes(11)
+        distance = sum(abs(b - a) for a, b in zip(prices, prices[1:]))
+        return ratio(abs(prices[-1] - prices[0]), distance)
+
     def drawdown():
         peak=worst=0
         for c in closes(126):
@@ -202,7 +207,10 @@ def calculate(audience, calendar, bars, indices, *, day, listed, basis, usd_vwap
         scalar('stochastic',k,'PERCENT',lambda:fmean(stochastic(i) for i in range(n)),label(50))
     for k in ('rsi','macd'):
         scalar('divergence',k,'SIGN',lambda:divergence(k),label(0))
+        out[-1]['settings_label'] = '연구 기본값 · 검증 전'
         out[-1].update(pivot_dates.get(k, dict(first_pivot_day=None,last_pivot_day=None,confirmed_day=None)))
+    scalar('efficiency10','ratio','RATIO',efficiency10,None)
+    out[-1]['label'] = '투자 유용성 미검증'
     scalar('atr','price','PRICE',lambda:directional(False),None)
     scalar('atr','normalized','RATIO',lambda:directional(False)/closes(1)[0],None)
     scalar('band_width','width','RATIO',lambda:4*pstdev(closes(20))/fmean(closes(20)),None)
