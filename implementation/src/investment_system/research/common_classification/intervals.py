@@ -46,6 +46,8 @@ def _index(rows, groups):
         for previous, following in zip(entries, entries[1:]):
             if previous["valid_to"] is None or previous["valid_to"] > following["valid_from"]:
                 raise ValueError("CLASSIFICATION_OVERLAP")
+            if timestamp(previous["end_known_at"]) > timestamp(following["confirmed_at"]):
+                raise ValueError("CLASSIFICATION_KNOWLEDGE_OVERLAP")
     return history
 
 
@@ -59,6 +61,9 @@ def public_history(decisions, groups, *, now=None):
             raise ValueError("CLASSIFICATION_DECISION_FIELD_MISSING")
         if timestamp(decision["confirmed_at"]) > clock:
             raise ValueError("CLASSIFICATION_FUTURE_CONFIRMATION")
+        end_known_at = decision.get("end_known_at")
+        if end_known_at is not None and timestamp(end_known_at) > clock:
+            raise ValueError("CLASSIFICATION_FUTURE_END")
         # Legacy evaluation-only decisions must be re-reviewed before adoption.
         if decision.get("review_kind") != "OPERATING_CONFIRMATION":
             raise ValueError("OPERATING_CONFIRMATION_REQUIRED")

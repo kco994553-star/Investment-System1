@@ -79,3 +79,27 @@ def test_rank_and_display_history_reject_wrong_industry_parent():
     row = review("2026-12-04") | {"sector_id": "UTILITIES"}
     with pytest.raises(ValueError, match="CLASSIFICATION_SCOPE"):
         public_history([row], ["bank_credit"])
+
+
+def test_successor_confirmation_is_the_latest_allowed_predecessor_end_knowledge():
+    first = review("2026-12-04", valid_to="2026-12-06", end_known_at="2026-12-06T15:00:00Z")
+    second = review("2026-12-06", industry="risk_insurance")
+    groups = ["bank_credit", "risk_insurance"]
+    history = public_history([second, first], groups)
+    assert get(history, "2026-12-06", asof="2026-12-06T14:59:59Z")["industry_id"] == "bank_credit"
+    assert get(history, "2026-12-06", asof=second["confirmed_at"])["industry_id"] == "risk_insurance"
+
+    late = "2026-12-06T15:00:01Z"
+    with pytest.raises(ValueError, match="CLASSIFICATION_KNOWLEDGE_OVERLAP"):
+        public_history([second, first | {"end_known_at": late}], groups)
+    history["rows"][0]["end_known_at"] = late
+    with pytest.raises(ValueError, match="CLASSIFICATION_KNOWLEDGE_OVERLAP"):
+        get(history, "2026-12-06", asof=second["confirmed_at"])
+
+
+def test_explicit_end_must_be_known_when_published():
+    first = review("2026-12-04", valid_to="2026-12-06", end_known_at="2026-12-06T15:00:00Z")
+    with pytest.raises(ValueError, match="CLASSIFICATION_FUTURE_END"):
+        produce([first], ["bank_credit"], now="2026-12-06T14:59:59Z")
+    history = produce([first], ["bank_credit"], now=first["end_known_at"])
+    assert get(history, "2026-12-06", asof=first["end_known_at"]) is None
