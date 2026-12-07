@@ -49,7 +49,7 @@ PUBLISHED_PARTS = (('scope-part-qgv-detail.js', 'qgv-detail.js'), ('scope-part-o
 # The private hookup (docs/scope/PRIVATE_HOOKUP_CONTRACT_20261206.md, DC-109 P2) is published and pinned the same way before the
 # page loads it; its synthetic pack module (private-pack-synthetic.js, tests only) is never published.
 # Owner 12/7 (#437 7481684342 / 7482170412, consultant agreed): two more parts the same way, one entry each.
-PUBLISHED_UNLOADED_PARTS = ()
+PUBLISHED_UNLOADED_PARTS = (('scope-part-private-market-phase.js', 'private-market-phase.js'),)
 # The chart family as ONE published file (the 200-entry cap, owner 12/6): the parts-folder sources joined in this fixed order,
 # each byte for byte, after one line that sets IS2ScopeParts.indicatorSettings to indicator-settings.json (chart-sensitivity
 # reads it when it installs). The page needs PatternEngine and PatternConfigDefaults (REUSED_SCRIPTS) before this file.

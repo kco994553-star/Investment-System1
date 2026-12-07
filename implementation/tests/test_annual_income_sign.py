@@ -45,3 +45,20 @@ def test_year_specific_taxonomy_and_unusable_dates():
     assert read(date(2024,12,31))['sign'] == 'NEGATIVE'
     assert read(date(2024,12,30))['reason'] == 'FISCAL_YEAR_END_MISMATCH'
     assert read(date(2027,12,31))['reason'] == 'INVALID_ASSESSMENT_DATE'
+
+
+def test_latest_filing_resolves_earlier_ambiguous_start_dates():
+    year_end = date(2025, 12, 31)
+    original = dict(form='10-K', start='2025-01-01', end=year_end.isoformat(), filed='2026-02-01', val=-2)
+    amendment = dict(original, form='10-K/A', filed='2026-03-01', val=3)
+    rows = [original, dict(original, start='2025-01-02'), amendment]
+    payload = {'cik': 1, 'facts': {'us-gaap': {'NetIncomeLoss': {'units': {'USD': rows}}}}}
+
+    def read(cutoff):
+        return annual_income_sign(payload, expected_cik=1, fiscal_year_end=year_end, cutoff=cutoff)
+
+    assert read(date(2026, 2, 28))['reason'] == 'ANNUAL_PERIOD_AMBIGUOUS'
+    assert read(date(2026, 3, 1)) == dict(fiscal_year_end='2025-12-31', filed_on='2026-03-01',
+                                          sign='POSITIVE', reason=None)
+    rows.append(dict(amendment, start='2025-01-02'))
+    assert read(date(2026, 3, 1))['reason'] == 'ANNUAL_PERIOD_AMBIGUOUS'

@@ -52,10 +52,11 @@ def annual_income_sign(companyfacts, *, expected_cik, fiscal_year_end, cutoff):
                     near_end = True
             if not hits:
                 continue
-            if len({start for _, start, _, _ in hits}) != 1:
-                return dict(cell, reason='ANNUAL_PERIOD_AMBIGUOUS')
             latest = max(filed for _, _, filed, _ in hits)
-            latest_rows = [(currency, value) for currency, _, filed, value in hits if filed == latest]
+            current = [(currency, start, value) for currency, start, filed, value in hits if filed == latest]
+            if len({start for _, start, _ in current}) != 1:
+                return dict(cell, reason='ANNUAL_PERIOD_AMBIGUOUS')
+            latest_rows = [(currency, value) for currency, _, value in current]
             if len(set(latest_rows)) != len({currency for currency, _ in latest_rows}):
                 return dict(cell, reason='ANNUAL_VALUE_CONFLICT')
             signs = {'NEGATIVE' if value < 0 else 'POSITIVE' if value > 0 else 'ZERO' for _, value in latest_rows}
