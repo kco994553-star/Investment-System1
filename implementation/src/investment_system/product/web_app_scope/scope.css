@@ -220,6 +220,8 @@ td:first-child .sc-na{text-align:left}
 .sc-login{border:2px dashed var(--dash);border-radius:16px;padding:20px;display:flex;flex-direction:column;align-items:flex-start;gap:8px;background:var(--soft)}
 .sc-login .chip{pointer-events:none}
 .sc-login-text{font-size:16px}
+.sc-priv-price{margin:6px 0}
+.sc-priv-chart{display:block;width:100%;height:auto;border:1px solid var(--hair);border-radius:10px;background:var(--bg)}
 .sc-priv-group{margin:4px 0;font-size:13px;line-height:1.5}
 .sc-qd-val[data-priv-detail] b{overflow-wrap:anywhere}
 .sc-priv-strip{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;border:2px dashed var(--dash);border-radius:14px;padding:8px 12px;margin:0 0 10px;background:var(--soft)}

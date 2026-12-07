@@ -451,6 +451,38 @@ async function privateDetail(browser, server) {
     same(await a.page.$$eval('[data-ram-price], [data-priv-detail]', (l) => l.length), 0, L('연결 끊기: no private number left on the page'));
     await a.context.close();
 
+    // 핵심 차트 ③, the private part: this company's daily closes on a canvas (hookup section company_prices, read by its code).
+    {
+      const withPrices = (pack) => { const one = Object.values(pack.sections.company_prices)[0]; pack.sections.company_prices = { ABNB: { ...one, symbol: 'ABNB' } }; };
+      const c = await open(width, pinned.publication_id, withPrices);
+      const home = async (key, zone) => { await c.page.goto(server.base + 'app-scope.html'); await c.page.locator('[data-band=live]').waitFor();
+        if (zone === 'private') { await c.page.click('[data-k=zone-private]'); await c.page.waitForFunction(() => { const e = document.querySelector('[data-priv-strip]'); return !!e && !e.textContent.includes('읽는 중'); }); }
+        await c.page.fill('[data-k=search]', key.split(':')[1]); await c.page.locator(`[data-hit="${key}"]`).click(); await c.page.locator('[data-core-chart=price]').waitFor(); };
+      // Dark pixels of the line (ink, 2px) apart from the hairline base and the border: a drawn line has many.
+      const block = () => c.page.$eval('[data-priv-price]', (e) => { const cv = e.querySelector('canvas'), d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height - 30).data; let ink = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200 && d[i] < 60 && d[i + 1] < 60 && d[i + 2] < 60) ink++;
+        return { ink, text: e.querySelector('[data-ram-price]').textContent, shape: [e, ...e.querySelectorAll('*')].map((x) => x.tagName + ' ' + [...x.attributes].map((a) => a.name + '=' + a.value).sort().join(' ')) }; });
+      await home(KEY, 'public');
+      same(await c.page.$$eval('[data-priv-price], canvas', (l) => l.length), 0, L('공개: no price block, no canvas'));
+      await home(KEY, 'private');
+      await c.page.waitForFunction(() => { const e = document.querySelector('[data-priv-price] [data-ram-price]'); return !!e && e.textContent.startsWith('일봉 '); });
+      const drawn = await block(), bars = Object.values(hookupCopy({ edit: withPrices }).pack.sections.company_prices)[0].bars;
+      ok(drawn.ink > 200 && drawn.text.startsWith('일봉 ' + bars.length + '개 · ' + bars[0].day + ' ~ ' + bars[bars.length - 1].day + ' · 마지막 종가 ' + bars[bars.length - 1].close), L('prices: the line is drawn, the sentence names the bars and the last close — ' + drawn.ink));
+      same(await c.page.evaluate((v) => [...document.querySelectorAll('#scope-app *')].flatMap((e) => [...e.attributes].map((a) => a.value)).filter((x) => x.includes(v)).length, bars[bars.length - 1].day), 0, L('prices: nothing of the bars in an attribute'));
+      await invariants(c.page, L('prices'));
+      // A company the supplier has no prices for: the same two elements, another sentence, no line.
+      await home(OUTSIDE, 'private');
+      await c.page.waitForFunction(() => { const e = document.querySelector('[data-priv-price] [data-ram-price]'); return !!e && e.textContent.startsWith('가격을 읽지 못했습니다'); });
+      const none = await block();
+      same([none.ink, none.text.includes('NOT_PUBLISHED'), none.shape], [0, true, drawn.shape], L('prices: not published for this company — said in the sentence, no line, the same elements and attributes'));
+      // The session ends with the chart on the screen: it leaves without any action.
+      await home(KEY, 'private');
+      await c.page.waitForFunction(() => { const e = document.querySelector('[data-priv-price] [data-ram-price]'); return !!e && e.textContent.startsWith('일봉 '); });
+      await c.page.evaluate(() => window.__endSession());
+      await c.page.waitForFunction(() => document.querySelectorAll('[data-priv-price], canvas, [data-ram-price]').length === 0 && !!document.querySelector('[data-login]'), null, { timeout: 5000 });
+      same(await c.page.evaluate(() => window.__storage), 0, L('prices: nothing stored'));
+      await c.context.close();
+    }
+
     // A snapshot made for another publication is refused by the detail part: the reason, no value.
     const b = await open(width, 'another-publication');
     await b.detail(KEY, 'private');
