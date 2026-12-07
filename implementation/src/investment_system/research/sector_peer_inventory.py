@@ -66,8 +66,10 @@ def reviewed_template(review, issuer, sic, cutoff):
             or source["accession"] != decision["accession"] or not source["accession"]
             or timestamp(source["available_at"]) > timestamp(review["decision"]["acquired_at"])):
         raise ValueError("PRIMARY_ACTIVITY_EVIDENCE_MISMATCH")
-    if not decision.get("reviewer") or not decision.get("locator"):
-        raise ValueError("PRIMARY_ACTIVITY_REVIEW_REQUIRED")
+    for field in ("reviewer", "locator"):
+        value = decision.get(field)
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("PRIMARY_ACTIVITY_REVIEW_REQUIRED")
     if decision.get("valid_until") and cutoff >= timestamp(decision["valid_until"]):
         return None
     return PRIMARY_ACTIVITY.get((sic, decision.get("primary_activity")))
