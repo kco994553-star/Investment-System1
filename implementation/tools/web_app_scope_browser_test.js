@@ -225,10 +225,12 @@ function hookupCopy({ signedIn = true, lateDays = 0, drop = null, empty = false,
   const pack = require(path.join(PRIVATE_PARTS, 'private-pack-synthetic.js')).syntheticPack();
   if (drop) delete pack.sections[drop]; if (empty) pack.sections = {}; if (edit) edit(pack);
   return { pack, body: fs.readFileSync(path.join(PRIVATE_PARTS, 'private-hookup.js'), 'utf8')
-    + `\n;(function(){const api=globalThis.IS2ScopeParts.privateHookup,PACK=${JSON.stringify(pack)},NOW=Date.parse(PACK.evaluation_day+'T23:59:00Z')+${lateDays}*86400000;`
+    + `\n;(function(){const api=globalThis.IS2ScopeParts.privateHookup,PACK=${JSON.stringify(pack)};let NOW=Date.parse(PACK.evaluation_day+'T23:59:00Z')+${lateDays}*86400000;globalThis.__late=(d)=>{NOW+=d*86400000;};`
     // __endSession is the test's own handle on the supplier (outside the screen): a session that ends without the screen's button.
-    + `let SUP=null;globalThis.__endSession=()=>SUP.disconnect();`
-    + `globalThis.IS2ScopeParts.privateHookup=Object.freeze({...api,kisSupplier:()=>(SUP=api.syntheticSupplier(PACK,{signedIn:${signedIn}})),createHookup:(o)=>api.createHookup({...o,now:()=>NOW})});})();` };
+    // __swapSession replaces the session at once (signed out and in again between two looks of the screen); __fetches lists
+    // what the supplier was asked, in order.
+    + `let SUP=null;globalThis.__endSession=()=>SUP.disconnect();globalThis.__swapSession=()=>{SUP.disconnect();SUP.connect();};globalThis.__fetches=[];`
+    + `globalThis.IS2ScopeParts.privateHookup=Object.freeze({...api,kisSupplier:()=>{SUP=api.syntheticSupplier(PACK,{signedIn:${signedIn}});return Object.freeze({...SUP,fetch:(s,p,g)=>{globalThis.__fetches.push(s);return SUP.fetch(s,p,g);}});},createHookup:(o)=>api.createHookup({...o,now:()=>NOW})});})();` };
 }
 async function privateZone(browser, server) {
   const SECTIONS = ['operating_pack', 'market_snapshot', 'valuation_rows', 'stat_radar', 'peer_comparisons', 'quotes', 'holdings'];
@@ -375,7 +377,7 @@ async function privateDetail(browser, server) {
       await page.fill('[data-k=search]', key.split(':')[1]); await page.locator(`[data-hit="${key}"]`).click(); await page.locator('[data-card=company]').waitFor();
       await page.click('[data-k=tab-qgv]'); await page.locator('[data-card=qgv-detail] [data-detail-factor]').first().waitFor();
     };
-    return { context, page, detail, rows: copy.pack.sections.valuation_rows.rows };
+    return { context, page, detail, rows: (copy.pack.sections.valuation_rows || {}).rows };
   };
   const priv = (page) => page.evaluate(() => ({ rows: document.querySelectorAll('[data-priv-detail]').length,
     // A private row's element says nothing in an attribute: the same empty marker whether it holds a value or not.
@@ -450,6 +452,67 @@ async function privateDetail(browser, server) {
     await a.page.locator('[data-login]').waitFor();
     same(await a.page.$$eval('[data-ram-price], [data-priv-detail]', (l) => l.length), 0, L('연결 끊기: no private number left on the page'));
     await a.context.close();
+
+    // 핵심 차트 ③, the private part: this company's daily closes on a canvas (hookup section company_prices, read by its code).
+    {
+      const withPrices = (pack) => { const one = Object.values(pack.sections.company_prices)[0]; pack.sections.company_prices = { ABNB: { ...one, symbol: 'ABNB' } }; };
+      const c = await open(width, pinned.publication_id, withPrices);
+      const home = async (key, zone) => { await c.page.goto(server.base + 'app-scope.html'); await c.page.locator('[data-band=live]').waitFor();
+        if (zone === 'private') { await c.page.click('[data-k=zone-private]'); await c.page.waitForFunction(() => { const e = document.querySelector('[data-priv-strip]'); return !!e && !e.textContent.includes('읽는 중'); }); }
+        await c.page.fill('[data-k=search]', key.split(':')[1]); await c.page.locator(`[data-hit="${key}"]`).click(); await c.page.locator('[data-core-chart=price]').waitFor(); };
+      // Dark pixels of the line (ink, 2px) apart from the hairline base and the border: a drawn line has many.
+      const block = () => c.page.$eval('[data-priv-price]', (e) => { const cv = e.querySelector('canvas'), d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height - 30).data; let ink = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200 && d[i] < 60 && d[i + 1] < 60 && d[i + 2] < 60) ink++;
+        return { ink, text: e.querySelector('[data-ram-price]').textContent, shape: [e, ...e.querySelectorAll('*')].map((x) => x.tagName + ' ' + [...x.attributes].map((a) => a.name + '=' + a.value).sort().join(' ')) }; });
+      await home(KEY, 'public');
+      same(await c.page.$$eval('[data-priv-price], canvas', (l) => l.length), 0, L('공개: no price block, no canvas'));
+      await home(KEY, 'private');
+      await c.page.waitForFunction(() => { const e = document.querySelector('[data-priv-price] [data-ram-price]'); return !!e && e.textContent.startsWith('일봉 '); });
+      const drawn = await block(), bars = Object.values(hookupCopy({ edit: withPrices }).pack.sections.company_prices)[0].bars;
+      ok(drawn.ink > 200 && drawn.text.startsWith('일봉 ' + bars.length + '개 · ' + bars[0].day + ' ~ ' + bars[bars.length - 1].day + ' · 마지막 종가 ' + bars[bars.length - 1].close), L('prices: the line is drawn, the sentence names the bars and the last close — ' + drawn.ink));
+      same(await c.page.evaluate((v) => [...document.querySelectorAll('#scope-app *')].flatMap((e) => [...e.attributes].map((a) => a.value)).filter((x) => x.includes(v)).length, bars[bars.length - 1].day), 0, L('prices: nothing of the bars in an attribute'));
+      await invariants(c.page, L('prices'));
+      // A company the supplier has no prices for: the same two elements, another sentence, no line.
+      await home(OUTSIDE, 'private');
+      await c.page.waitForFunction(() => { const e = document.querySelector('[data-priv-price] [data-ram-price]'); return !!e && e.textContent.startsWith('가격을 읽지 못했습니다'); });
+      const none = await block();
+      same([none.ink, none.text.includes('NOT_PUBLISHED'), none.shape], [0, true, drawn.shape], L('prices: not published for this company — said in the sentence, no line, the same elements and attributes'));
+      // The session ends with the chart on the screen: it leaves without any action.
+      await home(KEY, 'private');
+      await c.page.waitForFunction(() => { const e = document.querySelector('[data-priv-price] [data-ram-price]'); return !!e && e.textContent.startsWith('일봉 '); });
+      await c.page.evaluate(() => window.__endSession());
+      await c.page.waitForFunction(() => document.querySelectorAll('[data-priv-price], canvas, [data-ram-price]').length === 0 && !!document.querySelector('[data-login]'), null, { timeout: 5000 });
+      same(await c.page.evaluate(() => window.__storage), 0, L('prices: nothing stored'));
+      await c.context.close();
+      // #732 review: every pack section fails and only the prices are read, so nothing else notices a replaced session. The
+      // kept prices belong to the session they were read in: after the session is replaced they are dropped and read again.
+      const only = await open(width, pinned.publication_id, (pack) => { withPrices(pack); for (const k of Object.keys(pack.sections)) if (k !== 'company_prices') delete pack.sections[k]; });
+      await only.page.goto(server.base + 'app-scope.html'); await only.page.locator('[data-band=live]').waitFor();
+      await only.page.click('[data-k=zone-private]'); await only.page.waitForFunction(() => { const e = document.querySelector('[data-priv-strip]'); return !!e && !e.textContent.includes('읽는 중'); });
+      await only.page.fill('[data-k=search]', KEY.split(':')[1]); await only.page.locator(`[data-hit="${KEY}"]`).click();
+      const priced = () => only.page.waitForFunction(() => { const e = document.querySelector('[data-priv-price] [data-ram-price]'); return !!e && e.textContent.startsWith('일봉 '); });
+      const asked = () => only.page.evaluate(() => window.__fetches.filter((x) => x === 'company_prices').length);
+      await priced();
+      same([await asked(), await only.page.$eval('[data-priv-strip]', (e) => e.textContent.includes('읽지 못함 7'))], [1, true], L('prices alone: read once, the seven sections failed'));
+      await only.page.waitForTimeout(2500);
+      same(await asked(), 1, L('prices alone: the same session — not read again by the watch'));
+      await only.page.evaluate(() => window.__swapSession());
+      await only.page.waitForFunction(() => window.__fetches.filter((x) => x === 'company_prices').length === 2, null, { timeout: 5000 });
+      await priced();
+      ok(true, L('prices alone: a replaced session — the kept prices are dropped and read again without any action'));
+      // The same when the session is replaced while the public zone is shown (no watch there): checked at the next draw.
+      await only.page.click('[data-k=zone-public]'); await only.page.locator('[data-core-chart=price]').waitFor();
+      await only.page.evaluate(() => window.__swapSession());
+      await only.page.click('[data-k=zone-private]');
+      await only.page.waitForFunction(() => window.__fetches.filter((x) => x === 'company_prices').length === 3, null, { timeout: 5000 });
+      await priced();
+      ok(true, L('prices alone: replaced while in the public zone — read again on return'));
+      // #732 review: the prices turn late while the screen stays open (the other sections hold no value): said without any action.
+      const before = await only.page.$eval('[data-priv-price] [data-ram-price]', (e) => e.textContent);
+      await only.page.evaluate(() => window.__late(30));
+      await only.page.waitForFunction(() => document.querySelector('[data-priv-price] [data-ram-price]').textContent.includes('갱신 지연'), null, { timeout: 5000 });
+      same([before.includes('갱신 지연'), await asked()], [false, 3], L('prices alone: turned late on the open screen — 갱신 지연 appears, nothing read again'));
+      await only.context.close();
+    }
 
     // A snapshot made for another publication is refused by the detail part: the reason, no value.
     const b = await open(width, 'another-publication');

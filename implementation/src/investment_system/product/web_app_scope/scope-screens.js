@@ -809,7 +809,7 @@ const opDay=(v)=>typeof v==='string'&&v.length>=10?v.slice(0,10):'날짜 없음'
    not collected yet, source failure, late receipt (with the day it was last received), no issuer link, outside the list.
    The price reaction stays in the private zone. */
 function eventsBlock(){
- const wrap=(...kids)=>h('div',{class:'sc-fc sc-cc',dataset:{coreChart:'price'}},h('h3',{class:'sc-fc-title'},'③ 주가·사건'),h('p',{class:'sc-fc-line'},'주가가 어떤 사건에 반응했는가 · 공개 구역에는 사건 날짜만'),...kids);
+ const wrap=(...kids)=>h('div',{class:'sc-fc sc-cc',dataset:{coreChart:'price'}},h('h3',{class:'sc-fc-title'},'③ 주가·사건'),h('p',{class:'sc-fc-line'},'주가가 어떤 사건에 반응했는가 · 공개 구역에는 사건 날짜만'),V.path.company!==null?priceBlock(M.byId.get(V.path.company)):null,...kids);
  const wait=(t,attrs={})=>h('p',{class:'pending sc-cc-wait',...attrs},t);
  if(!opLive())return wrap(wait('준비 중 · 사건 목록 연결 전 (가격은 비공개 구역)'));
  if(OP.state==='idle'||OP.state==='loading')return wrap(wait('사건 목록을 읽는 중입니다',{role:'status',dataset:{evLoading:''}}));
@@ -837,6 +837,74 @@ function eventsBlock(){
    :wait('보여 줄 사건이 없습니다 · 목록을 다 확인하지 못해 공시가 없다고 단정하지 않습니다',{dataset:{evUnknown:r.state}}),
   open?btn('ev-less','최근 5건만 보기',()=>{V.evOpen=null;render();}):r.hiddenRetained>0?btn('ev-more','앞선 사건 '+r.hiddenRetained+'건 펼치기',()=>{V.evOpen=id;render();}):null,
   reason(basis+' · 주가 반응은 비공개 구역(가격)에서 봅니다'));
+}
+/* 핵심 차트 ③, the private part: this company's daily closes from the private hookup (section company_prices, one read per
+   company and session), drawn on a canvas, with the public filing days of the event list marked. A canvas keeps the prices
+   out of the document: no attribute or text of the page is made from them except the one [data-ram-price] sentence under it.
+   The block is the same two elements whatever the answer is (read, late, not published, a code that cannot be asked): only
+   the sentence and the pixels differ. No return or reaction is computed here (that rule is a calculation contract to come). */
+const PRICE_SYMBOL=/^[A-Z][A-Z0-9-]{0,9}$/;
+function priceSymbol(r){const t=codeOf(r).toUpperCase().replace(/\./g,'-');return PRICE_SYMBOL.test(t)?t:null;}
+/* What is kept for a company stands only while the hookup itself still holds it for the session of now: a value while the
+   hookup's own answer (peek, which judges the session first) is still a value, a read in flight while it is still in flight.
+   A sign-out and sign-in between two draws, or a session replaced between two looks of the watch, leaves peek empty, and
+   the kept entry is dropped and read again under the new session. A failure holds no value, and the hookup keeps none: it
+   stands for one visit of the company screen (read again on the next visit), and an interrupted read is asked once more. */
+const priceHeld=(x)=>!!x&&(x.state==='AVAILABLE'||x.state==='STALE');
+function priceStands(P,x){
+ if(!x.symbol)return true;
+ let k=null;try{k=P.peek('company_prices',{symbol:x.symbol});}catch(_){k=null;}
+ if(priceHeld(x)){if(!priceHeld(k))return false;x.state=k.state;x.asOf=k.asOf;x.value=k.value;return true;}
+ if(x.state==='LOADING')return!!k&&k.state==='LOADING';
+ return!(x.reason==='CANCELED'&&!x.again)&&x.visit===PRICE_VISIT;
+}
+// For the watch: the price entry of the company on the screen no longer stands, or its state moved (read → late): draw again.
+function priceMoved(P){const x=V.path.company!==null?PRICES[V.path.company]:null;if(!priceHeld(x))return false;const was=x.state;return!priceStands(P,x)||x.state!==was;}
+function askPrices(P,r){
+ const id=r.company_id,was=PRICES[id];
+ if(was&&priceStands(P,was))return;
+ const symbol=priceSymbol(r),mine=PRICES,visit=PRICE_VISIT,again=!!was&&was.reason==='CANCELED'&&was.visit===visit;
+ if(!symbol){PRICES[id]={state:'FAILED',reason:'REQUEST_INVALID',asOf:null,value:null,symbol:null,visit,again};return;}
+ const now={state:'LOADING',reason:null,asOf:null,value:null,symbol,visit,again};PRICES[id]=now;
+ // The read is started here, in the draw, so that the hookup already answers "in flight" when this entry is looked at again.
+ let asked;try{asked=Promise.resolve(P.read('company_prices',{symbol}));}catch(e){asked=Promise.reject(e);}
+ asked.then(x=>({state:x.state,reason:x.reason,asOf:x.asOf,value:x.value}),()=>({state:'FAILED',reason:'PRIVATE_READ_FAILED',asOf:null,value:null}))
+  .then(x=>{if(PRICES!==mine||mine[id]!==now)return;mine[id]=Object.assign(x,{symbol,visit,again});if(V.zone==='private'&&V.path.company===id)render();});
+}
+function priceBlock(r){
+ const P=privSignedIn();if(!P)return null;
+ if(PRICE_AT!==r.company_id){PRICE_AT=r.company_id;PRICE_VISIT++;}
+ askPrices(P,r);
+ const x=PRICES[r.company_id],ok=x.state==='AVAILABLE'||x.state==='STALE',bars=ok&&x.value&&Array.isArray(x.value.bars)?x.value.bars:[];
+ const closes=bars.filter(b=>b&&b.close!==null&&Number.isFinite(Number(b.close)));
+ const text=x.state==='LOADING'?'가격을 읽는 중입니다'
+  :!ok?'가격을 읽지 못했습니다 · '+(privWhy(x.reason)||x.state)
+  :!closes.length?'받은 일봉에 종가가 없습니다'
+  :'일봉 '+bars.length+'개 · '+bars[0].day+' ~ '+bars[bars.length-1].day+' · 마지막 종가 '+closes[closes.length-1].close+(x.value.currency?' '+x.value.currency:'')+' ('+closes[closes.length-1].day+')'+(x.state==='STALE'?' · 갱신 지연':'')+' · 세로선은 공시 접수일';
+ return h('div',{class:'sc-priv-price',dataset:{privPrice:''}},
+  h('canvas',{class:'sc-priv-chart',width:'640',height:'200',dataset:{privChart:''},role:'img','aria-label':'비공개 일봉 종가 선 · 값은 아래 문장에 있습니다'}),
+  h('p',{class:'reason'},ram(text)));
+}
+// Draws every private chart on the page from RAM (after each render; a canvas holds pixels, not document text or attributes).
+function drawPrivateCharts(){
+ for(const c of root.querySelectorAll('canvas[data-priv-chart]')){
+  const g=c.getContext&&c.getContext('2d');if(!g)continue;
+  const Wd=c.width,Ht=c.height,id=V.path.company,x=id!==null?PRICES[id]:null,css=W.getComputedStyle(root),ink=css.getPropertyValue('--ink').trim()||'#161616',hair=css.getPropertyValue('--hair').trim()||'#D6D6D6',dash=css.getPropertyValue('--dash').trim()||'#808080';
+  g.clearRect(0,0,Wd,Ht);g.lineWidth=1;g.strokeStyle=hair;g.beginPath();g.moveTo(12,Ht-14.5);g.lineTo(Wd-12,Ht-14.5);g.stroke();
+  const bars=x&&(x.state==='AVAILABLE'||x.state==='STALE')&&x.value&&Array.isArray(x.value.bars)?x.value.bars:[];
+  const pts=bars.map((b,i)=>({i,day:b.day,v:b&&b.close!==null?Number(b.close):NaN})).filter(p=>Number.isFinite(p.v));
+  if(pts.length<2)continue;
+  const lo=Math.min(...pts.map(p=>p.v)),hi=Math.max(...pts.map(p=>p.v)),n=bars.length-1,X=i=>12+(Wd-24)*(n?i/n:0),Y=v=>Ht-20-(Ht-36)*(hi===lo?.5:(v-lo)/(hi-lo));
+  // Filing days of the event list (public), each at the first bar on or after it.
+  if(OP.state==='ready'&&id!==null){
+   let ev=null;try{ev=OP.api.companyEvents(OP.data,id,true);}catch(_){ev=null;}
+   const days=ev?[...new Set(ev.events.flatMap(e=>e.filings.map(f=>f.filing_date)))]:[];
+   g.strokeStyle=dash;g.setLineDash([4,3]);
+   for(const d of days){const at=bars.findIndex(b=>b.day>=d);if(at<0||d<bars[0].day)continue;g.beginPath();g.moveTo(Math.round(X(at))+.5,10);g.lineTo(Math.round(X(at))+.5,Ht-15);g.stroke();}
+   g.setLineDash([]);
+  }
+  g.strokeStyle=ink;g.lineWidth=2;g.lineJoin='round';g.beginPath();pts.forEach((p,k)=>k?g.lineTo(X(p.i),Y(p.v)):g.moveTo(X(p.i),Y(p.v)));g.stroke();
+ }
 }
 /* 뉴스·공시 tab: the operating filing list of the scope on the screen — every operating company's SEC filings of the last 90
    days (metadata only), 30 at a time. The whole market and one company come from the part's select(); a sector or industry
@@ -1164,6 +1232,9 @@ function placeholder(tabId){
    section reads LOCKED · SUPPLIER_NOT_CONFIGURED: said in words, no request is sent. Values stay in RAM: nothing private goes
    into a data attribute, storage, the address or a log; a private value is drawn only as the text of a [data-ram-price] element. */
 let PRIV=null,PV={asked:false,results:Object.create(null),login:null,gate:null};
+// One company's daily bars (hookup section company_prices), read once per company and session; kept in RAM only and dropped
+// with everything else when the session gate changes (privReset).
+let PRICES=Object.create(null),PRICE_VISIT=0,PRICE_AT=null;
 // Where the session stands now, by the hookup's own answer (peek judges the supplier and the session before anything kept):
 // locked, signed out, or signed in. What the screen keeps belongs to the gate it was asked under.
 function privGate(P){let k=null;try{k=P.peek('operating_pack');}catch(_){return'IN';}return!k?'IN':k.state==='LOCKED'?'LOCKED':k.state==='NOT_SIGNED_IN'?'OUT':'IN';}
@@ -1189,7 +1260,7 @@ function askPrivate(){
    .then(r=>{if(PV!==mine)return;mine.results[id]=r;if(V.zone==='private')render();});
  }
 }
-const privReset=(login=null)=>{PV={asked:false,results:Object.create(null),login,gate:null};};
+const privReset=(login=null)=>{PV={asked:false,results:Object.create(null),login,gate:null};PRICES=Object.create(null);};
 const PRIV_WHY={PUBLIC_AUDIENCE:'공개 화면',SUPPLIER_NOT_CONFIGURED:'로그인 연결 전 · 이 화면에는 아직 비공개 서버 설정과 로그인이 없습니다',READER_PENDING:'판독기 준비 전',PUBLIC_SUPPLIER_NOT_APPROVED:'공개 가격 공급처 승인 전',
  AUTH_REQUIRED:'로그인이 필요합니다',AUTH_FORBIDDEN:'이 계정은 볼 수 없습니다',LOGIN_CANCELED:'로그인을 취소했습니다',LOGIN_REFUSED:'로그인이 거부됐습니다',LOGIN_UNAVAILABLE:'로그인을 쓸 수 없습니다',
  NOT_PUBLISHED:'아직 게시 전',ROUTE_NOT_FOUND:'서버 경로 준비 전',SECTION_INVALID:'형식이 맞지 않아 받지 않았습니다',CANCELED:'읽기가 중단됐습니다',RATE_LIMITED:'요청이 많아 잠시 뒤 다시',UPSTREAM_UNAVAILABLE:'서버가 응답하지 않습니다',NETWORK_UNAVAILABLE:'연결할 수 없습니다'};
@@ -1215,7 +1286,8 @@ function privWatch(){
  PRIV_WATCH=W.setInterval(()=>{
   const Q=V.zone==='private'?privateView():null;
   if(!Q||!PV.asked||PV.gate!=='IN'){W.clearInterval(PRIV_WATCH);PRIV_WATCH=null;return;}
-  const lost=privGate(Q)!=='IN'||PRIV_SECTIONS.some(([id])=>{const r=PV.results[id];if(!r||(r.state!=='AVAILABLE'&&r.state!=='STALE'))return false;let k=null;try{k=Q.peek(id);}catch(_){k=null;}return!k||k.state!==r.state;});
+  const lost=privGate(Q)!=='IN'||PRIV_SECTIONS.some(([id])=>{const r=PV.results[id];if(!r||(r.state!=='AVAILABLE'&&r.state!=='STALE'))return false;let k=null;try{k=Q.peek(id);}catch(_){k=null;}return!k||k.state!==r.state;})
+   ||priceMoved(Q);
   if(lost)render();
  },1000);
 }
@@ -1346,6 +1418,7 @@ function render(){
  // Company home on the real data: the two one-line summaries (each file once per visit).
  if(M&&M.live&&(V.zone==='public'||privSignedIn())&&V.tab==='leaderboard'&&V.path.company!==null&&S.live){if(typeof S.live.loadLights==='function')askLights();if(typeof S.live.loadNews==='function')askNews();if(opLive())askOperating();}
  if(!M){root.replaceChildren(h('p',{class:'pending',role:'status',dataset:{loading:''}},'공식 게시본을 읽는 중입니다'));return;}
+ if(V.path.company===null||V.zone!=='private')PRICE_AT=null;   // leaving the company's private screen ends the visit (a failed price read is asked again next time)
  const active=document.activeElement&&root.contains(document.activeElement)&&document.activeElement.dataset?document.activeElement.dataset.k:null;
  const sheetBody=root.querySelector('.sc-sheet-body'),sheetTop=sheetBody?sheetBody.scrollTop:0,y=W.scrollY;
  root.replaceChildren(...[band(),top(),h('main',{class:'sc-main',id:'scope-main',dataset:{zone:V.zone,tab:V.tab,scope:scope().kind}},crumbs(),V.notice?h('p',{class:'reason',role:'status'},V.notice):null,screen()),fab(),V.zone==='public'||privSignedIn()?sheet():null].filter(Boolean));
@@ -1356,6 +1429,7 @@ function render(){
  if(Math.abs(W.scrollY-y)>1)W.scrollTo(0,y);
  if(active)focusKey(active);
  fitPager();
+ drawPrivateCharts();
  privWatch();
 }
 // How many page numbers the pager row holds: its measured width less the two arrows and two … marks (13px each), in targets
