@@ -39,6 +39,7 @@ const official=()=>({...QV.PRESETS[QV.DEFAULT_PRESET].weights});
 const V={zone:'public',tab:'leaderboard',path:ST.EMPTY,conditions:[],
  draft:{metric:'total',mode:'median',side:'ge',deciles:[],min:'',max:'',group:null},basis:'headquarters',
  my:{source:'official',preset:QV.DEFAULT_PRESET,weights:official(),locked:null,applied:null},
+ myV:'earnings:per',
  sort:{key:'rank',dir:1},more:PAGE,page:1,pageSig:null,pageSlots:3,evOpen:null,opMore:30,privBoard:false,newsKind:'all',newsMore:30,metricOpen:false,detailOpen:null,techSub:'ind',favs:new Set(),recent:[],deviceNote:null,macroCycle:'economy',macroMore:10,pr:{scope:null,domain:'',starter:false,more:12,open:null,vals:Object.create(null),checked:false,confirmed:null},q:'',preview:null,expanded:null,sheet:false,notice:null};
 
 /* ---------- small parts ---------- */
@@ -676,6 +677,43 @@ function privGroups(m,pd){
    text=GROUP_KO[k]+(g.name?' '+g.name:'')+' · 중앙값 '+metricText(m,g.median)+' · 평균 '+metricText(m,g.mean)+' · 가장 낮음 ~ 높음 '+metricText(m,Math.min(...vals))+' ~ '+metricText(m,Math.max(...vals))+' · 유효 '+g.validCount+' / 구성 '+g.memberCount;}
   return h('p',{class:'sc-qd-group sc-priv-group',dataset:{detailGroup:k}},ram(text));
  });
+}
+/* 개인 V (hookup contract 5.3, valuation_rows.personal): the producer computes one result per choice of slot and multiple
+   (seven choices) and the screen picks the one the owner chose. The choice is this visit's memory and is not stored. The seven
+   buttons are fixed here (never made from the private file), so nothing of the document depends on the private input; the
+   answer is one [data-ram-price] sentence, the same element whatever it says. It is the owner's setting, not the official V:
+   official scores, ranks and gates are untouched and nothing here reaches them. */
+const PERSONAL_V=[['earnings:per','이익 · PER'],['earnings:ev_ebitda','이익 · EV/EBITDA'],['earnings:peg','이익 · PEG'],['cash_flow:p_fcf','현금흐름 · P/FCF'],
+ ['industry_value:pbr','산업 가치 · PBR'],['industry_value:psr','산업 가치 · PSR'],['shareholder_return:dividend_yield','주주 환원 · 배당수익률']];
+const PERSONAL_WHY={LOSS:'적자라 이 배수를 쓸 수 없음',NONPOSITIVE_FUNDAMENTAL:'분모가 0 이하(적자 등)라 이 배수를 쓸 수 없음',NONPOSITIVE_EPS_OR_GROWTH:'EPS나 성장률이 0 이하라 PEG를 쓸 수 없음',ZERO_FUNDAMENTAL:'분모가 0이라 계산할 수 없음',
+ INPUT_MISSING:'입력이 비어 있음',INSUFFICIENT_COHORT:'비교군의 유효 기업이 모자람',INDUSTRY_MISSING:'하위 산업이 정해지지 않아 비교군이 없음',NEGATIVE_DIVIDEND:'배당 값이 음수라 쓸 수 없음'};
+function personalText(r){
+ const P=privSignedIn();if(!P)return null;
+ let res=null;try{res=P.peek('valuation_rows');}catch(_){res=null;}
+ if(!res||(res.state!=='AVAILABLE'&&res.state!=='STALE')){const kept=PV.results.valuation_rows,why=res&&res.reason?res.reason:kept&&kept.reason?kept.reason:null;
+  return kept&&kept.state==='LOADING'&&!why?'비공개 자료를 읽는 중':'개인 V를 읽지 못했습니다'+(why?' · '+(privWhy(why)||why):'');}
+ const snap=res.value,pub=M.data&&M.data.source&&typeof M.data.source.publication_id==='string'?M.data.source.publication_id:null;
+ if(!snap||snap.boundary!==P.boundary||pub===null||snap.publicationId!==pub)return'NA · '+PRIV_DETAIL_WHY.PRIVATE_SOURCE_UNAVAILABLE;
+ const own=(o,k)=>!!o&&typeof o==='object'&&Object.prototype.hasOwnProperty.call(o,k);
+ const sel=own(snap.personal,V.myV)?snap.personal[V.myV]:null;
+ if(!sel||sel.official!==false||!sel.rows)return'NA · 이 조합은 비공개 자료에 아직 없습니다';
+ if(!own(sel.rows,r.company_id))return'NA · '+PRIV_DETAIL_WHY.OUTSIDE_SCOPE;
+ const x=sel.rows[r.company_id],late=res.state==='STALE'?' · 갱신 지연':'',day=' · 가격 기준일 '+snap.priceDay;
+ const loss=Number.isInteger(x.loss_years_5fy)?' · 최근 5개 회계연도 적자 '+x.loss_years_5fy+'회':'';
+ if(!Number.isFinite(x.personal_v))return'개인 V NA · '+(PERSONAL_WHY[x.reason]||'사유 코드 '+(x.reason||'없음'))+loss+day+late;
+ const ind=(snap.rows||[]).map(w=>w&&w.industry).find(i=>i&&i.id===x.cohort),cohort=x.cohort==='operating'?'운영 시장':ind&&ind.name?'하위 산업 '+ind.name:'비교군 '+x.cohort;
+ return'개인 V '+val1(x.personal_v)+(Number.isFinite(x.percentile)?' · 백분위 '+val1(x.percentile):'')+' · '+cohort+(Number.isInteger(x.valid_issuers)?' (유효 '+x.valid_issuers+')':'')
+  +(Number.isFinite(x.personal_total)?' · 개인 종합 '+val1(x.personal_total):' · 개인 종합 NA')+loss+(x.gate===true?' · 가치 함정 관문 걸림':'')+day+late;
+}
+const val1=(n)=>String(Math.round(n*10)/10);
+function personalCard(r){
+ if(!privSignedIn())return null;
+ const title='개인 V 지표 · 내 설정 · 공식 아님';
+ return card('personal-v',{label:title},head(title+(r?' · '+r.display_name:'')),
+  h('div',{class:'sc-row',dataset:{personalPick:''}},...PERSONAL_V.map(([k,ko])=>chip('myv-'+k.replace(/[:_]/g,'-'),ko,V.myV===k,()=>{V.myV=k;render();}))),
+  r?h('p',{class:'sc-priv-personal',dataset:{privPersonal:''}},ram(personalText(r))):null,
+  h('p',{class:'reason'},'내가 고른 가치 지표로 본 값입니다 · 공식 V, 공식 순위와 관문은 그대로이고 여기 값은 어디에도 반영되지 않습니다 · 고른 지표는 이 방문의 메모리에만 둡니다'
+   +(r?'':' · 값은 기업을 열면 QGV 탭에 나옵니다')));
 }
 function qgvDetailCard(r){
  const title='QGV 상세 · 원지표';
@@ -1372,7 +1410,7 @@ function publicScreen(){
   const peers=company.classification_status==='unpublished'?h('p',{class:'pending',dataset:{noPeers:''}},'공개 분류 게시 전이라 같은 산업 순위표가 없습니다 · 전체 시장 순위는 위에 있습니다')
    :company.classification_status==='outside'?h('p',{class:'pending',dataset:{noPeers:''}},'분류 대상 밖 · 섹터와 하위 산업 비교에서 제외되어 같은 산업 순위표가 없습니다')
    :rankTable({rows,sc,focus,title:'같은 산업 순위표 · '+name});
-  const center=V.tab==='leaderboard'?[companyCard(company),coreCharts(),analysisCards(),moreCard(),askCard(company),peers]:V.tab==='qgv'?[qgvCompanyLine(company),qgvDetailCard(company)]:promptTab()?[promptCard()]:newsLive()?[newsCard(),opLive()?operatingCard():null].filter(Boolean):macroLive()?[lightsCard(),macroCard()]:[placeholder(V.tab)];
+  const center=V.tab==='leaderboard'?[companyCard(company),coreCharts(),analysisCards(),moreCard(),askCard(company),peers]:V.tab==='qgv'?[qgvCompanyLine(company),personalCard(company),qgvDetailCard(company)]:promptTab()?[promptCard()]:newsLive()?[newsCard(),opLive()?operatingCard():null].filter(Boolean):macroLive()?[lightsCard(),macroCard()]:[placeholder(V.tab)];
   return layout(center,h('p',{class:'reason sc-left-none'},'기업 화면입니다 · 위 경로로 범위로 돌아갑니다'),[]);
  }
  if(V.tab==='leaderboard'){
@@ -1381,7 +1419,7 @@ function publicScreen(){
  }
  if(V.tab==='qgv'){
   if(sc.kind==='other')return layout([card('qgv',{label:'QGV 설정'},head('QGV 설정 · '+ST.OTHER_NAME),h('p',{class:'pending'},'「그 밖 (분류 전)」 묶음은 따로 설정하지 않습니다'))],smallCards(true),[]);
-  return layout([qgvCard()],smallCards(true),[]);
+  return layout([qgvCard(),personalCard(null)],smallCards(true),[]);
  }
  return layout(promptTab()?[promptCard()]:newsLive()?[newsCard(),opLive()?operatingCard():null].filter(Boolean):macroLive()?[lightsCard(),macroCard()]:[placeholder(V.tab)],smallCards(true),[]);
 }

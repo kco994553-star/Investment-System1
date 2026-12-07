@@ -361,7 +361,8 @@ async function privateDetail(browser, server) {
   const pinned = JSON.parse(O.PUB_TEXT); pinned.inputs[0].sha256 = crypto.createHash('sha256').update(secBody).digest('hex');
   const KEY = 'NASDAQ:ABNB', OUTSIDE = 'NASDAQ:AEP';
   const keys = [KEY, ...Object.keys(pinned.rows).filter((k) => !k.startsWith('TARGET:') && k !== KEY && k !== OUTSIDE)].slice(0, 6);
-  const toScreen = (publicationId) => (pack) => { const v = pack.sections.valuation_rows; v.publicationId = publicationId; v.rows.forEach((r, i) => { r.companyId = keys[i]; r.publicationId = publicationId; }); };
+  const toScreen = (publicationId) => (pack) => { const v = pack.sections.valuation_rows; v.publicationId = publicationId; const ids = v.rows.map((r) => r.companyId); v.rows.forEach((r, i) => { r.companyId = keys[i]; r.publicationId = publicationId; });
+    for (const sel of Object.values(v.personal)) sel.rows = Object.fromEntries(Object.entries(sel.rows).map(([id, row]) => [keys[ids.indexOf(id)], row])); };
   const open = async (width, publicationId, more = null) => {
     const context = await browser.newContext({ viewport: { width, height: 800 }, hasTouch: width < 1024 }), page = await context.newPage();
     await page.addInitScript(trap);
@@ -377,7 +378,7 @@ async function privateDetail(browser, server) {
       await page.fill('[data-k=search]', key.split(':')[1]); await page.locator(`[data-hit="${key}"]`).click(); await page.locator('[data-card=company]').waitFor();
       await page.click('[data-k=tab-qgv]'); await page.locator('[data-card=qgv-detail] [data-detail-factor]').first().waitFor();
     };
-    return { context, page, detail, rows: (copy.pack.sections.valuation_rows || {}).rows };
+    return { context, page, detail, rows: (copy.pack.sections.valuation_rows || {}).rows, personal: (copy.pack.sections.valuation_rows || {}).personal, day: (copy.pack.sections.valuation_rows || {}).priceDay };
   };
   const priv = (page) => page.evaluate(() => ({ rows: document.querySelectorAll('[data-priv-detail]').length,
     // A private row's element says nothing in an attribute: the same empty marker whether it holds a value or not.
@@ -512,6 +513,44 @@ async function privateDetail(browser, server) {
       await only.page.waitForFunction(() => document.querySelector('[data-priv-price] [data-ram-price]').textContent.includes('갱신 지연'), null, { timeout: 5000 });
       same([before.includes('갱신 지연'), await asked()], [false, 3], L('prices alone: turned late on the open screen — 갱신 지연 appears, nothing read again'));
       await only.context.close();
+    }
+
+    // 개인 V (contract 5.3, valuation_rows.personal): the owner's choice of slot and multiple, one [data-ram-price] sentence.
+    {
+      const p = await open(width, pinned.publication_id), sel = p.personal, day = sel['earnings:per'] && p.day;
+      const line = () => p.page.$eval('[data-priv-personal]', (e) => ({ text: e.textContent, ram: e.textContent === e.querySelector('[data-ram-price]').textContent }));
+      const cardShape = () => p.page.$eval('[data-card=personal-v]', (c) => [c, ...c.querySelectorAll('*')].map((e) => e.tagName + ' ' + [...e.attributes].map((x) => x.name + '=' + x.value).sort().join(' ')));
+      const settled = () => p.page.waitForFunction(() => { const e = document.querySelector('[data-priv-personal]'); return !!e && !e.textContent.includes('읽는 중'); });
+      await p.detail(KEY);
+      same(await p.page.$$eval('[data-card=personal-v], [data-priv-personal]', (l) => l.length), 0, L('공개: no 개인 V card'));
+      await p.detail(KEY, 'private'); await settled();
+      const x = sel['earnings:per'].rows[keys[0]], first = await line(), shape0 = await cardShape();
+      same([first.text, first.ram], ['개인 V ' + x.personal_v + ' · 백분위 ' + x.percentile + ' · 운영 시장 (유효 ' + x.valid_issuers + ') · 개인 종합 ' + x.personal_total + ' · 최근 5개 회계연도 적자 ' + x.loss_years_5fy + '회 · 가격 기준일 ' + day, true], L('개인 V: the chosen result as one RAM sentence'));
+      same(await p.page.$$eval('[data-personal-pick] button', (l) => [l.length, l.filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.k).join()]), [7, 'myv-earnings-per'], L('개인 V: seven fixed choices, PER chosen first'));
+      same(await p.page.evaluate((d) => [...document.querySelectorAll('[data-card=personal-v] *')].flatMap((e) => [...e.attributes].map((a) => a.value)).filter((v) => v.includes(d)).length, day), 0, L('개인 V: nothing of the private file in an attribute'));
+      await p.page.click('[data-k=myv-industry-value-pbr]');
+      const pbr = await line(), ind = p.rows[0].industry;
+      ok(pbr.ram && pbr.text.startsWith('개인 V ') && pbr.text.includes(' · 하위 산업 ' + ind.name + ' (유효 '), L('개인 V: another choice names its own comparison group — ' + pbr.text));
+      same(await p.page.evaluate(() => window.__storage), 0, L('개인 V: the choice is not stored'));
+      // A company whose result is NA (a loss): the same elements and attributes, another sentence.
+      await p.detail(keys[4], 'private'); await settled();
+      const loss = await line();
+      same([loss.text.startsWith('개인 V NA · 적자라 이 배수를 쓸 수 없음 · 최근 5개 회계연도 적자 2회'), loss.ram, await cardShape()], [true, true, shape0], L('개인 V: NA with its reason, the same elements and attributes as a value'));
+      // A company outside the private file, and the scope level (the choice only).
+      await p.detail(OUTSIDE, 'private'); await settled();
+      same([(await line()).text, await cardShape()], ['NA · 비공개 자료에 이 기업이 없습니다', shape0], L('개인 V: a company outside the private file'));
+      const sc = await open(width, pinned.publication_id);
+      await sc.page.goto(server.base + 'app-scope.html'); await sc.page.locator('[data-band=live]').waitFor();
+      await sc.page.click('[data-k=zone-private]'); await sc.page.locator('[data-priv-strip]').waitFor(); await sc.page.click('[data-k=tab-qgv]');
+      await sc.page.locator('[data-card=personal-v]').waitFor();
+      same(await sc.page.$$eval('[data-personal-pick] button, [data-priv-personal]', (l) => l.map((e) => e.tagName).join()), Array(7).fill('BUTTON').join(), L('개인 V at a scope: the seven choices, no value'));
+      await invariants(sc.page, L('개인 V scope'));
+      await sc.context.close(); await p.context.close();
+      const o = await open(width, 'another-publication');
+      await o.detail(KEY, 'private');
+      await o.page.waitForFunction(() => { const e = document.querySelector('[data-priv-personal]'); return !!e && e.textContent.startsWith('NA · '); });
+      same((await o.page.$eval('[data-priv-personal]', (e) => e.textContent)), 'NA · 비공개 자료가 지금 게시본과 다른 판이거나 받아들일 수 없습니다', L('개인 V: a snapshot of another publication is refused'));
+      await o.context.close();
     }
 
     // A snapshot made for another publication is refused by the detail part: the reason, no value.
