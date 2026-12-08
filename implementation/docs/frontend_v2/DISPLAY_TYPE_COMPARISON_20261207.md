@@ -43,7 +43,7 @@ PYTHONPATH=implementation/src python implementation/tools/display_type_compariso
 {"version":"operating-display-axes/1","as_of":"2026-12-06T00:00:00Z","records":{"TEST:AAA":{"growth":"medium","cycle":"cyclical","tags":["stalwart","cyclical"],"stale":true,"reasons":[]}}}
 ```
 
-growth는 low/medium/high, cycle은 cyclical/not_cyclical(경기 민감/경기 민감 아님)이다. 두 축은 독립적으로 null이 될 수 있다. reasons는 축 결측 사유 목록이다. 자료 미수령은 두 축 null, 빈 꼬리표와 SOURCE_UNAVAILABLE이다. stale이 true인 행에는 ‘지연 자료 기준’을 붙인다. reit_asset_review는 리츠 한정 자산형 검토 후보다. 회생 후보는 기준 선택 후 추가한다. 자산 비중과 순손실은 이 화면 계약에서 제외한다.
+growth는 low/medium/high, cycle은 cyclical/not_cyclical(경기 민감/경기 민감 아님)이다. 두 축은 독립적으로 null이 될 수 있다. reasons는 축 결측 사유 목록이다. 자료 미수령은 두 축 null, 빈 꼬리표와 SOURCE_UNAVAILABLE이다. stale이 true인 행에는 ‘지연 자료 기준’을 붙인다. reit_asset_review는 리츠 한정 자산형 검토 후보다. 결정 119에 따라 최신·지연 자료의 3년 EPS CAGR이 음수이면 earnings_decline(이익 감소)을 붙인다. 매출 축이 결측이어도 이 사실은 표시한다. 최근 결산 순이익 부호가 생산될 때까지 회생 검토 후보는 보류한다. 자산 비중과 순손실은 이 화면 계약에서 제외한다.
 
 |성장 구간|경기 민감 아님 (그중 지연)|경기 민감 (그중 지연)|
 |---|---:|---:|

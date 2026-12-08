@@ -35,3 +35,13 @@ def test_approved_display_fields_and_staleness():
     assert len(display_axes(row, None)['reasons']) == 2
     row['state'] = 'NOT_AVAILABLE'
     assert display_axes(row, True)['tags'] == []
+
+@pytest.mark.parametrize('state,eps,decline', [
+    ('LIVE', -.01, True), ('STALE', -.01, True), ('NOT_AVAILABLE', -.01, False),
+    ('LIVE', 0, False), ('LIVE', None, False), ('LIVE', float('nan'), False),
+])
+def test_earnings_decline_without_sales_or_net_income(state, eps, decline):
+    from investment_system.research.six_display_types import display_axes
+    tags = display_axes({'state': state, 'metrics': {'eps_cagr_3y': eps, 'roa': -.02}}, True)['tags']
+    assert ('earnings_decline' in tags) == decline
+    assert 'turnaround_review' not in tags

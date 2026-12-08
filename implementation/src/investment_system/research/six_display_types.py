@@ -87,6 +87,8 @@ def display_axes(row, cyclical):
             tags.append('stalwart')
         elif eps < .10:
             tags.append('slow_grower')
+    if eps is not None and eps < 0:
+        tags.append('earnings_decline')
     if cyclical is True:
         tags.append('cyclical')
     if str(row.get('sic')) == '6798':
