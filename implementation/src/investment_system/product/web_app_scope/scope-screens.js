@@ -40,7 +40,7 @@ const V={zone:'public',tab:'leaderboard',path:ST.EMPTY,conditions:[],
  draft:{metric:'total',mode:'median',side:'ge',deciles:[],min:'',max:'',group:null},basis:'headquarters',
  my:{source:'official',preset:QV.DEFAULT_PRESET,weights:official(),locked:null,applied:null},
  myV:'earnings:per',
- techRange:'6m',techLines:new Set(['SMA_20','SMA_60']),techMarks:new Set(['zone','box','dbl']),
+ techRange:'6m',techLines:new Set(['SMA_20','SMA_60']),techMarks:new Set(['zone','box','dbl']),techSens:{zone:'standard',box:'standard',dbl:'standard'},
  sort:{key:'rank',dir:1},more:PAGE,page:1,pageSig:null,pageSlots:3,evOpen:null,opMore:30,privBoard:false,newsKind:'all',newsMore:30,metricOpen:false,detailOpen:null,techSub:'ind',favs:new Set(),recent:[],deviceNote:null,macroCycle:'economy',macroMore:10,pr:{scope:null,domain:'',starter:false,more:12,open:null,vals:Object.create(null),checked:false,confirmed:null},q:'',preview:null,expanded:null,sheet:false,notice:null};
 
 /* ---------- small parts ---------- */
@@ -1109,19 +1109,42 @@ function techModel(x){
  }catch(_){m.ind=null;m.indWhy='CALCULATION_ERROR';}
  try{
   if(!PE||typeof PE.run!=='function'||!RULES)m.runWhy='ENGINE_MISSING';
-  else m.run=PE.run({schema:'chart-bars/1',timeframe:'D',symbol:x.symbol||'',bars:bars.map(b=>({state:'COMPLETE',ohlc:whole(b)?'PRESENT':'MISSING',session_date:b.day,timestamp:b.t,
-   open:b.o,high:b.h,low:b.l,close:b.c,volume:b.v,volume_state:Number.isFinite(b.v)?'REPORTED':'MISSING'}))},RULES,undefined);
+  else{m.series={schema:'chart-bars/1',timeframe:'D',symbol:x.symbol||'',bars:bars.map(b=>({state:'COMPLETE',ohlc:whole(b)?'PRESENT':'MISSING',session_date:b.day,timestamp:b.t,
+   open:b.o,high:b.h,low:b.l,close:b.c,volume:b.v,volume_state:Number.isFinite(b.v)?'REPORTED':'MISSING'}))};m.run=PE.run(m.series,RULES,undefined);}
  }catch(_){m.run=null;m.runWhy='CALCULATION_ERROR';}
  TECH_MEMO.set(x.value,m);return m;
 }
 const techLast=(m,id)=>{const i=m&&m.ind?m.ind[id]:null;return i&&i.values.length?i.values[i.values.length-1]:null;};
 // The live objects of a pattern family with what the engine said when each was formed (levels) and its state now.
-function techObjects(m,fam){
- if(!m||!m.run)return[];
+/* 민감도 (per pattern family, the viewer's choice: 민감 · 보통 · 완만 = how many bars on each side make a high or a low). With
+   every family on 보통 the list is the engine's own run. Otherwise the sensitivity part (IS2ScopeParts.chartSensitivity) runs
+   the same engine once per chosen setting and hands back each family's objects; that run is the viewer's setting, not the
+   official detection, and is said so. Kept in RAM per bars and choice. */
+const TECH_SENS=[['sensitive','민감'],['standard','보통'],['smooth','완만']];
+const SENS_MEMO=new WeakMap();
+const sensKey=()=>['zone','box','dbl'].map(k=>V.techSens[k]).join('|');
+function techSource(x,m,fam){
+ if(!m||!m.run)return{src:null,wait:null};
+ const key=sensKey();
+ if(key==='standard|standard|standard')return{src:m.run,wait:null};
+ const Part=W.IS2ScopeParts&&W.IS2ScopeParts.chartSensitivity;
+ if(!Part||typeof Part.load!=='function'||!m.series)return{src:null,wait:'민감도 계산 부품을 읽지 못했습니다'};
+ let map=SENS_MEMO.get(x.value);if(!map){map=new Map();SENS_MEMO.set(x.value,map);}
+ let e=map.get(key);
+ if(!e){e={out:null};map.set(key,e);const id=V.path.company,again=()=>{if(V.zone==='private'&&V.path.company===id&&V.tab==='technical')render();};
+  Promise.resolve().then(()=>Part.load({settings:{zone:V.techSens.zone,box:V.techSens.box,double:V.techSens.dbl},// (the part signs its input: every field it names must be there — the price basis, no receipt time, no corporate actions)
+   readBars:()=>({state:x.state==='STALE'?'STALE':'LIVE',series:{...m.series,basis:m.basis||null,read_at:null},actions:null})}))
+   .then(o=>{e.out=o&&typeof o.state==='string'?o:{state:'UNAVAILABLE',reason:'EXPLORATION_INPUT_INVALID'};again();},()=>{e.out={state:'UNAVAILABLE',reason:'EXPLORATION_INPUT_INVALID'};again();});}
+ if(!e.out)return{src:null,wait:'고른 민감도로 다시 찾는 중입니다'};
+ const g=e.out.groups?e.out.groups[fam==='dbl'?'double':fam]:null;
+ return g?{src:g,wait:null}:{src:null,wait:'고른 민감도로 찾지 못했습니다 · '+(e.out.reason||e.out.state)};
+}
+function techObjects(m,fam,src=m&&m.run){
+ if(!m||!src)return[];
  const of={zone:['SUPPORT_RESISTANCE_ZONE'],box:['BOX_BREAKOUT_UP','BOX_BREAKDOWN'],dbl:['DOUBLE_BOTTOM','DOUBLE_TOP']}[fam],formed=new Map();
- for(const tr of m.run.transitions)if(of.includes(tr.pattern)&&(tr.event==='FORMED'||tr.event==='ACTIVE')&&!formed.has(tr.object_id))formed.set(tr.object_id,tr);
+ for(const tr of src.transitions)if(of.includes(tr.pattern)&&(tr.event==='FORMED'||tr.event==='ACTIVE')&&!formed.has(tr.object_id))formed.set(tr.object_id,tr);
  // (a confirmed signal whose observation window has ended keeps the state CONFIRMED in the engine's output: it is history, not live)
- return m.run.objects.filter(o=>of.includes(o.pattern)&&['ACTIVE','FORMED','CONFIRMED'].includes(o.state)&&o.last_event!=='OBSERVATION_ENDED'&&formed.has(o.object_id)).map(o=>({o,f:formed.get(o.object_id)}));
+ return src.objects.filter(o=>of.includes(o.pattern)&&['ACTIVE','FORMED','CONFIRMED'].includes(o.state)&&o.last_event!=='OBSERVATION_ENDED'&&formed.has(o.object_id)).map(o=>({o,f:formed.get(o.object_id)}));
 }
 const TECH_WHY={ENGINE_MISSING:'차트 계산 부품을 읽지 못했습니다',CALCULATION_ERROR:'계산 중 오류',INVALID_DAILY_INPUT:'받은 일봉의 형식이 맞지 않습니다',INVALID_OHLC:'받은 일봉의 고가·저가가 맞지 않습니다',BASIS_UNCONFIRMED:'가격 기준을 확인하지 못했습니다',WARMUP:'봉이 모자랍니다'};
 function techIndText(m,id,why){
@@ -1135,10 +1158,11 @@ function techIndText(m,id,why){
  const v=techLast(m,'ATR_14');return v===null?'NA · 봉이 모자랍니다':fx(v)+(Number.isFinite(c)&&c>0?' · 종가의 '+fx(v/c*100,1)+'%':'');
 }
 const TECH_STATE={ACTIVE:'살아 있음',FORMED:'형성 · 확인 대기',CONFIRMED:'확인 · 관찰 중'};
-function techPatText(m,fam,why){
+function techPatText(m,fam,why,x){
  if(why)return why;
  if(!m.run)return'찾지 못했습니다 · '+(TECH_WHY[m.runWhy]||m.runWhy||'사유 없음');
- const list=techObjects(m,fam);
+ const from=techSource(x,m,fam);if(from.wait)return from.wait;
+ const list=techObjects(m,fam,from.src);
  if(!list.length)return'지금 살아 있는 것이 없습니다';
  const open=list.some(({o})=>o.judgement&&o.judgement.state!=='CONFIRMED')?' · 가격 연속성 미확인 (분할 이력을 받지 못함)':'';
  if(fam==='zone')return list.length+'개 · '+list.slice(-3).map(({f})=>({SUPPORT:'지지',RESISTANCE:'저항',MIXED:'지지·저항'}[f.detail.role]||'구간')+' '+fx(f.detail.low)+' ~ '+fx(f.detail.high)+' (닿은 횟수 '+f.detail.touches+')').join(' / ')+open;
@@ -1160,12 +1184,13 @@ function techCard(r){
    h('p',{class:'reason sc-tech-head'},ram(headline)),
    seg('차트 기간',null,...TECH_RANGES.map(([k,,ko])=>segBtn('tech-range-'+k,ko,V.techRange===k,()=>{V.techRange=k;render();})))),
   seg('보기',null,segBtn('tech-ind','지표',!pat,()=>{V.techSub='ind';render();}),segBtn('tech-pat','차트 패턴',pat,()=>{V.techSub='pat';render();})),
-  h('p',{class:'reason'},pat?'연구 기본값 · 투자 유용성 미검증 · 스위치를 켜면 차트에 그려집니다 (회색 띠 구간 · 긴 점선 확인선 · 짧은 점선 무효선 · 동그라미 두 바닥/천장)':'스위치를 켜면 차트에 선이 그려집니다 (실선 20일 · 긴 점선 60일 · 짧은 점선 120일 · 가는 점선 볼린저) · 점수와 순위에는 쓰지 않습니다'),
+  h('p',{class:'reason'},pat?(sensKey()==='standard|standard|standard'?'공식 감지 기준(보통)':'내 설정 포함 · 공식 아님')+' · 연구 기본값 · 투자 유용성 미검증 · 스위치를 켜면 차트에 그려집니다 (회색 띠 구간 · 긴 점선 확인선 · 짧은 점선 무효선 · 동그라미 두 바닥/천장) · 민감도는 고점·저점으로 보는 앞뒤 봉 수(민감 2 · 보통 3 · 완만 5)':'스위치를 켜면 차트에 선이 그려집니다 (실선 20일 · 긴 점선 60일 · 짧은 점선 120일 · 가는 점선 볼린저) · 점수와 순위에는 쓰지 않습니다'),
   pat?h('div',{class:'sc-row',dataset:{techSwitch:'marks'}},...TECH_MARKS.map(([k,ko])=>chip('tech-mark-'+k,ko,V.techMarks.has(k),()=>{V.techMarks.has(k)?V.techMarks.delete(k):V.techMarks.add(k);render();})))
    :h('div',{class:'sc-row',dataset:{techSwitch:'lines'}},...TECH_LINES.map(([k,ko])=>chip('tech-line-'+k.toLowerCase().replace(/_/g,'-'),ko,V.techLines.has(k),()=>{V.techLines.has(k)?V.techLines.delete(k):V.techLines.add(k);render();}))),
   h('div',{class:'sc-tech-list',dataset:{techList:pat?'pat':'ind'}},
    ...(pat?TECH_PAT_ROWS:TECH_ROWS).map(([id,name,what])=>h('div',{class:'sc-tech-row',dataset:{techRow:id}},h('b',null,name),h('span',{class:'sc-tech-what'},what),
-    h('p',{class:'sc-tech-val'},ram(pat?techPatText(m,id,why):techIndText(m,id,why))))),
+    h('p',{class:'sc-tech-val'},ram(pat?techPatText(m,id,why,x):techIndText(m,id,why))),
+    pat?seg(name+' 민감도','sc-tech-sens',...TECH_SENS.map(([k,ko])=>segBtn('tech-sens-'+id+'-'+k,ko,V.techSens[id]===k,()=>{V.techSens={...V.techSens,[id]:k};render();}))):null)),
    h('p',{class:'sc-sub-title'},pat?'기준 대기 · 계산은 준비됐고 세부 기준 숫자를 정하는 중':'자료 대기 · 생산 쪽에서 계산해 비공개 자료에 실리면 값 · 순위 · 분포가 열립니다'),
    h('div',{class:'sc-row',dataset:{techWait:pat?'pat':'ind'}},...(pat?TECH_PAT_WAIT:TECH_NEW).map(n=>h('span',{class:'chip sc-chip sc-tech-wait'},n))),
    h('p',{class:'reason'},pat?'인사이드 바 · NR7 · 그 밖의 15종은 「투자 유용성 미검증」 표시와 함께 붙습니다':'다이버전스 한도(두 점 사이 63거래일 · 확정 뒤 21거래일)는 「연구 기본값 · 검증 전」입니다')));
@@ -1191,10 +1216,10 @@ function drawTechChart(c){
  const L=10,R=Wd-10,T=8,B=Ht-22,step=(R-L)/n,X=i=>L+step*(i+.5),Y=v=>B-(B-T)*(v-lo)/(hi-lo),at=(day)=>{const i=view.findIndex(b=>b.day>=day);return i<0?null:i;};
  // marks under the candles: zones as bands, a box as its two edges, a double as its two points and the middle line
  if(V.techSub==='pat'){
-  if(V.techMarks.has('zone'))for(const{f}of techObjects(m,'zone')){const y1=Y(f.detail.high),y2=Y(f.detail.low);if(y2<T||y1>B)continue;g.fillStyle=soft;g.fillRect(L,Math.max(T,y1),R-L,Math.max(2,Math.min(B,y2)-Math.max(T,y1)));g.strokeStyle=dash;g.setLineDash([4,3]);g.strokeRect(L+.5,Math.round(Math.max(T,y1))+.5,R-L-1,Math.max(2,Math.round(Math.min(B,y2)-Math.max(T,y1))));g.setLineDash([]);}
+  if(V.techMarks.has('zone'))for(const{f}of techObjects(m,'zone',techSource(x,m,'zone').src)){const y1=Y(f.detail.high),y2=Y(f.detail.low);if(y2<T||y1>B)continue;g.fillStyle=soft;g.fillRect(L,Math.max(T,y1),R-L,Math.max(2,Math.min(B,y2)-Math.max(T,y1)));g.strokeStyle=dash;g.setLineDash([4,3]);g.strokeRect(L+.5,Math.round(Math.max(T,y1))+.5,R-L-1,Math.max(2,Math.round(Math.min(B,y2)-Math.max(T,y1))));g.setLineDash([]);}
   const level=(v,d)=>{if(!Number.isFinite(v)||v<lo||v>hi)return;g.strokeStyle=ink;g.setLineDash(d);g.beginPath();g.moveTo(L,Math.round(Y(v))+.5);g.lineTo(R,Math.round(Y(v))+.5);g.stroke();g.setLineDash([]);};
-  if(V.techMarks.has('box'))for(const{f}of techObjects(m,'box')){level(f.detail.confirm_level,[8,4]);level(f.detail.invalidation_level,[2,4]);}
-  if(V.techMarks.has('dbl'))for(const{f}of techObjects(m,'dbl')){level(f.detail.confirm_level,[8,4]);level(f.detail.invalidation_level,[2,4]);
+  if(V.techMarks.has('box'))for(const{f}of techObjects(m,'box',techSource(x,m,'box').src)){level(f.detail.confirm_level,[8,4]);level(f.detail.invalidation_level,[2,4]);}
+  if(V.techMarks.has('dbl'))for(const{f}of techObjects(m,'dbl',techSource(x,m,'dbl').src)){level(f.detail.confirm_level,[8,4]);level(f.detail.invalidation_level,[2,4]);
    for(const[d,v]of[[f.detail.p1_at,f.detail.p1],[f.detail.p2_at,f.detail.p2]]){const i=d?at(d):null;if(i===null||!Number.isFinite(v)||view[i].day!==d)continue;g.strokeStyle=ink;g.lineWidth=2;g.beginPath();g.arc(X(i),Y(v),6,0,Math.PI*2);g.stroke();g.lineWidth=1;}}
  }
  // candles: a rising day is hollow, a falling day is filled (one ink, no colour needed to read them)

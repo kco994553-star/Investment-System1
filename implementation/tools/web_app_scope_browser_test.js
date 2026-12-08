@@ -25,7 +25,7 @@ const OP_FIX = require('./operating_disclosures_fixture');
 const { ROOT } = require('./web_app_reuse');
 
 const OWN = new Set(['app-scope.html', 'app.css', 'app-scope.css', 'core.js', 'parts.js', 'qgv-v2.js', 'type-config-defaults.js',
-  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js', 'macro-evidence.js', 'screen-prompts-live.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js', 'kis-private.js', 'chart-bars.js', 'chart-indicators.js', 'pattern-config-defaults.js', 'pattern-engine.js', 'scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js', 'scope-part-private-hookup.js', 'scope-part-stat-radar-values.js', 'scope-part-event-price-response.js', 'scope-part-private-market-phase.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
+  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js', 'macro-evidence.js', 'screen-prompts-live.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js', 'kis-private.js', 'chart-bars.js', 'chart-indicators.js', 'pattern-config-defaults.js', 'pattern-engine.js', 'scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js', 'scope-part-private-hookup.js', 'scope-part-stat-radar-values.js', 'scope-part-event-price-response.js', 'scope-part-private-market-phase.js', 'scope-part-technical.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
 const OFFICIAL_FILE = 'qgv-official.json', NAMES_FILE = 'company-names-ko.json', SEC_FILE = 'sec-disclosures.json', NEWS_FILE = 'news-signals.json',
   MACRO_FILE = 'macro-evidence.json', LIGHTS_FILE = 'macro-screen.json',
   DATA = new Set([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE, MACRO_FILE, LIGHTS_FILE, 'sec-disclosures-operating.json']);
@@ -608,6 +608,29 @@ async function privateDetail(browser, server) {
         const dbl = live(['DOUBLE_BOTTOM', 'DOUBLE_TOP']), watching = dbl.filter((o) => o.state === 'CONFIRMED').length, shown = pat.rows[2][1].split(' / ');
         ok(ended >= 1, L('tech fixture: the engine has a confirmed signal whose observation ended — ' + ended));
         same([shown.length, shown.filter((x) => x.includes('확인 · 관찰 중')).length, Number(pat.rows[0][1].split('개 · ')[0])], [Math.min(3, dbl.length), Math.min(3, watching), live(['SUPPORT_RESISTANCE_ZONE']).length], L('tech 패턴: only what is still live is listed (an ended observation is not 관찰 중)')); }
+      // 민감도 (per family, the viewer's choice): another setting for one family runs the engine again through the sensitivity
+      // part; that family's list changes, the families left on 보통 keep the official run's list, and the view says it is not official
+      { const settle = () => a2.page.waitForFunction(() => [...document.querySelectorAll('[data-card=tech] [data-tech-row] .sc-tech-val')].every((e) => !e.textContent.includes('찾는 중')));
+        same(await a2.page.$$eval('[data-card=tech] [data-tech-row] .sc-tech-sens button', (l) => [l.length, l.filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.k).join()]), [9, 'tech-sens-zone-standard,tech-sens-box-standard,tech-sens-dbl-standard'], L('tech 민감도: three choices per family, 보통 first'));
+        ok((await a2.page.$eval('[data-card=tech]', (c) => c.textContent)).includes('공식 감지 기준(보통)'), L('tech 민감도: all on 보통 is the official detection'));
+        // what each setting finds, from the sensitivity part itself run in the test on the same bars
+        const SENS = require(path.join(impl, 'src/investment_system/product/web_app_scope_parts/chart-sensitivity.js')), p3 = hookupCopy({ edit: longBars(false) }).pack.sections.company_prices.ABNB, ts3 = (d) => Date.parse(d + 'T00:00:00Z') / 1000;
+        const series3 = { schema: 'chart-bars/1', timeframe: 'D', symbol: 'ABNB', basis: p3.basis, read_at: null, bars: p3.bars.map((b) => ({ state: 'COMPLETE', ohlc: 'PRESENT', session_date: b.day, timestamp: ts3(b.day), open: Number(b.open), high: Number(b.high), low: Number(b.low), close: Number(b.close), volume: Number(b.volume), volume_state: 'REPORTED' })) };
+        const liveIds = async (settings, fam) => { const o = await SENS.load({ settings, readBars: () => ({ state: 'LIVE', series: series3, actions: null }) }); return o.groups[fam].objects.filter((x) => ['ACTIVE', 'FORMED', 'CONFIRMED'].includes(x.state) && x.last_event !== 'OBSERVATION_ENDED').map((x) => x.object_id).sort(); };
+        const std = await liveIds({}, 'zone'), sensIds = await liveIds({ zone: 'sensitive' }, 'zone'), smoothIds = await liveIds({ zone: 'smooth' }, 'zone');
+        same(Number(pat.rows[0][1].split('개 · ')[0]), std.length, L('tech 민감도: 보통 lists what the part finds on 보통'));
+        for (const [k, ids] of [['sensitive', sensIds], ['smooth', smoothIds]]) {
+          await a2.page.click('[data-k=tech-sens-zone-' + k + ']'); await settle();
+          const got = await look(a2.page), zoneText = got.rows[0][1];
+          same([ids.length ? Number(zoneText.split('개 · ')[0]) : zoneText, got.rows[1][1], got.rows[2][1], got.rows.every((r) => r[2])], [ids.length || '지금 살아 있는 것이 없습니다', pat.rows[1][1], pat.rows[2][1], true], L('tech 민감도 ' + k + ': the zone row lists what the part finds, the families left on 보통 keep their list'));
+          ok((await a2.page.$eval('[data-card=tech]', (c) => c.textContent)).includes('내 설정 포함 · 공식 아님'), L('tech 민감도 ' + k + ': said to be the viewer\'s setting, not official'));
+        }
+        ok(JSON.stringify(sensIds) !== JSON.stringify(std) || JSON.stringify(smoothIds) !== JSON.stringify(std), L('tech 민감도 fixture: at least one setting finds other zones than 보통 — ' + [std.length, sensIds.length, smoothIds.length].join('/')));
+        await a2.page.click('[data-k=tech-sens-dbl-smooth]'); await settle();
+        ok((await look(a2.page)).rows.every((r) => r[2] && r[1].length > 0), L('tech 민감도: two families changed — every row still RAM text'));
+        await a2.page.click('[data-k=tech-sens-zone-standard]'); await a2.page.click('[data-k=tech-sens-dbl-standard]'); await settle();
+        const back = await look(a2.page);
+        same([back.rows.map((r) => r[1]), back.shape], [pat.rows.map((r) => r[1]), pat.shape], L('tech 민감도: back on 보통 — the official list again, the same elements and attributes')); }
       await a2.page.click('[data-k=tech-mark-zone]'); await a2.page.click('[data-k=tech-mark-box]'); await a2.page.click('[data-k=tech-mark-dbl]');
       ok((await look(a2.page)).ink < pat.ink, L('tech: marks off — fewer dark pixels'));
       await a2.page.click('[data-k=tech-mark-zone]'); await a2.page.click('[data-k=tech-mark-box]'); await a2.page.click('[data-k=tech-mark-dbl]');

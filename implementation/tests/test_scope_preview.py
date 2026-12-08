@@ -75,7 +75,11 @@ class ScopePreviewTest(unittest.TestCase):
             self.assertFalse((self.default / name).exists(), name)
             self.assertEqual(hashlib.sha256(payload).hexdigest(), self.guard.APPROVED_SHA256[name], name)
             self.assertNotIn(name, self.guard.EXAMPLE_PREVIEW_FILES)
-            self.assertNotIn(name, scripts)
+            # loaded by the page now (the 기술적 분석 tab's sensitivity), after the pattern engine and the frozen rules it reads
+            self.assertIn(name, self.tool.LOADED_BUNDLED_PARTS)
+            self.assertLess(scripts.index('pattern-engine.js'), scripts.index(name))
+            self.assertLess(scripts.index('pattern-config-defaults.js'), scripts.index(name))
+            self.assertLess(scripts.index(name), scripts.index(self.tool.SCRIPT))
             head, rest = payload.split(b'\n', 2)[1], payload
             value = json.loads(head.decode('utf-8').split('Object.freeze(', 1)[1].rsplit(');', 1)[0])
             self.assertEqual(value, json.loads((self.tool.PARTS / settings).read_text(encoding='utf-8')))
@@ -168,7 +172,7 @@ class ScopePreviewTest(unittest.TestCase):
                                         # DC-109 P2: the owner-private reader the private hookup's kisSupplier is given
                                         'kis-private.js', 'chart-bars.js', 'chart-indicators.js', 'pattern-config-defaults.js', 'pattern-engine.js',
                                         'scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js',
-                                        'scope-part-private-hookup.js', 'scope-part-stat-radar-values.js', 'scope-part-event-price-response.js', 'scope-part-private-market-phase.js', 'app-scope.js'])
+                                        'scope-part-private-hookup.js', 'scope-part-stat-radar-values.js', 'scope-part-event-price-response.js', 'scope-part-private-market-phase.js', 'scope-part-technical.js', 'app-scope.js'])
         self.assertEqual(page.styles, ['app-scope.css'])
         self.assertEqual([m['content'] for m in page.metas if m.get('http-equiv') == 'Content-Security-Policy'], [self.tool.CSP])
         self.assertEqual([m['content'] for m in page.metas if m.get('name') == 'robots'], ['noindex, nofollow'])
