@@ -762,6 +762,23 @@ async function privateDetail(browser, server) {
         const po = await look(off.page);
         same([po.lines.market, po.lines.rotation, await off.page.$$eval('[data-card=lights], [data-card=macro]', (l) => l.length), await off.page.$$eval('[data-not-ready]', (l) => l.length)], [ph.lines.market, ph.lines.rotation, 0, 1], L('phase: shown without the public publication — the same lines, no public macro card'));
         await off.context.close(); }
+      // the company home says the same position in one line (the detail stays on this tab); without the section it says so
+      // in the same elements; the public zone has no such card
+      { const KEY = 'NASDAQ:ABNB', brief = async (edit) => { const b = await open(width, pinned.publication_id, edit);
+          await b.page.goto(server.base + 'app-scope.html'); await b.page.locator('[data-band=live]').waitFor();
+          await b.page.click('[data-k=zone-private]'); await b.page.waitForFunction(() => { const e = document.querySelector('[data-priv-strip]'); return !!e && !e.textContent.includes('읽는 중'); });
+          await b.page.fill('[data-k=search]', KEY.split(':')[1]); await b.page.locator(`[data-hit="${KEY}"]`).click(); await b.page.locator('[data-card=phase-brief]').waitFor(); return b; };
+        const seen = (page) => page.$eval('[data-card=phase-brief]', (c) => ({ text: c.querySelector('[data-phase-brief]').textContent, ram: c.querySelector('[data-phase-brief]').textContent === c.querySelector('[data-phase-brief] [data-ram-price]').textContent,
+          shape: [...c.querySelectorAll('*')].filter((e) => !e.closest('.sc-card-head')).map((e) => e.tagName + ' ' + [...e.attributes].map((a) => a.name + '=' + a.value).sort().join(' ')) }));
+        const b = await brief(null), sb = await seen(b.page), bn = await brief((pack) => { delete pack.sections.market_snapshot; }), sn = await seen(bn.page);
+        same([sb.text, sb.ram], ['기준일 ' + day + ' · 시장 위치 상승 · 초입 ◇ 잠정 · 순환매 진행 중 · 지금 주도 중기 ◇ 잠정', true], L('phase 한 줄: the company home says the position in one RAM line'));
+        same([sn.text.startsWith('시장 위치를 읽지 못했습니다'), sn.ram, sn.shape], [true, true, sb.shape], L('phase 한 줄: without the section — said so, the same elements and attributes'));
+        same(await b.page.evaluate((d) => [window.__storage, [...document.querySelectorAll('[data-card=phase-brief] *')].flatMap((e) => [...e.attributes].map((x) => x.value)).filter((v) => v.includes(d)).length], day), [0, 0], L('phase 한 줄: nothing stored, nothing of the snapshot in an attribute'));
+        await b.page.evaluate(() => window.__endSession());
+        await b.page.waitForFunction(() => document.querySelectorAll('[data-card=phase-brief], [data-ram-price]').length === 0, null, { timeout: 5000 });
+        await bn.page.click('[data-k=zone-public]'); await bn.page.waitForFunction(() => !document.querySelector('[data-priv-strip]'));
+        same(await bn.page.$$eval('[data-card=phase-brief]', (l) => l.length), 0, L('phase 한 줄 공개: no card'));
+        await b.context.close(); await bn.context.close(); }
       // the session ends on this tab; the public zone has no such card
       await c.page.evaluate(() => window.__endSession());
       await c.page.waitForFunction(() => document.querySelectorAll('[data-card=phase], [data-ram-price]').length === 0 && !!document.querySelector('[data-login]'), null, { timeout: 5000 });

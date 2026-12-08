@@ -1047,6 +1047,19 @@ function phaseCard(){
   h('div',{class:'sc-tech-list',dataset:{phaseSectors:''}},...PHASE_SECTORS.map(([id,ko,g])=>h('div',{class:'sc-tech-row',dataset:{phaseSector:id}},h('b',null,ko),h('span',{class:'sc-tech-what'},CYCLE_GROUP_KO[g]+' 묶음'),h('p',{class:'sc-tech-val'},ram(sector(id)))))),
   h('p',{class:'reason'},'연구 기준 · 검증 전 · 200일 평균과 오른 기업 비율로 본 위치이고 전망이 아닙니다 · 확정 기준(네 후보)은 오너 선택 전이라 모두 ◇ 잠정으로 적습니다'));
 }
+// 기업 홈의 한 줄 (private zone): the same model as the 매크로 tab's card, said in one line; the detail stays on that tab.
+function phaseBrief(){
+ const P=privSignedIn();if(!P)return null;
+ const m=phaseModel(P),o=m.out||null,mk=o?o.market:null,rot=o?o.rotation:null,cf=o?o.confirmation:null;
+ const leader=(g)=>g?CYCLE_GROUP_KO[g]||g:'뚜렷하지 않음';
+ const text=m.wait||('기준일 '+o.session_day+(m.late?' · 갱신 지연':'')+' · '
+  +(mk.status!=='ESTIMATED'?'시장 위치 미산출 · '+phaseWhy(mk.reason):'시장 위치 '+PHASE_KO[mk.phase]+' · '+(STAGE_KO[mk.stage]||mk.stage)+' '+(cf&&cf.confirmed?'◆ 확정':'◇ 잠정'))+' · '
+  +(rot.status==='UNAVAILABLE'?'순환매 위치 미산출 · '+phaseWhy(rot.reason):(rot.status==='ROTATING'?'순환매 진행 중':'순환매 뚜렷하지 않음')+' · 지금 주도 '+leader(rot.current)+' '+(rot.confirmed?'◆ 확정':'◇ 잠정')));
+ const title='주식시장 위치 한 줄';
+ return card('phase-brief',{label:title},head(title),
+  h('p',{class:'sc-phase-line',dataset:{phaseBrief:''}},ram(text)),
+  h('p',{class:'reason'},'연구 기준 · 검증 전 · 시장 전체의 위치이고 이 기업의 평가가 아닙니다 · 섹터별 상태와 근거는 매크로 탭'));
+}
 /* 사건 줄의 주가 반응 (private zone; Codex part event-price-response, decision-free arithmetic): the close-to-close change from
    the session before the filing day to one and five sessions after it, by date (the calendar has no closing times, so whether
    the filing day's close already saw the filing depends on the hour). The sessions and the market series come from the
@@ -1723,7 +1736,7 @@ function publicScreen(){
   const peers=company.classification_status==='unpublished'?h('p',{class:'pending',dataset:{noPeers:''}},'공개 분류 게시 전이라 같은 산업 순위표가 없습니다 · 전체 시장 순위는 위에 있습니다')
    :company.classification_status==='outside'?h('p',{class:'pending',dataset:{noPeers:''}},'분류 대상 밖 · 섹터와 하위 산업 비교에서 제외되어 같은 산업 순위표가 없습니다')
    :rankTable({rows,sc,focus,title:'같은 산업 순위표 · '+name});
-  const center=V.tab==='leaderboard'?[companyCard(company),radarCard(company),coreCharts(),analysisCards(),moreCard(),askCard(company),peers]:V.tab==='qgv'?[qgvCompanyLine(company),personalCard(company),qgvDetailCard(company)]:V.tab==='technical'&&privSignedIn()?[techCard(company)]:promptTab()?[promptCard()]:newsLive()?[newsCard(),opLive()?operatingCard():null].filter(Boolean):V.tab==='macro'?macroCards():[placeholder(V.tab)];
+  const center=V.tab==='leaderboard'?[companyCard(company),radarCard(company),phaseBrief(),coreCharts(),analysisCards(),moreCard(),askCard(company),peers]:V.tab==='qgv'?[qgvCompanyLine(company),personalCard(company),qgvDetailCard(company)]:V.tab==='technical'&&privSignedIn()?[techCard(company)]:promptTab()?[promptCard()]:newsLive()?[newsCard(),opLive()?operatingCard():null].filter(Boolean):V.tab==='macro'?macroCards():[placeholder(V.tab)];
   return layout(center,h('p',{class:'reason sc-left-none'},'기업 화면입니다 · 위 경로로 범위로 돌아갑니다'),[]);
  }
  if(V.tab==='leaderboard'){
