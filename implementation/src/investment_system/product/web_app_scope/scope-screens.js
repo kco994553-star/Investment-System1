@@ -985,6 +985,60 @@ function drawRadar(c){
   if(!k){g.setLineDash([]);for(let i=0;i<6;i++){const a=l.axes[i];if(a.value===null)continue;const[x,y]=at(i,a.value);g.beginPath();g.arc(x,y,3.5,0,Math.PI*2);g.fill();}}});
  g.setLineDash([]);g.lineWidth=1;
 }
+/* ---------- 주식시장 위치 · 순환매 (private zone, 매크로 tab; spec decisions 105 and 105-1: a value that changes) ----------
+   The market phase part (IS2ScopeParts.privateMarketPhase) computes from the hookup's market_snapshot section: where the market
+   stands against its 200-day average and whether more companies are rising than a month ago, which sector group leads now
+   and a month ago, how long that has lasted and what changed before. It is said as of its session day, as 잠정 ◇ until the
+   owner chooses the confirmation rule (the four candidate rules are listed with what each says today). Every word made from
+   prices is the text of a [data-ram-price] element; the rows (four lines, ten sectors) are fixed here and do not depend on it. */
+const PHASE_KO={BOTTOMING:'바닥권',RISING:'상승',TOPPING:'고점권',FALLING:'하락'},STAGE_KO={EARLY:'초입',MIDDLE:'중반',LATE:'후반'};
+const CYCLE_GROUP_KO={EARLY:'초기',MID:'중기',LATE:'후기',DEFENSIVE:'방어'},SECTOR_STATE_KO={LEADING:'주도',IMPROVING:'개선',WEAKENING:'약화',LAGGING:'부진'};
+const RULE_KO=[['NONE','바로 확정'],['TEN_SESSIONS','10거래일 연속'],['SMA_BAND','장기선 ±2% 띠'],['MONTH_END','월말 판정']];
+const PHASE_SECTORS=[['FINANCIALS','금융','EARLY'],['CONSUMER_DISCRETIONARY','경기소비재','EARLY'],['INFORMATION_TECHNOLOGY','정보기술','MID'],['INDUSTRIALS','산업재','MID'],['TELECOMMUNICATIONS','통신서비스','MID'],
+ ['ENERGY','에너지','LATE'],['MATERIALS','소재','LATE'],['CONSUMER_STAPLES','필수소비재','DEFENSIVE'],['HEALTH_CARE','헬스케어','DEFENSIVE'],['UTILITIES','유틸리티','DEFENSIVE']];
+const PHASE_WHY={CUTOFF_OR_CALENDAR:'기준 시각이나 거래일 자료가 맞지 않음',INDEX_HISTORY_LT_200:'지수 이력이 200거래일보다 짧음',INDEX_INPUT_MISSING:'지수 종가가 빠짐',INVALID_ROSTER:'명부가 맞지 않음',BREADTH_COVERAGE:'비교할 기업 수가 모자람',
+ ON_BOUNDARY:'경계 위에 있어 판정하지 않음',SECTOR_OR_MARKET_INPUT:'섹터나 시장 지수가 빠짐',SECTOR_HISTORY_LT_64:'섹터 이력이 짧음',PRIOR_HISTORY_LT_85:'한 달 전 판정에 쓸 이력이 짧음',PRIOR_GROUP_COVERAGE:'한 달 전 묶음 자료가 모자람',
+ PRIOR_CUTOFF:'한 달 전 기준 시각 자료 없음',GROUP_COVERAGE:'묶음 자료가 모자람',OWNER_SELECTION_PENDING:'확정 기준 선택 전',PRIVATE_ONLY:'비공개 전용'};
+const phaseWhy=(c)=>PHASE_WHY[c]||c||'사유 없음';
+const PHASE_MEMO=new WeakMap();
+function phaseModel(P){
+ let res=null;try{res=P.peek('market_snapshot');}catch(_){res=null;}
+ if(!res||(res.state!=='AVAILABLE'&&res.state!=='STALE')){const kept=PV.results.market_snapshot;return{wait:kept&&kept.state==='LOADING'?'비공개 자료를 읽는 중입니다':'시장 위치를 읽지 못했습니다'+(kept&&kept.reason?' · '+(privWhy(kept.reason)||kept.reason):'')};}
+ const Part=W.IS2ScopeParts&&W.IS2ScopeParts.privateMarketPhase;
+ if(!Part||typeof Part.calculate!=='function')return{wait:'시장 위치 계산 부품을 읽지 못했습니다'};
+ let out=PHASE_MEMO.get(res.value);
+ if(!out){try{out=Part.calculate('PRIVATE',res.value.snapshot,res.value.history);}catch(_){out={status:'UNAVAILABLE',reason:'CALCULATION_ERROR'};}PHASE_MEMO.set(res.value,out);}
+ return out&&out.session_day?{out,late:res.state==='STALE'}:{wait:'시장 위치 미산출 · '+phaseWhy(out&&out.reason)};
+}
+const pp=(n,d=1)=>Number.isFinite(n)?(n>0?'+':n<0?'−':'')+fx(Math.abs(n),d)+'%p':'NA';
+function phaseCard(){
+ const P=privSignedIn();if(!P)return null;
+ const m=phaseModel(P),o=m.out||null,wait=m.wait||null,mk=o?o.market:null,rot=o?o.rotation:null,cf=o?o.confirmation:null;
+ const mark=(confirmed)=>confirmed?'◆ 확정':'◇ 잠정';
+ const days=(n,lower)=>n===null||n===undefined?'일수 확인 불가':n+'거래일'+(lower?' 이상':'째');
+ const position=wait||(mk.status!=='ESTIMATED'?'시장 위치 미산출 · '+phaseWhy(mk.reason)
+  :'시장 위치 '+PHASE_KO[mk.phase]+' · '+(STAGE_KO[mk.stage]||mk.stage)+' '+mark(cf&&cf.confirmed)+(cf&&Number.isInteger(cf.provisional_sessions)?' · '+cf.provisional_sessions+'거래일째':'')
+   +' · 200일 평균보다 '+sgn(mk.distance_from_sma200_pct)+' · 오른 기업 비율 '+pp(mk.breadth_change_pp)+' ('+mk.rising+'/'+mk.eligible+', 한 달 전 '+mk.priorRising+'/'+mk.eligible+')');
+ const leader=(g)=>g?CYCLE_GROUP_KO[g]||g:'뚜렷하지 않음';
+ const rotation=wait||(rot.status==='UNAVAILABLE'?'순환매 위치 미산출 · '+phaseWhy(rot.reason)
+  :(rot.status==='ROTATING'?'순환매 진행 중':'순환매 뚜렷하지 않음')+' · 한 달 전 주도 '+leader(rot.previous)+' → 지금 '+leader(rot.current)+' '+mark(rot.confirmed)+' · '+days(rot.consecutive_sessions,rot.consecutive_is_lower_bound));
+ const END={NEXT_CHANGE:'다음 변경까지',DATA_GAP:'이후 자료 없음',ONGOING:'진행 중'};
+ const history=wait||(!rot.changes||!rot.changes.length?'변화 이력 · 관측을 시작한 뒤 주도 변경 없음'
+  :'변화 이력 · '+rot.changes.slice(-3).map(c=>c.day+' '+leader(c.from)+' → '+leader(c.to)+' ('+c.sessions+'거래일'+(c.end_reason==='DATA_GAP'?' 이상':'')+' · '+(END[c.end_reason]||c.end_reason)+')').join(' / '));
+ const rules=wait||('확정 기준 후보별 오늘 판정 (선택 전) · 시장 위치: '+RULE_KO.map(([k,ko])=>ko+' '+(cf&&cf.candidates&&cf.candidates[k]?PHASE_KO[cf.candidates[k]]||cf.candidates[k]:'미확정')).join(' / ')
+  +' · 주도 묶음: '+RULE_KO.map(([k,ko])=>{const c=rot&&rot.candidates?rot.candidates[k]:null;return ko+' '+(c?leader(c.leader)+(c.confirmed_day?' ('+c.confirmed_day+'부터)':''):'미확정');}).join(' / '));
+ const sector=(id)=>{if(wait)return wait;const x=rot&&rot.sectors?rot.sectors[id]:null;if(!x||x.status!=='ESTIMATED')return'미산출 · '+phaseWhy(x&&x.reason);
+  return(SECTOR_STATE_KO[x.state]||x.state)+' (한 달 전 '+(SECTOR_STATE_KO[x.previous_state]||'미산출')+') · 시장 대비 1개월 '+pp(x.excess_1m_pp)+' · 3개월 '+pp(x.excess_3m_pp);};
+ const title='주식시장 위치 · 순환매';
+ return card('phase',{label:title},head(title),
+  h('p',{class:'reason'},ram(wait||('기준일 '+o.session_day+(m.late?' · 갱신 지연':'')+' · 정보가 갱신되면 바뀌는 값입니다'))),
+  h('p',{class:'sc-phase-line',dataset:{phaseLine:'market'}},ram(position)),
+  h('p',{class:'sc-phase-line',dataset:{phaseLine:'rotation'}},ram(rotation)),
+  h('p',{class:'sc-phase-line',dataset:{phaseLine:'history'}},ram(history)),
+  h('p',{class:'sc-phase-line',dataset:{phaseLine:'rules'}},ram(rules)),
+  h('div',{class:'sc-tech-list',dataset:{phaseSectors:''}},...PHASE_SECTORS.map(([id,ko,g])=>h('div',{class:'sc-tech-row',dataset:{phaseSector:id}},h('b',null,ko),h('span',{class:'sc-tech-what'},CYCLE_GROUP_KO[g]+' 묶음'),h('p',{class:'sc-tech-val'},ram(sector(id)))))),
+  h('p',{class:'reason'},'연구 기준 · 검증 전 · 200일 평균과 오른 기업 비율로 본 위치이고 전망이 아닙니다 · 확정 기준(네 후보)은 오너 선택 전이라 모두 ◇ 잠정으로 적습니다'));
+}
 /* 사건 줄의 주가 반응 (private zone; Codex part event-price-response, decision-free arithmetic): the close-to-close change from
    the session before the filing day to one and five sessions after it, by date (the calendar has no closing times, so whether
    the filing day's close already saw the filing depends on the hour). The sessions and the market series come from the
@@ -1634,7 +1688,7 @@ function publicScreen(){
   const peers=company.classification_status==='unpublished'?h('p',{class:'pending',dataset:{noPeers:''}},'공개 분류 게시 전이라 같은 산업 순위표가 없습니다 · 전체 시장 순위는 위에 있습니다')
    :company.classification_status==='outside'?h('p',{class:'pending',dataset:{noPeers:''}},'분류 대상 밖 · 섹터와 하위 산업 비교에서 제외되어 같은 산업 순위표가 없습니다')
    :rankTable({rows,sc,focus,title:'같은 산업 순위표 · '+name});
-  const center=V.tab==='leaderboard'?[companyCard(company),radarCard(company),coreCharts(),analysisCards(),moreCard(),askCard(company),peers]:V.tab==='qgv'?[qgvCompanyLine(company),personalCard(company),qgvDetailCard(company)]:V.tab==='technical'&&privSignedIn()?[techCard(company)]:promptTab()?[promptCard()]:newsLive()?[newsCard(),opLive()?operatingCard():null].filter(Boolean):macroLive()?[lightsCard(),macroCard()]:[placeholder(V.tab)];
+  const center=V.tab==='leaderboard'?[companyCard(company),radarCard(company),coreCharts(),analysisCards(),moreCard(),askCard(company),peers]:V.tab==='qgv'?[qgvCompanyLine(company),personalCard(company),qgvDetailCard(company)]:V.tab==='technical'&&privSignedIn()?[techCard(company)]:promptTab()?[promptCard()]:newsLive()?[newsCard(),opLive()?operatingCard():null].filter(Boolean):macroLive()?[phaseCard(),lightsCard(),macroCard()].filter(Boolean):[placeholder(V.tab)];
   return layout(center,h('p',{class:'reason sc-left-none'},'기업 화면입니다 · 위 경로로 범위로 돌아갑니다'),[]);
  }
  if(V.tab==='leaderboard'){
@@ -1645,7 +1699,7 @@ function publicScreen(){
   if(sc.kind==='other')return layout([card('qgv',{label:'QGV 설정'},head('QGV 설정 · '+ST.OTHER_NAME),h('p',{class:'pending'},'「그 밖 (분류 전)」 묶음은 따로 설정하지 않습니다'))],smallCards(true),[]);
   return layout([qgvCard(),personalCard(null)],smallCards(true),[]);
  }
- return layout(promptTab()?[promptCard()]:newsLive()?[newsCard(),opLive()?operatingCard():null].filter(Boolean):macroLive()?[lightsCard(),macroCard()]:[placeholder(V.tab)],smallCards(true),[]);
+ return layout(promptTab()?[promptCard()]:newsLive()?[newsCard(),opLive()?operatingCard():null].filter(Boolean):macroLive()?[phaseCard(),lightsCard(),macroCard()].filter(Boolean):[placeholder(V.tab)],smallCards(true),[]);
 }
 // Phone: the 필터 button sits in its own bottom bar (owner 12/5: it must not cover card text); the page ends above the bar.
 function fab(){

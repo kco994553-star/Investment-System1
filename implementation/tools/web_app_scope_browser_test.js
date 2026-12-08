@@ -25,7 +25,7 @@ const OP_FIX = require('./operating_disclosures_fixture');
 const { ROOT } = require('./web_app_reuse');
 
 const OWN = new Set(['app-scope.html', 'app.css', 'app-scope.css', 'core.js', 'parts.js', 'qgv-v2.js', 'type-config-defaults.js',
-  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js', 'macro-evidence.js', 'screen-prompts-live.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js', 'kis-private.js', 'chart-bars.js', 'chart-indicators.js', 'pattern-config-defaults.js', 'pattern-engine.js', 'scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js', 'scope-part-private-hookup.js', 'scope-part-stat-radar-values.js', 'scope-part-event-price-response.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
+  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js', 'macro-evidence.js', 'screen-prompts-live.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js', 'kis-private.js', 'chart-bars.js', 'chart-indicators.js', 'pattern-config-defaults.js', 'pattern-engine.js', 'scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js', 'scope-part-private-hookup.js', 'scope-part-stat-radar-values.js', 'scope-part-event-price-response.js', 'scope-part-private-market-phase.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
 const OFFICIAL_FILE = 'qgv-official.json', NAMES_FILE = 'company-names-ko.json', SEC_FILE = 'sec-disclosures.json', NEWS_FILE = 'news-signals.json',
   MACRO_FILE = 'macro-evidence.json', LIGHTS_FILE = 'macro-screen.json',
   DATA = new Set([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE, MACRO_FILE, LIGHTS_FILE, 'sec-disclosures-operating.json']);
@@ -685,6 +685,35 @@ async function privateDetail(browser, server) {
       await c.page.evaluate(() => window.__endSession());
       await c.page.waitForFunction(() => document.querySelectorAll('[data-card=radar], canvas, [data-ram-price]').length === 0 && !!document.querySelector('[data-login]'), null, { timeout: 5000 });
       await c.context.close();
+    }
+
+    // 주식시장 위치 · 순환매 (private, 매크로 tab): the market phase part over the hookup's market_snapshot — said as of its day,
+    // ◇ 잠정 until the confirmation rule is chosen, ten fixed sector rows; the same elements whatever the snapshot says.
+    {
+      const macro = async (edit) => { const c = await open(width, pinned.publication_id, edit);
+        await c.page.goto(server.base + 'app-scope.html'); await c.page.locator('[data-band=live]').waitFor();
+        await c.page.click('[data-k=zone-private]'); await c.page.waitForFunction(() => { const e = document.querySelector('[data-priv-strip]'); return !!e && !e.textContent.includes('읽는 중'); });
+        await c.page.click('[data-k=tab-macro]'); await c.page.locator('[data-card=phase]').waitFor(); return c; };
+      const look = (page) => page.$eval('[data-card=phase]', (c) => ({ lines: Object.fromEntries([...c.querySelectorAll('[data-phase-line]')].map((e) => [e.dataset.phaseLine, e.textContent])), sectors: Object.fromEntries([...c.querySelectorAll('[data-phase-sector]')].map((e) => [e.dataset.phaseSector, e.querySelector('.sc-tech-val').textContent])),
+        ram: [...c.querySelectorAll('[data-phase-line], [data-phase-sector] .sc-tech-val')].every((e) => e.textContent === e.querySelector('[data-ram-price]').textContent),
+        // (the card head carries the public data chip of the tab, which appears when the tab's own public file has loaded: left out)
+        shape: [c, ...c.querySelectorAll('*')].filter((e) => !e.closest('.sc-card-head')).map((e) => e.tagName + ' ' + [...e.attributes].map((a) => a.name + '=' + a.value).sort().join(' ')) }));
+      const c = await macro(null), ph = await look(c.page), day = hookupCopy().pack.sections.market_snapshot.snapshot.session_day;
+      same([Object.keys(ph.lines), Object.keys(ph.sectors).length, ph.ram], [['market', 'rotation', 'history', 'rules'], 10, true], L('phase: four lines and ten sector rows, all RAM text'));
+      same([ph.lines.market, ph.lines.rotation, ph.lines.history], ['시장 위치 상승 · 초입 ◇ 잠정 · 1거래일째 · 200일 평균보다 +4.7% · 오른 기업 비율 +16.7%p (5/6, 한 달 전 4/6)', '순환매 진행 중 · 한 달 전 주도 초기 → 지금 중기 ◇ 잠정 · 1거래일 이상', '변화 이력 · 관측을 시작한 뒤 주도 변경 없음'], L('phase: position, rotation and history as the part computes them'));
+      ok(ph.lines.rules.includes('시장 위치: 바로 확정 상승 / 10거래일 연속 미확정 / 장기선 ±2% 띠 상승 / 월말 판정 미확정') && ph.lines.rules.includes('주도 묶음: 바로 확정 중기 (' + day + '부터)'), L('phase: the four candidate rules with what each says today — ' + ph.lines.rules));
+      same([ph.sectors.INFORMATION_TECHNOLOGY, ph.sectors.FINANCIALS], ['주도 (한 달 전 부진) · 시장 대비 1개월 +19.0%p · 3개월 +17.1%p', '부진 (한 달 전 주도) · 시장 대비 1개월 −17.6%p · 3개월 −2.9%p'], L('phase: a sector now and a month ago'));
+      same(await c.page.evaluate((d) => [window.__storage, [...document.querySelectorAll('[data-card=phase] *')].flatMap((e) => [...e.attributes].map((x) => x.value)).filter((v) => v.includes(d)).length], day), [0, 0], L('phase: nothing stored, nothing of the snapshot in an attribute'));
+      await invariants(c.page, L('phase'));
+      // without the section: every line says so, the same elements and attributes
+      const none = await macro((pack) => { delete pack.sections.market_snapshot; }), pn = await look(none.page);
+      same([Object.values(pn.lines).every((t) => t.startsWith('시장 위치를 읽지 못했습니다')), pn.shape], [true, ph.shape], L('phase: the section is not published — said in every line, the same elements and attributes — ' + JSON.stringify(Object.values(pn.lines).map((t) => t.slice(0, 40))) + ' ' + pn.shape.filter((x, i) => x !== ph.shape[i]).slice(0, 3).join(' | ')));
+      // the session ends on this tab; the public zone has no such card
+      await c.page.evaluate(() => window.__endSession());
+      await c.page.waitForFunction(() => document.querySelectorAll('[data-card=phase], [data-ram-price]').length === 0 && !!document.querySelector('[data-login]'), null, { timeout: 5000 });
+      await none.page.click('[data-k=zone-public]'); await none.page.waitForFunction(() => !document.querySelector('[data-priv-strip]'));
+      same(await none.page.$$eval('[data-card=phase]', (l) => l.length), 0, L('phase 공개: no card'));
+      await c.context.close(); await none.context.close();
     }
 
     // 사건 줄의 주가 반응 (private, company home): the event part over market_snapshot's sessions and the company's bars — one
