@@ -45,7 +45,16 @@ PUBLISHED_PARTS = (('scope-part-qgv-detail.js', 'qgv-detail.js'), ('scope-part-o
 # adds each script tag (after sec-disclosures.js, which part B reads as SecDisclosures) and moves the pair into PUBLISHED_PARTS.
 # The private hookup (docs/scope/PRIVATE_HOOKUP_CONTRACT_20261206.md, DC-109 P2) is published and pinned the same way before the
 # page loads it; its synthetic pack module (private-pack-synthetic.js, tests only) is never published.
-PUBLISHED_UNLOADED_PARTS = ()
+# Owner 12/7 (#437 7481684342 / 7482170412, consultant agreed): two more parts the same way, one entry each.
+PUBLISHED_UNLOADED_PARTS = (('scope-part-stat-radar-values.js', 'stat-radar-values.js'),
+                            ('scope-part-event-price-response.js', 'event-price-response.js'),
+                            ('scope-part-private-market-phase.js', 'private-market-phase.js'))
+# The chart family as ONE published file (the 200-entry cap, owner 12/6): the parts-folder sources joined in this fixed order,
+# each byte for byte, after one line that sets IS2ScopeParts.indicatorSettings to indicator-settings.json (chart-sensitivity
+# reads it when it installs). The page needs PatternEngine and PatternConfigDefaults (REUSED_SCRIPTS) before this file.
+# Not loaded by the page yet: the consultant's screen PR adds the script tag and moves the entry into a loaded list.
+PUBLISHED_BUNDLED_PARTS = (('scope-part-technical.js', 'indicator-settings.json',
+                            ('pattern-geometry.js', 'pattern-followup.js', 'pattern-filter.js', 'chart-sensitivity.js')),)
 EXAMPLES = IMPL / 'docs/research/screen_phase0/examples'
 
 PAGE, SCRIPT, STYLE = 'app-scope.html', 'app-scope.js', 'app-scope.css'
@@ -328,9 +337,25 @@ def outputs() -> dict[str, bytes]:
     return {PAGE: page_bytes(), SCRIPT: bundle_bytes(), STYLE: style_bytes()}
 
 
+def bundled_part(settings: str, sources: tuple[str, ...]) -> bytes:
+    """One published file from several parts: the settings line, then each source's exact bytes, in order."""
+    value = json.loads((PARTS / settings).read_text(encoding='utf-8'))
+    head = ('// Published by build_scope_preview.PUBLISHED_BUNDLED_PARTS: ' + settings + ', then ' + ', '.join(sources)
+            + ' (parts folder, unchanged).\n(globalThis.IS2ScopeParts ||= {}).indicatorSettings = Object.freeze('
+            + json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(',', ':')) + ');\n')
+    out = head.encode('utf-8')
+    for source in sources:
+        payload = (PARTS / source).read_bytes()
+        out += b';\n' + payload + (b'' if payload.endswith(b'\n') else b'\n')
+    return out
+
+
 def part_outputs() -> dict[str, bytes]:
-    """The published screen parts (loaded or not yet loaded by the page), each the exact bytes of its parts-folder source."""
-    return {name: (PARTS / source).read_bytes() for name, source in PUBLISHED_PARTS + PUBLISHED_UNLOADED_PARTS}
+    """The published screen parts (loaded or not yet loaded by the page), each the exact bytes of its parts-folder source,
+    and the bundled chart family (bundled_part)."""
+    out = {name: (PARTS / source).read_bytes() for name, source in PUBLISHED_PARTS + PUBLISHED_UNLOADED_PARTS}
+    out.update({name: bundled_part(settings, sources) for name, settings, sources in PUBLISHED_BUNDLED_PARTS})
+    return out
 
 
 def reused() -> list[tuple[str, Path]]:

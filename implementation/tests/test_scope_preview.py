@@ -59,12 +59,40 @@ class ScopePreviewTest(unittest.TestCase):
             self.assertLess(scripts.index('sec-qgv2.js'), scripts.index(name))
             self.assertLess(scripts.index(name), scripts.index(self.tool.SCRIPT))
 
+    def test_bundled_chart_parts_are_the_parts_folder_bytes_in_order_and_pinned(self):
+        # Owner 12/7 (#437 7482170412): one file for the chart family (the 200-entry cap). The settings line first, then each
+        # source byte for byte in the consultant's order; chart-sensitivity reads IS2ScopeParts.indicatorSettings when it installs.
+        self.assertEqual(self.tool.PUBLISHED_BUNDLED_PARTS, (('scope-part-technical.js', 'indicator-settings.json',
+                                                             ('pattern-geometry.js', 'pattern-followup.js', 'pattern-filter.js',
+                                                              'chart-sensitivity.js')),))
+        scripts = self.tool.page_refs((self.scoped / self.tool.PAGE).read_text(encoding='utf-8')).scripts
+        for name, settings, sources in self.tool.PUBLISHED_BUNDLED_PARTS:
+            payload = (self.scoped / name).read_bytes()
+            self.assertEqual(payload, self.tool.bundled_part(settings, sources))
+            self.assertFalse((self.default / name).exists(), name)
+            self.assertEqual(hashlib.sha256(payload).hexdigest(), self.guard.APPROVED_SHA256[name], name)
+            self.assertNotIn(name, self.guard.EXAMPLE_PREVIEW_FILES)
+            self.assertNotIn(name, scripts)
+            head, rest = payload.split(b'\n', 2)[1], payload
+            value = json.loads(head.decode('utf-8').split('Object.freeze(', 1)[1].rsplit(');', 1)[0])
+            self.assertEqual(value, json.loads((self.tool.PARTS / settings).read_text(encoding='utf-8')))
+            at = 0
+            for source in sources:
+                part = (self.tool.PARTS / source).read_bytes()
+                found = rest.find(part, at)
+                self.assertGreater(found, at, source)
+                at = found + len(part)
+
     def test_unloaded_parts_are_published_and_pinned_before_the_page_loads_them(self):
         # The #707 step: a part is published and pinned before the page loads it; the screen PR then adds the script tag and
         # moves the pair into PUBLISHED_PARTS. Part B (operating filing list) and the private hookup (DC-109 P2,
         # docs/scope/PRIVATE_HOOKUP_CONTRACT_20261206.md) moved on 12/7; nothing waits here now. The synthetic pack module is never published.
-        self.assertEqual(self.tool.PUBLISHED_UNLOADED_PARTS, ())
+        # Owner 12/7 (#437 7481684342 / 7482170412): three single parts wait here (market phase added after #745), and the chart family as one bundled file.
+        self.assertEqual(self.tool.PUBLISHED_UNLOADED_PARTS, (('scope-part-stat-radar-values.js', 'stat-radar-values.js'),
+                                                              ('scope-part-event-price-response.js', 'event-price-response.js'),
+                                                              ('scope-part-private-market-phase.js', 'private-market-phase.js')))
         self.assertNotIn('private-pack-synthetic.js', {s for _, s in self.tool.PUBLISHED_PARTS + self.tool.PUBLISHED_UNLOADED_PARTS})
+        # private-market-phase.js got its browser wrapper in #745 (IS2ScopeParts.privateMarketPhase) and waits here too.
         scripts = self.tool.page_refs((self.scoped / self.tool.PAGE).read_text(encoding='utf-8')).scripts
         for name, source in self.tool.PUBLISHED_UNLOADED_PARTS:
             payload = (self.tool.PARTS / source).read_bytes()
@@ -99,7 +127,8 @@ class ScopePreviewTest(unittest.TestCase):
 
     def test_the_preview_only_adds_three_files_and_leaves_app_and_index_byte_identical(self):
         added = {p.name for p in self.scoped.iterdir()} - {p.name for p in self.default.iterdir()}
-        self.assertEqual(added, set(self.tool.FILES) | {name for name, _ in self.tool.PUBLISHED_PARTS + self.tool.PUBLISHED_UNLOADED_PARTS})
+        self.assertEqual(added, set(self.tool.FILES) | {name for name, _ in self.tool.PUBLISHED_PARTS + self.tool.PUBLISHED_UNLOADED_PARTS}
+                         | {name for name, _, _ in self.tool.PUBLISHED_BUNDLED_PARTS})
         self.assertEqual({p.name for p in self.default.iterdir()} - {p.name for p in self.scoped.iterdir()}, set())
         for p in self.default.iterdir():
             if p.suffix != '.json':  # public data carry their own build time; the preview writes none of them
@@ -111,7 +140,7 @@ class ScopePreviewTest(unittest.TestCase):
         receipt = self.guard.scan_artifact(self.scoped)
         self.assertEqual(receipt['pages_artifact_guard'], 'PASS', receipt)
         live_only = {n for n in self.guard.ALLOWED_NAMES if n.endswith('.json')} - {p.name for p in self.scoped.iterdir()}
-        self.assertEqual((receipt['files_scanned'], len(live_only)), (185, 9))  # 194 of 200 deployed (12/6 DC-109 P2: + scope-part-private-hookup.js; 12/6 A-2: + the live-only sec-qgv2-official.json; 12/6: + scope-part-operating-disclosures.js and the live-only sec-disclosures-operating.json; 186 before PR-C, 189 before the first published part)
+        self.assertEqual((receipt['files_scanned'], len(live_only)), (189, 9))  # 198 of 200 (12/7: + market phase part after #745) deployed (12/7: + the three parts published before the page loads them; 12/6 DC-109 P2: + scope-part-private-hookup.js; 12/6 A-2: + the live-only sec-qgv2-official.json; 12/6: + scope-part-operating-disclosures.js and the live-only sec-disclosures-operating.json; 186 before PR-C, 189 before the first published part)
         self.assertEqual(self.guard.scan_artifact(self.default)['files_scanned'], 179)
         self.assertEqual(self.guard.MAX_ENTRIES, 200)
 

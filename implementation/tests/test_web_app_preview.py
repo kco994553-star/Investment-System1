@@ -99,14 +99,14 @@ class WebAppPreviewTest(unittest.TestCase):
     def test_guard_passes_and_pins_every_added_file(self):
         # The app.html preview without the scope preview: since PR-C the three scope files and the published screen part (DC-118) are required (missing_files).
         receipt = self.guard.scan_artifact(self.with_preview)
-        self.assertEqual(receipt, {'pages_artifact_guard': 'FAIL', 'files_scanned': 179, 'violations': {'missing_files': 6}})
+        self.assertEqual(receipt, {'pages_artifact_guard': 'FAIL', 'files_scanned': 179, 'violations': {'missing_files': 10}})  # 12/7: + market phase part (#745); 12/7: + the three parts published before the page loads them
         # A real deploy also carries the allowed public data files the offline build lacks (live-only, e.g. sec-qgv2.json):
         # the preview must fit with all of them, so a web_app that grows past the entry limit fails here, not at deploy.
         scoped = self.guard.scan_artifact(self.with_scope)
         self.assertEqual(scoped['pages_artifact_guard'], 'PASS', scoped)
         live_only = {n for n in self.guard.ALLOWED_NAMES if n.endswith('.json')} - {p.name for p in self.with_scope.iterdir()}
         self.assertLessEqual(scoped['files_scanned'] + len(live_only), self.guard.MAX_ENTRIES)
-        self.assertEqual((scoped['files_scanned'], len(live_only)), (185, 9))  # 194 of 200 (12/6 DC-109 P2: + scope-part-private-hookup.js; 12/6 A-2: + sec-qgv2-official.json, the pinned SEC input; 12/6: + scope-part-operating-disclosures.js and the live-only sec-disclosures-operating.json; 12/6: + scope-part-qgv-detail.js, DC-118; owner 11/30: + app-scope.html/.js/.css, published by PR-C; 2026-11-22: + common-taxonomy.js; 2026-11-15: +2)
+        self.assertEqual((scoped['files_scanned'], len(live_only)), (189, 9))  # 198 of 200 (12/7: + market phase part after #745) (12/7: + the three parts published before the page loads them; 12/6 DC-109 P2: + scope-part-private-hookup.js; 12/6 A-2: + sec-qgv2-official.json, the pinned SEC input; 12/6: + scope-part-operating-disclosures.js and the live-only sec-disclosures-operating.json; 12/6: + scope-part-qgv-detail.js, DC-118; owner 11/30: + app-scope.html/.js/.css, published by PR-C; 2026-11-22: + common-taxonomy.js; 2026-11-15: +2)
         self.assertEqual(self.guard.MAX_ENTRIES, 200)
         self.assertEqual(self.guard.MAX_FILE_BYTES, 2 * 1024 * 1024)
         for name in self.added():
