@@ -46,7 +46,9 @@ class ScopePreviewTest(unittest.TestCase):
     def test_published_parts_are_the_parts_folder_bytes_and_pinned(self):
         self.assertEqual(self.tool.PUBLISHED_PARTS, (('scope-part-qgv-detail.js', 'qgv-detail.js'),
                                                      ('scope-part-operating-disclosures.js', 'operating-disclosures.js'),
-                                                     ('scope-part-private-hookup.js', 'private-hookup.js')))
+                                                     ('scope-part-private-hookup.js', 'private-hookup.js'),
+                                                     ('scope-part-stat-radar-values.js', 'stat-radar-values.js'),
+                                                     ('scope-part-event-price-response.js', 'event-price-response.js')))
         for name, source in self.tool.PUBLISHED_PARTS:
             payload = (self.tool.PARTS / source).read_bytes()
             self.assertFalse((self.default / name).exists(), name)
@@ -87,10 +89,12 @@ class ScopePreviewTest(unittest.TestCase):
         # The #707 step: a part is published and pinned before the page loads it; the screen PR then adds the script tag and
         # moves the pair into PUBLISHED_PARTS. Part B (operating filing list) and the private hookup (DC-109 P2,
         # docs/scope/PRIVATE_HOOKUP_CONTRACT_20261206.md) moved on 12/7; nothing waits here now. The synthetic pack module is never published.
-        # Owner 12/7 (#437 7481684342 / 7482170412): three single parts wait here (market phase added after #745), and the chart family as one bundled file.
-        self.assertEqual(self.tool.PUBLISHED_UNLOADED_PARTS, (('scope-part-stat-radar-values.js', 'stat-radar-values.js'),
-                                                              ('scope-part-event-price-response.js', 'event-price-response.js'),
-                                                              ('scope-part-private-market-phase.js', 'private-market-phase.js')))
+        # Owner 12/7 (#437 7481684342 / 7482170412): the market phase part waits here (added after #745), and the chart family as
+        # one bundled file. The stat radar and the event response parts are loaded by the page now (the private zone's radar card
+        # and event rows).
+        self.assertEqual(self.tool.PUBLISHED_UNLOADED_PARTS, (('scope-part-private-market-phase.js', 'private-market-phase.js'),))
+        self.assertEqual(self.tool.PUBLISHED_PARTS[-2:], (('scope-part-stat-radar-values.js', 'stat-radar-values.js'),
+                                                          ('scope-part-event-price-response.js', 'event-price-response.js')))
         self.assertNotIn('private-pack-synthetic.js', {s for _, s in self.tool.PUBLISHED_PARTS + self.tool.PUBLISHED_UNLOADED_PARTS})
         # private-market-phase.js got its browser wrapper in #745 (IS2ScopeParts.privateMarketPhase) and waits here too.
         scripts = self.tool.page_refs((self.scoped / self.tool.PAGE).read_text(encoding='utf-8')).scripts
@@ -162,7 +166,7 @@ class ScopePreviewTest(unittest.TestCase):
                                         # DC-109 P2: the owner-private reader the private hookup's kisSupplier is given
                                         'kis-private.js', 'chart-bars.js', 'chart-indicators.js', 'pattern-config-defaults.js', 'pattern-engine.js',
                                         'scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js',
-                                        'scope-part-private-hookup.js', 'app-scope.js'])
+                                        'scope-part-private-hookup.js', 'scope-part-stat-radar-values.js', 'scope-part-event-price-response.js', 'app-scope.js'])
         self.assertEqual(page.styles, ['app-scope.css'])
         self.assertEqual([m['content'] for m in page.metas if m.get('http-equiv') == 'Content-Security-Policy'], [self.tool.CSP])
         self.assertEqual([m['content'] for m in page.metas if m.get('name') == 'robots'], ['noindex, nofollow'])

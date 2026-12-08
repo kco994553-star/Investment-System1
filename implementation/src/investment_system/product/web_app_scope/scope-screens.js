@@ -856,6 +856,7 @@ function eventsBlock(){
  if(OP.state==='failed')return wrap(wait('사건 목록을 읽지 못했습니다 · 아직 게시 전이거나 파일을 받아들일 수 없습니다 ('+OP.reason+')',{dataset:{evFailed:OP.reason}}),
   btn('ev-retry','다시 읽기',()=>{OP={state:'idle',reason:null,data:null,api:null};render();}));
  const id=V.path.company,open=V.evOpen===id,r=OP.api.companyEvents(OP.data,id,open);
+ const signed=privSignedIn();
  const basis='목록 기준 '+utc(OP.data.asOf)+' · 최근 90일 SEC 공시';
  if(r.state==='OUT_OF_SCOPE'||r.state==='UNAVAILABLE'||(r.state==='NOT_COLLECTED'&&!r.events.length))
   return wrap(wait(OP_STATE[r.state]+(r.reason&&r.reason!==r.state?' ('+r.reason+')':'')+' · 사건이 없다는 뜻이 아닙니다',{dataset:{evUnknown:r.state}}),reason(basis));
@@ -865,7 +866,9 @@ function eventsBlock(){
   return h('li',{class:'sc-ev',dataset:{ev:e.eventId}},
    h('p',{class:'sc-news-meta'},h('time',null,opDay(first.filing_date)),' 접수',first.event_date?' · 사건일 '+opDay(first.event_date):null,first.earningsDate?' · 실적 발표 '+opDay(first.earningsDate):null,fixes?' · 최근 정정 '+opDay(e.filings[0].filing_date):null),
    h('p',{class:'sc-news-title'},first.form,' · ',opClass(first),fixes?h('span',{class:'sc-badge sc-badge-late'},'정정 '+fixes+'건'):null),
-   h('p',{class:'sc-news-sub'},...e.filings.map((f,i)=>[i?' · ':null,outLink(f.filing_url,(f.amended?'정정 ':'SEC 원문 ')+opDay(f.filing_date),'ev-filing')]).flat().filter(Boolean)));
+   h('p',{class:'sc-news-sub'},...e.filings.map((f,i)=>[i?' · ':null,outLink(f.filing_url,(f.amended?'정정 ':'SEC 원문 ')+opDay(f.filing_date),'ev-filing')]).flat().filter(Boolean)),
+   // private zone: the price response of this event, one RAM sentence (the same element for every event)
+   signed?h('p',{class:'sc-ev-price',dataset:{evPrice:''}},ram(evPriceText(signed,e,id))):null);
  };
  const count=r.totalEvents!==null?'최근 90일 사건 '+r.totalEvents+'건':'보관된 사건 '+(r.retainedEvents===null?'수 확인 불가':r.retainedEvents+'건')+' · 전체 수는 확인 불가';
  const extra=[r.omittedFilings?'게시 한도로 생략한 공시 '+r.omittedFilings+'건':null,r.unlinked.length?'원공시를 찾지 못한 정정 '+r.unlinked.length+'건':null].filter(Boolean);
@@ -924,6 +927,93 @@ function priceBlock(r){
  return h('div',{class:'sc-priv-price',dataset:{privPrice:''}},
   h('canvas',{class:'sc-priv-chart',width:'640',height:'200',dataset:{privChart:''},role:'img','aria-label':'비공개 일봉 종가 선 · 값은 아래 문장에 있습니다'}),
   h('p',{class:'reason'},ram(text)));
+}
+/* ---------- 스탯 레이더 (private zone, company home; owner 12/6: four lines — the company and the medians of its market,
+   sector and sub-industry) ----------
+   The radar part (IS2ScopeParts.statRadarValues) projects the producer's record read through the hookup (readRadar, section
+   stat_radar): six axes of 0~100 display scores — Q, G, V and three made from prices. Nothing is recomputed here and nothing
+   reaches a score. The picture is a canvas; every value, name, count and reason is the text of a [data-ram-price] element.
+   The card is the same elements whatever the record says (four legend lines, six axis rows): only text and pixels differ. */
+const RADAR_AXES=[['q','Q 품질'],['g','G 성장'],['v','V 가치'],['price_stability','가격 안정'],['drawdown_defense','낙폭 방어'],['relative_strength','상대강도']];
+const RADAR_LINES=[['company','기업'],['market','시장'],['sector','섹터'],['subindustry','하위 산업']];
+const RADAR_WHY={PEER_COUNT_LT_5:'비교 기업 5곳 미만',INDUSTRY_UNASSIGNED:'하위 산업 미배정',SECTOR_UNASSIGNED:'섹터 미배정',MEDIAN_NOT_PUBLISHED:'중앙값 게시 전',MARKET_COMPARISON_PENDING:'시장 비교 게시 전',
+ TYPE_UNCONFIRMED:'유형 미확정',PRICE_PHASE_PENDING:'가격 축 생산 전',NOT_IN_PACK:'비공개 자료에 이 기업이 없습니다',RADAR_VIEW_INVALID:'형식이 맞지 않아 받지 않았습니다',RADAR_READ_FAILED:'읽지 못했습니다',RADAR_PART_MISSING:'레이더 부품을 읽지 못했습니다'};
+const radarWhy=(code)=>RADAR_WHY[code]||privWhy(code)||'사유 없음';
+function askRadar(P,r){
+ const id=r.company_id,sec=PV.results.stat_radar,under=sec?sec.state:null,was=RADAR[id];
+ if(was&&was.under===under)return;
+ const Part=W.IS2ScopeParts&&W.IS2ScopeParts.statRadarValues,now={under,out:null};RADAR[id]=now;
+ if(!Part||typeof Part.load!=='function'){now.out={state:'UNAVAILABLE',reason:'RADAR_PART_MISSING'};return;}
+ if(under===null||under==='LOADING')return;   // the section's own read is still in flight: asked again when it settles
+ const mine=RADAR;
+ Promise.resolve().then(()=>Part.load({companyId:id,readRadar:(c)=>P.readRadar(c)})).then(o=>o,()=>({state:'UNAVAILABLE',reason:'RADAR_READ_FAILED'}))
+  .then(o=>{if(RADAR!==mine||mine[id]!==now)return;now.out=o&&typeof o.state==='string'?o:{state:'UNAVAILABLE',reason:'RADAR_VIEW_INVALID'};if(V.zone==='private'&&V.path.company===id)render();});
+}
+const radarOk=(o)=>!!o&&(o.state==='LIVE'||o.state==='STALE')&&Array.isArray(o.lines);
+function radarCard(r){
+ const P=privSignedIn();if(!P)return null;
+ askRadar(P,r);
+ const o=RADAR[r.company_id].out,ok=radarOk(o),wait=!o?'비공개 자료를 읽는 중입니다':ok?null:'레이더를 읽지 못했습니다 · '+({NOT_COLLECTED:'아직 수집 전',OUT_OF_SCOPE:'범위 밖',UNAVAILABLE:'받지 못함'}[o.state]||o.state)+(o.reason?' · '+radarWhy(o.reason):'');
+ const line=(scope)=>ok?o.lines.find(l=>l.scope===scope)||null:null;
+ const cell=(l,i)=>{if(!l||!l.axes)return'NA'+(l&&l.reason?' · '+radarWhy(l.reason):'');const c=l.axes[i];return c.value!==null?fx(c.value,0)+(c.n!==undefined?' (유효 '+c.n+')':''):'NA · '+radarWhy(c.reason)+(c.n!==undefined?' ('+c.n+'곳)':'');};
+ const legend=(scope,ko,mark)=>{const l=line(scope);return wait||(mark+' '+ko+(l&&l.name?' · '+l.name:'')+(scope!=='company'&&l&&l.members!==null?' · 비교 기업 '+l.members+'곳 · 중앙값':'')+(l&&!l.axes?' · NA · '+radarWhy(l.reason):''));};
+ const title='스탯 레이더 · '+r.display_name;
+ return card('radar',{label:title},head(title),
+  h('canvas',{class:'sc-priv-chart sc-radar-chart',width:'440',height:'400',dataset:{radarChart:''},role:'img','aria-label':'비공개 스탯 레이더 · 값은 아래 줄에 있습니다'}),
+  h('p',{class:'reason'},ram(wait||('평가일 '+o.asOf+(o.state==='STALE'?' · 갱신 지연':'')+' · 점수는 0~100 표시 점수 · 가격에서 나온 축 포함'))),
+  h('div',{class:'sc-radar-legend',dataset:{radarLegend:''}},...RADAR_LINES.map(([scope,ko],i)=>h('p',{class:'sc-radar-line',dataset:{radarLine:scope}},ram(legend(scope,ko,['━━','╌╌','┈┈','─ ·'][i]))))),
+  h('div',{class:'sc-tech-list',dataset:{radarAxes:''}},...RADAR_AXES.map(([id,ko],i)=>h('div',{class:'sc-tech-row',dataset:{radarAxis:id}},h('b',null,ko),
+   h('p',{class:'sc-tech-val'},ram(wait||RADAR_LINES.map(([scope,name])=>name+' '+cell(line(scope),i)).join(' · ')))))),
+  h('p',{class:'reason'},'기업과 세 비교군(시장 · 섹터 · 하위 산업)의 중앙값입니다 · 공식 점수와 순위는 그대로이고 여기서 다시 계산하지 않습니다'));
+}
+function drawRadar(c){
+ const g=c.getContext&&c.getContext('2d');if(!g)return;
+ const Wd=c.width,Ht=c.height,cx=Wd/2,cy=Ht/2+4,R=Math.min(Wd,Ht)/2-52,css=W.getComputedStyle(root),tok=(n,d)=>css.getPropertyValue(n).trim()||d,ink=tok('--ink','#161616'),hair=tok('--hair','#D6D6D6'),muted=tok('--muted','#5C5C5C');
+ const at=(i,v)=>{const a=-Math.PI/2+i*Math.PI/3,rr=R*v/100;return[cx+rr*Math.cos(a),cy+rr*Math.sin(a)];};
+ g.clearRect(0,0,Wd,Ht);g.setLineDash([]);g.lineWidth=1;g.strokeStyle=hair;
+ for(const lv of[20,40,60,80,100]){g.beginPath();for(let i=0;i<6;i++){const[x,y]=at(i,lv);i?g.lineTo(x,y):g.moveTo(x,y);}g.closePath();g.stroke();}
+ for(let i=0;i<6;i++){g.beginPath();g.moveTo(cx,cy);g.lineTo(...at(i,100));g.stroke();}
+ // the axis names are fixed words of the screen (not data)
+ g.fillStyle=muted;g.font='600 13px sans-serif';g.textBaseline='middle';
+ RADAR_AXES.forEach(([,ko],i)=>{const[x,y]=at(i,118);g.textAlign=Math.abs(x-cx)<8?'center':x<cx?'right':'left';g.fillText(ko,Math.abs(x-cx)<8?x:x+(x<cx?12:-12),y);});
+ const id=V.path.company,o=id!==null&&RADAR[id]?RADAR[id].out:null;if(!radarOk(o))return;
+ const dash=[[],[7,4],[2,3],[9,3,2,3]];
+ RADAR_LINES.forEach(([scope],k)=>{const l=o.lines.find(x=>x.scope===scope);if(!l||!l.axes)return;
+  g.strokeStyle=ink;g.fillStyle=ink;g.lineWidth=k?1.5:2.5;g.setLineDash(dash[k]);
+  // a missing vertex is left open: the line is drawn only between neighbouring axes that both have a value
+  for(let i=0;i<6;i++){const a=l.axes[i],b=l.axes[(i+1)%6];if(a.value===null||b.value===null)continue;g.beginPath();g.moveTo(...at(i,a.value));g.lineTo(...at((i+1)%6,b.value));g.stroke();}
+  g.setLineDash([]);
+  // the company's vertices are dots; a comparison vertex that stands alone (no valued neighbour to join) is a small ring, so
+  // one valid axis is still seen
+  for(let i=0;i<6;i++){const a=l.axes[i];if(a.value===null)continue;const[x,y]=at(i,a.value);
+   if(!k){g.beginPath();g.arc(x,y,3.5,0,Math.PI*2);g.fill();}
+   else if(l.axes[(i+5)%6].value===null&&l.axes[(i+1)%6].value===null){g.lineWidth=1.5;g.beginPath();g.arc(x,y,4,0,Math.PI*2);g.stroke();}}});
+ g.setLineDash([]);g.lineWidth=1;
+}
+/* 사건 줄의 주가 반응 (private zone; Codex part event-price-response, decision-free arithmetic): the close-to-close change from
+   the session before the filing day to one and five sessions after it, by date (the calendar has no closing times, so whether
+   the filing day's close already saw the filing depends on the hour). The sessions and the market series come from the
+   hookup's market_snapshot, the bars from company_prices. What cannot be said is said with its reason: unadjusted bars
+   without a confirmed split history, a benchmark whose currency and return kind the pack does not state yet, no sector. */
+const EV_WHY={ORIGINAL_UNAVAILABLE:'원공시를 찾지 못함',FILING_DATE_MISSING:'접수일 없음',INVALID_CALENDAR:'거래일 자료가 맞지 않음',CALENDAR_COVERAGE:'거래일 자료 범위 밖',WINDOW_TOO_SHORT:'아직 그만큼 지나지 않음',
+ SERIES_MISSING:'가격 없음',BASIS_UNKNOWN:'가격 기준 미확인',SPLIT_HISTORY_UNKNOWN:'분할 이력 미확인',CORPORATE_ACTION_IN_WINDOW:'기간 안에 분할이 있음',TRADING_HALT:'거래 정지',BAR_MISSING:'그날 봉 없음',DUPLICATE_BAR:'봉이 겹침',
+ INVALID_CLOSE:'종가가 맞지 않음',INVALID_RETURN:'계산할 수 없음',BENCHMARK_BASIS_UNCONFIRMED:'비교 지수의 기준 미확인',BAR_INCOMPLETE:'지수 봉 미완결',BAR_NOT_AVAILABLE:'지수 봉이 기준 시각 뒤에 나옴',SECTOR_UNASSIGNED:'분류 연결 전'};
+function evPriceText(P,e,id){
+ const Part=W.IS2ScopeParts&&W.IS2ScopeParts.eventPriceResponse,x=PRICES[id];
+ if(!Part||typeof Part.calculate!=='function')return'주가 반응 · 계산 부품을 읽지 못했습니다';
+ if(!x||x.state==='LOADING')return'주가 반응 · 가격을 읽는 중입니다';
+ if(!priceHeld(x)||!x.value)return'주가 반응 · 가격을 읽지 못했습니다';
+ let snap=null;try{snap=P.peek('market_snapshot');}catch(_){snap=null;}
+ if(!snap||(snap.state!=='AVAILABLE'&&snap.state!=='STALE')){const kept=PV.results.market_snapshot;return kept&&kept.state==='LOADING'?'주가 반응 · 거래일 자료를 읽는 중입니다':'주가 반응 · 거래일 자료를 읽지 못했습니다'+(kept&&kept.reason?' · '+(privWhy(kept.reason)||kept.reason):'');}
+ let out=null;try{out=Part.calculate(e,snap.value.snapshot,x.value,{});}catch(_){out=null;}
+ if(!out)return'주가 반응 NA · 계산할 수 없음';
+ if(out.reason||!Array.isArray(out.windows)||!out.windows.length)return'주가 반응 NA · '+(EV_WHY[out.reason]||out.reason||'사유 없음');
+ const say=(c,unit)=>c&&c.value!==null&&Number.isFinite(c.value)?(c.value>0?'+':c.value<0?'−':'')+fx(Math.abs(c.value*100),1)+unit:'NA ('+(c?EV_WHY[c.reason]||c.reason:'사유 없음')+')';
+ // The stock change of each window, then the market comparison: once when every window has the same reason for having none,
+ // per window otherwise.
+ const ex=out.windows.map(w=>say(w.marketExcess,'%p')),same=ex.every(t=>t===ex[0]&&t.startsWith('NA'));
+ return'공시 뒤 주가 (날짜 기준 · 배당 미반영) · 전날 → '+out.windows.map(w=>'+'+w.offset+'거래일 '+say(w.stock,'%')).join(' · ')
+  +' · 시장 대비 '+(same?ex[0]:out.windows.map((w,i)=>'+'+w.offset+'거래일 '+ex[i]).join(' · '))+' · 섹터 대비 NA ('+EV_WHY.SECTOR_UNASSIGNED+')'+(snap.state==='STALE'||x.state==='STALE'?' · 갱신 지연':'');
 }
 /* ---------- 기술적 분석 탭 (private zone, a company; owner 12/5 chart-fixed layout: the chart stays on top, 지표 then 차트 패턴) ----------
    The company's daily bars (hookup section company_prices, the same read as the price line of the company home) go through
@@ -1060,6 +1150,7 @@ function drawTechChart(c){
 // Draws every private chart on the page from RAM (after each render; a canvas holds pixels, not document text or attributes).
 function drawPrivateCharts(){
  for(const c of root.querySelectorAll('canvas[data-tech-chart]'))drawTechChart(c);
+ for(const c of root.querySelectorAll('canvas[data-radar-chart]'))drawRadar(c);
  for(const c of root.querySelectorAll('canvas[data-priv-chart]')){
   const g=c.getContext&&c.getContext('2d');if(!g)continue;
   const Wd=c.width,Ht=c.height,id=V.path.company,x=id!==null?PRICES[id]:null,css=W.getComputedStyle(root),ink=css.getPropertyValue('--ink').trim()||'#161616',hair=css.getPropertyValue('--hair').trim()||'#D6D6D6',dash=css.getPropertyValue('--dash').trim()||'#808080';
@@ -1408,6 +1499,9 @@ let PRIV=null,PV={asked:false,results:Object.create(null),login:null,gate:null};
 // One company's daily bars (hookup section company_prices), read once per company and session; kept in RAM only and dropped
 // with everything else when the session gate changes (privReset).
 let PRICES=Object.create(null),PRICE_VISIT=0,PRICE_AT=null;
+// One company's stat radar (the radar part over the hookup's stat_radar section), kept in RAM under the state the section
+// had when it was read; dropped with everything else when the session gate changes.
+let RADAR=Object.create(null);
 // Where the session stands now, by the hookup's own answer (peek judges the supplier and the session before anything kept):
 // locked, signed out, or signed in. What the screen keeps belongs to the gate it was asked under.
 function privGate(P){let k=null;try{k=P.peek('operating_pack');}catch(_){return'IN';}return!k?'IN':k.state==='LOCKED'?'LOCKED':k.state==='NOT_SIGNED_IN'?'OUT':'IN';}
@@ -1433,7 +1527,7 @@ function askPrivate(){
    .then(r=>{if(PV!==mine)return;mine.results[id]=r;if(V.zone==='private')render();});
  }
 }
-const privReset=(login=null)=>{PV={asked:false,results:Object.create(null),login,gate:null};PRICES=Object.create(null);};
+const privReset=(login=null)=>{PV={asked:false,results:Object.create(null),login,gate:null};PRICES=Object.create(null);RADAR=Object.create(null);};
 const PRIV_WHY={PUBLIC_AUDIENCE:'공개 화면',SUPPLIER_NOT_CONFIGURED:'로그인 연결 전 · 이 화면에는 아직 비공개 서버 설정과 로그인이 없습니다',READER_PENDING:'판독기 준비 전',PUBLIC_SUPPLIER_NOT_APPROVED:'공개 가격 공급처 승인 전',
  AUTH_REQUIRED:'로그인이 필요합니다',AUTH_FORBIDDEN:'이 계정은 볼 수 없습니다',LOGIN_CANCELED:'로그인을 취소했습니다',LOGIN_REFUSED:'로그인이 거부됐습니다',LOGIN_UNAVAILABLE:'로그인을 쓸 수 없습니다',
  NOT_PUBLISHED:'아직 게시 전',ROUTE_NOT_FOUND:'서버 경로 준비 전',SECTION_INVALID:'형식이 맞지 않아 받지 않았습니다',CANCELED:'읽기가 중단됐습니다',RATE_LIMITED:'요청이 많아 잠시 뒤 다시',UPSTREAM_UNAVAILABLE:'서버가 응답하지 않습니다',NETWORK_UNAVAILABLE:'연결할 수 없습니다'};
@@ -1545,7 +1639,7 @@ function publicScreen(){
   const peers=company.classification_status==='unpublished'?h('p',{class:'pending',dataset:{noPeers:''}},'공개 분류 게시 전이라 같은 산업 순위표가 없습니다 · 전체 시장 순위는 위에 있습니다')
    :company.classification_status==='outside'?h('p',{class:'pending',dataset:{noPeers:''}},'분류 대상 밖 · 섹터와 하위 산업 비교에서 제외되어 같은 산업 순위표가 없습니다')
    :rankTable({rows,sc,focus,title:'같은 산업 순위표 · '+name});
-  const center=V.tab==='leaderboard'?[companyCard(company),coreCharts(),analysisCards(),moreCard(),askCard(company),peers]:V.tab==='qgv'?[qgvCompanyLine(company),personalCard(company),qgvDetailCard(company)]:V.tab==='technical'&&privSignedIn()?[techCard(company)]:promptTab()?[promptCard()]:newsLive()?[newsCard(),opLive()?operatingCard():null].filter(Boolean):macroLive()?[lightsCard(),macroCard()]:[placeholder(V.tab)];
+  const center=V.tab==='leaderboard'?[companyCard(company),radarCard(company),coreCharts(),analysisCards(),moreCard(),askCard(company),peers]:V.tab==='qgv'?[qgvCompanyLine(company),personalCard(company),qgvDetailCard(company)]:V.tab==='technical'&&privSignedIn()?[techCard(company)]:promptTab()?[promptCard()]:newsLive()?[newsCard(),opLive()?operatingCard():null].filter(Boolean):macroLive()?[lightsCard(),macroCard()]:[placeholder(V.tab)];
   return layout(center,h('p',{class:'reason sc-left-none'},'기업 화면입니다 · 위 경로로 범위로 돌아갑니다'),[]);
  }
  if(V.tab==='leaderboard'){
