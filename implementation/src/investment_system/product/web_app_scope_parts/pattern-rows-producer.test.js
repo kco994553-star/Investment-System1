@@ -27,4 +27,23 @@ assert.throws(()=>patternRows('PRIVATE',day,['A','A'],new Map()));
 assert.deepEqual(patternRows('PUBLIC'),{reason:'PRIVATE_ONLY'});
 assert.deepEqual(Object.keys(a.live_objects[0]).sort(),['direction','kind','state']);
 assert.deepEqual(Object.keys(a).sort(),['company_id','evaluated_kinds','has_upper_resistance','inside_zone','live_objects','reason','resistance','support']);
+// A malformed evidence field must not drop the following issuer or imply a known negative.
+for (const [change, expected] of [
+  [{activeZones:[null]}, 'ZONE_INPUT_INVALID'],
+  [{geometry:[{...input.geometry[0], confirm:80}]}, 'INVALID_GEOMETRY'],
+  [{bars:{[day]:{complete:true,close:null}}, geometry:[]}, 'PRICE_UNCONFIRMED'],
+]) {
+  const result = patternRows('PRIVATE',day,['A','B'],new Map([['A',{...input,...change}],['B',input]]));
+  const [bad, good] = result.pattern_rows;
+  assert.deepEqual({...good,company_id:'A'},a);
+  if (expected === 'ZONE_INPUT_INVALID') {
+    assert.equal(bad.support.reason,expected);
+    assert.equal(filter.current(bad,'NO_UPPER_RESISTANCE'),null);
+    assert.equal(filter.matchPattern(bad,'BOX','UP','FORMED'),true);
+  } else {
+    assert.equal(bad.reason,expected);
+    assert.equal(filter.matchPattern(bad,'BOX','UP','FORMED'),null);
+    if (expected === 'INVALID_GEOMETRY') assert.equal(filter.current(bad,'NEAR_SUPPORT'),true);
+  }
+}
 console.log('pattern_rows producer and consumer passed');
