@@ -236,6 +236,8 @@ td:first-child .sc-na{text-align:left}
 .sc-radar-chart{width:auto;height:auto;max-width:100%;max-height:52vh;margin:0 auto}
 .sc-radar-legend{display:grid;gap:2px;margin:8px 0 10px}
 .sc-radar-line{margin:0;font-size:13.5px;line-height:1.5;overflow-wrap:anywhere}
+.sc-phase-line{margin:6px 0;font-size:14.5px;line-height:1.55;overflow-wrap:anywhere}
+.sc-phase-line[data-phase-line=market],.sc-phase-line[data-phase-line=rotation]{font-weight:600}
 .sc-ev-price{margin:4px 0 0;font-size:13.5px;line-height:1.5;overflow-wrap:anywhere}
 .sc-priv-personal{margin:10px 0 6px;font-size:15px;line-height:1.55;font-weight:600;overflow-wrap:anywhere}
 .sc-qd-val[data-priv-detail] b{overflow-wrap:anywhere}
