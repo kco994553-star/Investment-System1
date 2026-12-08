@@ -1122,7 +1122,7 @@ const techLast=(m,id)=>{const i=m&&m.ind?m.ind[id]:null;return i&&i.values.lengt
    official detection, and is said so. Kept in RAM per bars and choice. */
 const TECH_SENS=[['sensitive','민감'],['standard','보통'],['smooth','완만']];
 const SENS_MEMO=new WeakMap();
-const sensKey=()=>['zone','box','dbl'].map(k=>V.techSens[k]).join('|');
+const sensKey=(c=V.techSens)=>['zone','box','dbl'].map(k=>c[k]).join('|');
 function techSource(x,m,fam){
  if(!m||!m.run)return{src:null,wait:null};
  const key=sensKey();
@@ -1132,7 +1132,9 @@ function techSource(x,m,fam){
  let map=SENS_MEMO.get(x.value);if(!map){map=new Map();SENS_MEMO.set(x.value,map);}
  let e=map.get(key);
  if(!e){e={out:null};map.set(key,e);const id=V.path.company,again=()=>{if(V.zone==='private'&&V.path.company===id&&V.tab==='technical')render();};
-  Promise.resolve().then(()=>Part.load({settings:{zone:V.techSens.zone,box:V.techSens.box,double:V.techSens.dbl},// (the part signs its input: every field it names must be there — the price basis, no receipt time, no corporate actions)
+  // (the choice this entry is kept under is the one copy the calculation gets — read now, not when the calculation starts)
+  const chosen={zone:V.techSens.zone,box:V.techSens.box,double:V.techSens.dbl};
+  Promise.resolve().then(()=>Part.load({settings:chosen,// (the part signs its input: every field it names must be there — the price basis, no receipt time, no corporate actions)
    readBars:()=>({state:x.state==='STALE'?'STALE':'LIVE',series:{...m.series,basis:m.basis||null,read_at:null},actions:null})}))
    .then(o=>{e.out=o&&typeof o.state==='string'?o:{state:'UNAVAILABLE',reason:'EXPLORATION_INPUT_INVALID'};again();},()=>{e.out={state:'UNAVAILABLE',reason:'EXPLORATION_INPUT_INVALID'};again();});}
  if(!e.out)return{src:null,wait:'고른 민감도로 다시 찾는 중입니다'};

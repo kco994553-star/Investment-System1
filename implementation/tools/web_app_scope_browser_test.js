@@ -625,6 +625,18 @@ async function privateDetail(browser, server) {
           same([ids.length ? Number(zoneText.split('개 · ')[0]) : zoneText, got.rows[1][1], got.rows[2][1], got.rows.every((r) => r[2])], [ids.length || '지금 살아 있는 것이 없습니다', pat.rows[1][1], pat.rows[2][1], true], L('tech 민감도 ' + k + ': the zone row lists what the part finds, the families left on 보통 keep their list'));
           ok((await a2.page.$eval('[data-card=tech]', (c) => c.textContent)).includes('내 설정 포함 · 공식 아님'), L('tech 민감도 ' + k + ': said to be the viewer\'s setting, not official'));
         }
+        // two choices made in one task: each is kept under, and calculated with, its own choice
+        { const FAMS = ['zone', 'box', 'dbl'], rowOf = async (page, i) => (await look(page)).rows[i][1], alone = {};
+          for (const f of FAMS) { alone[f] = {}; for (const k of ['sensitive', 'smooth']) { await a2.page.click('[data-k=tech-sens-' + f + '-' + k + ']'); await settle(); alone[f][k] = await rowOf(a2.page, FAMS.indexOf(f)); } await a2.page.click('[data-k=tech-sens-' + f + '-standard]'); await settle(); }
+          const fam = FAMS.find((f) => alone[f].sensitive !== alone[f].smooth), at = FAMS.indexOf(fam);
+          ok(Boolean(fam), L('tech 민감도 fixture: for one family 민감 and 완만 list different things'));
+          const b2 = await tech(longBars(false)), settle2 = () => b2.page.waitForFunction(() => [...document.querySelectorAll('[data-card=tech] [data-tech-row] .sc-tech-val')].every((e) => !e.textContent.includes('찾는 중')));
+          await b2.page.click('[data-k=tech-range-all]'); await b2.page.click('[data-k=tech-pat]');
+          await b2.page.evaluate((f) => { document.querySelector('[data-k=tech-sens-' + f + '-smooth]').click(); document.querySelector('[data-k=tech-sens-' + f + '-sensitive]').click(); }, fam);
+          await settle2(); const second = await rowOf(b2.page, at);
+          await b2.page.click('[data-k=tech-sens-' + fam + '-smooth]'); await settle2(); const first = await rowOf(b2.page, at);
+          same([second, first], [alone[fam].sensitive, alone[fam].smooth], L('tech 민감도: 완만 then 민감 in one task — each shows its own list (' + fam + ')'));
+          await b2.context.close(); }
         ok(JSON.stringify(sensIds) !== JSON.stringify(std) || JSON.stringify(smoothIds) !== JSON.stringify(std), L('tech 민감도 fixture: at least one setting finds other zones than 보통 — ' + [std.length, sensIds.length, smoothIds.length].join('/')));
         await a2.page.click('[data-k=tech-sens-dbl-smooth]'); await settle();
         ok((await look(a2.page)).rows.every((r) => r[2] && r[1].length > 0), L('tech 민감도: two families changed — every row still RAM text'));
