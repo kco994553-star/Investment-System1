@@ -77,6 +77,8 @@ def reviewed_template(review, issuer, sic, cutoff):
 
 def sic_review_queue(histogram):
     """Counts-only scheduling from the private candidate intersection."""
+    if type(histogram["unreviewed_issuers"]) is not int or histogram["unreviewed_issuers"] < 0:
+        raise ValueError("INVALID_SIC_HISTOGRAM")
     counts = {}
     for row in histogram["codes"]:
         code, count = row["sic"], row["issuers"]
@@ -88,6 +90,29 @@ def sic_review_queue(histogram):
         raise ValueError("SIC_HISTOGRAM_TOTAL_MISMATCH")
     return [{"sic": code, "issuers": count, "reviewed_sector": NEW_EXACT_SECTORS.get(code)}
             for code, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))]
+
+
+def sic_review_counts(histogram, outcomes, histogram_sha256):
+    """Reconcile the same formerly unreviewed issuers from two counts-only receipts."""
+    if outcomes.get("histogram_sha256") != histogram_sha256:
+        raise ValueError("SIC_REVIEW_BASELINE_MISMATCH")
+    queue = sic_review_queue(histogram)
+    by_code = {row["sic"]: row for row in outcomes["codes"]}
+    if len(by_code) != len(outcomes["codes"]) or by_code.keys() != {row["sic"] for row in queue}:
+        raise ValueError("SIC_REVIEW_CODE_SET_MISMATCH")
+    counts = {group: {"issuers": 0, "newly_confirmed": 0, "pending": 0}
+              for group in ("pre_reviewed_codes", "other_codes")}
+    for row in queue:
+        result = by_code[row["sic"]]
+        confirmed, pending = result["newly_confirmed"], result["pending"]
+        if (type(confirmed) is not int or type(pending) is not int or min(confirmed, pending) < 0
+                or confirmed + pending != row["issuers"]):
+            raise ValueError("SIC_REVIEW_OUTCOME_MISMATCH")
+        group = counts["pre_reviewed_codes" if row["reviewed_sector"] else "other_codes"]
+        group["issuers"] += row["issuers"]
+        group["newly_confirmed"] += confirmed
+        group["pending"] += pending
+    return counts
 
 
 def issuer_inventory(sic_row, companyfacts, submissions, as_of, *, activity_review=None):
