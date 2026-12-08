@@ -58,6 +58,9 @@ PUBLISHED_UNLOADED_PARTS = ()
 # Not loaded by the page yet: the consultant's screen PR adds the script tag and moves the entry into a loaded list.
 PUBLISHED_BUNDLED_PARTS = (('scope-part-technical.js', 'indicator-settings.json',
                             ('pattern-geometry.js', 'pattern-followup.js', 'pattern-filter.js', 'chart-sensitivity.js')),)
+# The bundled files the page loads (after the single parts; the 기술적 분석 tab's per-family sensitivity reads
+# IS2ScopeParts.chartSensitivity). The published bytes are unchanged: only the script tag is new.
+LOADED_BUNDLED_PARTS = ('scope-part-technical.js',)
 EXAMPLES = IMPL / 'docs/research/screen_phase0/examples'
 
 PAGE, SCRIPT, STYLE = 'app-scope.html', 'app-scope.js', 'app-scope.css'
@@ -305,7 +308,7 @@ def page_bytes() -> bytes:
     page = page_refs(text)
     if page.inline:
         raise ValueError('app-scope.html must have no inline script')
-    if page.scripts != [n for n, _ in REUSED_SCRIPTS] + [n for n, _ in PUBLISHED_PARTS] + [SCRIPT]:
+    if page.scripts != [n for n, _ in REUSED_SCRIPTS] + [n for n, _ in PUBLISHED_PARTS] + list(LOADED_BUNDLED_PARTS) + [SCRIPT]:
         raise ValueError('app-scope.html must load exactly the reused scripts, the published parts, then app-scope.js')
     if page.styles != [n for n, _ in REUSED_STYLES] + [STYLE]:
         raise ValueError('app-scope.html must link exactly app-scope.css')
