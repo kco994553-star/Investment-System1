@@ -982,7 +982,12 @@ function drawRadar(c){
   g.strokeStyle=ink;g.fillStyle=ink;g.lineWidth=k?1.5:2.5;g.setLineDash(dash[k]);
   // a missing vertex is left open: the line is drawn only between neighbouring axes that both have a value
   for(let i=0;i<6;i++){const a=l.axes[i],b=l.axes[(i+1)%6];if(a.value===null||b.value===null)continue;g.beginPath();g.moveTo(...at(i,a.value));g.lineTo(...at((i+1)%6,b.value));g.stroke();}
-  if(!k){g.setLineDash([]);for(let i=0;i<6;i++){const a=l.axes[i];if(a.value===null)continue;const[x,y]=at(i,a.value);g.beginPath();g.arc(x,y,3.5,0,Math.PI*2);g.fill();}}});
+  g.setLineDash([]);
+  // the company's vertices are dots; a comparison vertex that stands alone (no valued neighbour to join) is a small ring, so
+  // one valid axis is still seen
+  for(let i=0;i<6;i++){const a=l.axes[i];if(a.value===null)continue;const[x,y]=at(i,a.value);
+   if(!k){g.beginPath();g.arc(x,y,3.5,0,Math.PI*2);g.fill();}
+   else if(l.axes[(i+5)%6].value===null&&l.axes[(i+1)%6].value===null){g.lineWidth=1.5;g.beginPath();g.arc(x,y,4,0,Math.PI*2);g.stroke();}}});
  g.setLineDash([]);g.lineWidth=1;
 }
 /* ---------- 주식시장 위치 · 순환매 (private zone, 매크로 tab; spec decisions 105 and 105-1: a value that changes) ----------
@@ -1011,6 +1016,9 @@ function phaseModel(P){
  return out&&out.session_day?{out,late:res.state==='STALE'}:{wait:'시장 위치 미산출 · '+phaseWhy(out&&out.reason)};
 }
 const pp=(n,d=1)=>Number.isFinite(n)?(n>0?'+':n<0?'−':'')+fx(Math.abs(n),d)+'%p':'NA';
+// The 매크로 tab: the private card stands on its own input (a sign-in and the hookup's market section); the public cards keep
+// their own condition (the public publication and its macro files), and the tab's placeholder stands in for them otherwise.
+const macroCards=()=>[phaseCard(),...(macroLive()?[lightsCard(),macroCard()]:[placeholder(V.tab)])].filter(Boolean);
 function phaseCard(){
  const P=privSignedIn();if(!P)return null;
  const m=phaseModel(P),o=m.out||null,wait=m.wait||null,mk=o?o.market:null,rot=o?o.rotation:null,cf=o?o.confirmation:null;
@@ -1688,7 +1696,7 @@ function publicScreen(){
   const peers=company.classification_status==='unpublished'?h('p',{class:'pending',dataset:{noPeers:''}},'공개 분류 게시 전이라 같은 산업 순위표가 없습니다 · 전체 시장 순위는 위에 있습니다')
    :company.classification_status==='outside'?h('p',{class:'pending',dataset:{noPeers:''}},'분류 대상 밖 · 섹터와 하위 산업 비교에서 제외되어 같은 산업 순위표가 없습니다')
    :rankTable({rows,sc,focus,title:'같은 산업 순위표 · '+name});
-  const center=V.tab==='leaderboard'?[companyCard(company),radarCard(company),coreCharts(),analysisCards(),moreCard(),askCard(company),peers]:V.tab==='qgv'?[qgvCompanyLine(company),personalCard(company),qgvDetailCard(company)]:V.tab==='technical'&&privSignedIn()?[techCard(company)]:promptTab()?[promptCard()]:newsLive()?[newsCard(),opLive()?operatingCard():null].filter(Boolean):macroLive()?[phaseCard(),lightsCard(),macroCard()].filter(Boolean):[placeholder(V.tab)];
+  const center=V.tab==='leaderboard'?[companyCard(company),radarCard(company),coreCharts(),analysisCards(),moreCard(),askCard(company),peers]:V.tab==='qgv'?[qgvCompanyLine(company),personalCard(company),qgvDetailCard(company)]:V.tab==='technical'&&privSignedIn()?[techCard(company)]:promptTab()?[promptCard()]:newsLive()?[newsCard(),opLive()?operatingCard():null].filter(Boolean):V.tab==='macro'?macroCards():[placeholder(V.tab)];
   return layout(center,h('p',{class:'reason sc-left-none'},'기업 화면입니다 · 위 경로로 범위로 돌아갑니다'),[]);
  }
  if(V.tab==='leaderboard'){
@@ -1699,7 +1707,7 @@ function publicScreen(){
   if(sc.kind==='other')return layout([card('qgv',{label:'QGV 설정'},head('QGV 설정 · '+ST.OTHER_NAME),h('p',{class:'pending'},'「그 밖 (분류 전)」 묶음은 따로 설정하지 않습니다'))],smallCards(true),[]);
   return layout([qgvCard(),personalCard(null)],smallCards(true),[]);
  }
- return layout(promptTab()?[promptCard()]:newsLive()?[newsCard(),opLive()?operatingCard():null].filter(Boolean):macroLive()?[phaseCard(),lightsCard(),macroCard()].filter(Boolean):[placeholder(V.tab)],smallCards(true),[]);
+ return layout(promptTab()?[promptCard()]:newsLive()?[newsCard(),opLive()?operatingCard():null].filter(Boolean):V.tab==='macro'?macroCards():[placeholder(V.tab)],smallCards(true),[]);
 }
 // Phone: the 필터 button sits in its own bottom bar (owner 12/5: it must not cover card text); the page ends above the bar.
 function fab(){

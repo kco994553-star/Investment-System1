@@ -682,6 +682,15 @@ async function privateDetail(browser, server) {
       await home(c, OUTSIDE);
       const rOut = await look(c.page);
       same([rOut.ink < r0.ink / 2, rOut.lines.every((t) => t.startsWith('레이더를 읽지 못했습니다 · 범위 밖')), rOut.shape], [true, true, r0.shape], L('radar: a company outside the private file — said in every line, only the grid, the same elements'));
+      // #746 review: a comparison line with one valid axis is still seen (a ring at that vertex), unlike one with none
+      { const lone = (q) => (pack) => { const rec = pack.sections.stat_radar.companies[keys[0]], cell = (v) => (v === null ? { value: null, reason: 'PRICE_PHASE_PENDING', n: 6 } : { value: v, reason: null, n: 6 });
+          for (const [i, a] of ['q', 'g', 'v', 'price_stability', 'drawdown_defense', 'relative_strength'].entries()) { rec.axes[a] = { value: null, reason: 'PRICE_PHASE_PENDING' }; rec.comparisons.market.axes[a] = cell(i === 0 ? q : null); rec.comparisons.market.median.axes[a] = cell(i === 0 ? q : null); rec.comparisons.sector.axes[a] = { value: null, reason: 'PRICE_PHASE_PENDING', n: 5 }; rec.comparisons.sector.median.axes[a] = { value: null, reason: 'PRICE_PHASE_PENDING', n: 5 }; } };
+        const one = await open(width, pinned.publication_id, lone(70)), zero = await open(width, pinned.publication_id, lone(null));
+        await home(one, KEY); await home(zero, KEY);
+        const a1 = await look(one.page), a0 = await look(zero.page);
+        ok(a1.axes[0].includes('시장 70 (유효 6)') && a0.axes[0].includes('시장 NA') && a1.ink > a0.ink + 10, L('radar: one valid comparison axis is drawn (a ring), all missing is not — ' + a1.ink + ' / ' + a0.ink));
+        same(a1.shape, a0.shape, L('radar: the same elements and attributes for both'));
+        await one.context.close(); await zero.context.close(); }
       await c.page.evaluate(() => window.__endSession());
       await c.page.waitForFunction(() => document.querySelectorAll('[data-card=radar], canvas, [data-ram-price]').length === 0 && !!document.querySelector('[data-login]'), null, { timeout: 5000 });
       await c.context.close();
@@ -708,6 +717,16 @@ async function privateDetail(browser, server) {
       // without the section: every line says so, the same elements and attributes
       const none = await macro((pack) => { delete pack.sections.market_snapshot; }), pn = await look(none.page);
       same([Object.values(pn.lines).every((t) => t.startsWith('시장 위치를 읽지 못했습니다')), pn.shape], [true, ph.shape], L('phase: the section is not published — said in every line, the same elements and attributes — ' + JSON.stringify(Object.values(pn.lines).map((t) => t.slice(0, 40))) + ' ' + pn.shape.filter((x, i) => x !== ph.shape[i]).slice(0, 3).join(' | ')));
+      // #747 review: the card does not hang on the public publication — with the public file missing (404) and a good private
+      // pack it is still shown; the public macro cards keep their own condition (the tab's placeholder stands in)
+      { const off = await open(width, pinned.publication_id);
+        await off.context.route('**/qgv-official.json*', (r) => r.fulfill({ status: 404, contentType: 'text/plain', body: 'not found' }));
+        await off.page.goto(server.base + 'app-scope.html'); await off.page.waitForSelector('[data-rank-table]');
+        await off.page.click('[data-k=zone-private]'); await off.page.waitForFunction(() => { const e = document.querySelector('[data-priv-strip]'); return !!e && !e.textContent.includes('읽는 중'); });
+        await off.page.click('[data-k=tab-macro]'); await off.page.locator('[data-card=phase]').waitFor();
+        const po = await look(off.page);
+        same([po.lines.market, po.lines.rotation, await off.page.$$eval('[data-card=lights], [data-card=macro]', (l) => l.length), await off.page.$$eval('[data-not-ready]', (l) => l.length)], [ph.lines.market, ph.lines.rotation, 0, 1], L('phase: shown without the public publication — the same lines, no public macro card'));
+        await off.context.close(); }
       // the session ends on this tab; the public zone has no such card
       await c.page.evaluate(() => window.__endSession());
       await c.page.waitForFunction(() => document.querySelectorAll('[data-card=phase], [data-ram-price]').length === 0 && !!document.querySelector('[data-login]'), null, { timeout: 5000 });
