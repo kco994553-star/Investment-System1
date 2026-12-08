@@ -22,7 +22,7 @@ def test_review_counts_cli_pins_both_receipts(tmp_path):
         {"sic": "2430", "newly_confirmed": 2, "pending": 2}]})
     job = dict(mode="sic-review-counts", data_kind="SYNTHETIC", histogram=hist, outcomes=outcomes)
     result = run(job, tmp_path / "unused", synthetic=True)
-    assert result == dict(pre_reviewed_codes=dict(issuers=4, newly_confirmed=2, pending=2),
+    assert result == dict(unreviewed_issuers=5, pre_reviewed_codes=dict(issuers=4, newly_confirmed=2, pending=2),
                           other_codes=dict(issuers=1, newly_confirmed=0, pending=1),
                           histogram_sha256=hist["sha256"], outcomes_sha256=outcomes["sha256"])
     (tmp_path / "outcomes.json").write_text("{}")
@@ -41,3 +41,14 @@ def test_reconcile_rejects_wrong_pin_code_population_and_invalid_counts():
         sic_review_counts(hist, dict(histogram_sha256="other", codes=[row]), "ref")
     with pytest.raises(ValueError, match="INVALID_SIC_HISTOGRAM"):
         sic_review_counts(dict(hist, unreviewed_issuers=True), dict(histogram_sha256="ref", codes=[row]), "ref")
+
+@pytest.mark.parametrize(("row", "reason"), [
+    ({"sic": [], "newly_confirmed": 1, "pending": 0}, "SIC_REVIEW_CODE_SET_MISMATCH"),
+    ({"newly_confirmed": 1, "pending": 0}, "SIC_REVIEW_CODE_SET_MISMATCH"),
+    ({"sic": "2430", "pending": 0}, "SIC_REVIEW_OUTCOME_MISMATCH"),
+    ({"sic": "2430", "newly_confirmed": 1}, "SIC_REVIEW_OUTCOME_MISMATCH"),
+])
+def test_malformed_outcome_row_has_receipt_reason(row, reason):
+    histogram = {"unreviewed_issuers": 1, "codes": [{"sic": "2430", "issuers": 1}]}
+    with pytest.raises(ValueError, match=f"^{reason}$"):
+        sic_review_counts(histogram, {"histogram_sha256": "ref", "codes": [row]}, "ref")
