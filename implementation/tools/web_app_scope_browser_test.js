@@ -605,8 +605,12 @@ async function privateDetail(browser, server) {
         const p2 = hookupCopy({ edit: longBars(false) }).pack.sections.company_prices.ABNB, ts = (d) => Date.parse(d + 'T00:00:00Z') / 1000;
         const run = PE.run({ schema: 'chart-bars/1', timeframe: 'D', symbol: 'ABNB', bars: p2.bars.map((b) => ({ state: 'COMPLETE', ohlc: 'PRESENT', session_date: b.day, timestamp: ts(b.day), open: Number(b.open), high: Number(b.high), low: Number(b.low), close: Number(b.close), volume: Number(b.volume), volume_state: 'REPORTED' })) }, RULES, undefined);
         const live = (kinds) => run.objects.filter((o) => kinds.includes(o.pattern) && ['ACTIVE', 'FORMED', 'CONFIRMED'].includes(o.state) && o.last_event !== 'OBSERVATION_ENDED'), ended = run.objects.filter((o) => o.state === 'CONFIRMED' && o.last_event === 'OBSERVATION_ENDED').length;
-        const dbl = live(['DOUBLE_BOTTOM', 'DOUBLE_TOP']), watching = dbl.filter((o) => o.state === 'CONFIRMED').length, shown = pat.rows[2][1].split(' / ');
+        const dbl = live(['DOUBLE_BOTTOM', 'DOUBLE_TOP']), watching = dbl.filter((o) => o.state === 'CONFIRMED').length, shown = pat.rows[2][1].split('\n').filter((l) => l.includes('이중 '));
         ok(ended >= 1, L('tech fixture: the engine has a confirmed signal whose observation ended — ' + ended));
+        // decision 120: one found object per line (one RAM text with line breaks, shown as lines)
+        { const zl = pat.rows[0][1].split('\n'), n = Math.min(3, live(['SUPPORT_RESISTANCE_ZONE']).length);
+          same([zl.length, zl.slice(1, 1 + n).every((l) => /^(지지|저항|지지·저항|구간) /.test(l)), pat.rows.some((r) => r[1].includes(' / ')), await a2.page.$eval('[data-tech-row=zone] .sc-tech-val', (e) => getComputedStyle(e).whiteSpace)],
+            [n + 2, true, false, 'pre-line'], L('tech 패턴: a count line, one zone per line, the continuity note on its own line')); }
         same([shown.length, shown.filter((x) => x.includes('확인 · 관찰 중')).length, Number(pat.rows[0][1].split('개 · ')[0])], [Math.min(3, dbl.length), Math.min(3, watching), live(['SUPPORT_RESISTANCE_ZONE']).length], L('tech 패턴: only what is still live is listed (an ended observation is not 관찰 중)')); }
       // 민감도 (per family, the viewer's choice): another setting for one family runs the engine again through the sensitivity
       // part; that family's list changes, the families left on 보통 keep the official run's list, and the view says it is not official

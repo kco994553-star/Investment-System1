@@ -1179,10 +1179,11 @@ function techPatText(m,fam,why,x){
  const from=techSource(x,m,fam);if(from.wait)return from.wait;
  const list=techObjects(m,fam,from.src);
  if(!list.length)return'지금 살아 있는 것이 없습니다';
- const open=list.some(({o})=>o.judgement&&o.judgement.state!=='CONFIRMED')?' · 가격 연속성 미확인 (분할 이력을 받지 못함)':'';
- if(fam==='zone')return list.length+'개 · '+list.slice(-3).map(({f})=>({SUPPORT:'지지',RESISTANCE:'저항',MIXED:'지지·저항'}[f.detail.role]||'구간')+' '+fx(f.detail.low)+' ~ '+fx(f.detail.high)+' (닿은 횟수 '+f.detail.touches+')').join(' / ')+open;
+ // (decision 120: one found object per line — the lines are one RAM text with line breaks, so the elements stay the same whatever is found)
+ const open=list.some(({o})=>o.judgement&&o.judgement.state!=='CONFIRMED')?'\n가격 연속성 미확인 (분할 이력을 받지 못함)':'';
+ if(fam==='zone')return list.length+'개 · 최근 3개까지 적습니다\n'+list.slice(-3).map(({f})=>({SUPPORT:'지지',RESISTANCE:'저항',MIXED:'지지·저항'}[f.detail.role]||'구간')+' '+fx(f.detail.low)+' ~ '+fx(f.detail.high)+' (닿은 횟수 '+f.detail.touches+')').join('\n')+open;
  const KO={BOX_BREAKOUT_UP:'상향 돌파',BOX_BREAKDOWN:'하향 이탈',DOUBLE_BOTTOM:'이중 바닥',DOUBLE_TOP:'이중 천장'};
- return list.slice(-3).map(({o,f})=>KO[o.pattern]+' · '+TECH_STATE[o.state]+' · 확인선 '+fx(f.detail.confirm_level)+' · 무효선 '+fx(f.detail.invalidation_level)+' · 형성 '+f.known_at).join(' / ')+open;
+ return list.slice(-3).map(({o,f})=>KO[o.pattern]+' · '+TECH_STATE[o.state]+' · 확인선 '+fx(f.detail.confirm_level)+' · 무효선 '+fx(f.detail.invalidation_level)+' · 형성 '+f.known_at).join('\n')+open;
 }
 function techCard(r){
  const P=privSignedIn();if(!P)return null;
