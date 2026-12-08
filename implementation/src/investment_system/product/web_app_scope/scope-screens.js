@@ -982,7 +982,12 @@ function drawRadar(c){
   g.strokeStyle=ink;g.fillStyle=ink;g.lineWidth=k?1.5:2.5;g.setLineDash(dash[k]);
   // a missing vertex is left open: the line is drawn only between neighbouring axes that both have a value
   for(let i=0;i<6;i++){const a=l.axes[i],b=l.axes[(i+1)%6];if(a.value===null||b.value===null)continue;g.beginPath();g.moveTo(...at(i,a.value));g.lineTo(...at((i+1)%6,b.value));g.stroke();}
-  if(!k){g.setLineDash([]);for(let i=0;i<6;i++){const a=l.axes[i];if(a.value===null)continue;const[x,y]=at(i,a.value);g.beginPath();g.arc(x,y,3.5,0,Math.PI*2);g.fill();}}});
+  g.setLineDash([]);
+  // the company's vertices are dots; a comparison vertex that stands alone (no valued neighbour to join) is a small ring, so
+  // one valid axis is still seen
+  for(let i=0;i<6;i++){const a=l.axes[i];if(a.value===null)continue;const[x,y]=at(i,a.value);
+   if(!k){g.beginPath();g.arc(x,y,3.5,0,Math.PI*2);g.fill();}
+   else if(l.axes[(i+5)%6].value===null&&l.axes[(i+1)%6].value===null){g.lineWidth=1.5;g.beginPath();g.arc(x,y,4,0,Math.PI*2);g.stroke();}}});
  g.setLineDash([]);g.lineWidth=1;
 }
 /* 사건 줄의 주가 반응 (private zone; Codex part event-price-response, decision-free arithmetic): the close-to-close change from

@@ -682,6 +682,15 @@ async function privateDetail(browser, server) {
       await home(c, OUTSIDE);
       const rOut = await look(c.page);
       same([rOut.ink < r0.ink / 2, rOut.lines.every((t) => t.startsWith('레이더를 읽지 못했습니다 · 범위 밖')), rOut.shape], [true, true, r0.shape], L('radar: a company outside the private file — said in every line, only the grid, the same elements'));
+      // #746 review: a comparison line with one valid axis is still seen (a ring at that vertex), unlike one with none
+      { const lone = (q) => (pack) => { const rec = pack.sections.stat_radar.companies[keys[0]], cell = (v) => (v === null ? { value: null, reason: 'PRICE_PHASE_PENDING', n: 6 } : { value: v, reason: null, n: 6 });
+          for (const [i, a] of ['q', 'g', 'v', 'price_stability', 'drawdown_defense', 'relative_strength'].entries()) { rec.axes[a] = { value: null, reason: 'PRICE_PHASE_PENDING' }; rec.comparisons.market.axes[a] = cell(i === 0 ? q : null); rec.comparisons.market.median.axes[a] = cell(i === 0 ? q : null); rec.comparisons.sector.axes[a] = { value: null, reason: 'PRICE_PHASE_PENDING', n: 5 }; rec.comparisons.sector.median.axes[a] = { value: null, reason: 'PRICE_PHASE_PENDING', n: 5 }; } };
+        const one = await open(width, pinned.publication_id, lone(70)), zero = await open(width, pinned.publication_id, lone(null));
+        await home(one, KEY); await home(zero, KEY);
+        const a1 = await look(one.page), a0 = await look(zero.page);
+        ok(a1.axes[0].includes('시장 70 (유효 6)') && a0.axes[0].includes('시장 NA') && a1.ink > a0.ink + 10, L('radar: one valid comparison axis is drawn (a ring), all missing is not — ' + a1.ink + ' / ' + a0.ink));
+        same(a1.shape, a0.shape, L('radar: the same elements and attributes for both'));
+        await one.context.close(); await zero.context.close(); }
       await c.page.evaluate(() => window.__endSession());
       await c.page.waitForFunction(() => document.querySelectorAll('[data-card=radar], canvas, [data-ram-price]').length === 0 && !!document.querySelector('[data-login]'), null, { timeout: 5000 });
       await c.context.close();
