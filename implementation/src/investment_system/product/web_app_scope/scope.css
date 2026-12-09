@@ -397,3 +397,7 @@ td:first-child .sc-na{text-align:left}
 .sc-patf-seg{margin:6px 0;flex-wrap:wrap}
 .sc-patf-out{margin-top:10px;padding:10px 12px;border:1px solid var(--hair);border-radius:12px}
 .sc-patf-label{margin:10px 0 2px}
+.sc-axes{display:grid;gap:4px;margin:6px 0}
+.sc-axes-title{font-size:12px;align-self:center}
+.sc-axes-note{white-space:pre-line}
+.sc-ax-stale{border-style:dashed}

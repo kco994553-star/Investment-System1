@@ -22,6 +22,7 @@ let M=null,LOAD={state:'loading',reason:null};
 let NEWS={state:'idle',reason:null,sec:null,news:null};
 // 운영 기업 공시 목록 (screen part B): one read per visit, shared by the company home's events and the 뉴스·공시 tab.
 let OP={state:'idle',reason:null,data:null,api:null};
+let AX={state:'idle',api:null};
 // 매크로 근거선 (public zone, real data only): read once, when the tab is first opened on the real data.
 let MACRO={state:'idle',reason:null,payload:null};
 let LIGHTS={state:'idle',reason:null,value:null};
@@ -536,10 +537,46 @@ function summary(r){
   r.total===null&&r.qg_reference_order!==null?h('p',{class:'reason',dataset:{qgRef:''}},'V 미산출 · 공식 QG 참고 순서 '+r.qg_reference_order):null];
 }
 function companyCard(r){
- return card('company',{label:r.display_name},h('div',{class:'sc-card-head sc-co-head'},h('h2',{class:'sc-title'},r.display_name),ex(),favButton(r)),...summary(r),
+ return card('company',{label:r.display_name},h('div',{class:'sc-card-head sc-co-head'},h('h2',{class:'sc-title'},r.display_name),ex(),favButton(r)),...summary(r),...axesBlock(r),
   reason('가격, 등락과 차트는 비공개 구역에만 있습니다.'),
   h('p',{class:'reason',dataset:{vSource:''}},M.live?'V 출처: 공식 게시본 · '+M.data.v_status.label+' · 가격 기준일 '+M.population.evaluation_day:'V 출처: 예시 자료'),
   slot('one-line','한 줄 사업 설명'));
+}
+/* 기업 성격 두 축 · 꼬리표 (owner decisions 112–115 · 119; 위임 판단 4 · 6). The published part IS2ScopeParts.displayAxes reads the
+   public classification file once (the part names the file; this bundle names no data file) and refuses it whole unless every
+   row is the fixed shape. The file holds five fixed-word columns per company made from public filings: no price, rank or score,
+   and nothing here feeds QGV. Shown on the company home in both zones, identical for every visitor; while the file is being
+   read, when it is absent or refused, or for a company outside it, the block is not drawn at all (no guess, no placeholder). */
+const AX_GROWTH={low:['매출 성장 낮음','3년 연평균 5% 미만'],medium:['매출 성장 중간','3년 연평균 5% 이상 10% 미만'],high:['매출 성장 높음','3년 연평균 10% 이상']};
+const AX_CYCLE={cyclical:'경기순환 업종',not_cyclical:'경기순환 업종 아님'};
+// The cyclical tag repeats the cycle axis, so it is not drawn a second time.
+const AX_TAG={fast_grower:['고성장형','주당이익 3년 연평균 20% 이상 · 매출 10% 이상'],stalwart:['꾸준한 성장형','주당이익 3년 연평균 10% 이상 · 매출 5% 이상'],
+ slow_grower:['저성장형','주당이익 3년 연평균 10% 미만(줄지는 않음)'],earnings_decline:['이익 감소','주당이익 3년 연평균 성장률이 0보다 작음'],
+ reit_asset_review:['리츠 · 자산 검토','리츠는 이익 성장보다 보유 자산으로 살피는 편이 맞아 따로 표시']};
+const AX_WHY={SOURCE_UNAVAILABLE:'공시 재무 자료를 읽지 못해 분류하지 않았습니다',REVENUE_CAGR_MISSING:'매출 3년 성장률을 계산할 자료가 없습니다',CYCLICAL_UNRESOLVED:'경기순환 업종 여부를 아직 정하지 못했습니다'};
+function askAxes(){
+ if(AX.state!=='idle')return;
+ const Part=W.IS2ScopeParts&&W.IS2ScopeParts.displayAxes;
+ if(!Part||typeof Part.load!=='function'){AX={state:'failed',api:null};return;}
+ AX={state:'loading',api:null};
+ const done=(r)=>{AX=r&&r.state==='ready'&&typeof r.get==='function'?{state:'ready',api:r}:{state:'failed',api:null};if(AX.state==='ready'&&V.tab==='leaderboard'&&V.path.company!==null)render();};
+ Part.load(W).then(done,()=>done(null));
+}
+function axesBlock(r){
+ if(AX.state!=='ready')return[];
+ const x=AX.api.get(r.company_id);
+ if(!x)return[];
+ const na=(t)=>h('span',{class:'pill'},h('span',{class:'na'},t));
+ const tags=x.tags.filter(k=>k!=='cyclical'&&AX_TAG[k]);
+ const pills=x.reasons.includes('SOURCE_UNAVAILABLE')?[na('분류 없음')]:[
+  x.growth?h('span',{class:'pill',dataset:{axGrowth:x.growth}},AX_GROWTH[x.growth][0]):na('매출 성장 판단 불가'),
+  x.cycle?h('span',{class:'pill',dataset:{axCycle:x.cycle}},AX_CYCLE[x.cycle]):na('경기순환 여부 미정'),
+  ...tags.map(k=>h('span',{class:'pill sc-ax-tag',dataset:{axTag:k}},AX_TAG[k][0]))];
+ const notes=[x.growth?AX_GROWTH[x.growth][0]+': '+AX_GROWTH[x.growth][1]:null,...tags.map(k=>AX_TAG[k][0]+': '+AX_TAG[k][1]),...x.reasons.map(k=>AX_WHY[k]).filter(Boolean)].filter(Boolean);
+ return[h('div',{class:'sc-axes',dataset:{axes:''}},
+  h('p',{class:'sc-tags'},h('b',{class:'sc-axes-title'},'기업 성격'),...pills,x.stale?h('span',{class:'pill sc-ax-stale',dataset:{axStale:''}},'지연 자료 기준'):null),
+  h('p',{class:'reason sc-axes-note',dataset:{axesNote:''}},notes.join('\n')),
+  h('p',{class:'reason',dataset:{axesBasis:''}},'공시 재무 기준 · 분류 기준일 '+AX.api.asOf.slice(0,10)+' · 가격과 무관 · QGV 점수와 순위에는 쓰이지 않습니다'))];
 }
 function previewCard(){
  if(!V.preview)return h('p',{class:'reason sc-preview-none',dataset:{previewNone:''}},'순위표의 기업을 한 번 누르면 여기에 미리보기가 나옵니다 · 한 번 더 누르면 기업 화면으로 갑니다');
@@ -1866,7 +1903,7 @@ function render(){
  if(newsLive()){askNews();if(opLive())askOperating();}
  if(macroLive()){askMacro();askLights();}
  // Company home on the real data: the two one-line summaries (each file once per visit).
- if(M&&M.live&&(V.zone==='public'||privSignedIn())&&V.tab==='leaderboard'&&V.path.company!==null&&S.live){if(typeof S.live.loadLights==='function')askLights();if(typeof S.live.loadNews==='function')askNews();if(opLive())askOperating();}
+ if(M&&M.live&&(V.zone==='public'||privSignedIn())&&V.tab==='leaderboard'&&V.path.company!==null&&S.live){if(typeof S.live.loadLights==='function')askLights();askAxes();if(typeof S.live.loadNews==='function')askNews();if(opLive())askOperating();}
  if(!M){root.replaceChildren(h('p',{class:'pending',role:'status',dataset:{loading:''}},'공식 게시본을 읽는 중입니다'));return;}
  if(V.path.company===null||V.zone!=='private')PRICE_AT=null;   // leaving the company's private screen ends the visit (a failed price read is asked again next time)
  const active=document.activeElement&&root.contains(document.activeElement)&&document.activeElement.dataset?document.activeElement.dataset.k:null;
