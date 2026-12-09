@@ -233,6 +233,12 @@ test('5.9 / 5.10: broken shapes are FAILED SECTION_INVALID; both turn STALE afte
     ['pattern_rows', p => { p.pattern_rows[0].inside_zone = null; }],
     ['pattern_rows', p => { p.pattern_rows[1].evaluated_kinds = ['CUP', 'BOX']; }],
     ['pattern_rows', p => { delete p.asOf; }],
+    // Codex #755 728b350a review: a rank on a cell with no value; a rank population that differs from its distribution;
+    // a zone source miss read as "no upper resistance".
+    ['technical_indicators', t => { t.rows[0].cells.momentum_3m.value = null; t.rows[0].cells.momentum_3m.reason = 'HISTORY_SHORT'; }],
+    ['technical_indicators', t => { const m = t.rows[0].cells.momentum_3m.comparisons.market; m.valid_n = 6; m.top_pct_denominator = 6; }],
+    ['pattern_rows', p => { p.pattern_rows[3].inside_zone = false; p.pattern_rows[3].has_upper_resistance = false; }],
+    ['pattern_rows', p => { p.pattern_rows[0].resistance = {bp: null, reason: 'ZONE_INPUT_INVALID'}; }],
   ];
   for (const [section, edit] of cases) {
     const broken = clone(pack);
