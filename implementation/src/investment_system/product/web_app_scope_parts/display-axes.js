@@ -17,8 +17,8 @@
   function decode(doc) {
     const invalid = () => { throw new Error('INVALID_AXES'); };
     if (!fields(doc, ['version', 'as_of', 'records']) || doc.version !== 'operating-display-axes/1' ||
-        typeof doc.as_of !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(doc.as_of) ||
-        new Date(doc.as_of).toISOString() !== doc.as_of || !doc.records || Array.isArray(doc.records) ||
+        typeof doc.as_of !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3,6}Z$/.test(doc.as_of) ||
+        new Date(doc.as_of).toISOString() !== doc.as_of.slice(0, 23) + 'Z' || !doc.records || Array.isArray(doc.records) ||
         typeof doc.records !== 'object' || Object.keys(doc.records).length !== 504) invalid();
     const records = new Map();
     for (const [id, row] of Object.entries(doc.records)) {
