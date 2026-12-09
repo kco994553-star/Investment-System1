@@ -1830,7 +1830,9 @@ function privateZone(){
  // One reason shared by every section is said once at the top, not seven times.
  const reasons=new Set(rs.map(x=>x[2].reason)),common=reasons.size===1&&!reasons.has(null)?[...reasons][0]:null;
  const source=P.priceSource==='SYNTHETIC'?'합성 자료 · 실제 값 아님':P.priceSource==='KIS'?'가격 출처 KIS · 소유자 전용':'가격 출처 없음';
- const ready=PV.login==='LOGIN_READY';
+ // Google's sign-in script stays loaded for the tab once the first press brought it: after 연결 끊기 or a cancel the next
+ // press opens the window at once, so the button and the hint say one press then (Codex #762).
+ const gis=!!(W.google&&W.google.accounts&&W.google.accounts.oauth2),ready=PV.login==='LOGIN_READY'||gis;
  const act=signedOut?btn('priv-login',ready?'구글 로그인 창 열기':'로그인',()=>{privReset('LOGIN_WORKING');render();Promise.resolve().then(()=>P.connect()).then((r)=>{privReset(r&&r.prepared===true?'LOGIN_READY':null);render();},(e)=>{const c=e&&typeof e.message==='string'&&/^[A-Z][A-Z0-9_]{1,63}$/.test(e.message)?e.message:'LOGIN_UNAVAILABLE';privReset(c);render();});},{class:'btn solid sc-btn'})
   :open?h('div',{class:'sc-row'},btn('priv-reload','다시 읽기',()=>{privReset();render();}),btn('priv-logout','연결 끊기',()=>{try{P.disconnect();}catch(_){/* nothing to end */}privReset();render();})):null;
  const row=([id,ko,r])=>h('li',{class:'sc-priv-row',dataset:{privSection:id,privState:r.state}},
@@ -1842,7 +1844,7 @@ function privateZone(){
   loginCard(word,h('p',{class:'reason',dataset:{privSource:P.priceSource||''}},source+' · 값은 이 화면의 메모리에만 있고 새로 고치면 사라집니다'),
    common?h('p',{class:'pending',dataset:{privCommon:common}},privWhy(common)):null,
    PV.login?h('p',{class:'pending',dataset:{privLogin:PV.login},role:'status'},LOGIN_NOTE[PV.login]||privWhy(PV.login)):null,act,
-   signedOut&&P.priceSource==='KIS'?h('p',{class:'reason',dataset:{privLoginHow:''}},'두 번 누릅니다: 첫 번째는 구글 로그인 파일을 불러오고, 두 번째에 로그인 창이 열립니다 · 자동 로그인은 없습니다'):null),
+   signedOut&&P.priceSource==='KIS'?h('p',{class:'reason',dataset:{privLoginHow:ready?'one':'two'}},ready?'누르면 구글 로그인 창이 열립니다 · 자동 로그인은 없습니다':'두 번 누릅니다: 첫 번째는 구글 로그인 파일을 불러오고, 두 번째에 로그인 창이 열립니다 · 자동 로그인은 없습니다'):null),
   card('private',{label:'비공개 자료 상태'},head('비공개 자료 상태'),
    reason('구역마다 한 번 읽습니다 · 읽지 못한 것은 0이나 빈 값으로 채우지 않고 사유를 적습니다'),
    h('ul',{class:'sc-priv-list',dataset:{privList:''}},...rs.map(row)),
