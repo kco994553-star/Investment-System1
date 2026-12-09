@@ -1998,10 +1998,14 @@ async function loginWalk(browser, server) {
   await a.page.waitForFunction(() => document.querySelectorAll('[data-priv-section][data-priv-state=NOT_SIGNED_IN]').length === 9);
   await a.page.waitForTimeout(300);
   same([off(a.seen), a.worker], [[], []], 'login: 비공개 without a click asks nobody');
-  same(await a.page.$$eval('[data-k=priv-login]', (l) => l.length), 1, 'login: 로그인 is offered');
+  same(await a.page.$$eval('[data-k=priv-login]', (l) => l.map((x) => x.textContent)), ['로그인'], 'login: 로그인 is offered');
+  ok((await a.page.$eval('[data-priv-login-how]', (e) => e.textContent)).startsWith('두 번 누릅니다'), 'login ②: the two presses are explained before the first one');
   // First click: the GIS style, then its script, both from accounts.google.com; no sign-in, no Worker.
   await a.page.click('[data-k=priv-login]');
   await a.page.locator('[data-priv-login=LOGIN_READY]').waitFor();
+  same(await a.page.evaluate(() => [document.querySelector('[data-k=priv-login]').textContent, document.querySelector('[data-priv-login]').textContent]),
+    ['구글 로그인 창 열기', '준비 끝 · 「구글 로그인 창 열기」를 누르면 로그인 창이 열립니다'], 'login ②: after the first press the button names the next step; the note is plain words without a reason code');
+  same(await a.page.$eval('[data-priv-login-how]', (e) => [e.dataset.privLoginHow, e.textContent]), ['one', '누르면 구글 로그인 창이 열립니다 · 자동 로그인은 없습니다'], 'login ②: once the sign-in files are there the hint says one press');
   same(off(a.seen), ['https://accounts.google.com/gsi/style', 'https://accounts.google.com/gsi/client'], 'login: the first click loads only the GIS style and script');
   same([a.worker, await a.page.evaluate(() => [window.__gisAsked || 0, !!window.google.accounts.oauth2, document.querySelectorAll('#googleidentityservice_button_styles').length])], [[], [0, true, 1]],
     'login: GIS is ready, nobody signed in, the Worker not asked');
@@ -2015,6 +2019,15 @@ async function loginWalk(browser, server) {
   await a.page.waitForFunction(() => document.querySelectorAll('[data-priv-section][data-priv-state=FAILED]').length >= 1, null, { timeout: 5000 });
   ok(a.worker.length >= 1 && a.worker.every(([m, p, bearer, cookie]) => m === 'GET' && p.startsWith('/') && bearer && cookie === null), 'login: after the sign-in the Worker is asked with the Bearer header only (GET, no cookie)');
   same(off(a.seen).filter((u) => !u.startsWith(WORKER + '/')), ['https://accounts.google.com/gsi/style', 'https://accounts.google.com/gsi/client'], 'login: no other host (no oauth2.googleapis.com)');
+  // 연결 끊기 in the same tab (Codex #762): the sign-in files are still loaded, so one press opens the window; the button and
+  // the hint say that, and the press does exactly that.
+  await a.page.click('[data-k=priv-logout]');
+  await a.page.locator('[data-k=priv-login]').waitFor();
+  same(await a.page.evaluate(() => [document.querySelector('[data-k=priv-login]').textContent, document.querySelector('[data-priv-login-how]').dataset.privLoginHow, document.querySelectorAll('[data-ram-price]').length]),
+    ['구글 로그인 창 열기', 'one', 0], 'login ②: after 연결 끊기 the button and the hint say one press; no private value is left');
+  await a.page.click('[data-k=priv-login]');
+  await a.page.waitForFunction(() => window.__gisAsked === 2, null, { timeout: 5000 });
+  ok(true, 'login ②: that one press opens the sign-in window (second request in this tab)');
   same(await a.page.evaluate(() => [window.__csp, window.__storage]), [0, 0], 'login: no CSP violation, no storage touch');
   same(a.errors.filter((t) => !notFound(t)), [], 'login: no console or page error');
   await a.context.close();
