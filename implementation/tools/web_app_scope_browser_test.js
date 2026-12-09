@@ -844,7 +844,7 @@ async function privateDetail(browser, server) {
 // or absent file (nothing drawn, no placeholder, no error).
 async function axesWalk(browser, server) {
   phase = 'axes';
-  const ranked = Object.keys(O.PUB.rows).filter((k) => Number.isInteger(O.PUB.rows[k].rank)).sort((a, b) => O.PUB.rows[a].rank - O.PUB.rows[b].rank);
+  const ranked = Object.keys(O.PUB.rows).filter((k) => !k.startsWith('TARGET:') && Number.isInteger(O.PUB.rows[k].rank)).sort((a, b) => O.PUB.rows[a].rank - O.PUB.rows[b].rank);
   const [a, b, c, d, e, out] = ranked;
   const CASES = { [a]: { growth: 'low', cycle: 'cyclical', tags: ['earnings_decline', 'cyclical'], stale: true, reasons: [] },
     [b]: { growth: null, cycle: null, tags: [], stale: false, reasons: ['REVENUE_CAGR_MISSING', 'CYCLICAL_UNRESOLVED'] },
