@@ -96,10 +96,29 @@ def latest_finalized_session(clock):
 
 
 def daily_provider_rows(source, contract):
-    """Remove only explicitly deferred rows, including during receipt replay."""
+    """Select admitted provider rows using the same daily policy during receipt replay."""
     deferred = {item['date'].replace('-', '') for item in
                 contract.get('daily_finalization', {}).get('deferred', [])}
-    return [row for row in source['output2'] if row['xymd'] not in deferred]
+    rows = source['output2']
+    if contract.get('daily_finalization', {}).get('merged_duplicate_rows'):
+        rows, _ = _daily_unique_rows(rows)
+    return [row for row in rows if row['xymd'] not in deferred]
+
+
+def _daily_unique_rows(rows):
+    unique = {}
+    merged = 0
+    for row in rows:
+        day = row.get('xymd') if isinstance(row, dict) else None
+        if not isinstance(day, str) or not re.fullmatch(r'[0-9]{8}', day):
+            raise ValueError('INVALID_SESSION_DATE')
+        if day in unique:
+            if json.dumps(unique[day], sort_keys=True) != json.dumps(row, sort_keys=True):
+                raise ValueError('CONFLICTING_DUPLICATE_SESSION')
+            merged += 1
+        else:
+            unique[day] = row
+    return list(unique.values()), merged
 
 
 def _query_window(request, captured):
@@ -182,10 +201,17 @@ def normalize_page(body, *, receipt, request, evidence, basis='RAW', daily_as_of
         finalization = dict(policy=FINALIZATION_POLICY, as_of=daily_as_of,
                             target=target.isoformat(), deferred=[])
     raw, rejected, seen=[],[],set()
-    for record in data['output2']:
-        if finalization is not None and not re.fullmatch(r'[0-9]{8}', str(record.get('xymd', ''))):
-            raise ValueError('INVALID_SESSION_DATE')
+    rows = data['output2']
+    if finalization is not None:
+        rows, merged = _daily_unique_rows(rows)
+        if merged:
+            finalization['merged_duplicate_rows'] = merged
+    for record in rows:
         day=datetime.strptime(record['xymd'],'%Y%m%d').date().isoformat()
+        if finalization is not None and day > query:
+            seen.add(day)
+            finalization['deferred'].append(dict(date=day, reason='AFTER_QUERY_UPPER_BOUND'))
+            continue
         if day in seen or day>query: raise ValueError('DUPLICATE_OR_FUTURE_SESSION')
         seen.add(day)
         if not schedule.is_session(date.fromisoformat(day)):
