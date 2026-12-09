@@ -129,7 +129,9 @@
         && (m.rank === null
           ? m.top_pct_numerator === null && m.top_pct_denominator === null && m.distribution_id === null && typeof m.reason === 'string' && CODE.test(m.reason)
           : Number.isInteger(m.rank) && m.rank >= 1 && m.valid_n >= 5 && m.rank <= m.valid_n && m.reason === null
-            && m.top_pct_numerator === m.rank * 100 && m.top_pct_denominator === m.valid_n);
+            && m.top_pct_numerator === m.rank * 100 && m.top_pct_denominator === m.valid_n
+            // The rank's population is the distribution's: the same valid_n.
+            && (m.distribution_id === null || v.distributions[m.distribution_id].valid_n === m.valid_n));
       const ids = new Set();
       for (const r of v.rows) {
         if (!isObj(r) || !isText(r.company_id) || ids.has(r.company_id) || !codeOrNull(r.reason) || !isObj(r.cells)
@@ -141,7 +143,9 @@
           if (!cellOk(c) || (r.reason !== null && (c.value !== null || c.reason !== r.reason))
             || (own(c, 'filter_state') && !(c.filter_state === null || ['ABOVE', 'BELOW', 'AT'].includes(c.filter_state)))
             || ['first_pivot_day', 'last_pivot_day', 'confirmed_day'].some(f => own(c, f) && !(c[f] === null || isDay(c[f])))
-            || (own(c, 'comparisons') && !(isObj(c.comparisons) && Object.entries(c.comparisons).every(([s, m]) => SCOPES.includes(s) && compOk(m)))))
+            || (own(c, 'comparisons') && !(isObj(c.comparisons) && Object.entries(c.comparisons).every(([s, m]) => SCOPES.includes(s) && compOk(m)
+              // A cell with no value has no rank in any scope.
+              && (c.value !== null || m.rank === null)))))
             fail('SECTION_INVALID');
         }
       }
@@ -160,11 +164,14 @@
           if (kinds !== null || live !== null || r.reason === null) fail('SECTION_INVALID');
         } else if (!Array.isArray(kinds) || !Array.isArray(live) || kinds.some((k, i) => !isText(k) || (i && k <= kinds[i - 1]))
           || !live.every(o => isObj(o) && kinds.includes(o.kind) && LIVE_DIRECTIONS.includes(o.direction) && LIVE_STATES.includes(o.state))) fail('SECTION_INVALID');
-        // Zone evidence: both flags known, or both null with neither distance known.
+        // Zone evidence: both flags known, or both null with neither distance known. A known flag pair means every zone was
+        // checked, so a missing distance there can only be "no such zone" (never a source, input or price reason).
         const inside = r.inside_zone, upper = r.has_upper_resistance;
         if (inside === null || upper === null) {
           if (inside !== null || upper !== null || r.support.bp !== null || r.resistance.bp !== null) fail('SECTION_INVALID');
-        } else if (typeof inside !== 'boolean' || typeof upper !== 'boolean') fail('SECTION_INVALID');
+        } else if (typeof inside !== 'boolean' || typeof upper !== 'boolean'
+          || (r.support.bp === null && r.support.reason !== 'NO_ACTIVE_SUPPORT')
+          || (r.resistance.bp === null && r.resistance.reason !== 'NO_ACTIVE_RESISTANCE')) fail('SECTION_INVALID');
       }
       return v.asOf;
     },
