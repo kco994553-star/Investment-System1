@@ -9,6 +9,7 @@ const phase = require('./private-market-phase.js');
 const radar = require('./stat-radar-values.js');
 const qgvDetail = require('./qgv-detail.js');
 const deviceMarket = require('../web_assets/device-market.js');
+const patternFilter = require('./pattern-filter.js');
 
 const DAY = pack.evaluation_day;
 const NOW = () => Date.parse(DAY + 'T23:59:00Z');
@@ -170,6 +171,89 @@ test('consumers run unchanged on the sections: market phase, stat radar, qgv det
   assert.equal(holdings.schema, 'account-actual-holdings/1');
 });
 
+test('5.9 technical_indicators: one row per company, value XOR reason cells, a row reason, ranks as top %', async () => {
+  const r = await synthetic().read('technical_indicators');
+  assert.deepEqual([r.state, r.asOf], ['AVAILABLE', DAY]);
+  const t = r.value, keys = t.columns.map(c => c.key);
+  assert.equal(t.version, 'technical-indicators/1');
+  assert.deepEqual(t.rows.map(x => x.company_id), ['SYN001', 'SYN002', 'SYN003', 'SYN004', 'SYN005', 'SYN006']);
+  for (const row of t.rows) assert.deepEqual(Object.keys(row.cells).sort(), [...keys].sort());
+  const row = id => t.rows.find(x => x.company_id === id);
+  assert.deepEqual(row('SYN004').cells.momentum_3m.value, 0, 'zero is a value');
+  assert.deepEqual(row('SYN002').cells.momentum_12m, {value: null, reason: 'HISTORY_SHORT'});
+  assert.equal(row('SYN006').reason, 'SERIES_UNBOUND');
+  assert.ok(Object.values(row('SYN006').cells).every(c => c.value === null && c.reason === 'SERIES_UNBOUND'));
+  // Ranks: value descending, ties by company id; top % = rank x 100 / valid_n (rounded only for display).
+  const ranks = t.rows.slice(0, 5).map(x => x.cells.momentum_3m.comparisons.market);
+  assert.deepEqual(ranks.map(m => m.rank), [1, 5, 2, 4, 3]);
+  assert.deepEqual(ranks.map(m => m.top_pct_numerator / m.top_pct_denominator), [20, 100, 40, 80, 60]);
+  const dist = t.distributions[ranks[0].distribution_id];
+  assert.equal(dist.bins.reduce((a, b) => a + b, 0), dist.valid_n);
+  assert.equal(t.columns.find(c => c.key === 'efficiency10.ratio').label, '투자 유용성 미검증');
+});
+
+test('5.10 pattern_rows: the producer output as published, read unchanged by patternFilter', async () => {
+  const r = await synthetic().read('pattern_rows');
+  assert.deepEqual([r.state, r.asOf], ['AVAILABLE', DAY]);
+  const rows = r.value.pattern_rows, row = id => rows.find(x => x.company_id === id);
+  assert.deepEqual(Object.keys(row('SYN001')).sort(),
+    ['company_id', 'evaluated_kinds', 'has_upper_resistance', 'inside_zone', 'live_objects', 'reason', 'resistance', 'support']);
+  const box = (dir, state) => rows.map(x => patternFilter.matchPattern(x, 'BOX', dir, state));
+  assert.deepEqual(box('UP', 'FORMED'), [true, false, true, false, null, null]);
+  assert.deepEqual(box('UP', 'CONFIRMED_OBSERVING'), [false, true, false, false, null, null]);
+  assert.deepEqual(box('DOWN', 'ANY'), [false, false, true, false, null, null]);
+  assert.deepEqual(rows.map(x => patternFilter.current(x, 'NEAR_SUPPORT')), [true, false, false, null, null, null]);
+  assert.deepEqual(rows.map(x => patternFilter.current(x, 'NO_UPPER_RESISTANCE')), [true, true, false, null, null, null]);
+  assert.deepEqual(patternFilter.counts(rows.map(x => [patternFilter.matchPattern(x, 'BOX', 'UP', 'ANY')])), {matched: 3, evaluable: 4, total: 6});
+  assert.deepEqual(rows.map(x => x.reason), [null, null, null, null, 'SESSION_GAP', 'SOURCE_MISSING']);
+  assert.deepEqual(row('SYN004').support, {bp: null, reason: 'ZONE_SOURCE_MISSING'});
+});
+
+test('5.9 / 5.10: broken shapes are FAILED SECTION_INVALID; both turn STALE after the window', async () => {
+  const cases = [
+    ['technical_indicators', t => { t.rows[0].cells.momentum_6m = {value: 0, reason: 'HISTORY_SHORT'}; }],
+    ['technical_indicators', t => { t.rows[1].cells.momentum_6m = {value: null, reason: null}; }],
+    ['technical_indicators', t => { t.rows[5].cells.momentum_6m = {value: 1, reason: null}; }],
+    ['technical_indicators', t => { t.rows[5].cells.momentum_6m.reason = 'HISTORY_SHORT'; }],
+    ['technical_indicators', t => { delete t.rows[0].cells.momentum_6m; }],
+    ['technical_indicators', t => { t.rows[1].company_id = 'SYN001'; }],
+    ['technical_indicators', t => { t.rows[0].cells.momentum_3m.comparisons.market.top_pct_numerator = 20; }],
+    ['technical_indicators', t => { t.rows[0].cells.momentum_3m.comparisons.market.valid_n = 4; }],
+    ['technical_indicators', t => { t.rows[0].cells.momentum_3m.comparisons.market.distribution_id = 'other'; }],
+    ['technical_indicators', t => { t.distributions['syn-market-momentum_3m'].bins = [1, 1, 1, 1]; }],
+    ['technical_indicators', t => { t.columns[1].key = t.columns[0].key; }],
+    ['technical_indicators', t => { t.version = 'technical-indicators/2'; }],
+    ['pattern_rows', p => { p.pattern_rows[3].live_objects = null; }],
+    ['pattern_rows', p => { p.pattern_rows[4].reason = null; }],
+    ['pattern_rows', p => { p.pattern_rows[0].live_objects[0].kind = 'CUP'; }],
+    ['pattern_rows', p => { p.pattern_rows[0].live_objects[0].state = 'EXPIRED'; }],
+    ['pattern_rows', p => { p.pattern_rows[0].support = {bp: -1, reason: null}; }],
+    ['pattern_rows', p => { p.pattern_rows[1].support = {bp: 0, reason: 'NO_ACTIVE_SUPPORT'}; }],
+    ['pattern_rows', p => { p.pattern_rows[3].support = {bp: 10, reason: null}; }],
+    ['pattern_rows', p => { p.pattern_rows[0].inside_zone = null; }],
+    ['pattern_rows', p => { p.pattern_rows[1].evaluated_kinds = ['CUP', 'BOX']; }],
+    ['pattern_rows', p => { delete p.asOf; }],
+    // Codex #755 728b350a review: a rank on a cell with no value; a rank population that differs from its distribution;
+    // a zone source miss read as "no upper resistance".
+    ['technical_indicators', t => { t.rows[0].cells.momentum_3m.value = null; t.rows[0].cells.momentum_3m.reason = 'HISTORY_SHORT'; }],
+    ['technical_indicators', t => { const m = t.rows[0].cells.momentum_3m.comparisons.market; m.valid_n = 6; m.top_pct_denominator = 6; }],
+    ['pattern_rows', p => { p.pattern_rows[3].inside_zone = false; p.pattern_rows[3].has_upper_resistance = false; }],
+    ['pattern_rows', p => { p.pattern_rows[0].resistance = {bp: null, reason: 'ZONE_INPUT_INVALID'}; }],
+  ];
+  for (const [section, edit] of cases) {
+    const broken = clone(pack);
+    edit(broken.sections[section]);
+    const r = await synthetic(broken).read(section);
+    assert.deepEqual([r.state, r.reason, r.value], ['FAILED', 'SECTION_INVALID', null], section + ' ' + edit);
+  }
+  const late = hookup.createHookup({supplier: hookup.syntheticSupplier(pack), now: () => Date.parse(DAY + 'T00:00:00Z') + 5 * 86400000});
+  for (const s of ['technical_indicators', 'pattern_rows']) assert.deepEqual([(await late.read(s)).state, (await late.read(s)).asOf], ['STALE', DAY]);
+  const thin = clone(pack);
+  delete thin.sections.technical_indicators;
+  delete thin.sections.pattern_rows;
+  for (const s of ['technical_indicators', 'pattern_rows']) assert.deepEqual([(await synthetic(thin).read(s)).state, (await synthetic(thin).read(s)).reason], ['FAILED', 'NOT_PUBLISHED']);
+});
+
 test('the owner reader supplier: LOCKED until the pack reader exists; stock and account routes go through the client', async () => {
   const calls = [];
   const view = {symbol: 'SYN001'};
@@ -199,12 +283,14 @@ test('the owner reader supplier: LOCKED until the pack reader exists; stock and 
   // Once kis-private.js carries the pack reader (follow-up), the pack is read once per session for all pack sections.
   kisPrivate.ROUTE.pack = 1;
   packBody = {...clone(pack.sections.operating_pack), data_kind: 'OWNER_PRIVATE',
-    hookup_sections: {peer_comparisons: clone(pack.sections.peer_comparisons)}};
+    hookup_sections: {peer_comparisons: clone(pack.sections.peer_comparisons), technical_indicators: clone(pack.sections.technical_indicators)}};
   const op = await h.read('operating_pack');
   assert.equal(op.state, 'AVAILABLE');
   assert.equal(Object.hasOwn(op.value, 'hookup_sections'), false);
   assert.equal((await h.read('peer_comparisons')).state, 'AVAILABLE');
   assert.equal((await h.read('stat_radar')).reason, 'NOT_PUBLISHED');
+  assert.equal((await h.read('technical_indicators')).state, 'AVAILABLE');
+  assert.equal((await h.read('pattern_rows')).reason, 'NOT_PUBLISHED');
   assert.equal(calls.filter(c => c[0] === 'pack').length, 1);
   client.disconnect();
   assert.equal((await h.read('operating_pack')).state, 'NOT_SIGNED_IN');
@@ -421,7 +507,7 @@ test('P1: the real owner reader (kis-private.js) behind kisSupplier: the pack on
   const ORIGIN = 'https://private-worker.example';
   const good = {schema: 'screen-population-pack/2', population_id: 'operating', data_kind: 'OWNER_PRIVATE', generation_id: 'synthetic-generation',
     evaluation_day: DAY, companies: clone(pack.sections.operating_pack.companies),
-    hookup_sections: {peer_comparisons: clone(pack.sections.peer_comparisons)}};
+    hookup_sections: {peer_comparisons: clone(pack.sections.peer_comparisons), technical_indicators: clone(pack.sections.technical_indicators)}};
   const make = answers => {
     const sent = [], queue = [...answers];
     const google = {accounts: {oauth2: {initTokenClient: cfg => ({requestAccessToken: () => cfg.callback({access_token: 'synthetic-token', expires_in: '3600', scope: 'openid email'})})}}};

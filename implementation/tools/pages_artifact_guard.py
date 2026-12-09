@@ -249,7 +249,7 @@ APPROVED_SHA256 = {
     "scope-part-operating-disclosures.js": "b7dcf581e5e00f6be28532b3a4a33392321a8804cadfb6d7bf24553dff197622",
     # The private hookup (docs/scope/PRIVATE_HOOKUP_CONTRACT_20261206.md; DC-109 P2): published and pinned before the page loads
     # it, like part B. It names no Worker route, KIS marker or private schema; the synthetic pack module is not published.
-    "scope-part-private-hookup.js": "a5626c71dfd2d338c7474d42178f21c33280156bbee4f705c543f1422be26d13",
+    "scope-part-private-hookup.js": "f47d9551d7005010449d917ce9ebb653381747014372d51ad1733622a0d931da",
     # Owner 12/7 (#437 7481684342 / 7482170412): three more parts published and pinned before the page loads them, within the
     # 200-entry cap: two single parts, and the chart family joined into one file (build_scope_preview.PUBLISHED_BUNDLED_PARTS).
     "scope-part-stat-radar-values.js": "0ed067a283849edb750d671ef7bbb950148baadb94e91803f2c470b6885bb15d",

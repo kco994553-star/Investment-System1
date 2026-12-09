@@ -1,11 +1,13 @@
 // The synthetic hookup pack (scope-hookup-pack/1), BUILT AT RUN TIME for node tests and screen building. Every value is made
 // up: issuers SYN001-SYN006, 2099 calendar days (not a market calendar), indexes based at 100. No pack file is committed, so
 // no repository content carries a populated holdings or market payload (autonomy gate A device-actual guard). Node only; never
-// published (not in build_scope_preview PUBLISHED_PARTS). Contract: docs/scope/PRIVATE_HOOKUP_CONTRACT_20261206.md §7.
+// published (not in build_scope_preview PUBLISHED_PARTS). Contract: docs/scope/PRIVATE_HOOKUP_CONTRACT_20261206.md §7 (10 sections).
 'use strict';
 const crypto = require('node:crypto');
 const deviceMarket = require('../web_assets/device-market.js');
 const {GROUPS} = require('./private-market-phase.js');
+// pattern_rows is the merged producer's own output on synthetic inputs (so the pack carries exactly what it emits).
+const {patternRows} = require('./pattern-rows-producer.js');
 
 function syntheticPack() {
   const day0 = Date.UTC(2099, 0, 1), DAYMS = 86400000;
@@ -84,11 +86,61 @@ function syntheticPack() {
     companies: {columns, rows: ids.map((id, i) => [id, '합성기업 ' + id, true, sector.id, i === 5 ? null : industry.id,
       i === 5 ? 'sector_only' : 'assigned', i === 4 ? null : String(40 + i * 5), String(40 + i), String(50 + i), i === 4 ? null : String(30 + i)])}};
 
+  // technical_indicators (contract 5.9): one row per operating company, a {value, reason} cell per column, never 0 for missing.
+  // Five DC-58 columns and three daily research components; ranks only for momentum_3m in the market scope (5 valid issuers).
+  const col = (key, indicator_id, component_id, unit, extra = {}) =>
+    ({key, indicator_id, component_id, comparison_basis: null, unit, label: null, settings_label: null, ...extra});
+  const techColumns = [col('momentum_3m', 'momentum_3m', 'value', 'PERCENT'), col('momentum_6m', 'momentum_6m', 'value', 'PERCENT'),
+    col('momentum_12m', 'momentum_12m', 'value', 'PERCENT'), col('volatility_6m', 'volatility_6m', 'value', 'PERCENT_PER_DAY'),
+    col('dollar_volume_6m', 'dollar_volume_6m', 'value', 'USD_PER_TRADING_DAY'),
+    col('efficiency10.ratio', 'efficiency10', 'ratio', 'RATIO', {label: '투자 유용성 미검증'}),
+    col('beta.beta.market', 'beta', 'beta', 'RATIO', {comparison_basis: 'market'}),
+    col('divergence.rsi', 'divergence', 'rsi', 'SIGN', {settings_label: '연구 기본값 · 검증 전'})];
+  const val = (value, reason = null) => ({value, reason: value === null ? reason : null});
+  const side = (center, x) => (x === null ? null : x > center ? 'ABOVE' : x < center ? 'BELOW' : 'AT');
+  const m3 = [6.2, -1.5, 3, 0, 3];   // SYN004 0 is a value; SYN003 and SYN005 tie, broken by company id
+  const rankOf = i => 1 + m3.filter((x, j) => x > m3[i] || (x === m3[i] && j < i)).length;
+  const pivots = (i, d) => (i === 1 ? {first_pivot_day: at(-40), last_pivot_day: at(-12), confirmed_day: at(-9)}
+    : {first_pivot_day: null, last_pivot_day: null, confirmed_day: null});
+  const techRows = ids.map((id, i) => {
+    if (i === 5) return {company_id: id, reason: 'SERIES_UNBOUND',
+      cells: Object.fromEntries(techColumns.map(c => [c.key, val(null, 'SERIES_UNBOUND')]))};
+    const beta = [1.2, 0.8, 1, 1.4, 0.9][i], div = [0, 1, 0, -1, 0][i];
+    return {company_id: id, reason: null, cells: {
+      momentum_3m: {...val(m3[i]), comparisons: {market: {rank: rankOf(i), valid_n: 5, top_pct_numerator: rankOf(i) * 100,
+        top_pct_denominator: 5, reason: null, distribution_id: 'syn-market-momentum_3m'}}},
+      momentum_6m: val(4 + i), momentum_12m: i === 1 ? val(null, 'HISTORY_SHORT') : val(10 + i * 2),
+      volatility_6m: val(1.1 + i / 10), dollar_volume_6m: i === 2 ? val(null, 'TRADE_SCOPE_UNCONFIRMED') : val(1000000 * (i + 1)),
+      'efficiency10.ratio': i === 4 ? val(null, 'ZERO_DENOMINATOR') : val(0.3 + i / 10),
+      'beta.beta.market': {...val(beta), filter_state: side(1, beta)},
+      'divergence.rsi': {...val(div), filter_state: side(0, div), ...pivots(i)}}};
+  });
+  const technical = {version: 'technical-indicators/1', evaluation_day: day, edition: 'synthetic-v1', columns: techColumns, rows: techRows,
+    distributions: {'syn-market-momentum_3m': {edges: [-2, 0, 2, 4, 6.5], bins: [1, 1, 2, 1], median: 3, valid_n: 5}}};
+
+  // pattern_rows (contract 5.10): the producer over the last three sessions. SYN001 rising box formed near support; SYN002 box
+  // confirmed and watched, no active zone; SYN003 a rising and a falling box at once, resistance only; SYN004 evaluated with
+  // nothing live and no zone source; SYN005 missing its last bar (SESSION_GAP); SYN006 has no input (SOURCE_MISSING).
+  const [d1, d2] = [at(-3), at(-2)];
+  const closes = c => Object.fromEntries([d1, d2, day].map((d, k) => [d, {complete: true, close: c[k]}]));
+  const box = (id, direction, confirm, invalidate) => ({id, kind: 'BOX', direction, knownDay: d2, confirm, invalidate});
+  const input = (c, geometry, evaluatedKinds, activeZones) =>
+    ({day, sessions: [d1, d2, day], bars: closes(c), profile: {wait: 3, observe: 2}, geometry, evaluatedKinds, activeZones});
+  const patternInputs = new Map([
+    ['SYN001', input([100, 100, 100], [box('a', 'UP', 110, 90)], ['BOX'], [{low: 90, high: 97, role: 'SUPPORT'}, {low: 100, high: 100, role: 'RESISTANCE'}])],
+    ['SYN002', input([100, 100, 105], [box('b', 'UP', 103, 95)], ['BOX', 'CUP'], [])],
+    ['SYN003', input([100, 100, 100], [box('c', 'UP', 110, 90), box('d', 'DOWN', 95, 108)], ['BOX'], [{low: 104, high: 106, role: 'RESISTANCE'}])],
+    ['SYN004', input([100, 100, 100], [], ['BOX'], null)],
+    ['SYN005', {...input([100, 100, 100], [], ['BOX'], []), bars: closes([100, 100, 100]), sessions: [d1, d2]}],
+  ]);
+  const patterns = patternRows('PRIVATE', day, ids, patternInputs);
+
   return {schema: 'scope-hookup-pack/1', data_kind: 'SYNTHETIC', data_label: '합성 자료 · 실제 값 아님', boundary: 'SYNTHETIC',
     price_source: 'SYNTHETIC', generation_id: generation, evaluation_day: day,
     sections: {operating_pack: operating, market_snapshot: {snapshot, history: {observations: {}, monthEnds: []}},
       valuation_rows: {boundary: 'SYNTHETIC', publicationId, priceDay: day, priceSource: 'SYNTHETIC', cutoff: day + 'T21:00:00Z', rows, personal},
-      stat_radar: {companies: radar}, peer_comparisons: peer, quotes, company_prices: prices, holdings}};
+      stat_radar: {companies: radar}, peer_comparisons: peer, quotes, technical_indicators: technical, pattern_rows: patterns,
+      company_prices: prices, holdings}};
 }
 
 module.exports = Object.freeze({syntheticPack});
