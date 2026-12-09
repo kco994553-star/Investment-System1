@@ -140,6 +140,34 @@ def test_asof_group_revision_technical_values_lights_and_aliases():
     assert companies(changed)[0]['null_reasons']['daily_return_pct'] == 'ADJACENT_CLOSE_MISSING'
 
 
+def test_incomplete_index_pins_membership_at_cutoff():
+    bundle = synthetic()
+    roster = bundle['generation']['companies']
+    roster['TEST:SYN000']['security_id'] = None
+    history = bundle['classification']
+    evaluation = bundle['generation']['evaluation_day']
+    history['rows'][0].update(valid_from=evaluation, confirmed_at=evaluation + 'T20:00:00Z')
+    issuers = {key: row['issuer_id'] for key, row in roster.items()}
+
+    def index_at(time):
+        cutoff = evaluation + time
+        selected = pack.intervals.as_of(history, issuers, evaluation, cutoff)
+        return pack.index_table(bundle['index_input'], roster, history, evaluation, cutoff, selected)[0]
+
+    earlier = index_at('T19:00:00Z')
+    later = index_at('T20:00:00Z')
+    assert earlier['composition_sha256'] != later['composition_sha256']
+    assert index_at('T23:00:00Z') == later
+    for group in (earlier, later):
+        assert group['rows'] == []
+        assert group['null_reason'] == 'REPRESENTATIVE_IDENTITY_INCOMPLETE'
+    reps = {key: (row['issuer_id'], row['security_id']) for key, row in roster.items()}
+    membership = {row['company_id']: [row['sector_id'], row['industry_id']] for row in history['rows']}
+    membership['TEST:SYN000'] = [None, None]
+    assert earlier['composition_sha256'] == pack.digest(dict(
+        as_of='2026-11-13', representatives=reps, classification=pack.digest(history), membership=membership))
+
+
 def test_input_basis_and_rank_errors():
     b = synthetic()
     with pytest.raises(ValueError, match='INPUT_PIN'):
