@@ -1,7 +1,8 @@
 // The new screen's private hookup (contract: implementation/docs/scope/PRIVATE_HOOKUP_CONTRACT_20261206.md).
 // One reader, view.private.read(section, params), over a supplier: today the owner-private reader (IS2.kisPrivate client) or
-// the synthetic pack; later a public price supplier with the same section shapes. RAM only: no DOM, no storage, no log, no
-// request of its own (the kis supplier calls the existing client, which alone names the Worker routes). Published and pinned
+// the synthetic pack; later a public price supplier with the same section shapes. RAM only: no storage, no log, no request of its
+// own (the kis supplier calls the existing client, which alone names the Worker routes; ownerClient only gives that client its
+// network call, to the configured Worker origin, and adds Google's sign-in files to the page from a sign-in click). Published and pinned
 // as scope-part-private-hookup.js before the page loads it (build_scope_preview PUBLISHED_UNLOADED_PARTS, DC-109 P2); the
 // synthetic pack module is never published. The screen picks the supplier in one place, the createHookup argument.
 (function (root, factory) {
@@ -295,6 +296,56 @@
     });
   }
 
+  /* The owner-private client for the page (DC-109 login step), made as the old screen makes it (prices.js kisC): kisPrivate =
+     IS2.kisPrivate, config = the site's app-config.js (InvestmentAppConfig: the public sign-in client id googleSheetsClientId,
+     and privateHistoryWorkerOrigin when privateHistoryEnabled is true). No configuration, or no reader, gives null (the supplier
+     then reads LOCKED SUPPLIER_NOT_CONFIGURED). Nothing is requested when it is made, and the client itself sends nothing before
+     a sign-in (AUTH_REQUIRED). Its network call goes to the configured origin only (the client builds every URL from it).
+     connect() must run inside the user's click (where the browser tells, navigator.userActivation; else LOGIN_UNAVAILABLE) and
+     never signs in on its own: the first click adds Google's sign-in style, then its script (GIS, no referrer; the same two
+     files and order as the old screen's google-sheet-quotes.js prepare) and answers {prepared: true}; once GIS is there, the
+     next click is the client's own connect (the token window). A failed load leaves nothing behind (LOGIN_UNAVAILABLE). */
+  const GIS_SCRIPT = 'https://accounts.google.com/gsi/client', GIS_STYLE = 'https://accounts.google.com/gsi/style';
+  // GIS skips its inline button styles when this element exists, so the page CSP needs no inline style (google-sheet-quotes.js).
+  const GIS_STYLE_ID = 'googleidentityservice_button_styles';
+  const ORIGIN = /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+  function ownerClient({win, kisPrivate, config} = {}) {
+    const c = isObj(config) ? config : {};
+    const clientId = typeof c.googleSheetsClientId === 'string' ? c.googleSheetsClientId : '';
+    const origin = c.privateHistoryEnabled === true && typeof c.privateHistoryWorkerOrigin === 'string' && ORIGIN.test(c.privateHistoryWorkerOrigin)
+      ? c.privateHistoryWorkerOrigin : '';
+    if (!win || typeof win.fetch !== 'function' || !kisPrivate || typeof kisPrivate.createClient !== 'function' || !clientId || !origin) return null;
+    const send = (url, init) => (typeof url === 'string' && url.startsWith(origin + '/') ? win.fetch(url, init) : Promise.reject(Error('DESTINATION_UNKNOWN')));
+    const raw = kisPrivate.createClient({win, clientId, origin, send});
+    const gis = () => !!(win.google && win.google.accounts && win.google.accounts.oauth2);
+    let loading = null;
+    function load() {
+      if (gis()) return Promise.resolve();
+      if (loading) return loading;
+      const d = win.document, made = [];
+      const add = el => new Promise((resolve, reject) => { el.referrerPolicy = 'no-referrer'; el.onload = resolve; el.onerror = reject; made.push(el); d.head.append(el); });
+      loading = Promise.resolve().then(() => {
+        const old = d.getElementById(GIS_STYLE_ID);
+        if (old && !(old.tagName === 'LINK' && old.rel === 'stylesheet' && old.href === GIS_STYLE)) fail('LOGIN_UNAVAILABLE');
+        if (old) return undefined;
+        const style = d.createElement('link'); style.id = GIS_STYLE_ID; style.rel = 'stylesheet'; style.href = GIS_STYLE;
+        return add(style);
+      }).then(() => { const script = d.createElement('script'); script.src = GIS_SCRIPT; script.async = true; return add(script); })
+        // A load error, or a script that loads without defining GIS: remove what this attempt added, so a retry starts clean.
+        .then(() => { if (!gis()) fail('LOGIN_UNAVAILABLE'); })
+        .catch(() => { for (const el of made) el.remove(); fail('LOGIN_UNAVAILABLE'); })
+        .finally(() => { loading = null; });
+      return loading;
+    }
+    const inClick = () => { const u = win.navigator && win.navigator.userActivation; return !u || u.isActive === true; };
+    function connect() {
+      if (!inClick()) return Promise.reject(Error('LOGIN_UNAVAILABLE'));
+      if (raw.state().gis) return raw.connect();
+      return load().then(() => freeze({prepared: true}));
+    }
+    return Object.freeze({...raw, connect});
+  }
+
   function stateOf(code) {
     if (LOCKED_CODES.includes(code)) return 'LOCKED';
     if (SIGN_IN_CODES.includes(code)) return 'NOT_SIGNED_IN';
@@ -436,5 +487,5 @@
     });
   }
 
-  return Object.freeze({STATES, SECTIONS, PACK_SECTIONS, BOUNDARIES, PACK_SCHEMA, createHookup, syntheticSupplier, kisSupplier});
+  return Object.freeze({STATES, SECTIONS, PACK_SECTIONS, BOUNDARIES, PACK_SCHEMA, createHookup, syntheticSupplier, kisSupplier, ownerClient});
 });

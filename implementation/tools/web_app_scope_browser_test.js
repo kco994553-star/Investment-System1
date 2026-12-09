@@ -25,7 +25,7 @@ const OP_FIX = require('./operating_disclosures_fixture');
 const { ROOT } = require('./web_app_reuse');
 
 const OWN = new Set(['app-scope.html', 'app.css', 'app-scope.css', 'core.js', 'parts.js', 'qgv-v2.js', 'type-config-defaults.js',
-  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js', 'macro-evidence.js', 'screen-prompts-live.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js', 'kis-private.js', 'chart-bars.js', 'chart-indicators.js', 'pattern-config-defaults.js', 'pattern-engine.js', 'scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js', 'scope-part-private-hookup.js', 'scope-part-stat-radar-values.js', 'scope-part-event-price-response.js', 'scope-part-private-market-phase.js', 'scope-part-technical.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
+  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js', 'macro-evidence.js', 'screen-prompts-live.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js', 'app-config.js', 'kis-private.js', 'chart-bars.js', 'chart-indicators.js', 'pattern-config-defaults.js', 'pattern-engine.js', 'scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js', 'scope-part-private-hookup.js', 'scope-part-stat-radar-values.js', 'scope-part-event-price-response.js', 'scope-part-private-market-phase.js', 'scope-part-technical.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
 const OFFICIAL_FILE = 'qgv-official.json', NAMES_FILE = 'company-names-ko.json', SEC_FILE = 'sec-disclosures.json', NEWS_FILE = 'news-signals.json',
   MACRO_FILE = 'macro-evidence.json', LIGHTS_FILE = 'macro-screen.json',
   DATA = new Set([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE, MACRO_FILE, LIGHTS_FILE, 'sec-disclosures-operating.json', 'operating-display-axes.json']);
@@ -1134,16 +1134,17 @@ async function walk(browser, server, width, height) {
   const before = seen.requests.length;
   await page.click('[data-k=zone-private]');
   await page.locator('[data-login]').waitFor();
-  // 비공개 구역 (private hookup): this page has no sign-in yet, so every section is locked and says why; nothing is requested.
-  await page.waitForFunction(() => document.querySelectorAll('[data-priv-section][data-priv-state=LOCKED]').length === 9);
+  // 비공개 구역 (private hookup): the owner-private client is configured (app-config.js) but nobody signed in, so every section
+  // reads 로그인 필요 (said once) and the 로그인 button is offered; nothing is requested (no Google, no Worker) without a click.
+  await page.waitForFunction(() => document.querySelectorAll('[data-priv-section][data-priv-state=NOT_SIGNED_IN]').length === 9);
   const priv = await page.evaluate(() => ({ head: document.querySelector('[data-login] b').textContent, cards: [...document.querySelectorAll('[data-card]')].map((c) => c.dataset.card),
     table: document.querySelectorAll('[data-rank-table]').length, fab: document.querySelectorAll('[data-k=fab]').length, login: document.querySelectorAll('[data-k=priv-login], [data-k=priv-logout], [data-k=priv-reload]').length,
     rows: [...document.querySelectorAll('[data-priv-section]')].map((r) => [r.dataset.privSection, r.dataset.privState, r.querySelectorAll('.sc-priv-why').length === 0]), why: document.querySelector('[data-priv-common]').dataset.privCommon,
     ram: document.querySelectorAll('[data-ram-price]').length, source: document.querySelector('[data-priv-source]').dataset.privSource }));
-  same(priv, { head: '로그인 연결 전', cards: ['private'], table: 0, fab: 0, login: 0, ram: 0, source: 'KIS', why: 'SUPPLIER_NOT_CONFIGURED',
-    rows: ['operating_pack', 'market_snapshot', 'valuation_rows', 'stat_radar', 'peer_comparisons', 'quotes', 'technical_indicators', 'pattern_rows', 'holdings'].map((x) => [x, 'LOCKED', true]) },
-  'private zone: no sign-in on this page yet — seven sections locked, the one reason said once, no button, no value');
-  await invariants(page, L('private locked'));
+  same(priv, { head: '로그인 필요', cards: ['private'], table: 0, fab: 0, login: 1, ram: 0, source: 'KIS', why: 'AUTH_REQUIRED',
+    rows: ['operating_pack', 'market_snapshot', 'valuation_rows', 'stat_radar', 'peer_comparisons', 'quotes', 'technical_indicators', 'pattern_rows', 'holdings'].map((x) => [x, 'NOT_SIGNED_IN', true]) },
+  'private zone: configured, not signed in — every section 로그인 필요, the one reason said once, only 로그인, no value');
+  await invariants(page, L('private signed out'));
   same(await crumbs(page), ['전체 시장', '정보기술', '반도체·전자부품'], 'same place in 비공개');
   await page.waitForTimeout(300);
   same(seen.requests.length, before, 'no request after the switch to 비공개');
@@ -1946,6 +1947,89 @@ async function newsEdges(browser, server, width, height) {
   await context.close();
 }
 
+// Sign-in wiring (DC-109 login step): the real page with the real kis-private.js client over app-config.js. Google's sign-in
+// files and the Worker are answered by the test (no real Google or Worker host is reached): GIS is a stub whose token client
+// answers at once. At load and on the switch to 비공개 nothing leaves the page's origin; the first 로그인 click loads exactly
+// the GIS style and script (no sign-in yet); the second opens the token client; only then is the Worker asked, with the
+// Bearer header only. oauth2.googleapis.com is never asked (it is not in the CSP). Without app-config.js the zone stays
+// LOCKED · SUPPLIER_NOT_CONFIGURED with no button.
+const GIS_STUB = `window.google={accounts:{oauth2:{initTokenClient(o){return{requestAccessToken(){window.__gisAsked=(window.__gisAsked||0)+1;`
+  + `setTimeout(()=>o.callback({access_token:['stub','sign','in'].join('-'),expires_in:3600,scope:'openid email'}),0);}};}}}};`;
+async function loginWalk(browser, server) {
+  const WORKER = 'https://private-investment-history.kco994553.' + 'workers' + '.dev';
+  const SECTIONS = ['operating_pack', 'market_snapshot', 'valuation_rows', 'stat_radar', 'peer_comparisons', 'quotes', 'technical_indicators', 'pattern_rows', 'holdings'];
+  const open = async (config = true) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true }), page = await context.newPage();
+    await page.addInitScript(trap);
+    const seen = [], worker = [], errors = [];
+    page.on('request', (r) => seen.push(r.url()));
+    page.on('console', (m) => { if (m.type() === 'error' || /Content Security Policy/i.test(m.text())) errors.push(m.text()); });
+    page.on('pageerror', (e) => errors.push(String(e)));
+    await context.route('https://accounts.google.com/**', (r) => {
+      const u = r.request().url();
+      if (u === 'https://accounts.google.com/gsi/style') return r.fulfill({ status: 200, contentType: 'text/css', body: '' });
+      if (u === 'https://accounts.google.com/gsi/client') return r.fulfill({ status: 200, contentType: 'text/javascript', body: GIS_STUB });
+      return r.abort();
+    });
+    const cors = { 'access-control-allow-origin': server.origin, 'access-control-allow-headers': 'authorization', 'access-control-allow-methods': 'GET' };
+    await context.route(WORKER + '/**', (r) => {
+      const q = r.request();
+      if (q.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors, body: '' });
+      worker.push([q.method(), new URL(q.url()).pathname, /^Bearer \S+$/.test(q.headers().authorization || ''), q.headers().cookie || null]);
+      return r.fulfill({ status: 404, headers: cors, contentType: 'application/json', body: JSON.stringify({ error: { code: 'ROUTE_NOT_FOUND' } }) });
+    });
+    await context.route('https://oauth2.googleapis.com/**', (r) => r.abort());
+    if (!config) await context.route('**/app-config.js*', (r) => r.fulfill({ status: 404, contentType: 'text/plain', body: '' }));
+    await O.routeOfficial(context);
+    await page.goto(server.base + 'app-scope.html');
+    await page.waitForSelector('[data-rank-table]');
+    return { context, page, seen, worker, errors };
+  };
+  const off = (seen) => seen.filter((u) => !u.startsWith(server.origin + '/'));
+  const states = (page) => page.$$eval('[data-priv-section]', (l) => l.map((r) => r.dataset.privState));
+
+  phase = 'login: configured';
+  const a = await open();
+  await a.page.waitForTimeout(300);
+  same(off(a.seen), [], 'login: zero off-site requests at load (no Google, no Worker)');
+  same(await a.page.evaluate(() => [!!window.InvestmentAppConfig, !!window.google, document.querySelectorAll('script[src^="https:"], link[href^="https:"]').length]), [true, false, 0],
+    'login: the config is read by name; Google sign-in is not loaded at load');
+  await a.page.click('[data-k=zone-private]');
+  await a.page.waitForFunction(() => document.querySelectorAll('[data-priv-section][data-priv-state=NOT_SIGNED_IN]').length === 9);
+  await a.page.waitForTimeout(300);
+  same([off(a.seen), a.worker], [[], []], 'login: 비공개 without a click asks nobody');
+  same(await a.page.$$eval('[data-k=priv-login]', (l) => l.length), 1, 'login: 로그인 is offered');
+  // First click: the GIS style, then its script, both from accounts.google.com; no sign-in, no Worker.
+  await a.page.click('[data-k=priv-login]');
+  await a.page.locator('[data-priv-login=LOGIN_READY]').waitFor();
+  same(off(a.seen), ['https://accounts.google.com/gsi/style', 'https://accounts.google.com/gsi/client'], 'login: the first click loads only the GIS style and script');
+  same([a.worker, await a.page.evaluate(() => [window.__gisAsked || 0, !!window.google.accounts.oauth2, document.querySelectorAll('#googleidentityservice_button_styles').length])], [[], [0, true, 1]],
+    'login: GIS is ready, nobody signed in, the Worker not asked');
+  same(await states(a.page), SECTIONS.map(() => 'NOT_SIGNED_IN'), 'login: still 로그인 필요 after the first click');
+  // Second click: the token client; then the sections are read from the Worker (here: the route answers ROUTE_NOT_FOUND).
+  await a.page.click('[data-k=priv-login]');
+  await a.page.locator('[data-priv-strip]').waitFor({ timeout: 5000 });
+  for (let i = 0; i < 50 && a.worker.length === 0; i++) await a.page.waitForTimeout(100);
+  same(await a.page.evaluate(() => window.__gisAsked), 1, 'login: the second click opens the token client once');
+  await a.page.click('[data-k=priv-board]');
+  await a.page.waitForFunction(() => document.querySelectorAll('[data-priv-section][data-priv-state=FAILED]').length >= 1, null, { timeout: 5000 });
+  ok(a.worker.length >= 1 && a.worker.every(([m, p, bearer, cookie]) => m === 'GET' && p.startsWith('/') && bearer && cookie === null), 'login: after the sign-in the Worker is asked with the Bearer header only (GET, no cookie)');
+  same(off(a.seen).filter((u) => !u.startsWith(WORKER + '/')), ['https://accounts.google.com/gsi/style', 'https://accounts.google.com/gsi/client'], 'login: no other host (no oauth2.googleapis.com)');
+  same(await a.page.evaluate(() => [window.__csp, window.__storage]), [0, 0], 'login: no CSP violation, no storage touch');
+  same(a.errors.filter((t) => !notFound(t)), [], 'login: no console or page error');
+  await a.context.close();
+
+  phase = 'login: no config';
+  const b = await open(false);
+  await b.page.click('[data-k=zone-private]');
+  await b.page.waitForFunction(() => document.querySelectorAll('[data-priv-section][data-priv-state=LOCKED]').length === 9);
+  same([await b.page.$eval('[data-priv-common]', (e) => e.dataset.privCommon), await b.page.$$eval('[data-k=priv-login], [data-k=priv-logout], [data-k=priv-reload]', (l) => l.length)],
+    ['SUPPLIER_NOT_CONFIGURED', 0], 'login: without app-config.js every section is LOCKED · SUPPLIER_NOT_CONFIGURED and no button');
+  await b.page.waitForTimeout(300);
+  same([off(b.seen), b.worker], [[], []], 'login: no config, no request off the site');
+  await b.context.close();
+}
+
 (async () => {
   const out = buildPages();
   const server = await site.start({ out });
@@ -1954,6 +2038,7 @@ async function newsEdges(browser, server, width, height) {
     for (const [w, h] of [[390, 844], [1440, 1000]]) await walk(browser, server, w, h);
     await narrowPager(browser, server);
     await privateZone(browser, server);
+    await loginWalk(browser, server);
     await privateDetail(browser, server);
     await rosterPin(browser, server);
     await axesWalk(browser, server);

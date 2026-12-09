@@ -1267,13 +1267,24 @@ class ExamplePreviewGuardTests(unittest.TestCase):
     def test_page_needs_the_fixed_csp_noindex_and_no_inline_script(self):
         guard = self.guard()
         csp = guard.EXAMPLE_PREVIEW_CSP
-        # Owner 12/4: connect-src 'self'; DC-109 (bundle A item 2): + the Worker origin only. Any other host, the stage-0 value or
-        # none at all is a different value.
+        # Owner 12/4: connect-src 'self'; DC-109 (bundle A item 2): + the Worker origin in connect-src and (login step) the three
+        # GIS sources of §3. Any other host, the §3 oauth2 value it leaves out, the pre-login value or none at all is refused.
         worker = guard.EXAMPLE_PREVIEW_WORKER_ORIGIN
         self.assertEqual(worker, "https://private-investment-history.kco994553." + "workers" + ".dev")
-        self.assertIn("connect-src 'self' " + worker + ";", csp)
+        self.assertEqual(csp, "default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; "
+                              "style-src 'self' https://accounts.google.com/gsi/style; connect-src 'self' " + worker + "; "
+                              "img-src 'self' data:; frame-src https://accounts.google.com; object-src 'none'; base-uri 'none'; form-action 'none'")
+        gis_script, gis_style, gis_frame = ("script-src 'self' https://accounts.google.com/gsi/client", "style-src 'self' https://accounts.google.com/gsi/style",
+                                            "frame-src https://accounts.google.com;")
         cases = {
             "weaker csp": self.mutated("app-scope.html", "connect-src 'self' " + worker, "connect-src 'self' " + worker + " https://oauth2.googleapis.com"),
+            "pre-login csp": self.mutated("app-scope.html", f'content="{csp}"', 'content="' + csp.replace(gis_script, "script-src 'self'").replace(
+                gis_style, "style-src 'self'").replace(gis_frame, "frame-src 'none';") + '"'),
+            "wider gis script": self.mutated("app-scope.html", gis_script, "script-src 'self' https://accounts.google.com"),
+            "apis script": self.mutated("app-scope.html", gis_script, gis_script + " https://apis.google.com/js/api.js"),
+            "wider frame": self.mutated("app-scope.html", gis_frame, "frame-src https://accounts.google.com https://docs.google.com;"),
+            "frame self": self.mutated("app-scope.html", gis_frame, "frame-src 'self' https://accounts.google.com;"),
+            "sheets connect": self.mutated("app-scope.html", "connect-src 'self' " + worker, "connect-src 'self' https://sheets.googleapis.com " + worker),
             "stage-0 csp": self.mutated("app-scope.html", "connect-src 'self' " + worker, "connect-src 'self'"),
             "old csp": self.mutated("app-scope.html", "connect-src 'self' " + worker, "connect-src 'none'"),
             "another worker": self.mutated("app-scope.html", worker, "https://other.kco994553." + "workers" + ".dev"),

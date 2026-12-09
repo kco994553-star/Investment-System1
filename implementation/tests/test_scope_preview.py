@@ -169,22 +169,41 @@ class ScopePreviewTest(unittest.TestCase):
         self.assertEqual(page.scripts, ['core.js', 'parts.js', 'qgv-v2.js', 'type-config-defaults.js', 'dcf-parameters-defaults.js',
                                         'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js',
                                         'macro-evidence.js', 'screen-prompts-live.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js',
+                                        # DC-109 login step: the site's public config (client id, Worker address), then
                                         # DC-109 P2: the owner-private reader the private hookup's kisSupplier is given
-                                        'kis-private.js', 'chart-bars.js', 'chart-indicators.js', 'pattern-config-defaults.js', 'pattern-engine.js',
+                                        'app-config.js', 'kis-private.js', 'chart-bars.js', 'chart-indicators.js', 'pattern-config-defaults.js', 'pattern-engine.js',
                                         'scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js',
                                         'scope-part-private-hookup.js', 'scope-part-stat-radar-values.js', 'scope-part-event-price-response.js', 'scope-part-private-market-phase.js', 'scope-part-technical.js', 'app-scope.js'])
         self.assertEqual(page.styles, ['app-scope.css'])
         self.assertEqual([m['content'] for m in page.metas if m.get('http-equiv') == 'Content-Security-Policy'], [self.tool.CSP])
         self.assertEqual([m['content'] for m in page.metas if m.get('name') == 'robots'], ['noindex, nofollow'])
         # Owner 12/4: this site's own files (connect-src 'self'); DC-109 (bundle A item 2, §3 value narrowed): + the private Worker
-        # origin, the one host, in connect-src only. No Google sign-in, KIS or other host, no wildcard.
+        # origin in connect-src and, for the login step, the three Google sign-in (GIS) sources of §3; oauth2.googleapis.com
+        # (§3 connect-src) stays out because no code path uses it. No KIS or other host, no wildcard, nothing beyond §3.
         worker = 'https://private-investment-history.kco994553.workers.dev'
         self.assertEqual(self.guard.EXAMPLE_PREVIEW_WORKER_ORIGIN, worker)
-        self.assertIn("connect-src 'self' " + worker + ";", self.tool.CSP)
-        self.assertEqual(re.findall(r'https?:[^ ;]*', self.tool.CSP), [worker])
+        self.assertEqual(self.tool.CSP, "default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; "
+                                        "style-src 'self' https://accounts.google.com/gsi/style; connect-src 'self' " + worker + "; "
+                                        "img-src 'self' data:; frame-src https://accounts.google.com; object-src 'none'; "
+                                        "base-uri 'none'; form-action 'none'")
+        self.assertEqual(re.findall(r'https?:[^ ;]*', self.tool.CSP),
+                         ['https://accounts.google.com/gsi/client', 'https://accounts.google.com/gsi/style', worker, 'https://accounts.google.com'])
+        # A subset of bundle A §3 (the approved value): every directive's sources are among the §3 ones.
+        approved = ("default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' "
+                    "https://accounts.google.com/gsi/style; connect-src 'self' https://oauth2.googleapis.com " + worker + "; "
+                    "img-src 'self' data:; frame-src https://accounts.google.com; object-src 'none'; base-uri 'none'; form-action 'none'")
+        parse = lambda v: {d.split()[0]: set(d.split()[1:]) for d in v.split('; ')}
+        mine, allowed = parse(self.tool.CSP), parse(approved)
+        self.assertEqual(set(mine), set(allowed))
+        for directive, sources in mine.items():
+            self.assertLessEqual(sources, allowed[directive], directive)
+        self.assertEqual(allowed['connect-src'] - mine['connect-src'], {'https://oauth2.googleapis.com'})
+        self.assertNotIn('oauth2', self.tool.CSP)
         self.assertNotIn('*', self.tool.CSP)
-        self.assertNotIn('google', self.tool.CSP)
         self.assertNotIn('unsafe', self.tool.CSP)
+        # Nothing off this site is loaded by the page itself: GIS comes only from the bundle's sign-in click.
+        for name in page.scripts + page.styles:
+            self.assertNotIn(':', name, name)
         self.assertIn('예시 자료', text)
         # Every reference is a plain local name the site publishes.
         for name in page.scripts + page.styles:

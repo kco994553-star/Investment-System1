@@ -5,6 +5,7 @@
 - 이 문서와 코드는 가드 규칙·CSP·Worker 경로를 바꾸지 않는다. 필요한 변경은 8절 후속 작업에 적었다.
 - 갱신(2026-12-06, Main, DC-109 P1·P2): 어댑터를 `scope-part-private-hookup.js`로 게시·고정(페이지는 아직 불러오지 않음), `kis-private.js`에 팩 판독 키 `pack`과 `validatePack` 추가·재고정, 새 화면이 `kis-private.js`를 불러옴, `app-scope.html` CSP `connect-src`에 Worker 주소 추가(가드 최소 예외). 8절 P1·P2, 공급처 고르기와 시험용 합성 주입은 9절.
 - 갱신(2026-12-09, Main): 5.9 `technical_indicators`·5.10 `pattern_rows` 두 구역 추가(자문 세션 #437 7547504789 「D4를 기다리지 말고 계약 PR을 먼저」, Main 7503015699 결정). 어댑터 모양 검사·합성 팩·node 시험을 넣고 `scope-part-private-hookup.js` 고정 해시만 다시 맞췄다. 가드 규칙·CSP·Worker·`kis-private.js`·워크플로는 바꾸지 않았다. 실제 값의 생산은 8절 P3·P6·P7.
+- 갱신(2026-12-09, Main, 로그인 ①): 새 화면이 `app-config.js`(공개 로그인 클라이언트 ID·Worker 주소, 기존 게시 파일)를 이름으로 불러오고, 설정이 있으면 `kisSupplier`에 실제 `kis-private.js` 클라이언트(`createClient`, 옛 화면 `prices.js`와 같은 인자)를 넘긴다. 설정이 없으면 그대로 `LOCKED SUPPLIER_NOT_CONFIGURED`. `view.private.connect()`는 클릭 안에서만(브라우저가 알 수 있으면 `navigator.userActivation`로 확인) 동작하고, 첫 클릭은 구글 로그인(GIS) 스타일·스크립트만 불러와 `{prepared:true}`로 답하며(옛 화면 「구글 로그인 준비」와 같음), 다음 클릭에서 클라이언트의 로그인을 연다. 자동 로그인 없음. CSP는 묶음 A 3절 승인 범위 안에서 GIS 세 곳만 다시 넣었다(8절 L1). `kis-private.js`·Worker·워크플로·가드 규칙은 바꾸지 않았다.
 - 표시: **[확인]** 코드에서 직접 확인, **[가정]** 제안·추정.
 
 ---
@@ -255,6 +256,7 @@ supplier = { boundary, priceSource, ready(): null|사유, session(): 번호|null
 | P5 | `valuation_rows.personal` 7개 조합 사전 계산(`score_personal_multiples`)과 `multipleView` 연결 | Codex → P3 | — |
 | P6 | `technical_indicators` 생산자: DC-58 다섯 열(#655 `fixed_technical_values`; 십진수 문자열 → JSON 숫자, 사유 목록 → 첫 코드)과 일일 연구 지표 15종(`technical_daily_trial.calculate`)을 운영 504 명부 순서의 행으로 합치고 순위·상위 %·분포(결정 문서 규칙)를 계산 | Codex(연구 모듈) → P3 | — |
 | P7 | `pattern_rows` 생산자: 병합된 `pattern-rows-producer.js` `patternRows`를 같은 평가일·같은 판의 운영 명부로 실행(입력 봉·도형·구간은 비공개 실행기가 고정) | 비공개 실행기(Codex) → P3 | — |
+| L1 | **완료(2026-12-09, 로그인 ①)**: `app-scope.html` CSP를 묶음 A 3절 값 안에서 `default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; connect-src 'self' https://private-investment-history.kco994553.workers.dev; img-src 'self' data:; frame-src https://accounts.google.com; object-src 'none'; base-uri 'none'; form-action 'none'`로(GIS 세 곳만 더함). `https://oauth2.googleapis.com`은 이 화면의 어떤 코드도 부르지 않아(연결 끊기는 메모리만 지움, 토큰 회수 없음) 계속 뺀다(좁힘, 6절 Q7). 가드 `EXAMPLE_PREVIEW_CSP`·빌드 `CSP`·시험을 같은 값으로, `workers.dev` 예외는 그대로(페이지 CSP 메타 안 한 번). 로그인 버튼(②)은 자문 세션 | 공개 저장소(화면·가드·빌드) | DC-109 항목 2 |
 | C1 | 화면 결선: 범위·기업·포트폴리오 화면에서 `view.private`를 만들어 부품에 넘김(`readRadar`, `audience`, `boundary`) | 자문 세션 | — |
 | C3 | `qgv-detail.js` `privateDetail`이 합성 경계에서 `multipleView.price_source 'SYNTHETIC'`도 받도록(지금은 `KIS`만) | 자문 세션 | — |
 | O1 | 공개 가격 공급처(`PUBLIC_RELEASE`) 승인 여부와 시기 | 오너 | 오너 결정 |

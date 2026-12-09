@@ -556,3 +556,83 @@ test('Codex #728 review: a pack answer of null, an array, a string or an unreada
     }
   }
 });
+
+// DC-109 login step: ownerClient (the page's owner-private client over app-config.js) with the real kis-private.js.
+function loginWindow({active = true, loads = true, defines = true} = {}) {
+  const calls = [], head = [];
+  const el = tag => ({tagName: tag.toUpperCase(), remove() { const i = head.indexOf(this); if (i >= 0) head.splice(i, 1); }});
+  const win = {
+    navigator: {userActivation: {isActive: active}},
+    fetch: async (url, init) => { calls.push({url, init}); return {status: 404, ok: false, json: async () => ({error: {code: 'ROUTE_NOT_FOUND'}})}; },
+    document: {
+      createElement: el,
+      getElementById: id => head.find(e => e.id === id) || null,
+      head: {append(e) {
+        head.push(e);
+        setTimeout(() => {
+          if (!loads) { e.onerror(); return; }
+          if (e.tagName === 'SCRIPT' && defines) win.google = {accounts: {oauth2: {initTokenClient: cfg => ({requestAccessToken: () => { win.asked = (win.asked || 0) + 1;
+            cfg.callback({access_token: ['synthetic', 'sign', 'in'].join('-'), expires_in: '3600', scope: 'openid email'}); }})}}};
+          e.onload();
+        }, 0);
+      }},
+    },
+  };
+  return {win, calls, head};
+}
+const LOGIN_CONFIG = {googleSheetsClientId: 'synthetic-client', privateHistoryEnabled: true, privateHistoryWorkerOrigin: 'https://private-worker.example'};
+
+test('login step: ownerClient is null without the configuration, so the supplier stays LOCKED SUPPLIER_NOT_CONFIGURED', async () => {
+  const kisPrivate = require('../web_app/kis-private.js');
+  const {win, calls} = loginWindow();
+  for (const config of [undefined, null, {}, {...LOGIN_CONFIG, privateHistoryEnabled: false}, {...LOGIN_CONFIG, googleSheetsClientId: ''},
+    {...LOGIN_CONFIG, privateHistoryWorkerOrigin: 'http://private-worker.example'}, {...LOGIN_CONFIG, privateHistoryWorkerOrigin: 'https://private-worker.example/x'}]) {
+    assert.equal(hookup.ownerClient({win, kisPrivate, config}), null, JSON.stringify(config));
+  }
+  assert.equal(hookup.ownerClient({win, kisPrivate: null, config: LOGIN_CONFIG}), null);
+  const h = hookup.createHookup({supplier: hookup.kisSupplier({kisPrivate, client: null}), now: NOW});
+  const r = await h.read('operating_pack');
+  assert.deepEqual([r.state, r.reason, calls.length], ['LOCKED', 'SUPPLIER_NOT_CONFIGURED', 0]);
+});
+
+test('login step: nothing is requested before a click; the first click loads GIS (style, then script), the next signs in; then the Worker', async () => {
+  const kisPrivate = require('../web_app/kis-private.js');
+  const {win, calls, head} = loginWindow();
+  const client = hookup.ownerClient({win, kisPrivate, config: LOGIN_CONFIG});
+  const h = hookup.createHookup({supplier: hookup.kisSupplier({kisPrivate, client}), now: NOW});
+  let r = await h.read('operating_pack');
+  assert.deepEqual([r.state, r.reason, calls.length, head.length], ['NOT_SIGNED_IN', 'AUTH_REQUIRED', 0, 0]);
+  // Outside a user activation: refused, nothing added.
+  win.navigator.userActivation.isActive = false;
+  await assert.rejects(h.connect(), /LOGIN_UNAVAILABLE/);
+  assert.equal(head.length, 0);
+  win.navigator.userActivation.isActive = true;
+  assert.deepEqual(await h.connect(), {prepared: true});
+  assert.deepEqual(head.map(e => [e.tagName, e.href || e.src, e.referrerPolicy]), [['LINK', 'https://accounts.google.com/gsi/style', 'no-referrer'],
+    ['SCRIPT', 'https://accounts.google.com/gsi/client', 'no-referrer']]);
+  assert.equal(head[0].id, 'googleidentityservice_button_styles');
+  assert.deepEqual([win.asked || 0, calls.length, (await h.read('operating_pack')).state], [0, 0, 'NOT_SIGNED_IN']);
+  await h.connect();
+  assert.equal(win.asked, 1);
+  r = await h.read('operating_pack');
+  assert.deepEqual([r.state, r.reason], ['FAILED', 'ROUTE_NOT_FOUND']);
+  assert.deepEqual(calls.map(c => [c.url.startsWith(LOGIN_CONFIG.privateHistoryWorkerOrigin + '/'), c.init.credentials, c.init.headers.Authorization.startsWith('Bearer ')]), [[true, 'omit', true]]);
+  assert.equal(head.length, 2, 'GIS is added once');
+});
+
+test('login step: a GIS file that does not load leaves nothing behind and says LOGIN_UNAVAILABLE', async () => {
+  const kisPrivate = require('../web_app/kis-private.js');
+  const {win, calls, head} = loginWindow({loads: false});
+  const h = hookup.createHookup({supplier: hookup.kisSupplier({kisPrivate, client: hookup.ownerClient({win, kisPrivate, config: LOGIN_CONFIG})}), now: NOW});
+  await assert.rejects(h.connect(), /LOGIN_UNAVAILABLE/);
+  assert.deepEqual([head.length, calls.length], [0, 0]);
+});
+
+test('Codex #761 0804a2d7 review: a GIS script that loads but defines nothing leaves nothing behind, so retries do not pile up', async () => {
+  const kisPrivate = require('../web_app/kis-private.js');
+  const {win, calls, head} = loginWindow({defines: false});
+  const h = hookup.createHookup({supplier: hookup.kisSupplier({kisPrivate, client: hookup.ownerClient({win, kisPrivate, config: LOGIN_CONFIG})}), now: NOW});
+  await assert.rejects(h.connect(), /LOGIN_UNAVAILABLE/);
+  await assert.rejects(h.connect(), /LOGIN_UNAVAILABLE/);
+  assert.deepEqual([head.length, calls.length], [0, 0]);
+});
