@@ -12,7 +12,8 @@
   'use strict';
   const STATES = Object.freeze(['LOCKED', 'NOT_SIGNED_IN', 'LOADING', 'AVAILABLE', 'STALE', 'FAILED']);
   // Sections read from the pack (one read per sign-in session), and the two read on their own.
-  const PACK_SECTIONS = Object.freeze(['operating_pack', 'market_snapshot', 'valuation_rows', 'stat_radar', 'peer_comparisons', 'quotes']);
+  const PACK_SECTIONS = Object.freeze(['operating_pack', 'market_snapshot', 'valuation_rows', 'stat_radar', 'peer_comparisons', 'quotes',
+    'technical_indicators', 'pattern_rows']);
   const SECTIONS = Object.freeze([...PACK_SECTIONS, 'company_prices', 'holdings']);
   // Boundaries a supplier may declare. PUBLIC_RELEASE is the future public price supplier: the seam exists, reads stay LOCKED
   // until the owner approves public prices (then only this list and the audience rule change, not the section shapes).
@@ -36,6 +37,16 @@
   const numOrNull = v => v === null || Number.isFinite(v);
   // A value with a reason: a number and reason null, or null and a reason code (never 0 for not available).
   const cellOk = c => isObj(c) && (Number.isFinite(c.value) ? c.reason === null : c.value === null && typeof c.reason === 'string' && CODE.test(c.reason));
+  const codeOrNull = v => v === null || (typeof v === 'string' && CODE.test(v));
+  const isText = v => typeof v === 'string' && v.length > 0;
+  const isCount = v => Number.isInteger(v) && v >= 0;
+  const SCOPES = Object.freeze(['market', 'sector', 'industry']);
+  const COLUMN_KEY = /^[a-z][a-z0-9_]{0,31}(?:\.[a-z][a-z0-9_]{0,31}){0,2}$/;
+  // pattern_rows: the states and directions the screen's patternFilter part reads (pattern-filter.js).
+  const LIVE_STATES = Object.freeze(['FORMED', 'CONFIRMED_OBSERVING']);
+  const LIVE_DIRECTIONS = Object.freeze(['UP', 'DOWN', 'NEUTRAL']);
+  // A distance to a zone in basis points: a finite bp >= 0 and reason null, or null and a reason code.
+  const bpOk = c => isObj(c) && (Number.isFinite(c.bp) ? c.bp >= 0 && c.reason === null : c.bp === null && typeof c.reason === 'string' && CODE.test(c.reason));
   const freeze = v => { if (v && typeof v === 'object' && !Object.isFrozen(v)) { Object.freeze(v); Object.values(v).forEach(freeze); } return v; };
   const copy = v => v === null || v === undefined ? null : JSON.parse(JSON.stringify(v));
   const fail = code => { throw Error(code); };
@@ -96,6 +107,66 @@
         if (!isObj(q) || !isObj(q.security_reference) || typeof q.price !== 'string' || !DEC.test(q.price) || q.source !== 'WORKER_CLOSE'
           || q.time_status !== 'SESSION_CLOSE' || q.as_of !== v.price_day + 'T00:00:00Z' || !isTime(q.available_at)) fail('SECTION_INVALID');
       return v.price_day;
+    },
+    technical_indicators(v) {
+      if (!isObj(v) || v.version !== 'technical-indicators/1' || !isDay(v.evaluation_day) || !isText(v.edition)
+        || !Array.isArray(v.columns) || !v.columns.length || !Array.isArray(v.rows) || !isObj(v.distributions)) fail('SECTION_INVALID');
+      for (const d of Object.values(v.distributions))
+        if (!isObj(d) || !Array.isArray(d.edges) || !Array.isArray(d.bins) || d.edges.length !== d.bins.length + 1
+          || d.edges.some((e, i) => !Number.isFinite(e) || (i && e < d.edges[i - 1])) || !d.bins.every(isCount) || !isCount(d.valid_n)
+          || d.bins.reduce((a, b) => a + b, 0) !== d.valid_n || !numOrNull(d.median)) fail('SECTION_INVALID');
+      const keys = new Set();
+      for (const c of v.columns) {
+        if (!isObj(c) || typeof c.key !== 'string' || !COLUMN_KEY.test(c.key) || keys.has(c.key) || !isText(c.indicator_id) || !isText(c.component_id)
+          || !(c.comparison_basis === null || SCOPES.includes(c.comparison_basis)) || typeof c.unit !== 'string' || !CODE.test(c.unit)
+          || !(c.label === null || isText(c.label)) || !(c.settings_label === null || isText(c.settings_label))) fail('SECTION_INVALID');
+        keys.add(c.key);
+      }
+      // One comparison: ranked (rank 1..valid_n, valid_n >= 5, top % = rank x 100 / valid_n, reason null) or not comparable
+      // (rank and both top % parts null, a reason code). The distribution, when named, is one of the section's.
+      const compOk = m => isObj(m) && (m.valid_n === null || isCount(m.valid_n))
+        && (m.distribution_id === null || (typeof m.distribution_id === 'string' && own(v.distributions, m.distribution_id)))
+        && (m.rank === null
+          ? m.top_pct_numerator === null && m.top_pct_denominator === null && m.distribution_id === null && typeof m.reason === 'string' && CODE.test(m.reason)
+          : Number.isInteger(m.rank) && m.rank >= 1 && m.valid_n >= 5 && m.rank <= m.valid_n && m.reason === null
+            && m.top_pct_numerator === m.rank * 100 && m.top_pct_denominator === m.valid_n);
+      const ids = new Set();
+      for (const r of v.rows) {
+        if (!isObj(r) || !isText(r.company_id) || ids.has(r.company_id) || !codeOrNull(r.reason) || !isObj(r.cells)
+          || Object.keys(r.cells).length !== keys.size) fail('SECTION_INVALID');
+        ids.add(r.company_id);
+        for (const k of keys) {
+          const c = own(r.cells, k) ? r.cells[k] : null;
+          // A row reason (no evaluable history for the company) leaves every cell empty with that same reason.
+          if (!cellOk(c) || (r.reason !== null && (c.value !== null || c.reason !== r.reason))
+            || (own(c, 'filter_state') && !(c.filter_state === null || ['ABOVE', 'BELOW', 'AT'].includes(c.filter_state)))
+            || ['first_pivot_day', 'last_pivot_day', 'confirmed_day'].some(f => own(c, f) && !(c[f] === null || isDay(c[f])))
+            || (own(c, 'comparisons') && !(isObj(c.comparisons) && Object.entries(c.comparisons).every(([s, m]) => SCOPES.includes(s) && compOk(m)))))
+            fail('SECTION_INVALID');
+        }
+      }
+      return v.evaluation_day;
+    },
+    pattern_rows(v) {
+      if (!isObj(v) || !isDay(v.asOf) || !Array.isArray(v.pattern_rows)) fail('SECTION_INVALID');
+      const ids = new Set();
+      for (const r of v.pattern_rows) {
+        if (!isObj(r) || !isText(r.company_id) || ids.has(r.company_id) || !codeOrNull(r.reason)
+          || !bpOk(r.support) || !bpOk(r.resistance)) fail('SECTION_INVALID');
+        ids.add(r.company_id);
+        // Pattern evidence: both lists, or both null with a row reason (never an empty list for not evaluable).
+        const kinds = r.evaluated_kinds, live = r.live_objects;
+        if (kinds === null || live === null) {
+          if (kinds !== null || live !== null || r.reason === null) fail('SECTION_INVALID');
+        } else if (!Array.isArray(kinds) || !Array.isArray(live) || kinds.some((k, i) => !isText(k) || (i && k <= kinds[i - 1]))
+          || !live.every(o => isObj(o) && kinds.includes(o.kind) && LIVE_DIRECTIONS.includes(o.direction) && LIVE_STATES.includes(o.state))) fail('SECTION_INVALID');
+        // Zone evidence: both flags known, or both null with neither distance known.
+        const inside = r.inside_zone, upper = r.has_upper_resistance;
+        if (inside === null || upper === null) {
+          if (inside !== null || upper !== null || r.support.bp !== null || r.resistance.bp !== null) fail('SECTION_INVALID');
+        } else if (typeof inside !== 'boolean' || typeof upper !== 'boolean') fail('SECTION_INVALID');
+      }
+      return v.asOf;
     },
     company_prices(v, sup, params) {
       if (!isObj(v) || v.symbol !== params.symbol || !['RAW', 'SPLIT_ADJUSTED'].includes(v.basis) || v.price_source !== sup.priceSource
