@@ -558,7 +558,7 @@ test('Codex #728 review: a pack answer of null, an array, a string or an unreada
 });
 
 // DC-109 login step: ownerClient (the page's owner-private client over app-config.js) with the real kis-private.js.
-function loginWindow({active = true, loads = true} = {}) {
+function loginWindow({active = true, loads = true, defines = true} = {}) {
   const calls = [], head = [];
   const el = tag => ({tagName: tag.toUpperCase(), remove() { const i = head.indexOf(this); if (i >= 0) head.splice(i, 1); }});
   const win = {
@@ -571,7 +571,7 @@ function loginWindow({active = true, loads = true} = {}) {
         head.push(e);
         setTimeout(() => {
           if (!loads) { e.onerror(); return; }
-          if (e.tagName === 'SCRIPT') win.google = {accounts: {oauth2: {initTokenClient: cfg => ({requestAccessToken: () => { win.asked = (win.asked || 0) + 1;
+          if (e.tagName === 'SCRIPT' && defines) win.google = {accounts: {oauth2: {initTokenClient: cfg => ({requestAccessToken: () => { win.asked = (win.asked || 0) + 1;
             cfg.callback({access_token: ['synthetic', 'sign', 'in'].join('-'), expires_in: '3600', scope: 'openid email'}); }})}}};
           e.onload();
         }, 0);
@@ -624,6 +624,15 @@ test('login step: a GIS file that does not load leaves nothing behind and says L
   const kisPrivate = require('../web_app/kis-private.js');
   const {win, calls, head} = loginWindow({loads: false});
   const h = hookup.createHookup({supplier: hookup.kisSupplier({kisPrivate, client: hookup.ownerClient({win, kisPrivate, config: LOGIN_CONFIG})}), now: NOW});
+  await assert.rejects(h.connect(), /LOGIN_UNAVAILABLE/);
+  assert.deepEqual([head.length, calls.length], [0, 0]);
+});
+
+test('Codex #761 0804a2d7 review: a GIS script that loads but defines nothing leaves nothing behind, so retries do not pile up', async () => {
+  const kisPrivate = require('../web_app/kis-private.js');
+  const {win, calls, head} = loginWindow({defines: false});
+  const h = hookup.createHookup({supplier: hookup.kisSupplier({kisPrivate, client: hookup.ownerClient({win, kisPrivate, config: LOGIN_CONFIG})}), now: NOW});
+  await assert.rejects(h.connect(), /LOGIN_UNAVAILABLE/);
   await assert.rejects(h.connect(), /LOGIN_UNAVAILABLE/);
   assert.deepEqual([head.length, calls.length], [0, 0]);
 });

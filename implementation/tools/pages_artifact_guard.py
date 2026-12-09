@@ -251,7 +251,7 @@ APPROVED_SHA256 = {
     # it, like part B. It names no Worker route, KIS marker or private schema; the synthetic pack module is not published.
     # Login step (DC-109): its ownerClient gives the existing client its network call (configured Worker origin only) and adds
     # Google's sign-in style and script from a sign-in click (the page CSP's GIS sources).
-    "scope-part-private-hookup.js": "79fed656777ff27d271f6297e03b14d635d25416b57f1c56b4f56637fbd63155",
+    "scope-part-private-hookup.js": "3f7064a14a30b9e2c384afcff0ccc3360fad284f2b95a7589209610b410af9f2",
     # Owner 12/7 (#437 7481684342 / 7482170412): three more parts published and pinned before the page loads them, within the
     # 200-entry cap: two single parts, and the chart family joined into one file (build_scope_preview.PUBLISHED_BUNDLED_PARTS).
     "scope-part-stat-radar-values.js": "0ed067a283849edb750d671ef7bbb950148baadb94e91803f2c470b6885bb15d",

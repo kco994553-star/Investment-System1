@@ -331,7 +331,9 @@
         const style = d.createElement('link'); style.id = GIS_STYLE_ID; style.rel = 'stylesheet'; style.href = GIS_STYLE;
         return add(style);
       }).then(() => { const script = d.createElement('script'); script.src = GIS_SCRIPT; script.async = true; return add(script); })
-        .then(() => { if (!gis()) fail('LOGIN_UNAVAILABLE'); }, () => { for (const el of made) el.remove(); fail('LOGIN_UNAVAILABLE'); })
+        // A load error, or a script that loads without defining GIS: remove what this attempt added, so a retry starts clean.
+        .then(() => { if (!gis()) fail('LOGIN_UNAVAILABLE'); })
+        .catch(() => { for (const el of made) el.remove(); fail('LOGIN_UNAVAILABLE'); })
         .finally(() => { loading = null; });
       return loading;
     }
