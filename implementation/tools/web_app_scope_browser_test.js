@@ -601,6 +601,16 @@ async function privateDetail(browser, server) {
         ok(d3.text.split('\n')[1].endsWith(': 0.0% · 시장 4위 / 5곳 · 상위 80.0%') && d4.text.includes('10일 효율비: NA · 움직임이 없어 계산할 수 없음 (ZERO_DENOMINATOR)'), L('일일 지표: 0 is a value, a missing value says why — ' + d3.text.split('\n')[1] + ' | ' + d4.text.split('\n')[6]));
         same(d5.text.split('\n')[1], '이 기업은 평가하지 못했습니다 · 가격 계열 연결 전 (SERIES_UNBOUND)', L('일일 지표: a company that could not be evaluated says so'));
         same(dn.text, '일일 지표 준비 중 · 아직 게시 전 (NOT_PUBLISHED)', L('일일 지표: no section yet — 준비 중'));
+        // #756 review: the row stands on its own section — without the chart's prices it still says the producer's values
+        { const c = await open(width, pinned.publication_id, (pack) => { delete pack.sections.company_prices; });
+          await c.page.goto(server.base + 'app-scope.html'); await c.page.locator('[data-band=live]').waitFor();
+          await c.page.click('[data-k=zone-private]'); await c.page.waitForFunction(() => { const e = document.querySelector('[data-priv-strip]'); return !!e && !e.textContent.includes('읽는 중'); });
+          await c.page.fill('[data-k=search]', KEY.split(':')[1]); await c.page.locator(`[data-hit="${KEY}"]`).click(); await c.page.locator('[data-card=company]').waitFor();
+          await c.page.click('[data-k=tab-technical]'); await c.page.locator('[data-card=tech]').waitFor();
+          await c.page.waitForFunction(() => !document.querySelector('[data-card=tech] .sc-tech-head').textContent.includes('읽는 중'));
+          const dp = await daily(c.page);
+          same([(await c.page.$eval('[data-card=tech] .sc-tech-head', (e) => e.textContent)).startsWith('가격을 읽지 못했습니다'), dp.text, JSON.stringify(dp.shape) === JSON.stringify(d0.shape)], [true, d0.text, true], L('일일 지표: no chart prices — the row still says the same values'));
+          await c.context.close(); }
         same([d3.shape, d4.shape, d5.shape, dn.shape].map((x) => JSON.stringify(x) === JSON.stringify(d0.shape)), [true, true, true, true], L('일일 지표: the same elements and attributes whatever the row says')); }
       // 패턴 필터 (contract 5.10, the tab at a scope): how many operating companies meet the chosen pattern and position, how
       // many could be judged, and which — one RAM text; a company that could not be judged is counted apart with its reason.

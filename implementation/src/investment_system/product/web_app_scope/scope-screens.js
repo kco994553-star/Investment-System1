@@ -1291,7 +1291,7 @@ function techCard(r){
    ...(pat?TECH_PAT_ROWS:TECH_ROWS).map(([id,name,what])=>h('div',{class:'sc-tech-row',dataset:{techRow:id}},h('b',null,name),h('span',{class:'sc-tech-what'},what),
     h('p',{class:'sc-tech-val'},ram(pat?techPatText(m,id,why,x):techIndText(m,id,why))),
     pat?seg(name+' 민감도','sc-tech-sens',...TECH_SENS.map(([k,ko])=>segBtn('tech-sens-'+id+'-'+k,ko,V.techSens[id]===k,()=>{V.techSens={...V.techSens,[id]:k};render();}))):null)),
-   pat?null:h('div',{class:'sc-tech-row',dataset:{techDaily:''}},h('b',null,'일일 지표 · 순위'),h('span',{class:'sc-tech-what'},'생산 쪽에서 운영 기업 전체를 같은 날 같은 기준으로 계산한 값'),h('p',{class:'sc-tech-val'},ram(why||techDailyText(P,r)))),
+   pat?null:h('div',{class:'sc-tech-row',dataset:{techDaily:''}},h('b',null,'일일 지표 · 순위'),h('span',{class:'sc-tech-what'},'생산 쪽에서 운영 기업 전체를 같은 날 같은 기준으로 계산한 값'),h('p',{class:'sc-tech-val'},ram(techDailyText(P,r)))),// (its own section: shown whether or not the chart's prices arrived)
    h('p',{class:'sc-sub-title'},pat?'기준 대기 · 계산은 준비됐고 세부 기준 숫자를 정하는 중':'아래 지표는 생산 쪽 계산이 비공개 자료에 실리는 대로 위 「일일 지표」 줄에 값과 순위로 나옵니다'),
    h('div',{class:'sc-row',dataset:{techWait:pat?'pat':'ind'}},...(pat?TECH_PAT_WAIT:TECH_NEW).map(n=>h('span',{class:'chip sc-chip sc-tech-wait'},n))),
    h('p',{class:'reason'},pat?'인사이드 바 · NR7 · 그 밖의 15종은 「투자 유용성 미검증」 표시와 함께 붙습니다':'다이버전스 한도(두 점 사이 63거래일 · 확정 뒤 21거래일)는 「연구 기본값 · 검증 전」입니다')));
