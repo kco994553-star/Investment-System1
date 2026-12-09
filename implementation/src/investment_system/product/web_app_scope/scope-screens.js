@@ -1258,9 +1258,13 @@ function patFilterCard(){
  const f=V.patF,set=(patch)=>{V.patF={...f,...patch};render();},title='패턴 필터 · 운영 기업';
  return card('patf',{label:title},head(title),
   h('p',{class:'reason'},'고른 조건을 모두 채우는 기업 수와 이름입니다 · 형태가 맞는 것과 오를 확률은 다릅니다 · 연구 기본값 · 투자 유용성 미검증 · 판정하지 못한 기업은 따로 셉니다'),
+  h('p',{class:'sc-sub-title sc-patf-label'},'패턴'),
   seg('패턴','sc-patf-seg',...PATF_KINDS.map(([k,ko])=>segBtn('patf-kind-'+k.toLowerCase(),ko,f.kind===k,()=>set({kind:k})))),
+  h('p',{class:'sc-sub-title sc-patf-label'},'방향'),
   seg('방향','sc-patf-seg',...PATF_DIRS.map(([k,ko])=>segBtn('patf-dir-'+k.toLowerCase(),ko,f.dir===k,()=>set({dir:k})))),
+  h('p',{class:'sc-sub-title sc-patf-label'},'상태'),
   seg('상태','sc-patf-seg',...PATF_STATES.map(([k,ko])=>segBtn('patf-st-'+k.toLowerCase().replace(/_/g,'-'),ko,f.st===k,()=>set({st:k})))),
+  h('p',{class:'sc-sub-title sc-patf-label'},'지금 가격의 자리 (여러 개 고르면 모두 채워야 함)'),
   h('div',{class:'sc-row',dataset:{patfNow:''}},...PATF_NOW.map(([k,ko])=>chip('patf-now-'+k.toLowerCase().replace(/_/g,'-'),ko,f.now.has(k),()=>{const now=new Set(f.now);now.has(k)?now.delete(k):now.add(k);set({now});}))),
   h('p',{class:'sc-tech-val sc-patf-out',dataset:{patfOut:''}},ram(patFilterText(P))),
   h('p',{class:'reason'},'「가까이」는 지금 종가에서 3% 안입니다 · 다른 패턴은 생산 쪽 평가가 붙는 대로 고를 수 있습니다 · 이름은 가나다순, 최대 '+PATF_MAX+'곳'));
