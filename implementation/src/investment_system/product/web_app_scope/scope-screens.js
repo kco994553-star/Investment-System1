@@ -40,7 +40,7 @@ const V={zone:'public',tab:'leaderboard',path:ST.EMPTY,conditions:[],
  draft:{metric:'total',mode:'median',side:'ge',deciles:[],min:'',max:'',group:null},basis:'headquarters',
  my:{source:'official',preset:QV.DEFAULT_PRESET,weights:official(),locked:null,applied:null},
  myV:'earnings:per',
- techRange:'6m',techLines:new Set(['SMA_20','SMA_60']),techMarks:new Set(['zone','box','dbl']),techSens:{zone:'standard',box:'standard',dbl:'standard'},
+ techRange:'6m',techLines:new Set(['SMA_20','SMA_60']),techMarks:new Set(['zone','box','dbl']),techSens:{zone:'standard',box:'standard',dbl:'standard'},patF:{kind:'BOX',dir:'ANY',st:'ANY',now:new Set()},
  sort:{key:'rank',dir:1},more:PAGE,page:1,pageSig:null,pageSlots:3,evOpen:null,opMore:30,privBoard:false,newsKind:'all',newsMore:30,metricOpen:false,detailOpen:null,techSub:'ind',favs:new Set(),recent:[],deviceNote:null,macroCycle:'economy',macroMore:10,pr:{scope:null,domain:'',starter:false,more:12,open:null,vals:Object.create(null),checked:false,confirmed:null},q:'',preview:null,expanded:null,sheet:false,notice:null};
 
 /* ---------- small parts ---------- */
@@ -1185,6 +1185,86 @@ function techPatText(m,fam,why,x){
  const KO={BOX_BREAKOUT_UP:'상향 돌파',BOX_BREAKDOWN:'하향 이탈',DOUBLE_BOTTOM:'이중 바닥',DOUBLE_TOP:'이중 천장'};
  return list.slice(-3).map(({o,f})=>KO[o.pattern]+' · '+TECH_STATE[o.state]+' · 확인선 '+fx(f.detail.confirm_level)+' · 무효선 '+fx(f.detail.invalidation_level)+' · 형성 '+f.known_at).join('\n')+open;
 }
+/* 일일 기술 지표 (private zone, contract 5.9 technical_indicators): the producer's table of the operating companies — one row per
+   company, a {value, reason} cell per column, ranks and shares of the market, sector and industry where the producer made
+   them. The screen only words the chosen company's row: one RAM text, one column per line (the columns are the pack's, so
+   they are lines of one text and never elements). A missing value is said with its reason and is never shown as 0. */
+// (the five fixed columns of the rank table keep the pack's own key as their name here: the artifact guard does not let
+// this bundle spell those field names, so their wording has to come with the pack — asked of Main as a column name field)
+const DAILY_KO={'range_52w.position':'52주 범위 안 위치 (0 저점 ~ 1 고점)','range_52w.from_high':'52주 고점 대비','range_52w.from_low':'52주 저점 대비','adx.adx':'ADX (추세의 세기)',
+ 'ichimoku.cloud_mid_distance':'일목 구름 중심 대비','stochastic.k':'스토캐스틱 %K','stochastic.d':'스토캐스틱 %D','divergence.rsi':'다이버전스 (RSI)','divergence.macd':'다이버전스 (MACD)',
+ 'efficiency10.ratio':'10일 효율비','atr.price':'ATR','atr.normalized':'ATR ÷ 종가','band_width.width':'밴드 폭','max_drawdown.loss':'고점 대비 최대 낙폭','beta.beta':'베타',
+ 'relative_strength.rebased':'상대강도 (기준 100)','obv.normalized_change':'OBV 변화','turnover.mean':'하루 평균 거래대금','volume_profile.modal_distance':'매물대 중심 대비','mfi.mfi':'MFI'};
+const DAILY_WHY={HISTORY_SHORT:'이력이 짧음',SESSION_GAP:'거래일이 빠짐',SOURCE_MISSING:'자료 없음',BASIS_UNCONFIRMED:'가격 기준 미확인',INVALID_VALUE:'값이 맞지 않음',INVALID_BAR:'봉이 맞지 않음',
+ ZERO_DENOMINATOR:'움직임이 없어 계산할 수 없음',BENCHMARK_MISSING:'비교 지수 없음',CONFIRMED_PIVOT_PAIR_MISSING:'확정된 두 전환점이 없음',PIVOT_PAIR_TOO_FAR:'두 전환점이 63거래일보다 멂',
+ PIVOT_CONFIRMATION_STALE:'확정 뒤 21거래일이 지남',TRADE_SCOPE_UNCONFIRMED:'거래 범위 미확인',TRADE_SCOPE_OR_CURRENCY_UNCONFIRMED:'거래 범위나 통화 미확인',SERIES_UNBOUND:'가격 계열 연결 전',
+ MEASURES_UNAVAILABLE:'측정값 없음',FEWER_THAN_5_VALID:'유효 5곳 미만',CLASSIFICATION_MISSING:'분류 연결 전'};
+const dailyWhy=(c)=>c?(DAILY_WHY[c]||'사유 코드')+' ('+c+')':'사유 없음';
+const BASIS_KO={market:'시장',sector:'섹터',industry:'산업'};
+function dailyValue(unit,v){
+ const signed=(d)=>(v>0?'+':v<0?'−':'')+fx(Math.abs(v),d);
+ if(unit==='PERCENT')return signed(1)+'%';
+ if(unit==='PERCENT_PER_DAY')return fx(v,2)+'% / 일';
+ if(unit==='USD_PER_TRADING_DAY'){const a=Math.abs(v);return(a>=1e9?fx(v/1e9,2)+'십억':a>=1e6?fx(v/1e6,1)+'백만':fx(v,0))+' USD / 거래일';}
+ if(unit==='SIGN')return v>0?'상승 쪽 (+1)':v<0?'하락 쪽 (−1)':'없음 (0)';
+ if(unit==='INDEX')return fx(v,1);
+ return fx(v,2);
+}
+function privSection(P,id,what){
+ let res=null;try{res=P.peek(id);}catch(_){res=null;}
+ if(res&&(res.state==='AVAILABLE'||res.state==='STALE'))return{value:res.value,asOf:res.asOf,late:res.state==='STALE'};
+ const kept=PV.results[id];
+ return{wait:kept&&kept.state==='LOADING'?'비공개 자료를 읽는 중입니다':what+' · '+(kept&&kept.reason?privWhy(kept.reason)||kept.reason:'읽지 못했습니다')};
+}
+function techDailyText(P,r){
+ const s=privSection(P,'technical_indicators','일일 지표 준비 중');if(s.wait)return s.wait;
+ const t=s.value,row=t.rows.find(x=>x.company_id===r.company_id),head='기준일 '+t.evaluation_day+(s.late?' · 갱신 지연':'')+' · 운영 기업 '+t.rows.length+'곳 가운데';
+ if(!row)return head+'\n이 기업은 표에 없습니다';
+ if(row.reason)return head+'\n이 기업은 평가하지 못했습니다 · '+dailyWhy(row.reason);
+ const rank=(m)=>m.rank===null?'비교 불가 · '+dailyWhy(m.reason):m.rank+'위 / '+m.valid_n+'곳 · 상위 '+fx(m.top_pct_numerator/m.top_pct_denominator,1)+'%';
+ return head+'\n'+t.columns.map(c=>{const cell=row.cells[c.key],name=(DAILY_KO[c.key.replace(/\.(market|sector|industry)$/,'')]||c.key)+(c.comparison_basis?' · '+BASIS_KO[c.comparison_basis]+' 기준':'');
+  const cmp=cell.comparisons?Object.keys(BASIS_KO).filter(k=>cell.comparisons[k]).map(k=>BASIS_KO[k]+' '+rank(cell.comparisons[k])):[];
+  const days=cell.confirmed_day?' · 전환점 '+cell.first_pivot_day+' → '+cell.last_pivot_day+' · 확정 '+cell.confirmed_day:'';
+  return name+': '+(cell.value===null?'NA · '+dailyWhy(cell.reason):dailyValue(c.unit,cell.value))+days+(cmp.length?' · '+cmp.join(' · '):'')+(c.label?' · '+c.label:'')+(c.settings_label?' · '+c.settings_label:'');}).join('\n');
+}
+/* 패턴 필터 (private zone, contract 5.10 pattern_rows, scope level of the 기술적 분석 tab): the producer's one row per operating
+   company, read by Codex's patternFilter part. The viewer picks a pattern, its direction and state, and where the price
+   stands now; the screen says how many companies meet all of it, how many could be judged at all, and which. A company
+   that could not be judged is counted apart with its reason and is never counted as "does not meet". The answer is one
+   RAM text (the names are lines of it): which companies meet a private condition is itself a private judgement. */
+const PATF_KINDS=[['BOX','박스권']],PATF_DIRS=[['ANY','전체'],['UP','▲ 상승 쪽'],['DOWN','▼ 하락 쪽']],PATF_STATES=[['ANY','전체'],['FORMED','형성 중'],['CONFIRMED_OBSERVING','확인 뒤 관찰 중']];
+const PATF_NOW=[['NEAR_SUPPORT','지지 가까이'],['NEAR_RESISTANCE','저항 가까이'],['INSIDE_ZONE','구간 안'],['NO_UPPER_RESISTANCE','위쪽 저항 없음']];
+const PATF_WHY={SOURCE_MISSING:'자료 없음',EVALUATION_DAY_MISMATCH:'평가일이 다름',SESSION_GAP:'거래일이 빠짐',PRICE_UNCONFIRMED:'가격 미확인',PATTERN_SOURCE_MISSING:'패턴 자료 없음',INVALID_GEOMETRY:'도형이 맞지 않음',
+ RULE_PROFILE_PENDING:'기준 숫자 확정 전',PARTIAL_PATTERN_INPUT:'일부 패턴만 평가',ZONE_SOURCE_MISSING:'구간 자료 없음',ZONE_INPUT_INVALID:'구간이 맞지 않음'};
+const PATF_MAX=30;
+function patFilterText(P){
+ const s=privSection(P,'pattern_rows','패턴 판정 표 준비 중');if(s.wait)return s.wait;
+ const Part=W.IS2ScopeParts&&W.IS2ScopeParts.patternFilter;
+ if(!Part||typeof Part.matchPattern!=='function')return'패턴 필터 부품을 읽지 못했습니다';
+ const f=V.patF,rows=s.value.pattern_rows,now=PATF_NOW.filter(([k])=>f.now.has(k));
+ const results=rows.map(row=>[Part.matchPattern(row,f.kind,f.dir,f.st),...now.map(([k])=>Part.current(row,k))]);
+ const n=Part.counts(results),met=[],why=new Map();
+ rows.forEach((row,i)=>{const c=results[i];
+  if(c.every(x=>x===true))met.push(row.company_id);
+  else if(!c.every(x=>typeof x==='boolean')){const code=row.reason||(c[0]===null?'PATTERN_NOT_EVALUATED':[row.support.reason,row.resistance.reason].find(Boolean)||'ZONE_SOURCE_MISSING');why.set(code,(why.get(code)||0)+1);}});
+ const name=(id)=>{const r=M.byId.get(id);return r?shortName(r):id;},names=met.map(name).sort((a,b)=>a.localeCompare(b,'ko'));
+ const unjudged=n.total-n.evaluable;
+ return'기준일 '+s.value.asOf+(s.late?' · 갱신 지연':'')+' · 충족 '+n.matched+'곳 / 판정 가능 '+n.evaluable+'곳 / 전체 '+n.total+'곳'
+  +(unjudged?'\n판정 불가 '+unjudged+'곳 (충족 안 함으로 세지 않음) · '+[...why].sort((a,b)=>b[1]-a[1]||(a[0]<b[0]?-1:1)).map(([c,k])=>(c==='PATTERN_NOT_EVALUATED'?'이 패턴을 평가하지 않음':PATF_WHY[c]||c)+' '+k).join(' · '):'')
+  +'\n'+(names.length?'충족 기업\n'+names.slice(0,PATF_MAX).join('\n')+(names.length>PATF_MAX?'\n외 '+(names.length-PATF_MAX)+'곳':''):'충족 기업 없음');
+}
+function patFilterCard(){
+ const P=privSignedIn();if(!P)return null;
+ const f=V.patF,set=(patch)=>{V.patF={...f,...patch};render();},title='패턴 필터 · 운영 기업';
+ return card('patf',{label:title},head(title),
+  h('p',{class:'reason'},'고른 조건을 모두 채우는 기업 수와 이름입니다 · 형태가 맞는 것과 오를 확률은 다릅니다 · 연구 기본값 · 투자 유용성 미검증 · 판정하지 못한 기업은 따로 셉니다'),
+  seg('패턴','sc-patf-seg',...PATF_KINDS.map(([k,ko])=>segBtn('patf-kind-'+k.toLowerCase(),ko,f.kind===k,()=>set({kind:k})))),
+  seg('방향','sc-patf-seg',...PATF_DIRS.map(([k,ko])=>segBtn('patf-dir-'+k.toLowerCase(),ko,f.dir===k,()=>set({dir:k})))),
+  seg('상태','sc-patf-seg',...PATF_STATES.map(([k,ko])=>segBtn('patf-st-'+k.toLowerCase().replace(/_/g,'-'),ko,f.st===k,()=>set({st:k})))),
+  h('div',{class:'sc-row',dataset:{patfNow:''}},...PATF_NOW.map(([k,ko])=>chip('patf-now-'+k.toLowerCase().replace(/_/g,'-'),ko,f.now.has(k),()=>{const now=new Set(f.now);now.has(k)?now.delete(k):now.add(k);set({now});}))),
+  h('p',{class:'sc-tech-val sc-patf-out',dataset:{patfOut:''}},ram(patFilterText(P))),
+  h('p',{class:'reason'},'「가까이」는 지금 종가에서 3% 안입니다 · 다른 패턴은 생산 쪽 평가가 붙는 대로 고를 수 있습니다 · 이름은 가나다순, 최대 '+PATF_MAX+'곳'));
+}
 function techCard(r){
  const P=privSignedIn();if(!P)return null;
  if(PRICE_AT!==r.company_id){PRICE_AT=r.company_id;PRICE_VISIT++;}
@@ -1207,7 +1287,8 @@ function techCard(r){
    ...(pat?TECH_PAT_ROWS:TECH_ROWS).map(([id,name,what])=>h('div',{class:'sc-tech-row',dataset:{techRow:id}},h('b',null,name),h('span',{class:'sc-tech-what'},what),
     h('p',{class:'sc-tech-val'},ram(pat?techPatText(m,id,why,x):techIndText(m,id,why))),
     pat?seg(name+' 민감도','sc-tech-sens',...TECH_SENS.map(([k,ko])=>segBtn('tech-sens-'+id+'-'+k,ko,V.techSens[id]===k,()=>{V.techSens={...V.techSens,[id]:k};render();}))):null)),
-   h('p',{class:'sc-sub-title'},pat?'기준 대기 · 계산은 준비됐고 세부 기준 숫자를 정하는 중':'자료 대기 · 생산 쪽에서 계산해 비공개 자료에 실리면 값 · 순위 · 분포가 열립니다'),
+   pat?null:h('div',{class:'sc-tech-row',dataset:{techDaily:''}},h('b',null,'일일 지표 · 순위'),h('span',{class:'sc-tech-what'},'생산 쪽에서 운영 기업 전체를 같은 날 같은 기준으로 계산한 값'),h('p',{class:'sc-tech-val'},ram(why||techDailyText(P,r)))),
+   h('p',{class:'sc-sub-title'},pat?'기준 대기 · 계산은 준비됐고 세부 기준 숫자를 정하는 중':'아래 지표는 생산 쪽 계산이 비공개 자료에 실리는 대로 위 「일일 지표」 줄에 값과 순위로 나옵니다'),
    h('div',{class:'sc-row',dataset:{techWait:pat?'pat':'ind'}},...(pat?TECH_PAT_WAIT:TECH_NEW).map(n=>h('span',{class:'chip sc-chip sc-tech-wait'},n))),
    h('p',{class:'reason'},pat?'인사이드 바 · NR7 · 그 밖의 15종은 「투자 유용성 미검증」 표시와 함께 붙습니다':'다이버전스 한도(두 점 사이 63거래일 · 확정 뒤 21거래일)는 「연구 기본값 · 검증 전」입니다')));
 }
@@ -1615,7 +1696,7 @@ function privateView(){
 // Each section is read once per sign-in session; the answers are kept here so that a failure (which the hookup does not keep)
 // is not asked again on every draw. 다시 읽기, sign-in and sign-out start over.
 const PRIV_SECTIONS=[['operating_pack','운영 기업 묶음'],['market_snapshot','주식시장 위치 · 순환매'],['valuation_rows','개인 V · 배수'],['stat_radar','스탯 레이더'],
- ['peer_comparisons','포트폴리오 비교'],['quotes','보유 평가용 종가'],['holdings','보유 장부']];
+ ['peer_comparisons','포트폴리오 비교'],['quotes','보유 평가용 종가'],['technical_indicators','일일 기술 지표'],['pattern_rows','패턴 판정 표'],['holdings','보유 장부']];
 function askPrivate(){
  const P=privateView();if(!P||PV.asked)return;
  PV.asked=true;PV.gate=privGate(P);const mine=PV;
@@ -1748,7 +1829,7 @@ function publicScreen(){
   if(sc.kind==='other')return layout([card('qgv',{label:'QGV 설정'},head('QGV 설정 · '+ST.OTHER_NAME),h('p',{class:'pending'},'「그 밖 (분류 전)」 묶음은 따로 설정하지 않습니다'))],smallCards(true),[]);
   return layout([qgvCard(),personalCard(null)],smallCards(true),[]);
  }
- return layout(promptTab()?[promptCard()]:newsLive()?[newsCard(),opLive()?operatingCard():null].filter(Boolean):V.tab==='macro'?macroCards():[placeholder(V.tab)],smallCards(true),[]);
+ return layout(V.tab==='technical'&&privSignedIn()?[patFilterCard()]:promptTab()?[promptCard()]:newsLive()?[newsCard(),opLive()?operatingCard():null].filter(Boolean):V.tab==='macro'?macroCards():[placeholder(V.tab)],smallCards(true),[]);
 }
 // Phone: the 필터 button sits in its own bottom bar (owner 12/5: it must not cover card text); the page ends above the bar.
 function fab(){

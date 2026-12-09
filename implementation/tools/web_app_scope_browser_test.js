@@ -235,7 +235,7 @@ function hookupCopy({ signedIn = true, lateDays = 0, drop = null, empty = false,
     + `globalThis.IS2ScopeParts.privateHookup=Object.freeze({...api,kisSupplier:()=>{SUP=api.syntheticSupplier(PACK,{signedIn:${signedIn}});return Object.freeze({...SUP,fetch:(s,p,g)=>{globalThis.__fetches.push(s);return SUP.fetch(s,p,g);}});},createHookup:(o)=>api.createHookup({...o,now:()=>NOW})});})();` };
 }
 async function privateZone(browser, server) {
-  const SECTIONS = ['operating_pack', 'market_snapshot', 'valuation_rows', 'stat_radar', 'peer_comparisons', 'quotes', 'holdings'];
+  const SECTIONS = ['operating_pack', 'market_snapshot', 'valuation_rows', 'stat_radar', 'peer_comparisons', 'quotes', 'technical_indicators', 'pattern_rows', 'holdings'];
   const open = async (width, options) => {
     const context = await browser.newContext({ viewport: { width, height: 800 }, hasTouch: width < 1024 }), page = await context.newPage();
     await page.addInitScript(trap);
@@ -255,7 +255,7 @@ async function privateZone(browser, server) {
     rows: [...document.querySelectorAll('[data-priv-section]')].map((r) => [r.dataset.privSection, r.dataset.privState, (r.querySelector('[data-ram-price]') || {}).textContent || null, (r.querySelector('.sc-priv-why') || {}).textContent || null]),
     common: (document.querySelector('[data-priv-common]') || { dataset: {} }).dataset.privCommon || null, table: document.querySelectorAll('[data-rank-table]').length,
     buttons: [...document.querySelectorAll('[data-k=priv-login], [data-k=priv-logout], [data-k=priv-reload], [data-k=priv-board]')].map((b) => b.dataset.k).sort() }));
-  const settled = (page, state, n = 7) => page.waitForFunction(([st, k]) => document.querySelectorAll('[data-priv-section][data-priv-state=' + st + ']').length === k, [state, n]);
+  const settled = (page, state, n = 9) => page.waitForFunction(([st, k]) => document.querySelectorAll('[data-priv-section][data-priv-state=' + st + ']').length === k, [state, n]);
   // The pack's day must not leak outside a [data-ram-price] text: no attribute, no storage, no address.
   const leak = (page, day) => page.evaluate((d) => {
     const attrs = [...document.querySelectorAll('*')].flatMap((e) => [...e.attributes].map((a) => a.value)).filter((v) => v.includes(d)).length;
@@ -284,7 +284,7 @@ async function privateZone(browser, server) {
     await settled(a.page, 'AVAILABLE');
     const b1 = await board(a.page);
     same(b1.rows, SECTIONS.map((x) => [x, 'AVAILABLE', x === 'holdings' ? null : day, null]), L('seven sections read, each with its day (the holdings ledger has none)'));
-    ok((await a.page.$eval('[data-priv-strip]', (e) => e.textContent)).includes('읽음 7'), L('the strip counts the sections'));
+    ok((await a.page.$eval('[data-priv-strip]', (e) => e.textContent)).includes('읽음 9'), L('the strip counts the sections'));
     same(await leak(a.page, day), { attrs: 0, outside: 0, storage: 0, url: false, title: false }, L('RAM only: the day is text of [data-ram-price] alone, nothing stored'));
     await invariants(a.page, L('available'));
     // #730 review: the session ends outside the screen while the public zone is open; back in 비공개 nothing read earlier is shown.
@@ -296,7 +296,7 @@ async function privateZone(browser, server) {
     await settled(a.page, 'NOT_SIGNED_IN');
     const ended = await board(a.page);
     same([ended.head, ended.buttons, ended.table, ended.rows.filter((r) => r[1] === 'NOT_SIGNED_IN').length, ended.rows.filter((r) => r[2] !== null).length, await a.page.$$eval('[data-ram-price]', (l) => l.length)],
-      ['로그인 필요', ['priv-login'], 0, 7, 0, 0], L('a session ended elsewhere: 로그인 필요 on all seven, no day left, no screen behind it'));
+      ['로그인 필요', ['priv-login'], 0, 9, 0, 0], L('a session ended elsewhere: 로그인 필요 on all seven, no day left, no screen behind it'));
     await a.page.click('[data-k=priv-login]');
     await a.page.locator('[data-priv-strip]').waitFor();
     await showBoard(a.page);
@@ -309,22 +309,22 @@ async function privateZone(browser, server) {
     await a.page.locator('[data-priv-strip]').waitFor();
     await showBoard(a.page);
     await settled(a.page, 'AVAILABLE');
-    same((await board(a.page)).rows.filter((r) => r[1] === 'AVAILABLE').length, 7, L('로그인: read again'));
+    same((await board(a.page)).rows.filter((r) => r[1] === 'AVAILABLE').length, 9, L('로그인: read again'));
     same(a.seen.filter((u) => !u.startsWith(server.origin)), [], L('no request leaves the page\'s own origin'));
     same(a.errors, [], L('no page error'));
     await a.context.close();
 
     const late = await open(width, { lateDays: 10 });
     await showBoard(late.page);
-    await settled(late.page, 'STALE', 6);
+    await settled(late.page, 'STALE', 8);
     const b3 = await board(late.page);
-    same(b3.rows.map((r) => r[1]), [...Array(6).fill('STALE'), 'AVAILABLE'], L('ten days on: 갱신 지연 on the dated sections, values kept'));
+    same(b3.rows.map((r) => r[1]), [...Array(8).fill('STALE'), 'AVAILABLE'], L('ten days on: 갱신 지연 on the dated sections, values kept'));
     ok((await late.page.$$eval('[data-priv-state=STALE] .sc-badge', (l) => l.map((x) => x.textContent))).every((t) => t === '갱신 지연'), L('STALE reads 갱신 지연'));
     await late.context.close();
 
     const gone = await open(width, { drop: 'stat_radar' });
     await showBoard(gone.page);
-    await settled(gone.page, 'AVAILABLE', 6);
+    await settled(gone.page, 'AVAILABLE', 8);
     const b4 = await board(gone.page), radar = b4.rows.find((r) => r[0] === 'stat_radar');
     same([radar[1], radar[2], radar[3].includes('아직 게시 전') && radar[3].includes('NOT_PUBLISHED')], ['FAILED', null, true], L('a section the pack does not carry: 읽지 못함 · 아직 게시 전, no value'));
     await invariants(gone.page, L('one section missing'));
@@ -496,7 +496,7 @@ async function privateDetail(browser, server) {
       const priced = () => only.page.waitForFunction(() => { const e = document.querySelector('[data-priv-price] [data-ram-price]'); return !!e && e.textContent.startsWith('일봉 '); });
       const asked = () => only.page.evaluate(() => window.__fetches.filter((x) => x === 'company_prices').length);
       await priced();
-      same([await asked(), await only.page.$eval('[data-priv-strip]', (e) => e.textContent.includes('읽지 못함 7'))], [1, true], L('prices alone: read once, the seven sections failed'));
+      same([await asked(), await only.page.$eval('[data-priv-strip]', (e) => e.textContent.includes('읽지 못함 9'))], [1, true], L('prices alone: read once, the seven sections failed'));
       await only.page.waitForTimeout(2500);
       same(await asked(), 1, L('prices alone: the same session — not read again by the watch'));
       await only.page.evaluate(() => window.__swapSession());
@@ -1019,13 +1019,13 @@ async function walk(browser, server, width, height) {
   await page.click('[data-k=zone-private]');
   await page.locator('[data-login]').waitFor();
   // 비공개 구역 (private hookup): this page has no sign-in yet, so every section is locked and says why; nothing is requested.
-  await page.waitForFunction(() => document.querySelectorAll('[data-priv-section][data-priv-state=LOCKED]').length === 7);
+  await page.waitForFunction(() => document.querySelectorAll('[data-priv-section][data-priv-state=LOCKED]').length === 9);
   const priv = await page.evaluate(() => ({ head: document.querySelector('[data-login] b').textContent, cards: [...document.querySelectorAll('[data-card]')].map((c) => c.dataset.card),
     table: document.querySelectorAll('[data-rank-table]').length, fab: document.querySelectorAll('[data-k=fab]').length, login: document.querySelectorAll('[data-k=priv-login], [data-k=priv-logout], [data-k=priv-reload]').length,
     rows: [...document.querySelectorAll('[data-priv-section]')].map((r) => [r.dataset.privSection, r.dataset.privState, r.querySelectorAll('.sc-priv-why').length === 0]), why: document.querySelector('[data-priv-common]').dataset.privCommon,
     ram: document.querySelectorAll('[data-ram-price]').length, source: document.querySelector('[data-priv-source]').dataset.privSource }));
   same(priv, { head: '로그인 연결 전', cards: ['private'], table: 0, fab: 0, login: 0, ram: 0, source: 'KIS', why: 'SUPPLIER_NOT_CONFIGURED',
-    rows: ['operating_pack', 'market_snapshot', 'valuation_rows', 'stat_radar', 'peer_comparisons', 'quotes', 'holdings'].map((x) => [x, 'LOCKED', true]) },
+    rows: ['operating_pack', 'market_snapshot', 'valuation_rows', 'stat_radar', 'peer_comparisons', 'quotes', 'technical_indicators', 'pattern_rows', 'holdings'].map((x) => [x, 'LOCKED', true]) },
   'private zone: no sign-in on this page yet — seven sections locked, the one reason said once, no button, no value');
   await invariants(page, L('private locked'));
   same(await crumbs(page), ['전체 시장', '정보기술', '반도체·전자부품'], 'same place in 비공개');
