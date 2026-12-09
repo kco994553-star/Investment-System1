@@ -53,7 +53,7 @@ class PagesArtifactGuardTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         receipt = json.loads(result.stdout)
         self.assertEqual(receipt["pages_artifact_guard"], "PASS")
-        self.assertEqual(receipt["files_scanned"], 189)  # 188 + scope-part-private-market-phase.js (browser wrapper from #745, 12/7); 185 + scope-part-stat-radar-values.js, scope-part-event-price-response.js and scope-part-technical.js (published before the page loads them, owner 12/7); 184 + scope-part-private-hookup.js (the private hookup published before the page loads it, DC-109 P2); 183 + scope-part-operating-disclosures.js (part B published before the page loads it, owner 12/6); 182 + scope-part-qgv-detail.js (DC-118 screen part published beside the scope preview, #437 12/6); 179 + the stage-0 scope preview app-scope.html/.js/.css (PR-C, owner 12/4 DC-101); 178 + common-taxonomy.js (owner 2026-11-22, common dictionary reader moved from #526); 176 + the owner-private panels kis-private.js and private-expand-live.js (owner 2026-11-15 narrow Pages guard exception, PAGES_PRIVATE_EXCEPTIONS); 137 + the public preview (DC-51, owner 2026-11-14): app.html, preview-banner.css, app-screen-detail.js and 36 web_app files (tests/test_web_app_preview.py); 136 + qgv-official.js (central V reader, PR-D, owner decision D8 (b)); 133 + three TARGET v1 assets (#248); 129 + self-hosted OFL fonts (IA-11, 2026-10-20): jua/gaegu WOFF2 subsets + jua-OFL.txt/gaegu-OFL.txt; 129 = 126 + macro evidence (#351, owner approval 2026-10-20): macro-evidence.js/.css/.json; 119 (macro-cycle-ring.js/.css; incl. TA P1 modules chart-bars.js, pattern-config-defaults.js, pattern-engine.js, pattern-history.js, 2026-10-20) + chart renderer (P1-7/P1-8, 2026-10-20): chart-renderer.js, chart-workbench.js/.css, vendored lightweight-charts 5.2.1 + LICENSE/NOTICE/third-party notices; before that: 106 - the four removed home-bg-*.svg (2026-10-18) + universe-company.js/.css + doodles.js + ia-screens.js (owner IA 2026-10-18) + company-names-ko.json (KR-NAMES 2026-10-18) + stat-radar.js/.css + v-coverage.js/.css + price-time.js (D10 price time 2026-10-18) + data-refresh.js (2026-10-18)
+        self.assertEqual(receipt["files_scanned"], 190)  # 189 + operating-display-axes.json (#437 7549076692, delegated decision 4); 188 + scope-part-private-market-phase.js (browser wrapper from #745, 12/7); 185 + scope-part-stat-radar-values.js, scope-part-event-price-response.js and scope-part-technical.js (published before the page loads them, owner 12/7); 184 + scope-part-private-hookup.js (the private hookup published before the page loads it, DC-109 P2); 183 + scope-part-operating-disclosures.js (part B published before the page loads it, owner 12/6); 182 + scope-part-qgv-detail.js (DC-118 screen part published beside the scope preview, #437 12/6); 179 + the stage-0 scope preview app-scope.html/.js/.css (PR-C, owner 12/4 DC-101); 178 + common-taxonomy.js (owner 2026-11-22, common dictionary reader moved from #526); 176 + the owner-private panels kis-private.js and private-expand-live.js (owner 2026-11-15 narrow Pages guard exception, PAGES_PRIVATE_EXCEPTIONS); 137 + the public preview (DC-51, owner 2026-11-14): app.html, preview-banner.css, app-screen-detail.js and 36 web_app files (tests/test_web_app_preview.py); 136 + qgv-official.js (central V reader, PR-D, owner decision D8 (b)); 133 + three TARGET v1 assets (#248); 129 + self-hosted OFL fonts (IA-11, 2026-10-20): jua/gaegu WOFF2 subsets + jua-OFL.txt/gaegu-OFL.txt; 129 = 126 + macro evidence (#351, owner approval 2026-10-20): macro-evidence.js/.css/.json; 119 (macro-cycle-ring.js/.css; incl. TA P1 modules chart-bars.js, pattern-config-defaults.js, pattern-engine.js, pattern-history.js, 2026-10-20) + chart renderer (P1-7/P1-8, 2026-10-20): chart-renderer.js, chart-workbench.js/.css, vendored lightweight-charts 5.2.1 + LICENSE/NOTICE/third-party notices; before that: 106 - the four removed home-bg-*.svg (2026-10-18) + universe-company.js/.css + doodles.js + ia-screens.js (owner IA 2026-10-18) + company-names-ko.json (KR-NAMES 2026-10-18) + stat-radar.js/.css + v-coverage.js/.css + price-time.js (D10 price time 2026-10-18) + data-refresh.js (2026-10-18)
         self.assertEqual(receipt["violations"], {})
         self.assertEqual(result.stderr, "")
 
@@ -139,7 +139,9 @@ class PagesArtifactGuardTests(unittest.TestCase):
         return self.guard().validate_pages_tar(archive)
 
     def test_tampered_fonts_are_rejected(self):
-        missing = len(self.guard().APPROVED_SHA256.keys() - set(self.FONTS))
+        guard = self.guard()
+        # The pinned files plus the required operating-display-axes.json.
+        missing = len((guard.APPROVED_SHA256.keys() | {guard.OPERATING_DISPLAY_AXES_FILENAME}) - set(self.FONTS))
         # A focused transport fixture is deliberately incomplete, never publishable.
         # Valid font bytes must produce only the exact missing-file rejection.
         self.assertEqual(self.tar_receipt(self.tar_of_site(names=self.FONTS)),
@@ -533,7 +535,7 @@ class PagesArtifactGuardTests(unittest.TestCase):
     def test_github_pages_tar_shape_passes_same_guard(self):
         receipt = self.tar_receipt()
         self.assertEqual(receipt["pages_artifact_guard"], "PASS")
-        self.assertEqual(receipt["files_scanned"], 189)  # 188 + scope-part-private-market-phase.js (browser wrapper from #745, 12/7); 185 + scope-part-stat-radar-values.js, scope-part-event-price-response.js and scope-part-technical.js (published before the page loads them, owner 12/7); 184 + scope-part-private-hookup.js (the private hookup published before the page loads it, DC-109 P2); 183 + scope-part-operating-disclosures.js (part B published before the page loads it, owner 12/6); 182 + scope-part-qgv-detail.js (DC-118 screen part published beside the scope preview, #437 12/6); 179 + the stage-0 scope preview app-scope.html/.js/.css (PR-C, owner 12/4 DC-101); 178 + common-taxonomy.js (owner 2026-11-22, common dictionary reader moved from #526); 176 + the owner-private panels kis-private.js and private-expand-live.js (owner 2026-11-15 narrow Pages guard exception, PAGES_PRIVATE_EXCEPTIONS); 137 + the public preview (DC-51, owner 2026-11-14): app.html, preview-banner.css, app-screen-detail.js and 36 web_app files (tests/test_web_app_preview.py); 136 + qgv-official.js (central V reader, PR-D, owner decision D8 (b)); 133 + three TARGET v1 assets (#248); 129 + self-hosted OFL fonts (IA-11, 2026-10-20): jua/gaegu WOFF2 subsets + jua-OFL.txt/gaegu-OFL.txt; 129 = 126 + macro evidence (#351, owner approval 2026-10-20): macro-evidence.js/.css/.json; 119 (macro-cycle-ring.js/.css; incl. TA P1 modules chart-bars.js, pattern-config-defaults.js, pattern-engine.js, pattern-history.js, 2026-10-20) + chart renderer (P1-7/P1-8, 2026-10-20): chart-renderer.js, chart-workbench.js/.css, vendored lightweight-charts 5.2.1 + LICENSE/NOTICE/third-party notices; before that: 106 - the four removed home-bg-*.svg (2026-10-18) + universe-company.js/.css + doodles.js + ia-screens.js (owner IA 2026-10-18) + company-names-ko.json (KR-NAMES 2026-10-18) + stat-radar.js/.css + v-coverage.js/.css + price-time.js (D10 price time 2026-10-18) + data-refresh.js (2026-10-18)
+        self.assertEqual(receipt["files_scanned"], 190)  # 189 + operating-display-axes.json; 188 + scope-part-private-market-phase.js (browser wrapper from #745, 12/7); 185 + scope-part-stat-radar-values.js, scope-part-event-price-response.js and scope-part-technical.js (published before the page loads them, owner 12/7); 184 + scope-part-private-hookup.js (the private hookup published before the page loads it, DC-109 P2); 183 + scope-part-operating-disclosures.js (part B published before the page loads it, owner 12/6); 182 + scope-part-qgv-detail.js (DC-118 screen part published beside the scope preview, #437 12/6); 179 + the stage-0 scope preview app-scope.html/.js/.css (PR-C, owner 12/4 DC-101); 178 + common-taxonomy.js (owner 2026-11-22, common dictionary reader moved from #526); 176 + the owner-private panels kis-private.js and private-expand-live.js (owner 2026-11-15 narrow Pages guard exception, PAGES_PRIVATE_EXCEPTIONS); 137 + the public preview (DC-51, owner 2026-11-14): app.html, preview-banner.css, app-screen-detail.js and 36 web_app files (tests/test_web_app_preview.py); 136 + qgv-official.js (central V reader, PR-D, owner decision D8 (b)); 133 + three TARGET v1 assets (#248); 129 + self-hosted OFL fonts (IA-11, 2026-10-20): jua/gaegu WOFF2 subsets + jua-OFL.txt/gaegu-OFL.txt; 129 = 126 + macro evidence (#351, owner approval 2026-10-20): macro-evidence.js/.css/.json; 119 (macro-cycle-ring.js/.css; incl. TA P1 modules chart-bars.js, pattern-config-defaults.js, pattern-engine.js, pattern-history.js, 2026-10-20) + chart renderer (P1-7/P1-8, 2026-10-20): chart-renderer.js, chart-workbench.js/.css, vendored lightweight-charts 5.2.1 + LICENSE/NOTICE/third-party notices; before that: 106 - the four removed home-bg-*.svg (2026-10-18) + universe-company.js/.css + doodles.js + ia-screens.js (owner IA 2026-10-18) + company-names-ko.json (KR-NAMES 2026-10-18) + stat-radar.js/.css + v-coverage.js/.css + price-time.js (D10 price time 2026-10-18) + data-refresh.js (2026-10-18)
         self.assertEqual(receipt["violations"], {})
         size = self.make_tar().stat().st_size
         if size > self.guard().ARCHIVE_WARN_BYTES:  # owner decision 2026-10-23: pass, but report the growth
@@ -1079,6 +1081,124 @@ def random_bytes(size, seed):
     return random.Random(seed).randbytes(size)
 
 
+class OperatingDisplayAxesGuardTests(unittest.TestCase):
+    """operating-display-axes.json: one added name, raw-bytes hash pin, 64 KiB cap, strict schema (#437 7549076692)."""
+    NAME = "operating-display-axes.json"
+    SOURCE = Path(__file__).resolve().parents[1] / "src/investment_system/research/data/operating-display-axes.json"
+    FIXTURE = Path(__file__).resolve().parent / "fixtures/public-sec-operating-20261206.json"
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location("pages_artifact_guard_axes", GUARD_PATH)
+        cls.guard = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.guard)
+        cls.committed = cls.SOURCE.read_bytes()
+
+    def check(self, payload):
+        violations = Counter()
+        self.guard._check_payload(self.NAME, payload, violations)
+        return dict(violations)
+
+    @staticmethod
+    def dump(value):
+        return (json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+
+    def mutated(self, mutate):
+        value = json.loads(self.committed)
+        mutate(value)
+        return self.dump(value)
+
+    def first(self, value):
+        return value["records"][sorted(value["records"])[0]]
+
+    def test_pins_and_limits(self):
+        self.assertEqual(hashlib.sha256(self.committed).hexdigest(), self.guard.OPERATING_DISPLAY_AXES_SHA256)
+        self.assertEqual(self.guard.OPERATING_DISPLAY_AXES_SHA256,
+                         "015f974c23fe925bf555216a70560bbddc04075cbd2122ea5cc0f0b80e951e75")
+        self.assertEqual(len(self.committed), 51416)
+        self.assertEqual(self.guard.OPERATING_DISPLAY_AXES_MAX_BYTES, 64 * 1024)
+        self.assertIn(self.NAME, self.guard.ALLOWED_NAMES)
+        self.assertNotIn(self.NAME, self.guard.APPROVED_SHA256)
+        self.assertEqual(self.guard.MAX_ENTRIES, 200)
+
+    def test_the_exact_committed_file_is_accepted(self):
+        self.assertEqual(self.check(self.committed), {})
+        self.guard.require_operating_display_axes(json.loads(self.committed))
+
+    def test_a_round_trip_of_the_same_value_is_the_same_bytes(self):
+        self.assertEqual(self.dump(json.loads(self.committed)), self.committed)
+
+    def test_wrong_hash_is_rejected(self):
+        # Same value, other bytes (no trailing newline): schema passes, the raw pin does not.
+        self.assertEqual(self.check(self.committed.rstrip(b"\n")), {"unapproved_content": 1})
+        changed = self.mutated(lambda v: self.first(v).update(stale=not self.first(v)["stale"]))
+        self.assertEqual(self.check(changed), {"unapproved_content": 1})
+
+    def test_numeric_value_is_rejected(self):
+        for mutate in (lambda v: self.first(v).update(stale=1),
+                       lambda v: self.first(v).update(growth=0.2),
+                       lambda v: self.first(v).update(tags=[1]),
+                       lambda v: v.update(as_of=20261206),
+                       lambda v: v.update(version=1)):
+            violations = self.check(self.mutated(mutate))
+            self.assertEqual(violations.get("operating_display_axes_boundary"), 1, violations)
+            self.assertEqual(violations.get("unapproved_content"), 1, violations)
+            with self.assertRaises(ValueError):
+                self.guard.require_operating_display_axes(json.loads(self.mutated(mutate)))
+
+    def test_extra_or_missing_field_is_rejected(self):
+        for mutate in (lambda v: self.first(v).update(score="high"),
+                       lambda v: self.first(v).pop("reasons"),
+                       lambda v: v.update(extra=None),
+                       lambda v: v.pop("as_of"),
+                       lambda v: v["records"].pop(sorted(v["records"])[0])):
+            violations = self.check(self.mutated(mutate))
+            self.assertEqual(violations.get("operating_display_axes_boundary"), 1, violations)
+
+    def test_unknown_or_repeated_word_is_rejected(self):
+        for mutate in (lambda v: self.first(v).update(growth="very_high"),
+                       lambda v: self.first(v).update(cycle="defensive"),
+                       lambda v: self.first(v).update(tags=["turnaround"]),
+                       lambda v: self.first(v).update(tags=["stalwart", "stalwart"]),
+                       lambda v: self.first(v).update(reasons=["PRICE_MISSING"]),
+                       lambda v: self.first(v).update(reasons=["SOURCE_UNAVAILABLE", "SOURCE_UNAVAILABLE"]),
+                       lambda v: self.first(v).update(stale="false"),
+                       lambda v: v.update(version="operating-display-axes/2")):
+            violations = self.check(self.mutated(mutate))
+            self.assertEqual(violations.get("operating_display_axes_boundary"), 1, violations)
+
+    def test_oversized_file_is_rejected(self):
+        padded = self.committed[:-1] + b" " * (64 * 1024) + b"\n"
+        violations = self.check(padded)
+        self.assertEqual(violations.get("oversized_files"), 1, violations)
+
+    def test_built_artifact_carries_it_and_its_absence_is_missing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            site = Path(folder) / "site"
+            spec = importlib.util.spec_from_file_location('public_cockpit_builder_axes', GUARD_PATH.with_name('build_pages_cockpit.py'))
+            builder = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(builder)
+            builder.build_public_cockpit(site)
+            self.assertEqual((site / self.NAME).read_bytes(), self.committed)
+            self.assertEqual(self.guard.scan_artifact(site)["pages_artifact_guard"], "PASS")
+            (site / self.NAME).unlink()
+            self.assertEqual(self.guard.scan_artifact(site)["violations"], {"missing_files": 1})
+            (site / self.NAME).write_bytes(self.mutated(lambda v: self.first(v).update(growth="very_high")))
+            self.assertEqual(self.guard.scan_artifact(site)["violations"],
+                             {"operating_display_axes_boundary": 1, "unapproved_content": 1})
+
+    def test_the_committed_file_reproduces_from_the_public_fixture(self):
+        from investment_system.research.six_display_types import operating_display_pack
+        fixture_bytes = self.FIXTURE.read_bytes()
+        self.assertEqual(hashlib.sha256(fixture_bytes).hexdigest(),
+                         "7db74a643b526a849265e1af3366deb1c5d5a70356cd09920c50270ee4c981f6")
+        fixture = json.loads(fixture_bytes)
+        roster = json.loads((Path(__file__).resolve().parents[1]
+                             / "src/investment_system/universe/universe_codes_v1.json").read_text(encoding="utf-8"))
+        pack = operating_display_pack(fixture["records"], roster, as_of=fixture["as_of"])
+        self.assertEqual(self.dump(pack), self.committed)
+
+
 class ExamplePreviewGuardTests(unittest.TestCase):
     """example_preview_boundary (owner 11/30): the stage-0 scope preview's three root files, pinned in APPROVED_SHA256 since
     PR-C (required). Mutations are re-pinned on a guard copy so each rule is seen on its own."""
@@ -1116,7 +1236,7 @@ class ExamplePreviewGuardTests(unittest.TestCase):
     def test_published_preview_passes_and_is_pinned_and_required(self):
         guard = self.guard()
         receipt = guard.scan_artifact(self.site)
-        self.assertEqual(receipt, {"pages_artifact_guard": "PASS", "files_scanned": 189, "violations": {}})
+        self.assertEqual(receipt, {"pages_artifact_guard": "PASS", "files_scanned": 190, "violations": {}})  # + operating-display-axes.json
         self.assertFalse(hasattr(guard, "EXAMPLE_PREVIEW_SHA256"))  # PR-C moved the three pins into APPROVED_SHA256
         self.assertEqual(guard.EXAMPLE_PREVIEW_FILES, frozenset(self.NAMES))
         for name in self.NAMES:

@@ -345,7 +345,66 @@ FONT_MAX_BYTES = 256 * 1024  # pinned subsets are 187,292 and 83,968 bytes; tigh
 # publication, never in APPROVED_SHA256.
 # sec-disclosures-operating.json (screen part B, owner instruction 2026-12-06): optional too (absent until the daily run
 # writes it), never pinned, always checked by its strict reader below (operating_disclosures_boundary). Added name only.
-ALLOWED_NAMES = frozenset(APPROVED_SHA256) | {SEC_PUBLIC_FILENAME, UNIVERSE_SHARES_FILENAME, UNIVERSE_QG_FILENAME, CLASSIFICATION_FILENAME, FORWARD_LEDGER_FILENAME, UNIVERSE_CODES_FILENAME, COMPANY_NAMES_FILENAME, UNIVERSE_DOMAINS_FILENAME, COMPANY_LOGOS_FILENAME, QGV2_FILENAME, DISCLOSURES_FILENAME, OPERATING_DISCLOSURES_FILENAME, NEWS_SIGNALS_FILENAME, MACRO_EVIDENCE_FILENAME, QGV_OFFICIAL_FILENAME, QGV_OFFICIAL_STATUS_FILENAME, QGV_OFFICIAL_SEC_INPUT_FILENAME} | set(SCREEN_FILENAMES) | set(DART_FILENAMES) | EXAMPLE_PREVIEW_FILES
+# Operating display axes (owner, #437 7549076692, delegated decision 4): the committed public pack
+# research/data/operating-display-axes.json, copied byte for byte by build_pages_cockpit.py and read by the scope part
+# display-axes.js. One added name with its own raw-bytes hash pin, a size cap and a strict schema check (no numbers, closed
+# word sets). Required like the APPROVED_SHA256 files (absence is missing_files). Every general rule still runs on it.
+OPERATING_DISPLAY_AXES_FILENAME = "operating-display-axes.json"
+OPERATING_DISPLAY_AXES_SHA256 = "015f974c23fe925bf555216a70560bbddc04075cbd2122ea5cc0f0b80e951e75"
+OPERATING_DISPLAY_AXES_MAX_BYTES = 64 * 1024
+OPERATING_DISPLAY_AXES_VERSION = "operating-display-axes/1"
+OPERATING_DISPLAY_AXES_RECORDS = 504
+_DISPLAY_AXES_GROWTH = frozenset({"low", "medium", "high", None})
+_DISPLAY_AXES_CYCLE = frozenset({"cyclical", "not_cyclical", None})
+_DISPLAY_AXES_TAGS = frozenset({"fast_grower", "stalwart", "slow_grower", "earnings_decline", "cyclical", "reit_asset_review"})
+_DISPLAY_AXES_REASONS = frozenset({"SOURCE_UNAVAILABLE", "REVENUE_CAGR_MISSING", "CYCLICAL_UNRESOLVED"})
+
+
+def _display_axes_words(value: object, allowed: frozenset) -> bool:
+    return (isinstance(value, list) and len(value) == len(set(map(repr, value)))
+            and all(isinstance(word, str) and word in allowed for word in value))
+
+
+def require_operating_display_axes(value: object) -> None:
+    """Strict: exactly {version, as_of, records}; 504 records of exactly {growth, cycle, tags, stale, reasons}; no numbers."""
+    if not isinstance(value, dict) or set(value) != {"version", "as_of", "records"}:
+        raise ValueError("display axes envelope")
+    if value["version"] != OPERATING_DISPLAY_AXES_VERSION or not isinstance(value["as_of"], str) or not value["as_of"]:
+        raise ValueError("display axes version")
+    records = value["records"]
+    if not isinstance(records, dict) or len(records) != OPERATING_DISPLAY_AXES_RECORDS:
+        raise ValueError("display axes records")
+    for code, row in records.items():
+        if not isinstance(code, str) or not code or not isinstance(row, dict) \
+                or set(row) != {"growth", "cycle", "tags", "stale", "reasons"}:
+            raise ValueError("display axes record")
+        growth, cycle = row["growth"], row["cycle"]
+        if not (growth is None or isinstance(growth, str)) or growth not in _DISPLAY_AXES_GROWTH:
+            raise ValueError("display axes growth")
+        if not (cycle is None or isinstance(cycle, str)) or cycle not in _DISPLAY_AXES_CYCLE:
+            raise ValueError("display axes cycle")
+        if not isinstance(row["stale"], bool):
+            raise ValueError("display axes stale")
+        if not _display_axes_words(row["tags"], _DISPLAY_AXES_TAGS) \
+                or not _display_axes_words(row["reasons"], _DISPLAY_AXES_REASONS):
+            raise ValueError("display axes words")
+
+    def numbers(node: object) -> bool:
+        if isinstance(node, bool):
+            return False
+        if isinstance(node, (int, float)):
+            return True
+        if isinstance(node, dict):
+            return any(numbers(key) or numbers(child) for key, child in node.items())
+        if isinstance(node, list):
+            return any(numbers(child) for child in node)
+        return False
+
+    if numbers(value):
+        raise ValueError("display axes number")
+
+
+ALLOWED_NAMES = frozenset(APPROVED_SHA256) | {SEC_PUBLIC_FILENAME, UNIVERSE_SHARES_FILENAME, UNIVERSE_QG_FILENAME, CLASSIFICATION_FILENAME, FORWARD_LEDGER_FILENAME, UNIVERSE_CODES_FILENAME, COMPANY_NAMES_FILENAME, UNIVERSE_DOMAINS_FILENAME, COMPANY_LOGOS_FILENAME, QGV2_FILENAME, DISCLOSURES_FILENAME, OPERATING_DISCLOSURES_FILENAME, NEWS_SIGNALS_FILENAME, MACRO_EVIDENCE_FILENAME, QGV_OFFICIAL_FILENAME, QGV_OFFICIAL_STATUS_FILENAME, QGV_OFFICIAL_SEC_INPUT_FILENAME, OPERATING_DISPLAY_AXES_FILENAME} | set(SCREEN_FILENAMES) | set(DART_FILENAMES) | EXAMPLE_PREVIEW_FILES
 MAX_FILE_BYTES = 2 * 1024 * 1024
 # 8 MiB (was 4 MiB, owner approval 2026-10-23): the price-free build alone reached about 4.0 MiB as a tar, so screen
 # PRs hit the old ceiling. This limit only applies to the tar mode below (raw artifact.tar checks and tests); the deploy
@@ -698,6 +757,12 @@ def _check_payload(name: str, payload: bytes, violations: Counter) -> None:
             elif hashlib.sha256(payload).hexdigest() != APPROVED_SHA256[name]:
                 violations['unapproved_content'] += 1
             return
+        if name == OPERATING_DISPLAY_AXES_FILENAME:
+            # Raw bytes as committed: size cap and hash pin first; every text rule and the schema check below still run.
+            if len(payload) > OPERATING_DISPLAY_AXES_MAX_BYTES:
+                violations["oversized_files"] += 1
+            if hashlib.sha256(payload).hexdigest() != OPERATING_DISPLAY_AXES_SHA256:
+                violations["unapproved_content"] += 1
         text = payload.decode("utf-8", errors="strict")
         if any(ord(character) < 32 and character not in "\t\n\r" for character in text):
             raise ValueError("binary control character")
@@ -786,6 +851,9 @@ def _check_payload(name: str, payload: bytes, violations: Counter) -> None:
         elif name == QGV_OFFICIAL_STATUS_FILENAME:
             try: require_qgv_official_status(value)
             except ValueError: violations['qgv_official_status_boundary'] += 1
+        elif name == OPERATING_DISPLAY_AXES_FILENAME:
+            try: require_operating_display_axes(value)
+            except ValueError: violations['operating_display_axes_boundary'] += 1
         elif hashlib.sha256(payload).hexdigest() != APPROVED_SHA256[name]:
             violations["unapproved_content"] += 1
     except (ValueError, UnicodeError, RecursionError, OverflowError):
@@ -866,7 +934,7 @@ def scan_artifact(artifact_dir: str | Path) -> dict:
         finally:
             os.close(root_fd)
         _check_official_sec_input(pinned, violations)
-        missing = len(APPROVED_SHA256.keys() - seen)
+        missing = len((APPROVED_SHA256.keys() | {OPERATING_DISPLAY_AXES_FILENAME}) - seen)
         if missing:
             violations["missing_files"] += missing
     except (OSError, ValueError):
@@ -1020,7 +1088,7 @@ def validate_pages_tar(archive_path: str | Path) -> dict:
                 _check_official_sec_input(pinned, violations)
         finally:
             os.close(fd)
-        missing = len(APPROVED_SHA256.keys() - seen)
+        missing = len((APPROVED_SHA256.keys() | {OPERATING_DISPLAY_AXES_FILENAME}) - seen)
         if missing:
             violations["missing_files"] += missing
     except (OSError, ValueError, tarfile.TarError, UnicodeError, RecursionError, OverflowError):
