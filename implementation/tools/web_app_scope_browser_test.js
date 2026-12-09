@@ -245,7 +245,7 @@ function hookupCopy({ signedIn = true, lateDays = 0, drop = null, empty = false,
     + `globalThis.IS2ScopeParts.privateHookup=Object.freeze({...api,kisSupplier:()=>{SUP=api.syntheticSupplier(PACK,{signedIn:${signedIn}});return Object.freeze({...SUP,fetch:(s,p,g)=>{globalThis.__fetches.push(s);return SUP.fetch(s,p,g);}});},createHookup:(o)=>api.createHookup({...o,now:()=>NOW})});})();` };
 }
 async function privateZone(browser, server) {
-  const SECTIONS = ['operating_pack', 'market_snapshot', 'valuation_rows', 'stat_radar', 'peer_comparisons', 'quotes', 'holdings'];
+  const SECTIONS = ['operating_pack', 'market_snapshot', 'valuation_rows', 'stat_radar', 'peer_comparisons', 'quotes', 'technical_indicators', 'pattern_rows', 'holdings'];
   const open = async (width, options) => {
     const context = await browser.newContext({ viewport: { width, height: 800 }, hasTouch: width < 1024 }), page = await context.newPage();
     await page.addInitScript(trap);
@@ -265,7 +265,7 @@ async function privateZone(browser, server) {
     rows: [...document.querySelectorAll('[data-priv-section]')].map((r) => [r.dataset.privSection, r.dataset.privState, (r.querySelector('[data-ram-price]') || {}).textContent || null, (r.querySelector('.sc-priv-why') || {}).textContent || null]),
     common: (document.querySelector('[data-priv-common]') || { dataset: {} }).dataset.privCommon || null, table: document.querySelectorAll('[data-rank-table]').length,
     buttons: [...document.querySelectorAll('[data-k=priv-login], [data-k=priv-logout], [data-k=priv-reload], [data-k=priv-board]')].map((b) => b.dataset.k).sort() }));
-  const settled = (page, state, n = 7) => page.waitForFunction(([st, k]) => document.querySelectorAll('[data-priv-section][data-priv-state=' + st + ']').length === k, [state, n]);
+  const settled = (page, state, n = 9) => page.waitForFunction(([st, k]) => document.querySelectorAll('[data-priv-section][data-priv-state=' + st + ']').length === k, [state, n]);
   // The pack's day must not leak outside a [data-ram-price] text: no attribute, no storage, no address.
   const leak = (page, day) => page.evaluate((d) => {
     const attrs = [...document.querySelectorAll('*')].flatMap((e) => [...e.attributes].map((a) => a.value)).filter((v) => v.includes(d)).length;
@@ -294,7 +294,7 @@ async function privateZone(browser, server) {
     await settled(a.page, 'AVAILABLE');
     const b1 = await board(a.page);
     same(b1.rows, SECTIONS.map((x) => [x, 'AVAILABLE', x === 'holdings' ? null : day, null]), L('seven sections read, each with its day (the holdings ledger has none)'));
-    ok((await a.page.$eval('[data-priv-strip]', (e) => e.textContent)).includes('읽음 7'), L('the strip counts the sections'));
+    ok((await a.page.$eval('[data-priv-strip]', (e) => e.textContent)).includes('읽음 9'), L('the strip counts the sections'));
     same(await leak(a.page, day), { attrs: 0, outside: 0, storage: 0, url: false, title: false }, L('RAM only: the day is text of [data-ram-price] alone, nothing stored'));
     await invariants(a.page, L('available'));
     // #730 review: the session ends outside the screen while the public zone is open; back in 비공개 nothing read earlier is shown.
@@ -306,7 +306,7 @@ async function privateZone(browser, server) {
     await settled(a.page, 'NOT_SIGNED_IN');
     const ended = await board(a.page);
     same([ended.head, ended.buttons, ended.table, ended.rows.filter((r) => r[1] === 'NOT_SIGNED_IN').length, ended.rows.filter((r) => r[2] !== null).length, await a.page.$$eval('[data-ram-price]', (l) => l.length)],
-      ['로그인 필요', ['priv-login'], 0, 7, 0, 0], L('a session ended elsewhere: 로그인 필요 on all seven, no day left, no screen behind it'));
+      ['로그인 필요', ['priv-login'], 0, 9, 0, 0], L('a session ended elsewhere: 로그인 필요 on all seven, no day left, no screen behind it'));
     await a.page.click('[data-k=priv-login]');
     await a.page.locator('[data-priv-strip]').waitFor();
     await showBoard(a.page);
@@ -319,22 +319,22 @@ async function privateZone(browser, server) {
     await a.page.locator('[data-priv-strip]').waitFor();
     await showBoard(a.page);
     await settled(a.page, 'AVAILABLE');
-    same((await board(a.page)).rows.filter((r) => r[1] === 'AVAILABLE').length, 7, L('로그인: read again'));
+    same((await board(a.page)).rows.filter((r) => r[1] === 'AVAILABLE').length, 9, L('로그인: read again'));
     same(a.seen.filter((u) => !u.startsWith(server.origin)), [], L('no request leaves the page\'s own origin'));
     same(a.errors, [], L('no page error'));
     await a.context.close();
 
     const late = await open(width, { lateDays: 10 });
     await showBoard(late.page);
-    await settled(late.page, 'STALE', 6);
+    await settled(late.page, 'STALE', 8);
     const b3 = await board(late.page);
-    same(b3.rows.map((r) => r[1]), [...Array(6).fill('STALE'), 'AVAILABLE'], L('ten days on: 갱신 지연 on the dated sections, values kept'));
+    same(b3.rows.map((r) => r[1]), [...Array(8).fill('STALE'), 'AVAILABLE'], L('ten days on: 갱신 지연 on the dated sections, values kept'));
     ok((await late.page.$$eval('[data-priv-state=STALE] .sc-badge', (l) => l.map((x) => x.textContent))).every((t) => t === '갱신 지연'), L('STALE reads 갱신 지연'));
     await late.context.close();
 
     const gone = await open(width, { drop: 'stat_radar' });
     await showBoard(gone.page);
-    await settled(gone.page, 'AVAILABLE', 6);
+    await settled(gone.page, 'AVAILABLE', 8);
     const b4 = await board(gone.page), radar = b4.rows.find((r) => r[0] === 'stat_radar');
     same([radar[1], radar[2], radar[3].includes('아직 게시 전') && radar[3].includes('NOT_PUBLISHED')], ['FAILED', null, true], L('a section the pack does not carry: 읽지 못함 · 아직 게시 전, no value'));
     await invariants(gone.page, L('one section missing'));
@@ -375,6 +375,7 @@ async function privateDetail(browser, server) {
   const keys = [KEY, ...Object.keys(pinned.rows).filter((k) => !k.startsWith('TARGET:') && k !== KEY && k !== OUTSIDE)].slice(0, 6);
   const toScreen = (publicationId) => (pack) => { const v = pack.sections.valuation_rows; v.publicationId = publicationId; const ids = v.rows.map((r) => r.companyId); v.rows.forEach((r, i) => { r.companyId = keys[i]; r.publicationId = publicationId; });
     for (const sel of Object.values(v.personal)) sel.rows = Object.fromEntries(Object.entries(sel.rows).map(([id, row]) => [keys[ids.indexOf(id)], row]));
+    for (const list of [pack.sections.technical_indicators && pack.sections.technical_indicators.rows, pack.sections.pattern_rows && pack.sections.pattern_rows.pattern_rows]) if (list) for (const row of list) row.company_id = keys[ids.indexOf(row.company_id)];
     const radar = pack.sections.stat_radar; if (radar) radar.companies = Object.fromEntries(Object.entries(radar.companies).map(([id, rec]) => [keys[ids.indexOf(id)], { ...rec, companyId: keys[ids.indexOf(id)] }])); };
   const open = async (width, publicationId, more = null) => {
     const context = await browser.newContext({ viewport: { width, height: 800 }, hasTouch: width < 1024 }), page = await context.newPage();
@@ -506,7 +507,7 @@ async function privateDetail(browser, server) {
       const priced = () => only.page.waitForFunction(() => { const e = document.querySelector('[data-priv-price] [data-ram-price]'); return !!e && e.textContent.startsWith('일봉 '); });
       const asked = () => only.page.evaluate(() => window.__fetches.filter((x) => x === 'company_prices').length);
       await priced();
-      same([await asked(), await only.page.$eval('[data-priv-strip]', (e) => e.textContent.includes('읽지 못함 7'))], [1, true], L('prices alone: read once, the seven sections failed'));
+      same([await asked(), await only.page.$eval('[data-priv-strip]', (e) => e.textContent.includes('읽지 못함 9'))], [1, true], L('prices alone: read once, the seven sections failed'));
       await only.page.waitForTimeout(2500);
       same(await asked(), 1, L('prices alone: the same session — not read again by the watch'));
       await only.page.evaluate(() => window.__swapSession());
@@ -598,6 +599,58 @@ async function privateDetail(browser, server) {
       ok(ind.ink > 1500 && ind.head.startsWith('일봉 300개 · ') && ind.head.includes(' · 가격 기준 미조정'), L('tech: candles drawn, the headline names the bars — ' + ind.ink));
       same([ind.rows.map((r) => r[0]), ind.rows.every((r) => r[2]), ind.wait], [['ma', 'rsi', 'macd', 'boll', 'atr'], true, 15], L('tech 지표: five rows as RAM text, fifteen waiting'));
       ok(/^5일 \d/.test(ind.rows[0][1]) && /120일 \d/.test(ind.rows[0][1]) && /^\d/.test(ind.rows[1][1]) && ind.rows[2][1].startsWith('MACD ') && ind.rows[3][1].startsWith('상단 ') && /^\d/.test(ind.rows[4][1]), L('tech 지표: every row has its value — ' + ind.rows.map((r) => r[1].slice(0, 18)).join(' | ')));
+      // 일일 지표 (contract 5.9): the chosen company's row of the producer's table, one column per line of one RAM text —
+      // a value with its rank, a missing value with its reason (never 0), a company that could not be evaluated, no section.
+      { const daily = (page) => page.$eval('[data-card=tech] [data-tech-daily]', (r) => ({ text: r.querySelector('.sc-tech-val').textContent, ram: r.querySelector('.sc-tech-val').textContent === r.querySelector('[data-ram-price]').textContent,
+          shape: [r, ...r.querySelectorAll('*')].map((e) => e.tagName + ' ' + [...e.attributes].map((a) => a.name + '=' + a.value).sort().join(' ')) }));
+        const d0 = await daily(a2.page), lines = d0.text.split('\n'), dayT = hookupCopy().pack.sections.technical_indicators.evaluation_day;
+        same([lines[0], lines.length, d0.ram], ['기준일 ' + dayT + ' · 운영 기업 6곳 가운데', 9, true], L('일일 지표: the day, then one line per column, RAM text'));
+        ok(lines[1].endsWith(': +6.2% · 시장 1위 / 5곳 · 상위 20.0%') && lines[6] === '10일 효율비: 0.30 · 투자 유용성 미검증' && lines[7] === '베타 · 시장 기준: 1.20' && lines[8] === '다이버전스 (RSI): 없음 (0) · 연구 기본값 · 검증 전', L('일일 지표: value, rank and share, the labels of the pack — ' + lines.slice(1).join(' | ')));
+        const other = async (i, edit = null) => { const c = await tech((pack) => { longBars(false)(pack); pack.sections.company_prices = { [keys[i].split(':')[1]]: { ...pack.sections.company_prices.ABNB, symbol: keys[i].split(':')[1] } }; if (edit) edit(pack); }, keys[i]); const d = await daily(c.page); await c.context.close(); return d; };
+        const d3 = await other(3), d4 = await other(4), d5 = await other(5), dn = await other(0, (pack) => { delete pack.sections.technical_indicators; });
+        ok(d3.text.split('\n')[1].endsWith(': 0.0% · 시장 4위 / 5곳 · 상위 80.0%') && d4.text.includes('10일 효율비: NA · 움직임이 없어 계산할 수 없음 (ZERO_DENOMINATOR)'), L('일일 지표: 0 is a value, a missing value says why — ' + d3.text.split('\n')[1] + ' | ' + d4.text.split('\n')[6]));
+        same(d5.text.split('\n')[1], '이 기업은 평가하지 못했습니다 · 가격 계열 연결 전 (SERIES_UNBOUND)', L('일일 지표: a company that could not be evaluated says so'));
+        same(dn.text, '일일 지표 준비 중 · 아직 게시 전 (NOT_PUBLISHED)', L('일일 지표: no section yet — 준비 중'));
+        // #756 review: the row stands on its own section — without the chart's prices it still says the producer's values
+        { const c = await open(width, pinned.publication_id, (pack) => { delete pack.sections.company_prices; });
+          await c.page.goto(server.base + 'app-scope.html'); await c.page.locator('[data-band=live]').waitFor();
+          await c.page.click('[data-k=zone-private]'); await c.page.waitForFunction(() => { const e = document.querySelector('[data-priv-strip]'); return !!e && !e.textContent.includes('읽는 중'); });
+          await c.page.fill('[data-k=search]', KEY.split(':')[1]); await c.page.locator(`[data-hit="${KEY}"]`).click(); await c.page.locator('[data-card=company]').waitFor();
+          await c.page.click('[data-k=tab-technical]'); await c.page.locator('[data-card=tech]').waitFor();
+          await c.page.waitForFunction(() => !document.querySelector('[data-card=tech] .sc-tech-head').textContent.includes('읽는 중'));
+          const dp = await daily(c.page);
+          same([(await c.page.$eval('[data-card=tech] .sc-tech-head', (e) => e.textContent)).startsWith('가격을 읽지 못했습니다'), dp.text, JSON.stringify(dp.shape) === JSON.stringify(d0.shape)], [true, d0.text, true], L('일일 지표: no chart prices — the row still says the same values'));
+          await c.context.close(); }
+        same([d3.shape, d4.shape, d5.shape, dn.shape].map((x) => JSON.stringify(x) === JSON.stringify(d0.shape)), [true, true, true, true], L('일일 지표: the same elements and attributes whatever the row says')); }
+      // 패턴 필터 (contract 5.10, the tab at a scope): how many operating companies meet the chosen pattern and position, how
+      // many could be judged, and which — one RAM text; a company that could not be judged is counted apart with its reason.
+      { const f = await open(width, pinned.publication_id);
+        await f.page.goto(server.base + 'app-scope.html'); await f.page.locator('[data-band=live]').waitFor();
+        await f.page.click('[data-k=tab-technical]'); await f.page.waitForTimeout(200);
+        same(await f.page.$$eval('[data-card=patf]', (l) => l.length), 0, L('패턴 필터 공개: no card'));
+        await f.page.click('[data-k=zone-private]'); await f.page.locator('[data-card=patf]').waitFor();
+        await f.page.waitForFunction(() => !document.querySelector('[data-patf-out]').textContent.includes('읽는 중'));
+        const out = () => f.page.$eval('[data-card=patf]', (c) => ({ text: c.querySelector('[data-patf-out]').textContent, ram: c.querySelector('[data-patf-out]').textContent === c.querySelector('[data-patf-out] [data-ram-price]').textContent,
+          shape: [...c.querySelectorAll('*')].map((e) => e.tagName + ' ' + [...e.attributes].filter((a) => a.name !== 'aria-pressed' && a.name !== 'class').map((a) => a.name + '=' + a.value).sort().join(' ')) }));
+        const names = await f.page.evaluate((ks) => ks.map((k) => { const b = document.querySelector('[data-k="row-' + k + '"] .sc-name-t'); return b ? b.textContent : null; }), keys), dayP = hookupCopy().pack.sections.pattern_rows.asOf;
+        const o0 = await out(), l0 = o0.text.split('\n');
+        same([l0[0], l0[1], l0[2], l0.length, o0.ram], ['기준일 ' + dayP + ' · 충족 3곳 / 판정 가능 4곳 / 전체 6곳', '판정 불가 2곳 (충족 안 함으로 세지 않음) · 거래일이 빠짐 1 · 자료 없음 1', '충족 기업', 6, true], L('패턴 필터: counts, the unjudged apart with reasons, the names — ' + o0.text.replace(/\n/g, ' | ')));
+        await f.page.click('[data-k=patf-dir-up]'); await f.page.click('[data-k=patf-st-formed]');
+        const o1 = await out(); ok(o1.text.includes('충족 2곳 / 판정 가능 4곳 / 전체 6곳'), L('패턴 필터: 상승 · 형성 중 — ' + o1.text.split('\n')[0]));
+        await f.page.click('[data-k=patf-now-near-support]');
+        const o2 = await out(); ok(o2.text.includes('충족 1곳 / 판정 가능 3곳 / 전체 6곳') && o2.text.includes('판정 불가 3곳') && o2.text.includes('구간 자료 없음 1'), L('패턴 필터: + 지지 가까이 — a company without zone data is unjudged, not unmet — ' + o2.text.replace(/\n/g, ' | ')));
+        await f.page.click('[data-k=patf-dir-down]'); await f.page.click('[data-k=patf-now-near-support]'); await f.page.click('[data-k=patf-st-confirmed-observing]');
+        const o3 = await out(); ok(o3.text.includes('충족 0곳 / 판정 가능 4곳') && o3.text.endsWith('충족 기업 없음'), L('패턴 필터: nothing meets it — said so — ' + o3.text.split('\n')[0]));
+        same([o1.shape, o2.shape, o3.shape].map((x) => JSON.stringify(x) === JSON.stringify(o0.shape)), [true, true, true], L('패턴 필터: the same elements and attributes whatever is found'));
+        same(await f.page.evaluate(() => [window.__storage, document.querySelectorAll('[data-card=patf] [data-ram-price]').length]), [0, 1], L('패턴 필터: nothing stored, one RAM text'));
+        await f.page.evaluate(() => window.__endSession());
+        await f.page.waitForFunction(() => document.querySelectorAll('[data-card=patf], [data-ram-price]').length === 0, null, { timeout: 5000 });
+        await f.context.close();
+        const g = await open(width, pinned.publication_id, (pack) => { delete pack.sections.pattern_rows; });
+        await g.page.goto(server.base + 'app-scope.html'); await g.page.locator('[data-band=live]').waitFor(); await g.page.click('[data-k=zone-private]'); await g.page.click('[data-k=tab-technical]'); await g.page.locator('[data-card=patf]').waitFor();
+        await g.page.waitForFunction(() => !document.querySelector('[data-patf-out]').textContent.includes('읽는 중'));
+        same(await g.page.$eval('[data-patf-out]', (e) => e.textContent), '패턴 판정 표 준비 중 · 아직 게시 전 (NOT_PUBLISHED)', L('패턴 필터: no section yet — 준비 중'));
+        await g.context.close(); void names; }
       // a line switched off and a shorter range change the picture, not the document's private content
       await a2.page.click('[data-k=tech-line-sma-20]'); await a2.page.click('[data-k=tech-line-sma-60]');
       const bare = await look(a2.page);
@@ -1082,13 +1135,13 @@ async function walk(browser, server, width, height) {
   await page.click('[data-k=zone-private]');
   await page.locator('[data-login]').waitFor();
   // 비공개 구역 (private hookup): this page has no sign-in yet, so every section is locked and says why; nothing is requested.
-  await page.waitForFunction(() => document.querySelectorAll('[data-priv-section][data-priv-state=LOCKED]').length === 7);
+  await page.waitForFunction(() => document.querySelectorAll('[data-priv-section][data-priv-state=LOCKED]').length === 9);
   const priv = await page.evaluate(() => ({ head: document.querySelector('[data-login] b').textContent, cards: [...document.querySelectorAll('[data-card]')].map((c) => c.dataset.card),
     table: document.querySelectorAll('[data-rank-table]').length, fab: document.querySelectorAll('[data-k=fab]').length, login: document.querySelectorAll('[data-k=priv-login], [data-k=priv-logout], [data-k=priv-reload]').length,
     rows: [...document.querySelectorAll('[data-priv-section]')].map((r) => [r.dataset.privSection, r.dataset.privState, r.querySelectorAll('.sc-priv-why').length === 0]), why: document.querySelector('[data-priv-common]').dataset.privCommon,
     ram: document.querySelectorAll('[data-ram-price]').length, source: document.querySelector('[data-priv-source]').dataset.privSource }));
   same(priv, { head: '로그인 연결 전', cards: ['private'], table: 0, fab: 0, login: 0, ram: 0, source: 'KIS', why: 'SUPPLIER_NOT_CONFIGURED',
-    rows: ['operating_pack', 'market_snapshot', 'valuation_rows', 'stat_radar', 'peer_comparisons', 'quotes', 'holdings'].map((x) => [x, 'LOCKED', true]) },
+    rows: ['operating_pack', 'market_snapshot', 'valuation_rows', 'stat_radar', 'peer_comparisons', 'quotes', 'technical_indicators', 'pattern_rows', 'holdings'].map((x) => [x, 'LOCKED', true]) },
   'private zone: no sign-in on this page yet — seven sections locked, the one reason said once, no button, no value');
   await invariants(page, L('private locked'));
   same(await crumbs(page), ['전체 시장', '정보기술', '반도체·전자부품'], 'same place in 비공개');

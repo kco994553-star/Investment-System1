@@ -238,9 +238,9 @@ APPROVED_SHA256 = {
     "store.js": "3e507e1cb64b27134f8eff1f5698fb3b4608af558191497ba6ca3f9673eca014",
     "tech-screen.js": "663891a183e88355fd7d8a8ac0858aa4ee3fdab2ba4b8282f05c42c6972fce8c",
     # Scope screen preview (PR-C publishes it; owner 12/4: public zone partly real data, see EXAMPLE_PREVIEW_FILES below).
-    "app-scope.css": "3ae8193cfaf6d4d53d39380877cef960d02080b1f15ccb383e99d21988ae5bd7",
+    "app-scope.css": "817321ebda4a75e9b954f204d822e485cf69ff88150be77cfbbeee0fbb412acd",
     "app-scope.html": "74c7840b9ed7149216e9eb6a461bad84e6746416c67cff4a16fe739e265c09c5",
-    "app-scope.js": "f7d4f221d754eaf21d760ed71075ebfa9962f91f5ba8aaebe646f062a9cf6076",
+    "app-scope.js": "bf4d7d13101b7f365acce08a4c376c458ff79ea77bf64525f7d0332ef0b2fc5a",
     # Screen parts published beside the scope preview (DC-118; build_scope_preview.PUBLISHED_PARTS): the exact bytes of the
     # parts-folder source. Not EXAMPLE_PREVIEW_FILES: every general rule runs on them unchanged.
     "scope-part-qgv-detail.js": "f17e228178258e679bfcea6a9e99a27ba13b80e3e4419fc8e8441d3a82316139",
