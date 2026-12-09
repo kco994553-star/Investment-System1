@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import shutil
 from pathlib import Path
@@ -18,6 +19,21 @@ from investment_system.product.web_mvp import build, repository_bundle
 # sec-daily-public-inputs.yml) writes the three files, pinned in pages_artifact_guard.py APPROVED_SHA256. There is no CLI
 # flag or environment switch for it on purpose. Tests may pass scope_preview=False to build the artifact without them.
 SCOPE_PREVIEW_PUBLISH = True
+
+# Operating display axes (#437 7549076692, delegated decision 4): the committed public pack, read by the scope part
+# display-axes.js from the Pages root. Copied byte for byte only at its pinned SHA-256 (also pinned in pages_artifact_guard.py),
+# on every build: the preserve-only and replay deploy steps only replace their own files, so this copy reaches every deploy.
+OPERATING_DISPLAY_AXES_SOURCE = (Path(__file__).resolve().parents[1]
+                                 / 'src/investment_system/research/data/operating-display-axes.json')
+OPERATING_DISPLAY_AXES_NAME = 'operating-display-axes.json'
+OPERATING_DISPLAY_AXES_SHA256 = '015f974c23fe925bf555216a70560bbddc04075cbd2122ea5cc0f0b80e951e75'
+
+
+def emit_operating_display_axes(out: Path, source: Path = OPERATING_DISPLAY_AXES_SOURCE) -> None:
+    payload = Path(source).read_bytes()
+    if hashlib.sha256(payload).hexdigest() != OPERATING_DISPLAY_AXES_SHA256:
+        raise ValueError('operating display axes differ from the pinned file')
+    (Path(out) / OPERATING_DISPLAY_AXES_NAME).write_bytes(payload)
 
 
 def build_public_cockpit(out: Path, *, sec_m2_candidate=None, preview: bool = True, scope_preview: bool | None = None) -> Path:
@@ -56,6 +72,7 @@ def build_public_cockpit(out: Path, *, sec_m2_candidate=None, preview: bool = Tr
     emit_news(out)
     from macro_evidence import emit_empty as emit_macro_evidence
     emit_macro_evidence(out)
+    emit_operating_display_axes(out)
     # Public preview of the new frontend (DC-51, owner 2026-11-14): app.html beside index.html, pinned by the guard.
     # The development build (build_web_app.py) replaces the current screens instead, so it builds without it.
     if preview:
