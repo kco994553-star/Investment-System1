@@ -28,7 +28,7 @@ const OWN = new Set(['app-scope.html', 'app.css', 'app-scope.css', 'core.js', 'p
   'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js', 'macro-evidence.js', 'screen-prompts-live.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js', 'kis-private.js', 'chart-bars.js', 'chart-indicators.js', 'pattern-config-defaults.js', 'pattern-engine.js', 'scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js', 'scope-part-private-hookup.js', 'scope-part-stat-radar-values.js', 'scope-part-event-price-response.js', 'scope-part-private-market-phase.js', 'scope-part-technical.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
 const OFFICIAL_FILE = 'qgv-official.json', NAMES_FILE = 'company-names-ko.json', SEC_FILE = 'sec-disclosures.json', NEWS_FILE = 'news-signals.json',
   MACRO_FILE = 'macro-evidence.json', LIGHTS_FILE = 'macro-screen.json',
-  DATA = new Set([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE, MACRO_FILE, LIGHTS_FILE, 'sec-disclosures-operating.json']);
+  DATA = new Set([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE, MACRO_FILE, LIGHTS_FILE, 'sec-disclosures-operating.json', 'operating-display-axes.json']);
 // Synthetic public lights (the shape tools/macro_lights_browser_test.js uses): employment and curve lit, inflation not.
 const LIGHTS_FIX = (() => { const A = 'a'.repeat(64), B = 'b'.repeat(64), AT = '2026-01-01T00:00:00+00:00', p = structuredClone(require('./empty_public_screens.js').EMPTY[LIGHTS_FILE]);
   p.state = 'LIVE'; p.sources = [{ agency: 'BLS', sha256: A, acquired_at: AT }, { agency: 'TREASURY', sha256: B, acquired_at: AT }];
@@ -50,6 +50,16 @@ const PART_FILES = ['scope-part-qgv-detail.js', 'scope-part-operating-disclosure
   // owner 12/7: published before the page loads them (PUBLISHED_UNLOADED_PARTS, PUBLISHED_BUNDLED_PARTS)
   'scope-part-stat-radar-values.js', 'scope-part-event-price-response.js', 'scope-part-technical.js', 'scope-part-private-market-phase.js'];
 const YELLOW = /rgba?\(255, 228, 92/;
+// 기업 성격 두 축 (Codex part displayAxes, #757): a synthetic, shape-valid file of exactly 504 rows. `rows` names the cases;
+// every other row is the plain one. Padding ids only fill the count.
+const AX_FILE = 'operating-display-axes.json', AX_PLAIN = { growth: 'medium', cycle: 'not_cyclical', tags: [], stale: false, reasons: [] };
+function axesDoc(rows, without = []) {
+  const ids = [...Object.keys(rows), ...Object.keys(O.PUB.rows).filter((k) => /^(?:NYSE|NASDAQ|BATS):[A-Z][A-Z0-9.]{0,15}$/.test(k) && !(k in rows) && !without.includes(k))];
+  for (let i = 0; ids.length < 504; i++) ids.push('BATS:ZZ' + String.fromCharCode(65 + Math.floor(i / 26) % 26, 65 + i % 26) + 'Q');
+  return { version: 'operating-display-axes/1', as_of: '2026-12-06T03:18:24.994944Z', records: Object.fromEntries(ids.slice(0, 504).map((k) => [k, structuredClone(rows[k] || AX_PLAIN)])) };
+}
+const routeAxes = (context, doc) => context.route('**/' + AX_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(doc) }));
+const axesOf = (page) => page.$eval('[data-card=company]', (c) => { const b = c.querySelector('[data-axes]'); return b ? { pills: [...b.querySelectorAll('.pill')].map((x) => x.textContent), note: b.querySelector('[data-axes-note]').textContent, basis: b.querySelector('[data-axes-basis]').textContent } : null; });
 
 function buildPages() {
   // The deploy CLI as the workflows run it: since PR-C (SCOPE_PREVIEW_PUBLISH True) it writes the three files itself.
@@ -830,6 +840,59 @@ async function privateDetail(browser, server) {
 
 // #727 review: the screen reads the operating filing list under the operating roster's pin (hash and size). A file made for
 // another roster is refused: the 공시 목록 card and the company events say the list could not be read, nothing is listed.
+// 기업 성격 두 축: every published word, the missing-value reasons, the stale mark, a company outside the file, and a refused
+// or absent file (nothing drawn, no placeholder, no error).
+async function axesWalk(browser, server) {
+  phase = 'axes';
+  const ranked = Object.keys(O.PUB.rows).filter((k) => Number.isInteger(O.PUB.rows[k].rank)).sort((a, b) => O.PUB.rows[a].rank - O.PUB.rows[b].rank);
+  const [a, b, c, d, e, out] = ranked;
+  const CASES = { [a]: { growth: 'low', cycle: 'cyclical', tags: ['earnings_decline', 'cyclical'], stale: true, reasons: [] },
+    [b]: { growth: null, cycle: null, tags: [], stale: false, reasons: ['REVENUE_CAGR_MISSING', 'CYCLICAL_UNRESOLVED'] },
+    [c]: { growth: null, cycle: null, tags: [], stale: false, reasons: ['SOURCE_UNAVAILABLE'] },
+    [d]: { growth: 'medium', cycle: 'not_cyclical', tags: ['stalwart', 'reit_asset_review'], stale: false, reasons: [] },
+    [e]: { growth: 'low', cycle: 'not_cyclical', tags: ['slow_grower'], stale: false, reasons: [] } };
+  const open = async (doc, status = 200) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true }), page = await context.newPage(), errors = [];
+    await page.addInitScript(trap);
+    await O.routeOfficial(context);
+    await context.route('**/' + AX_FILE + '*', (r) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify(doc) }));
+    page.on('console', (m) => { if (m.type() === 'error' && !notFound(m.text())) errors.push(m.text()); });
+    page.on('pageerror', (x) => errors.push(String(x)));
+    const home = async (k) => { await page.goto(server.base + 'app-scope.html'); await page.locator('[data-band=live]').waitFor(); await page.locator(`[data-k="row-${k}"]`).click(); await page.locator('[data-card=company]').waitFor(); };
+    return { context, page, errors, home };
+  };
+  const w = await open(axesDoc(CASES, [out]));
+  await w.home(a); await w.page.locator('[data-axes]').waitFor();
+  let x = await axesOf(w.page);
+  same(x.pills, ['매출 성장 낮음', '경기순환 업종', '이익 감소', '지연 자료 기준'], 'axes: the cyclical tag is not drawn twice; a stale source says 지연 자료 기준');
+  same(x.note, '매출 성장 낮음: 3년 연평균 5% 미만\n이익 감소: 주당이익 3년 연평균 성장률이 0보다 작음', 'axes: 이익 감소 is explained as the EPS growth rule (decision 119), never as a turnaround');
+  ok(!/회생/.test(await w.page.$eval('[data-card=company]', (n) => n.textContent)), 'axes: no 회생 wording');
+  await w.home(b); await w.page.locator('[data-axes]').waitFor(); x = await axesOf(w.page);
+  same([x.pills, x.note], [['매출 성장 판단 불가', '경기순환 여부 미정'], '매출 3년 성장률을 계산할 자료가 없습니다\n경기순환 업종 여부를 아직 정하지 못했습니다'], 'axes: a missing axis says why, no guess');
+  same(await w.page.$$eval('[data-axes] .pill .na', (l) => l.length), 2, 'axes: missing values use the NA mark');
+  await w.home(c); await w.page.locator('[data-axes]').waitFor(); x = await axesOf(w.page);
+  same([x.pills, x.note], [['분류 없음'], '공시 재무 자료를 읽지 못해 분류하지 않았습니다'], 'axes: an unread source is one 분류 없음 with its reason');
+  await w.home(d); await w.page.locator('[data-axes]').waitFor(); x = await axesOf(w.page);
+  same(x.pills, ['매출 성장 중간', '경기순환 업종 아님', '꾸준한 성장형', '리츠 · 자산 검토'], 'axes: two tags in the published order');
+  ok(x.note.endsWith('리츠 · 자산 검토: 리츠는 이익 성장보다 보유 자산으로 살피는 편이 맞아 따로 표시'), 'axes: the REIT note');
+  await w.home(e); await w.page.locator('[data-axes]').waitFor(); x = await axesOf(w.page);
+  same(x.pills, ['매출 성장 낮음', '경기순환 업종 아님', '저성장형'], 'axes: slow grower');
+  await w.home(out); await w.page.locator('[data-analysis=macro]').waitFor(); await w.page.waitForTimeout(300);
+  same(await axesOf(w.page), null, 'axes: a company outside the file draws no block');
+  await invariants(w.page, 'axes');
+  same(w.errors, [], 'axes: no console or page error');
+  await w.context.close();
+  // Refused (one row with a sixth column) and absent: nothing drawn, the rest of the card as before.
+  const bad = axesDoc(CASES); bad.records[a].price = 1;
+  for (const [doc, status, why] of [[bad, 200, 'a refused file'], [{}, 404, 'an absent file']]) {
+    const f = await open(doc, status);
+    await f.home(a); await f.page.locator('[data-analysis=macro]').waitFor(); await f.page.waitForTimeout(300);
+    same([await axesOf(f.page), await f.page.$$eval('[data-card=company] [data-co-scores]', (l) => l.length)], [null, 1], `axes: ${why} draws nothing and leaves the card whole`);
+    same(f.errors, [], `axes: ${why} raises no error`);
+    await f.context.close();
+  }
+}
+
 async function rosterPin(browser, server) {
   const context = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true }), page = await context.newPage();
   await page.addInitScript(trap);
@@ -1248,6 +1311,7 @@ async function liveWalk(browser, server, width, height) {
   await context.route('**/' + OP_FIX.FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(OPDOC) }));
   await context.route('**/' + MACRO_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: MACRO_TEXT }));
   await context.route('**/' + LIGHTS_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(LIGHTS_FIX) }));
+  await routeAxes(context, axesDoc({ [OPKEYS[0]]: { growth: 'high', cycle: 'not_cyclical', tags: ['fast_grower'], stale: false, reasons: [] } }));
   const seen = { requests: [], errors: [] };
   page.on('request', (r) => seen.requests.push(r.url()));
   page.on('console', (m) => { if (m.type() === 'error' || /Content Security Policy/i.test(m.text())) seen.errors.push(m.text()); });
@@ -1301,7 +1365,7 @@ async function liveWalk(browser, server, width, height) {
 
   phase = L('company');
   const asked = (n) => seen.requests.filter((u) => new URL(u).pathname.endsWith('/' + n)).length;
-  same([asked(SEC_FILE), asked(NEWS_FILE), asked(LIGHTS_FILE), asked(MACRO_FILE), asked(OP_FIX.FILE)], [0, 0, 0, 0, 0], 'nothing beyond the publication is read before a company home or a tab asks for it');
+  same([asked(SEC_FILE), asked(NEWS_FILE), asked(LIGHTS_FILE), asked(MACRO_FILE), asked(OP_FIX.FILE), asked(AX_FILE)], [0, 0, 0, 0, 0, 0], 'nothing beyond the publication is read before a company home or a tab asks for it');
   const top = ranked[0];
   await page.locator(`[data-k="row-${top}"]`).click();
   if (pc) await page.locator(`[data-k="row-${top}"]`).click();
@@ -1312,6 +1376,11 @@ async function liveWalk(browser, server, width, height) {
   await page.waitForFunction(() => /^공개 경고등 /.test(document.querySelector('[data-analysis=macro] .sc-fc-line').textContent) && /^(공시 |이 기업은 아직 수집 범위 밖)/.test(document.querySelector('[data-analysis=news] .sc-fc-line').textContent));
   same([asked(SEC_FILE), asked(NEWS_FILE), asked(LIGHTS_FILE), asked(MACRO_FILE)], [1, 1, 1, 0], 'company home: each summary file once, the evidence file not at all');
   ok((await page.$eval('[data-analysis=macro] .sc-fc-line', (e) => e.textContent)).includes('켜짐 2 / 확인 3'), 'company home: lights summary as the reader says');
+  // 기업 성격 두 축 · 꼬리표: one read of the classification file; both axes, the tag with its rule in words, the basis line.
+  await page.locator('[data-axes]').waitFor();
+  same(await axesOf(page), { pills: ['매출 성장 높음', '경기순환 업종 아님', '고성장형'], note: '매출 성장 높음: 3년 연평균 10% 이상\n고성장형: 주당이익 3년 연평균 20% 이상 · 매출 10% 이상',
+    basis: '공시 재무 기준 · 분류 기준일 2026-12-06 · 가격과 무관 · QGV 점수와 순위에는 쓰이지 않습니다' }, 'axes: growth, cycle and the tag as published, each rule in words, the classification day');
+  same(asked(AX_FILE), 1, 'axes: one read');
   same(await page.$$eval('[data-core-chart]', (l) => l.map((x) => [x.dataset.coreChart, !!x.querySelector('.sc-cc-wait'), x.querySelectorAll('svg, canvas').length])), [['fund', true, 0], ['comp', true, 0], ['price', false, 0], ['guide', true, 0]], 'core charts: four frames in the 시안 order; ③ lists events, the others say what they wait for, nothing drawn');
   // ③ 주가·사건 (screen part B, decision 93): the latest five events, the rest behind 펼치기; one read of the operating list.
   {
@@ -1614,7 +1683,7 @@ async function liveWalk(browser, server, width, height) {
   phase = L('network');
   const names = seen.requests.map((u) => { const x = new URL(u); return x.origin === server.origin ? decodeURIComponent(x.pathname.slice(1)) : u; });
   same(names.filter((n) => !OWN.has(n) && !DATA.has(n)), [], 'only own static files and the two same-origin public files');
-  same([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE, MACRO_FILE, LIGHTS_FILE, OP_FIX.FILE].map((n) => names.filter((x) => x === n).length), [1, 1, 1, 1, 1, 1, 1], 'each public file read once');
+  same([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE, MACRO_FILE, LIGHTS_FILE, OP_FIX.FILE, AX_FILE].map((n) => names.filter((x) => x === n).length), [1, 1, 1, 1, 1, 1, 1, 1], 'each public file read once');
   same(seen.errors, [], 'no console, CSP or page error');
   await context.close();
 }
@@ -1834,6 +1903,7 @@ async function newsEdges(browser, server, width, height) {
     await privateZone(browser, server);
     await privateDetail(browser, server);
     await rosterPin(browser, server);
+    await axesWalk(browser, server);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await liveWalk(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await newsEdges(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await lightsEdges(browser, server, w, h);
