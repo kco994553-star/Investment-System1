@@ -239,8 +239,8 @@ APPROVED_SHA256 = {
     "tech-screen.js": "663891a183e88355fd7d8a8ac0858aa4ee3fdab2ba4b8282f05c42c6972fce8c",
     # Scope screen preview (PR-C publishes it; owner 12/4: public zone partly real data, see EXAMPLE_PREVIEW_FILES below).
     "app-scope.css": "817321ebda4a75e9b954f204d822e485cf69ff88150be77cfbbeee0fbb412acd",
-    "app-scope.html": "74c7840b9ed7149216e9eb6a461bad84e6746416c67cff4a16fe739e265c09c5",
-    "app-scope.js": "bf4d7d13101b7f365acce08a4c376c458ff79ea77bf64525f7d0332ef0b2fc5a",
+    "app-scope.html": "83d7f5d1b644dcdcf66ec40c0d895d9b6ef000ec900e1eec9752ed8797669405",
+    "app-scope.js": "b65039b401bb438f08f3a8c8c1e51b99332cfc2325941d37d04eb746f51a277f",
     # Screen parts published beside the scope preview (DC-118; build_scope_preview.PUBLISHED_PARTS): the exact bytes of the
     # parts-folder source. Not EXAMPLE_PREVIEW_FILES: every general rule runs on them unchanged.
     "scope-part-qgv-detail.js": "f17e228178258e679bfcea6a9e99a27ba13b80e3e4419fc8e8441d3a82316139",
@@ -249,7 +249,9 @@ APPROVED_SHA256 = {
     "scope-part-operating-disclosures.js": "b7dcf581e5e00f6be28532b3a4a33392321a8804cadfb6d7bf24553dff197622",
     # The private hookup (docs/scope/PRIVATE_HOOKUP_CONTRACT_20261206.md; DC-109 P2): published and pinned before the page loads
     # it, like part B. It names no Worker route, KIS marker or private schema; the synthetic pack module is not published.
-    "scope-part-private-hookup.js": "f47d9551d7005010449d917ce9ebb653381747014372d51ad1733622a0d931da",
+    # Login step (DC-109): its ownerClient gives the existing client its network call (configured Worker origin only) and adds
+    # Google's sign-in style and script from a sign-in click (the page CSP's GIS sources).
+    "scope-part-private-hookup.js": "79fed656777ff27d271f6297e03b14d635d25416b57f1c56b4f56637fbd63155",
     # Owner 12/7 (#437 7481684342 / 7482170412): three more parts published and pinned before the page loads them, within the
     # 200-entry cap: two single parts, and the chart family joined into one file (build_scope_preview.PUBLISHED_BUNDLED_PARTS).
     "scope-part-stat-radar-values.js": "0ed067a283849edb750d671ef7bbb950148baadb94e91803f2c470b6885bb15d",
@@ -271,8 +273,11 @@ if not EXAMPLE_PREVIEW_FILES <= APPROVED_SHA256.keys():
 # - the 「예시 자료」 marker in the page and the bundle;
 # - the page: exactly one Content-Security-Policy meta equal to EXAMPLE_PREVIEW_CSP (connect-src 'self', owner 12/4: only this
 #   site's own published files; since DC-109 bundle A item 2 (owner 12/5, BUNDLE_A_PRIVATE_READS_20261204.md §3, narrowed as
-#   it allows) plus the private Worker origin EXAMPLE_PREVIEW_WORKER_ORIGIN only; no KIS, Google or other host), exactly one
-#   robots meta equal to EXAMPLE_PREVIEW_ROBOTS, no inline script;
+#   it allows) plus the private Worker origin EXAMPLE_PREVIEW_WORKER_ORIGIN only in connect-src, and since the login step the
+#   three Google sign-in (GIS) sources of the same §3 value: script-src https://accounts.google.com/gsi/client, style-src
+#   https://accounts.google.com/gsi/style, frame-src https://accounts.google.com; the §3 connect-src https://oauth2.googleapis.com
+#   is left out (unused, narrowing); no KIS or other host), exactly one robots meta equal to EXAMPLE_PREVIEW_ROBOTS, no inline
+#   script;
 # - all three: no data-file name (every public data file is a .json name), no exchange-code shape (NYSE:ABC, any 2-8 capital
 #   letters, a colon and a capital or digit; or a known exchange name and a colon in any case), no Worker host, and none of the
 #   private pack's KIS-rank, price-derived or group-index column names.
@@ -284,8 +289,9 @@ EXAMPLE_PREVIEW_MARKER = "예시 자료"
 EXAMPLE_PREVIEW_MARKED = frozenset({"app-scope.html", "app-scope.js"})
 EXAMPLE_PREVIEW_PAGE = "app-scope.html"
 EXAMPLE_PREVIEW_WORKER_ORIGIN = "https://private-investment-history.kco994553.workers.dev"
-EXAMPLE_PREVIEW_CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' " + EXAMPLE_PREVIEW_WORKER_ORIGIN
-                       + "; img-src 'self' data:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'")
+EXAMPLE_PREVIEW_CSP = ("default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; "
+                       "style-src 'self' https://accounts.google.com/gsi/style; connect-src 'self' " + EXAMPLE_PREVIEW_WORKER_ORIGIN
+                       + "; img-src 'self' data:; frame-src https://accounts.google.com; object-src 'none'; base-uri 'none'; form-action 'none'")
 EXAMPLE_PREVIEW_CSP_ATTRIBUTE = 'content="' + EXAMPLE_PREVIEW_CSP + '"'
 EXAMPLE_PREVIEW_ROBOTS = "noindex, nofollow"
 EXAMPLE_PREVIEW_REFUSED = (

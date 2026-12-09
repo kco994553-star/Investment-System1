@@ -83,6 +83,9 @@ REUSED_SCRIPTS = (('core.js', WEB_APP), ('parts.js', WEB_APP), ('qgv-v2.js', WEB
                   ('action.js', WEB_APP), ('data.js', WEB_APP), ('store.js', WEB_APP),
                   # the SEC factor reader the QGV detail part (scope-part-qgv-detail.js) is given
                   ('sec-qgv2.js', WEB_ASSETS),
+                  # the site's public configuration (sign-in client id, Worker address), read for the owner-private client as
+                  # the old screen reads it (prices.js); the screen writes no address itself (DC-109 login step)
+                  ('app-config.js', WEB_ASSETS),
                   # the owner-private reader (IS2.kisPrivate) the private hookup's kisSupplier is given (DC-109 P2): the one
                   # file that names the Worker routes; it requests nothing until a click signs in
                   ('kis-private.js', WEB_APP),
@@ -97,10 +100,13 @@ REUSED_OTHER = (('jua-regular-ksx1001.woff2', WEB_APP),)
 # Owner 12/4: connect-src 'self' (was 'none', owner 11/30) so the public zone reads this site's own published files; no
 # KIS, Google or other host.
 # DC-109 (owner approval of bundle A, item 2; BUNDLE_A_PRIVATE_READS_20261204.md §3): + the private Worker origin in connect-src, for
-# the owner-private reads of kis-private.js. The §3 value's Google sign-in sources (oauth2.googleapis.com, the GIS script, style and
-# frame) are left out: the screen loads no sign-in script and the tests use none (narrowing, allowed without a new approval).
-CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://private-investment-history.kco994553.workers.dev; "
-       "img-src 'self' data:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'")
+# the owner-private reads of kis-private.js, and (login step) the three Google sign-in (GIS) sources of the §3 value: the script
+# https://accounts.google.com/gsi/client, its style https://accounts.google.com/gsi/style and frame-src https://accounts.google.com,
+# loaded only from a sign-in click. The §3 value's connect-src https://oauth2.googleapis.com stays out: no code path of this page
+# calls it (kis-private.js signs out in memory, no token revoke), so leaving it out is narrowing (§6 Q7, no new approval).
+CSP = ("default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; "
+       "connect-src 'self' https://private-investment-history.kco994553.workers.dev; "
+       "img-src 'self' data:; frame-src https://accounts.google.com; object-src 'none'; base-uri 'none'; form-action 'none'")
 ROBOTS = 'noindex, nofollow'
 MARKER = '예시 자료'
 

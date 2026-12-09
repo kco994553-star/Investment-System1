@@ -1711,10 +1711,14 @@ function placeholder(tabId){
 }
 /* ---------- 비공개 구역 (private hookup, docs/scope/PRIVATE_HOOKUP_CONTRACT_20261206.md) ----------
    One reader, view.private.read(section): the published part IS2ScopeParts.privateHookup over one supplier, chosen here and
-   nowhere else (contract §9). The supplier is the owner-private reader (IS2.kisPrivate). This page has no sign-in yet (the
-   client id, the server address and the sign-in script come with the login step, DC-109 §3), so no client is made and every
-   section reads LOCKED · SUPPLIER_NOT_CONFIGURED: said in words, no request is sent. Values stay in RAM: nothing private goes
-   into a data attribute, storage, the address or a log; a private value is drawn only as the text of a [data-ram-price] element. */
+   nowhere else (contract §9). The supplier is the owner-private reader (IS2.kisPrivate) with the client the part's ownerClient
+   makes from the site's app-config.js (loaded by name; this bundle names no host and sends nothing itself). Without that
+   configuration there is no client and every section reads LOCKED · SUPPLIER_NOT_CONFIGURED. With it, nothing is requested
+   until a click: view.private.connect() (called from a click only) loads Google's sign-in style and script on the first click,
+   as the old screen's 「구글 로그인 준비」 does, and opens the sign-in on the next; it never signs in on its own. Before a
+   sign-in the client sends nothing (AUTH_REQUIRED). Values stay in RAM: nothing
+   private goes into a data attribute, storage, the address or a log; a private value is drawn only as the text of a
+   [data-ram-price] element. */
 let PRIV=null,PV={asked:false,results:Object.create(null),login:null,gate:null};
 // One company's daily bars (hookup section company_prices), read once per company and session; kept in RAM only and dropped
 // with everything else when the session gate changes (privReset).
@@ -1729,8 +1733,10 @@ function privateView(){
  if(PRIV)return PRIV;
  const HK=W.IS2ScopeParts&&W.IS2ScopeParts.privateHookup;
  if(!HK||typeof HK.createHookup!=='function'||typeof HK.kisSupplier!=='function')return null;
- let supplier=null;
- try{supplier=HK.kisSupplier({kisPrivate:W.IS2&&W.IS2.kisPrivate?W.IS2.kisPrivate:null,client:null});}catch(_){supplier=null;}
+ const K=W.IS2&&W.IS2.kisPrivate?W.IS2.kisPrivate:null;
+ let supplier=null,client=null;
+ try{client=typeof HK.ownerClient==='function'?HK.ownerClient({win:W,kisPrivate:K,config:W.InvestmentAppConfig}):null;}catch(_){client=null;}
+ try{supplier=HK.kisSupplier({kisPrivate:K,client});}catch(_){supplier=null;}
  try{PRIV=HK.createHookup({supplier});}catch(_){PRIV=null;}
  return PRIV;
 }
@@ -1748,8 +1754,8 @@ function askPrivate(){
  }
 }
 const privReset=(login=null)=>{PV={asked:false,results:Object.create(null),login,gate:null};PRICES=Object.create(null);RADAR=Object.create(null);};
-const PRIV_WHY={PUBLIC_AUDIENCE:'공개 화면',SUPPLIER_NOT_CONFIGURED:'로그인 연결 전 · 이 화면에는 아직 비공개 서버 설정과 로그인이 없습니다',READER_PENDING:'판독기 준비 전',PUBLIC_SUPPLIER_NOT_APPROVED:'공개 가격 공급처 승인 전',
- AUTH_REQUIRED:'로그인이 필요합니다',AUTH_FORBIDDEN:'이 계정은 볼 수 없습니다',LOGIN_CANCELED:'로그인을 취소했습니다',LOGIN_REFUSED:'로그인이 거부됐습니다',LOGIN_UNAVAILABLE:'로그인을 쓸 수 없습니다',
+const PRIV_WHY={PUBLIC_AUDIENCE:'공개 화면',SUPPLIER_NOT_CONFIGURED:'로그인 연결 전 · 비공개 서버 설정을 읽지 못했습니다',READER_PENDING:'판독기 준비 전',PUBLIC_SUPPLIER_NOT_APPROVED:'공개 가격 공급처 승인 전',
+ AUTH_REQUIRED:'로그인이 필요합니다',AUTH_FORBIDDEN:'이 계정은 볼 수 없습니다',LOGIN_CANCELED:'로그인을 취소했습니다',LOGIN_REFUSED:'로그인이 거부됐습니다',LOGIN_UNAVAILABLE:'로그인을 쓸 수 없습니다',LOGIN_READY:'로그인 준비가 끝났습니다 · 로그인을 한 번 더 누르세요',
  NOT_PUBLISHED:'아직 게시 전',ROUTE_NOT_FOUND:'서버 경로 준비 전',SECTION_INVALID:'형식이 맞지 않아 받지 않았습니다',CANCELED:'읽기가 중단됐습니다',RATE_LIMITED:'요청이 많아 잠시 뒤 다시',UPSTREAM_UNAVAILABLE:'서버가 응답하지 않습니다',NETWORK_UNAVAILABLE:'연결할 수 없습니다'};
 const PRIV_STATE={LOCKED:'잠김',NOT_SIGNED_IN:'로그인 필요',LOADING:'읽는 중',AVAILABLE:'읽음',STALE:'갱신 지연',FAILED:'읽지 못함'};
 const privWhy=(code)=>code?(PRIV_WHY[code]||'사유 코드')+' ('+code+')':null;
@@ -1821,7 +1827,7 @@ function privateZone(){
  // One reason shared by every section is said once at the top, not seven times.
  const reasons=new Set(rs.map(x=>x[2].reason)),common=reasons.size===1&&!reasons.has(null)?[...reasons][0]:null;
  const source=P.priceSource==='SYNTHETIC'?'합성 자료 · 실제 값 아님':P.priceSource==='KIS'?'가격 출처 KIS · 소유자 전용':'가격 출처 없음';
- const act=signedOut?btn('priv-login','로그인',()=>{privReset();Promise.resolve().then(()=>P.connect()).then(()=>{privReset();render();},(e)=>{const c=e&&typeof e.message==='string'&&/^[A-Z][A-Z0-9_]{1,63}$/.test(e.message)?e.message:'LOGIN_UNAVAILABLE';privReset(c);render();});},{class:'btn solid sc-btn'})
+ const act=signedOut?btn('priv-login','로그인',()=>{privReset();Promise.resolve().then(()=>P.connect()).then((r)=>{privReset(r&&r.prepared===true?'LOGIN_READY':null);render();},(e)=>{const c=e&&typeof e.message==='string'&&/^[A-Z][A-Z0-9_]{1,63}$/.test(e.message)?e.message:'LOGIN_UNAVAILABLE';privReset(c);render();});},{class:'btn solid sc-btn'})
   :open?h('div',{class:'sc-row'},btn('priv-reload','다시 읽기',()=>{privReset();render();}),btn('priv-logout','연결 끊기',()=>{try{P.disconnect();}catch(_){/* nothing to end */}privReset();render();})):null;
  const row=([id,ko,r])=>h('li',{class:'sc-priv-row',dataset:{privSection:id,privState:r.state}},
   h('span',{class:'sc-priv-name'},ko),

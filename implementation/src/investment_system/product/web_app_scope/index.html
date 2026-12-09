@@ -2,7 +2,7 @@
 <html lang="ko">
   <head>
     <meta charset="utf-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://private-investment-history.kco994553.workers.dev; img-src 'self' data:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; connect-src 'self' https://private-investment-history.kco994553.workers.dev; img-src 'self' data:; frame-src https://accounts.google.com; object-src 'none'; base-uri 'none'; form-action 'none'" />
     <meta name="robots" content="noindex, nofollow" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="referrer" content="no-referrer" />
@@ -16,7 +16,8 @@
          company names, and 뉴스·공시 reads the public disclosure and news files, through the current site's own readers (loaded by name
          below); the other tabs keep 예시 자료. The current
          site's core.js, parts.js and qgv-v2.js load by name too, then this page's own bundle (tools/build_scope_preview.py).
-         No inline script. -->
+         app-config.js gives the owner-private sign-in its public client id and server address; Google's sign-in files are
+         loaded by the bundle only from a sign-in click (nothing off this site at load). No inline script. -->
     <div id="scope-app" class="scope-app"></div>
     <script defer src="core.js"></script>
     <script defer src="parts.js"></script>
@@ -36,6 +37,7 @@
     <script defer src="data.js"></script>
     <script defer src="store.js"></script>
     <script defer src="sec-qgv2.js"></script>
+    <script defer src="app-config.js"></script>
     <script defer src="kis-private.js"></script>
     <script defer src="chart-bars.js"></script>
     <script defer src="chart-indicators.js"></script>
