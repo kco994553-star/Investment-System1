@@ -56,7 +56,8 @@ def fixed_technical_values(roster, sources, *, roster_sha256):
             value, missing = metric['value'], metric['null_reasons']
             if (metric['unit'] != unit or metric['window_end'] != signal or not isinstance(missing, list)
                     or not all(isinstance(reason, str) and reason for reason in missing)
-                    or (value is None) != bool(missing)):
+                    or (value is None) != bool(missing)
+                    or (value is None and metric.get('state') not in ('DIAGNOSTIC', 'NOT_COMPUTED'))):
                 raise ValueError('TECHNICAL_METRIC_CONTRACT')
             if value is not None and (not isinstance(value, str) or measures.number(value) is None
                                       or document['data_asof'] != signal or metric['state'] != 'VALUE'):

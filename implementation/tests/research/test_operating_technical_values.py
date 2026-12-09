@@ -64,3 +64,13 @@ def test_reject_duplicate_series_and_extra_or_missing_source(original):
     roster['companies'].append(binding | {'company_id': 'B'})
     with pytest.raises(ValueError, match='SERIES_BINDING'):
         fixed_technical_values(roster, {pin: original}, roster_sha256=digest(roster))
+
+
+@pytest.mark.parametrize('state', ['VALUE', 'UNKNOWN', None])
+def test_missing_value_requires_a_missing_metric_state(original, state):
+    document = deepcopy(original)
+    metric = document['metrics']['momentum_12m']
+    assert metric['value'] is None and metric['null_reasons']
+    metric['state'] = state
+    with pytest.raises(ValueError, match='TECHNICAL_METRIC_CONTRACT'):
+        project(document)
