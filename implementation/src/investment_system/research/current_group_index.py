@@ -39,6 +39,13 @@ def _decimal(value):
     return integer + "." + fraction if fraction else integer
 
 
+def composition_digest(history, representatives, composition_date, selection):
+    membership = {listing: [row["sector_id"], row["industry_id"]] if row else [None, None]
+                  for listing, row in selection.items()}
+    return digest({"as_of": composition_date, "representatives": representatives,
+                   "classification": digest(history), "membership": membership})
+
+
 def _index(history, representatives, composition_date, known_at, sessions, closes, close_basis, *, screen):
     if not close_basis or list(sessions) != sorted(set(sessions)) or any(
             intervals.day(d).isoformat() != d or d > composition_date for d in sessions):
@@ -105,10 +112,7 @@ def _index(history, representatives, composition_date, known_at, sessions, close
                              len(paired), previous, base])
             if value is not None:
                 anchor, level, anchor_prices = session, value, available
-    membership = {listing: [row["sector_id"], row["industry_id"]] if row else [None, None]
-                  for listing, row in selection.items()}
-    composition = digest({"as_of": composition_date, "representatives": representatives,
-                          "classification": digest(history), "membership": membership})
+    composition = composition_digest(history, representatives, composition_date, selection)
     payload = {"method_version": METHOD, "use": "DISPLAY_INDEX_ONLY", "composition_as_of": composition_date,
                "composition_sha256": composition, "display_label": LABEL, "close_basis": close_basis,
                "columns": (PACK_COLUMNS if screen else COLUMNS).copy(), "rows": rows}

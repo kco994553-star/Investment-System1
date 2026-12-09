@@ -11,7 +11,7 @@ from ._private_artifacts import MAX_BYTES, digest, json_bytes
 from .common_classification import intervals
 from .common_classification._core import day, timestamp
 from .common_classification.subindustry_scope import PARENT_SECTOR
-from .current_group_index import LABEL, METHOD, PACK_COLUMNS, screen_group_index
+from .current_group_index import LABEL, METHOD, PACK_COLUMNS, composition_digest, screen_group_index
 from .exp_deciles import schedule
 from .operating_technical_values import fixed_technical_values, measures
 
@@ -127,7 +127,7 @@ def price_lights(source, evaluation):
     return dict(columns=['light_id', 'basis_day', 'lit', 'reason'], rows=rows)
 
 
-def index_table(index_source, roster, history, evaluation, cutoff):
+def index_table(index_source, roster, history, evaluation, cutoff, selected):
     reps = {k: (m['issuer_id'], m['security_id']) for k, m in roster.items()}
     sessions = [day(evaluation)]
     require(schedule.is_session(sessions[0]), 'SESSION')
@@ -143,7 +143,7 @@ def index_table(index_source, roster, history, evaluation, cutoff):
     else:
         # A subset cannot stand in for the frozen market. Publish the rest of the asset.
         group = dict(method_version=METHOD, use='DISPLAY_INDEX_ONLY', composition_as_of=evaluation,
-                     composition_sha256=digest(dict(as_of=evaluation, representatives=reps, classification=digest(history))),
+                     composition_sha256=composition_digest(history, reps, evaluation, selected),
                      display_label=LABEL, close_basis=index_source['close_basis'], columns=list(PACK_COLUMNS),
                      rows=[], series_revision=None, null_reason='REPRESENTATIVE_IDENTITY_INCOMPLETE')
     return group, days[-2:]
@@ -234,7 +234,7 @@ def build_pack(bundle, *, input_sha256, public_classification_version=None):
     tech_rows = {r[0]: (r[1:], reasons[1:]) for r, reasons in zip(tech['rows'], tech['null_reasons'], strict=True)}
     require(tech_rows.keys() == roster.keys(), 'TECHNICAL_ROSTER')
     index_source = bundle['index_input']
-    group, last_days = index_table(index_source, roster, history, evaluation, cutoff)
+    group, last_days = index_table(index_source, roster, history, evaluation, cutoff, selected)
     rows = []
     for key, info in roster.items():
         rank_key = info['rank_key']
