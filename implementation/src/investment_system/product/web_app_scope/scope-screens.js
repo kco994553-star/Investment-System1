@@ -1757,6 +1757,9 @@ const privReset=(login=null)=>{PV={asked:false,results:Object.create(null),login
 const PRIV_WHY={PUBLIC_AUDIENCE:'공개 화면',SUPPLIER_NOT_CONFIGURED:'로그인 연결 전 · 비공개 서버 설정을 읽지 못했습니다',READER_PENDING:'판독기 준비 전',PUBLIC_SUPPLIER_NOT_APPROVED:'공개 가격 공급처 승인 전',
  AUTH_REQUIRED:'로그인이 필요합니다',AUTH_FORBIDDEN:'이 계정은 볼 수 없습니다',LOGIN_CANCELED:'로그인을 취소했습니다',LOGIN_REFUSED:'로그인이 거부됐습니다',LOGIN_UNAVAILABLE:'로그인을 쓸 수 없습니다',LOGIN_READY:'로그인 준비가 끝났습니다 · 로그인을 한 번 더 누르세요',
  NOT_PUBLISHED:'아직 게시 전',ROUTE_NOT_FOUND:'서버 경로 준비 전',SECTION_INVALID:'형식이 맞지 않아 받지 않았습니다',CANCELED:'읽기가 중단됐습니다',RATE_LIMITED:'요청이 많아 잠시 뒤 다시',UPSTREAM_UNAVAILABLE:'서버가 응답하지 않습니다',NETWORK_UNAVAILABLE:'연결할 수 없습니다'};
+// 로그인 ② (login step two, on Main's ① wiring): the two steps of the sign-in said in plain words. These two are progress notes,
+// not failures, so they carry no reason code in brackets. The button names what the next press does.
+const LOGIN_NOTE={LOGIN_READY:'준비 끝 · 「구글 로그인 창 열기」를 누르면 로그인 창이 열립니다',LOGIN_WORKING:'진행 중 · 구글 로그인 창이 열리면 계정을 고르세요'};
 const PRIV_STATE={LOCKED:'잠김',NOT_SIGNED_IN:'로그인 필요',LOADING:'읽는 중',AVAILABLE:'읽음',STALE:'갱신 지연',FAILED:'읽지 못함'};
 const privWhy=(code)=>code?(PRIV_WHY[code]||'사유 코드')+' ('+code+')':null;
 function privSync(P){
@@ -1827,7 +1830,8 @@ function privateZone(){
  // One reason shared by every section is said once at the top, not seven times.
  const reasons=new Set(rs.map(x=>x[2].reason)),common=reasons.size===1&&!reasons.has(null)?[...reasons][0]:null;
  const source=P.priceSource==='SYNTHETIC'?'합성 자료 · 실제 값 아님':P.priceSource==='KIS'?'가격 출처 KIS · 소유자 전용':'가격 출처 없음';
- const act=signedOut?btn('priv-login','로그인',()=>{privReset();Promise.resolve().then(()=>P.connect()).then((r)=>{privReset(r&&r.prepared===true?'LOGIN_READY':null);render();},(e)=>{const c=e&&typeof e.message==='string'&&/^[A-Z][A-Z0-9_]{1,63}$/.test(e.message)?e.message:'LOGIN_UNAVAILABLE';privReset(c);render();});},{class:'btn solid sc-btn'})
+ const ready=PV.login==='LOGIN_READY';
+ const act=signedOut?btn('priv-login',ready?'구글 로그인 창 열기':'로그인',()=>{privReset('LOGIN_WORKING');render();Promise.resolve().then(()=>P.connect()).then((r)=>{privReset(r&&r.prepared===true?'LOGIN_READY':null);render();},(e)=>{const c=e&&typeof e.message==='string'&&/^[A-Z][A-Z0-9_]{1,63}$/.test(e.message)?e.message:'LOGIN_UNAVAILABLE';privReset(c);render();});},{class:'btn solid sc-btn'})
   :open?h('div',{class:'sc-row'},btn('priv-reload','다시 읽기',()=>{privReset();render();}),btn('priv-logout','연결 끊기',()=>{try{P.disconnect();}catch(_){/* nothing to end */}privReset();render();})):null;
  const row=([id,ko,r])=>h('li',{class:'sc-priv-row',dataset:{privSection:id,privState:r.state}},
   h('span',{class:'sc-priv-name'},ko),
@@ -1837,7 +1841,8 @@ function privateZone(){
  return h('div',{class:'sc-layout'},h('div',{class:'sc-center'},
   loginCard(word,h('p',{class:'reason',dataset:{privSource:P.priceSource||''}},source+' · 값은 이 화면의 메모리에만 있고 새로 고치면 사라집니다'),
    common?h('p',{class:'pending',dataset:{privCommon:common}},privWhy(common)):null,
-   PV.login?h('p',{class:'pending',dataset:{privLogin:PV.login}},privWhy(PV.login)):null,act),
+   PV.login?h('p',{class:'pending',dataset:{privLogin:PV.login},role:'status'},LOGIN_NOTE[PV.login]||privWhy(PV.login)):null,act,
+   signedOut&&P.priceSource==='KIS'?h('p',{class:'reason',dataset:{privLoginHow:''}},'두 번 누릅니다: 첫 번째는 구글 로그인 파일을 불러오고, 두 번째에 로그인 창이 열립니다 · 자동 로그인은 없습니다'):null),
   card('private',{label:'비공개 자료 상태'},head('비공개 자료 상태'),
    reason('구역마다 한 번 읽습니다 · 읽지 못한 것은 0이나 빈 값으로 채우지 않고 사유를 적습니다'),
    h('ul',{class:'sc-priv-list',dataset:{privList:''}},...rs.map(row)),

@@ -1998,10 +1998,13 @@ async function loginWalk(browser, server) {
   await a.page.waitForFunction(() => document.querySelectorAll('[data-priv-section][data-priv-state=NOT_SIGNED_IN]').length === 9);
   await a.page.waitForTimeout(300);
   same([off(a.seen), a.worker], [[], []], 'login: 비공개 without a click asks nobody');
-  same(await a.page.$$eval('[data-k=priv-login]', (l) => l.length), 1, 'login: 로그인 is offered');
+  same(await a.page.$$eval('[data-k=priv-login]', (l) => l.map((x) => x.textContent)), ['로그인'], 'login: 로그인 is offered');
+  ok((await a.page.$eval('[data-priv-login-how]', (e) => e.textContent)).startsWith('두 번 누릅니다'), 'login ②: the two presses are explained before the first one');
   // First click: the GIS style, then its script, both from accounts.google.com; no sign-in, no Worker.
   await a.page.click('[data-k=priv-login]');
   await a.page.locator('[data-priv-login=LOGIN_READY]').waitFor();
+  same(await a.page.evaluate(() => [document.querySelector('[data-k=priv-login]').textContent, document.querySelector('[data-priv-login]').textContent]),
+    ['구글 로그인 창 열기', '준비 끝 · 「구글 로그인 창 열기」를 누르면 로그인 창이 열립니다'], 'login ②: after the first press the button names the next step; the note is plain words without a reason code');
   same(off(a.seen), ['https://accounts.google.com/gsi/style', 'https://accounts.google.com/gsi/client'], 'login: the first click loads only the GIS style and script');
   same([a.worker, await a.page.evaluate(() => [window.__gisAsked || 0, !!window.google.accounts.oauth2, document.querySelectorAll('#googleidentityservice_button_styles').length])], [[], [0, true, 1]],
     'login: GIS is ready, nobody signed in, the Worker not asked');
