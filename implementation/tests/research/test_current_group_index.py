@@ -50,3 +50,24 @@ def test_market_pack_uses_all_current_members_and_consecutive_session_means():
     assert rows[-3]["daily_return_pct"] is None and rows[-3]["evaluable_count"] == 0
     assert rows[-2]["up_count"] == 2 and Decimal(rows[-2]["daily_return_pct"]) == 10
     assert rows[-1]["ma5"] is None
+
+
+def test_composition_pin_tracks_groups_known_at_the_cutoff():
+    from investment_system.research.current_group_index import screen_group_index
+
+    day = "2026-10-30"
+    decision = dict(company_id="A", issuer_id="issuer", status="ASSIGNED", sector_id="FINANCIALS",
+                    industry_id="bank_credit", review_kind="OPERATING_CONFIRMATION",
+                    confirmed_at=day + "T12:00:00Z", evidence_available_at=day + "T10:00:00Z",
+                    review_sha256="a" * 64, incorporation_country=None, headquarters_country=None)
+    history = public_history([decision], ["bank_credit"])
+
+    def at(hour):
+        return screen_group_index(history, {"A": ["issuer", "security"]}, day, day + hour,
+                                  [day], {"security": {day: 10}}, close_basis="synthetic/1")
+
+    before, confirmed, later = (at(hour) for hour in ("T11:59:59Z", "T12:00:00Z", "T13:00:00Z"))
+    assert {row[0] for row in before["rows"]} == {"market"}
+    assert {row[0] for row in confirmed["rows"]} == {"market", "sector", "industry"}
+    assert before["composition_sha256"] != confirmed["composition_sha256"]
+    assert confirmed["composition_sha256"] == later["composition_sha256"]

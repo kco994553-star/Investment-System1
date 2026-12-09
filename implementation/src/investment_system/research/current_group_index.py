@@ -105,8 +105,10 @@ def _index(history, representatives, composition_date, known_at, sessions, close
                              len(paired), previous, base])
             if value is not None:
                 anchor, level, anchor_prices = session, value, available
+    membership = {listing: [row["sector_id"], row["industry_id"]] if row else [None, None]
+                  for listing, row in selection.items()}
     composition = digest({"as_of": composition_date, "representatives": representatives,
-                          "classification": digest(history)})
+                          "classification": digest(history), "membership": membership})
     payload = {"method_version": METHOD, "use": "DISPLAY_INDEX_ONLY", "composition_as_of": composition_date,
                "composition_sha256": composition, "display_label": LABEL, "close_basis": close_basis,
                "columns": (PACK_COLUMNS if screen else COLUMNS).copy(), "rows": rows}
