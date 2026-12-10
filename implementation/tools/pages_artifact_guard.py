@@ -240,7 +240,7 @@ APPROVED_SHA256 = {
     # Scope screen preview (PR-C publishes it; owner 12/4: public zone partly real data, see EXAMPLE_PREVIEW_FILES below).
     "app-scope.css": "794c9decabce1be858c420ee1bafb924d210e755b281e11ee0ef0b8bc4ffee6e",
     "app-scope.html": "83d7f5d1b644dcdcf66ec40c0d895d9b6ef000ec900e1eec9752ed8797669405",
-    "app-scope.js": "6bf8b3db738de7d9fa06ae048c3d3fda9bde27722bbb4ed510e80b60b78ad391",
+    "app-scope.js": "4e01ebb505dc73ad4e8b1f133b35ee8b643c9e9956cf4c44301bd3a22e414548",
     # Screen parts published beside the scope preview (DC-118; build_scope_preview.PUBLISHED_PARTS): the exact bytes of the
     # parts-folder source. Not EXAMPLE_PREVIEW_FILES: every general rule runs on them unchanged.
     "scope-part-qgv-detail.js": "f17e228178258e679bfcea6a9e99a27ba13b80e3e4419fc8e8441d3a82316139",
@@ -256,7 +256,7 @@ APPROVED_SHA256 = {
     # 200-entry cap: two single parts, and the chart family joined into one file (build_scope_preview.PUBLISHED_BUNDLED_PARTS).
     "scope-part-stat-radar-values.js": "0ed067a283849edb750d671ef7bbb950148baadb94e91803f2c470b6885bb15d",
     "scope-part-event-price-response.js": "b51d67d212a040bf166097c5e0e652a9f9ea21b525f9ad4ada16978d9d1513ce",
-    "scope-part-technical.js": "71ee5b2bcdf199b864c42902cbf40abd8a03f5103d4cc70019545d42e0376abf",
+    "scope-part-technical.js": "6bc679ced1fc231f6526972ee35530cdd3dd3dcc4fd2135122dc253f73e8d849",
     # The market phase part, once #745 gave it a browser wrapper (consultant #745 review af5c20ab, 0 blockers).
     "scope-part-private-market-phase.js": "e88df7dede407cabaf6b374b5a30c39bdeff442d4dbb901df4634d74139738a7",
 }
