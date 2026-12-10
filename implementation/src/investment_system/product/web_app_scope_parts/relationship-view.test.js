@@ -1,0 +1,21 @@
+const assert = require('node:assert/strict');
+const {load,around} = require('./relationship-view');
+const nodes=Array.from({length:43},(_,i)=>({id:String(i),kind:'issuer',resolution:'confirmed',label:'합성 '+i}));
+const centers=nodes.map(n=>({companyId:'C'+n.id,nodeId:n.id,collectionState:'REVIEWED',evidenceState:'FACT'}));
+const edge=(a,b)=>({id:a+'-'+b,from:String(a),to:String(b),kind:'subsidiary',status:'FACT',publicAllowed:true,sortValue:b,documentDate:'2026-11-01'});
+const fixture={schema:'public-relationship-summary/1',nodes,centers,edges:[edge(0,1),edge(1,2)]};
+(async()=>{
+  let reads=0;
+  const view={readPublicRelationships:async()=>{reads++;return fixture;}};
+  const [doc,again]=await Promise.all([load(view),load(view)]);
+  assert.equal(reads,1);assert.equal(doc,again);
+  assert.deepEqual(around(doc,'C0',1).edges.map(e=>e.id),['0-1']);
+  assert.equal(around(doc,'C0',2).nodes.length,3);
+  fixture.edges=nodes.slice(1).map(n=>edge(0,Number(n.id)));
+  const cut=around(await load({readPublicRelationships:()=>fixture}),'C0',1);
+  assert.equal(cut.nodes.length,40);assert.equal(cut.truncated.subsidiary,3);
+  assert.equal(cut.edges[0].id,'0-42');
+  fixture.edges[0].publicAllowed=false;
+  assert.equal(await load({readPublicRelationships:()=>fixture}),null);
+  assert.equal(await load({readPublicRelationships(){throw Error();}}),null);
+})().catch(e=>{console.error(e);process.exitCode=1;});
