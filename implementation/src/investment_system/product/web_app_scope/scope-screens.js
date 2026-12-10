@@ -1386,6 +1386,56 @@ function drawGroupIndex(c){
  let run=[];const flush=()=>{if(run.length===1){g.beginPath();g.arc(X(run[0]),Y(v[run[0]]),2.5,0,7);g.fill();}else if(run.length>1){g.beginPath();run.forEach((i,k)=>k?g.lineTo(X(i),Y(v[i])):g.moveTo(X(i),Y(v[i])));g.stroke();}run=[];};
  v.forEach((y,i)=>{if(y===null)flush();else run.push(i);});flush();
 }
+/* 비공개 순위표 (위임 판단 8; 시안 v47 「V · 비공개 · KIS 기준」). Ordered by the owner's pack through Codex's operatingView:
+   the order lives only in memory (PRT.ids). Every row is the same element with the same attributes whatever company it holds;
+   the rank, name, scores and the favourite mark are each one [data-ram-price] text. A row or its name button opens the company
+   the memory order puts there; the star button keeps one fixed name and toggles that company. Row count is the scope's public
+   member count (and the page), so it says nothing private. Filters, the PC preview highlight and disabled stars are left out
+   here because each would differ by row position. Null when the pack cannot order this scope: the public table is shown. */
+const PRT_KEYS=[['total','종합'],['q','Q'],['g','G'],['v','V'],['display_name','기업']];
+let PRT={ids:[],sig:''};
+function privRankTable(rows,sc){
+ const P=privSignedIn(),s=privSection(P,'operating_pack','');if(s.wait)return null;
+ const api=OPV();if(!api||!api.order)return null;
+ const sort=V.psort||(V.psort={key:'total',dir:'desc'}),inScope=new Set(rows.map(r=>r.company_id));
+ let all=[];try{all=api.order(s.value,sort.key,sort.dir);}catch(_){all=[];}
+ if(!all.length)return null;
+ // The private table only when the pack orders every company of this public scope (Codex #772): a partial or empty
+ // overlap keeps the public table rather than showing fewer rows than the scope holds.
+ // Checked before paging (Codex #772): the scope's ordered IDs are unique and cover every public member, else the public table.
+ const ids=all.filter(id=>inScope.has(id)),seen=new Set(ids);if(!ids.length||seen.size!==ids.length||seen.size!==inScope.size||[...inScope].some(id=>!seen.has(id)))return null;
+ const kind=sc.kind==='industry'?'industry':sc.kind==='sector'?'sector':'market';
+ const sig=JSON.stringify([V.path,sort]);if(sig!==PRT.sig){PRT.sig=sig;V.ppage=1;}
+ const pages=Math.max(1,Math.ceil(ids.length/PAGE)),page=Math.min(Math.max(1,V.ppage||1),pages);V.ppage=page;
+ const shown=ids.slice((page-1)*PAGE,page*PAGE);PRT.ids=shown;
+ // One read of the page (Codex #775); a page the part cannot read whole falls back to the public table.
+ let recs=null;try{recs=api.companies?api.companies(s.value,shown):shown.map(id=>api.company(s.value,id));}catch(_){recs=null;}
+ if(!recs||recs.length!==shown.length||recs.some(x=>!x))return null;
+ const cell=(i,f)=>f(recs[i]);
+ const nameOf=(id)=>{const r=M.byId.get(id);return r?shortName(r):id;};
+ const open=(i)=>()=>{const id=PRT.ids[i];if(id)openCompany(id);};
+ const star=(i)=>(e)=>{e.stopPropagation();const id=PRT.ids[i];if(!id)return;const on=V.favs.has(id);
+  if(!on&&V.favs.size>=FAV_MAX){V.prtNote='즐겨찾기는 '+FAV_MAX+'개까지입니다';render();return;}V.prtNote=null;
+  deviceWrite(e,'toggleFavorite',id,()=>{if(on)V.favs.delete(id);else V.favs.add(id);});render();};
+ const tr=(id,i)=>h('tr',{class:'sc-prt-row',onclick:open(i)},
+  h('td',null,ram(cell(i,x=>opRank(x.ranks[kind])))),
+  h('td',{class:'sc-nm'},h('button',{type:'button',class:'sc-name',dataset:{k:'prt-open-'+i},'aria-label':'이 줄의 기업 열기',onclick:(e)=>{e.stopPropagation();open(i)();}},ram(nameOf(id)))),
+  h('td',{class:'sc-total'},ram(cell(i,x=>opScore(x.scores.total)))),h('td',{class:'ax-q'},ram(cell(i,x=>opScore(x.scores.q)))),
+  h('td',{class:'ax-g'},ram(cell(i,x=>opScore(x.scores.g)))),h('td',{class:'ax-v'},ram(cell(i,x=>opScore(x.scores.v)))),
+  h('td',{class:'sc-prt-fav'},h('button',{type:'button',class:'btn sc-btn sc-prt-star',dataset:{k:'prt-fav-'+i},'aria-label':'이 줄의 기업 즐겨찾기 바꾸기',onclick:star(i)},ram(V.favs.has(id)?'★':'☆'))));
+ const th=(key,label,cls)=>h('th',{scope:'col',class:cls||null,'aria-sort':sort.key===key?(sort.dir==='asc'?'ascending':'descending'):null},
+  h('button',{type:'button',class:'sc-sort',dataset:{k:'psort-'+key},onclick:()=>{V.psort=sort.key===key?{key,dir:sort.dir==='asc'?'desc':'asc'}:{key,dir:key==='display_name'?'asc':'desc'};render();}},label));
+ const pg=(n,label,k)=>h('button',{type:'button',class:'sc-pgarrow',dataset:{k},disabled:n<1||n>pages,'aria-label':label,onclick:()=>{V.ppage=n;render();}},k==='ppage-prev'?'‹':'›');
+ const rankHead=kind==='market'?'순위':kind==='sector'?'섹터 안 순위':'하위 산업 안 순위';
+ return card('table',{label:'기업 순위표'},h('div',{class:'sc-card-head'},h('h2',{class:'sc-title'},'기업 순위표'),h('span',{class:'pill'},'비공개 · KIS 기준')),
+  h('p',{class:'reason sc-caption',dataset:{caption:'',prtCaption:''}},M.population.name+' · 기준일 '+s.value.evaluation_day+(s.late?' · 갱신 지연':'')+' · '+ST.title(M,V.path)+' · '+ids.length+'곳 · 비공개 V로 계산한 순위와 점수'),
+  V.prtNote?h('p',{class:'pending',role:'status'},V.prtNote):null,
+  h('div',{class:'tbl-wrap'},h('table',{class:'tbl sc-tbl',dataset:{rankTable:'',prt:''}},h('caption',{class:'sr-only'},'비공개 기업 순위표'),
+   h('thead',null,h('tr',null,h('th',{scope:'col'},rankHead),th('display_name','기업','sc-nm'),th('total','종합'),th('q','Q','ax-q'),th('g','G','ax-g'),th('v','V','ax-v'),h('th',{scope:'col'},'즐겨찾기'))),
+   h('tbody',null,...shown.map(tr)))),
+  h('nav',{class:'sc-pager',dataset:{pager:''},'aria-label':'순위표 쪽'},pg(page-1,'앞 쪽','ppage-prev'),h('span',{class:'sc-pgx'},page+' / '+pages),pg(page+1,'다음 쪽','ppage-next')),
+  h('p',{class:'reason'},'조건 필터와 내 설정 열은 비공개 순위표에서 아직 쓰지 않습니다 · 공개 구역에서 쓸 수 있습니다'));
+}
 function techCard(r){
  const P=privSignedIn();if(!P)return null;
  if(PRICE_AT!==r.company_id){PRICE_AT=r.company_id;PRICE_VISIT++;}
@@ -1968,7 +2018,8 @@ function publicScreen(){
  }
  if(V.tab==='leaderboard'){
   const rows=rowsOf(sc);
-  return layout([bigCard(),PC.matches?null:smallCards(false),rankTable({rows,sc})],smallCards(true),[filterPanel(false),previewCard()]);
+  const prt=privSignedIn()?privRankTable(rows,sc):null;
+  return layout([bigCard(),PC.matches?null:smallCards(false),prt||rankTable({rows,sc})],smallCards(true),[filterPanel(false),previewCard()]);
  }
  if(V.tab==='qgv'){
   if(sc.kind==='other')return layout([card('qgv',{label:'QGV 설정'},head('QGV 설정 · '+ST.OTHER_NAME),h('p',{class:'pending'},'「그 밖 (분류 전)」 묶음은 따로 설정하지 않습니다'))],smallCards(true),[]);

@@ -893,7 +893,13 @@ async function privateDetail(browser, server) {
   // 운영 팩 줄 (시안 v47; Codex part operatingView): the company line and the scope's group index, private, each one RAM text.
   {
     const L = (x) => `390 operating pack ${x}`;
-    const o = await open(390, pinned.publication_id);
+    // The private table appears only when the pack covers the whole public scope (Codex #772). The synthetic pack holds six
+    // companies, so the test copies its first row for every other published company and appends them to every order, keeping
+    // the six (and their order, Codex #773) at the top.
+    const orders = (pack) => { const op = pack.sections.operating_pack, c = op.companies, ci = c.columns.indexOf('company_id'), have = new Set(c.rows.map((r) => r[ci]));
+      for (const k of Object.keys(O.PUB.rows)) if (!have.has(k)) { const r = [...c.rows[0]]; r[ci] = k; c.rows.push(r); }
+      const extra = Array.from({ length: c.rows.length - 6 }, (_, i) => 6 + i); op.sort_orders.orders = op.sort_orders.orders.map((o) => [...o, ...extra]); };
+    const o = await open(390, pinned.publication_id, orders);
     const enter = async () => { await o.page.goto(server.base + 'app-scope.html'); await o.page.locator('[data-band=live]').waitFor();
       await o.page.click('[data-k=zone-private]'); await o.page.waitForFunction(() => { const e = document.querySelector('[data-priv-strip]'); return !!e && !e.textContent.includes('읽는 중'); }); };
     const block = (page, sel) => page.$eval(sel, (r) => ({ text: r.querySelector('[data-ram-price]').textContent, whole: r.querySelector('.sc-tech-val').textContent,
@@ -905,17 +911,76 @@ async function privateDetail(browser, server) {
     const gi = await block(o.page, '[data-gidx]'), gl = gi.text.split('\n');
     same([gi.text === gi.whole, gl[0].startsWith('지수 101.0 (첫날 '), gl[0].endsWith(' = 100) · 오늘 +1.00%'), gl[1]], [true, true, true, '상승 4 / 평가 가능 6 · 구성 6곳 · 기준일 ' + day], L('index: level, day change, up/evaluable/members as one RAM text'));
     ok(await o.page.$eval('[data-gidx-chart]', (cv) => { const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height - 20).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 200) n++; return n > 50; }), L('index: the line drawn on the canvas'));
+    // 비공개 순위표 (위임 판단 8): the pack's order in memory, every row the same element; nothing about a company in attributes.
+    await o.page.locator('[data-prt]').waitFor();
+    const prt = (page) => page.$eval('[data-prt]', (tb) => ({ rows: [...tb.querySelectorAll('tbody tr')].map((r) => [...r.querySelectorAll('[data-ram-price]')].map((x) => x.textContent)),
+      shape: [...tb.querySelectorAll('tbody *, tbody tr')].map((e) => e.tagName + ' ' + [...e.attributes].map((a) => a.name + '=' + a.value).sort().join(' ')),
+      attrs: [...tb.querySelectorAll('*')].flatMap((e) => [...e.attributes].map((a) => a.value)) }));
+    const p1 = await prt(o.page);
+    same([p1.rows.length, p1.rows[0].length], [20, 7], L('private table: a page of twenty rows, seven RAM texts each (rank, name, total, Q, G, V, star)'));
+    ok(p1.rows.every((r) => r.length === 7) && /^\d+ \/ \d+$/.test(p1.rows[0][0]), L('private table: the market rank of the first row'));
+    ok(!p1.attrs.some((v) => keys.some((k) => v.includes(k) || v.includes(k.split(':')[1]))), L('private table: no company id or code in any attribute'));
+    // Open by the name button with the keyboard: the company the memory order puts on row 1.
+    await o.page.focus('[data-prt] tbody tr:first-child [data-k=prt-open-0]'); await o.page.keyboard.press('Enter');
+    await o.page.locator('[data-co-priv]').waitFor();
+    const firstOpened = await o.page.$eval('[data-card=company] .sc-title', (e) => e.textContent);
+    await o.page.goBack(); await o.page.locator('[data-prt]').waitFor();
+    // The star toggles that company; its button keeps the same name and attributes, only its RAM mark changes.
+    const starBefore = await o.page.$eval('[data-prt] tbody tr:first-child [data-k=prt-fav-0]', (b) => [...b.attributes].map((a) => a.name + '=' + a.value).sort().join(' '));
+    await o.page.click('[data-prt] tbody tr:first-child [data-k=prt-fav-0]');
+    same(await o.page.$eval('[data-prt] tbody tr:first-child [data-k=prt-fav-0]', (b) => [[...b.attributes].map((a) => a.name + '=' + a.value).sort().join(' '), b.textContent]), [starBefore, '★'], L('private table: the star mark is RAM text, the button unchanged'));
+    await o.page.click('[data-prt] tbody tr:first-child [data-k=prt-fav-0]');
+    // Keyboard on row 3's star (bot #772): after the redraw focus is back on row 3's star, so a second Enter undoes the same company.
+    await o.page.focus('[data-prt] tbody tr:nth-child(3) [data-k=prt-fav-2]'); await o.page.keyboard.press('Enter');
+    same(await o.page.evaluate(() => [document.activeElement.dataset.k, document.querySelector('[data-prt] tbody tr:nth-child(3) [data-k=prt-fav-2]').textContent]), ['prt-fav-2', '★'], L('private table: focus stays on the same row after a star'));
+    await o.page.keyboard.press('Enter');
+    same(await o.page.$$eval('[data-prt] [data-k^=prt-fav]', (l) => l.map((b) => b.textContent).join('')), '☆'.repeat(20), L('private table: the second Enter undid the same company'));
+    // Sorting by Q changes the texts, not the rows' shape.
+    await o.page.click('[data-k=psort-q]');
+    same((await prt(o.page)).shape, p1.shape, L('private table: another sort, the same row shape'));
+    await o.page.click('[data-k=psort-total]');
+    // A public scope the pack does not cover whole (Codex #772): one company the pack lacks → the public table, not fewer rows.
+    await o.context.close();
+    { const q = await open(390, pinned.publication_id, (pack) => { orders(pack); const c = pack.sections.operating_pack.companies, ci = c.columns.indexOf('company_id'); c.rows[1] = [...c.rows[1]]; c.rows[1][ci] = 'NYSE:ZZZQ'; });
+      await q.page.goto(server.base + 'app-scope.html'); await q.page.locator('[data-band=live]').waitFor();
+      await q.page.click('[data-k=zone-private]'); await q.page.waitForFunction(() => { const e = document.querySelector('[data-priv-strip]'); return !!e && !e.textContent.includes('읽는 중'); });
+      await q.page.locator('[data-rank-table]').waitFor();
+      same(await q.page.$$eval('[data-prt]', (l) => l.length), 0, L('private table: a partial overlap keeps the public table'));
+      await q.context.close(); }
+    // A duplicate beyond page 1 (Codex #772): of the last two published companies past row 20, the later takes the earlier's ID,
+    // so the pack holds one twice and misses one; the order is still a valid permutation and both sit beyond the first page. The public table from page 1 on.
+    { const q = await open(390, pinned.publication_id, (pack) => { orders(pack); const c = pack.sections.operating_pack.companies, ci = c.columns.indexOf('company_id'), n = c.rows.length;
+        const pub = c.rows.map((r, i) => [r[ci], i]).filter(([id, i]) => i >= 20 && !id.startsWith('TARGET:')).map(([, i]) => i), [x, y] = pub.slice(-2);
+        c.rows[y] = [...c.rows[y]]; c.rows[y][ci] = c.rows[x][ci]; });
+      await q.page.goto(server.base + 'app-scope.html'); await q.page.locator('[data-band=live]').waitFor();
+      await q.page.click('[data-k=zone-private]'); await q.page.waitForFunction(() => { const e = document.querySelector('[data-priv-strip]'); return !!e && !e.textContent.includes('읽는 중'); });
+      await q.page.locator('[data-rank-table]').waitFor();
+      same(await q.page.$$eval('[data-prt]', (l) => l.length), 0, L('private table: a duplicate ID beyond the first page keeps the public table'));
+      await q.context.close(); }
+    // The same table with the pack's order reversed: same rows, same attributes; row 1 now opens the other end of the order.
+    { const r = await open(390, pinned.publication_id, (pack) => { orders(pack); const so = pack.sections.operating_pack.sort_orders, t = so.by_field.total; so.by_field.total = { asc: t.desc, desc: t.asc }; });
+      await r.page.goto(server.base + 'app-scope.html'); await r.page.locator('[data-band=live]').waitFor();
+      await r.page.click('[data-k=zone-private]'); await r.page.locator('[data-prt]').waitFor();
+      const p2 = await prt(r.page);
+      same(p2.shape, p1.shape, L('private table: a reversed order, identical rows and attributes'));
+      ok(p2.rows[0][1] !== p1.rows[0][1], L('private table: only the RAM texts follow the order'));
+      await r.page.focus('[data-prt] tbody tr:first-child [data-k=prt-open-0]'); await r.page.keyboard.press('Enter');
+      await r.page.locator('[data-co-priv]').waitFor();
+      ok(await r.page.$eval('[data-card=company] .sc-title', (e) => e.textContent) !== firstOpened, L('private table: row 1 opens the company the new order puts there'));
+      await r.context.close(); }
+    const o2 = await open(390, pinned.publication_id, orders); await o2.page.goto(server.base + 'app-scope.html'); await o2.page.locator('[data-band=live]').waitFor();
+    await o2.page.click('[data-k=zone-private]'); await o2.page.locator('[data-prt]').waitFor();
     // 기업 요약: ranks with counts, the sector-basis rank held with its reason, six months and today.
-    await o.page.fill('[data-k=search]', KEY.split(':')[1]); await o.page.locator(`[data-hit="${KEY}"]`).click(); await o.page.locator('[data-co-priv]').waitFor();
-    const c1 = await block(o.page, '[data-co-priv]');
+    await o2.page.fill('[data-k=search]', KEY.split(':')[1]); await o2.page.locator(`[data-hit="${KEY}"]`).click(); await o2.page.locator('[data-co-priv]').waitFor();
+    const c1 = await block(o2.page, '[data-co-priv]');
     same(c1.text.split('\n'), ['기준일 ' + day, '순위 · 전체 1 / 6 · 섹터 안 1 / 6 · 하위 산업 안 1 / 5', '섹터별 기준 순위 비교 불가 (SECTOR_BATCH_PENDING) · 종합 값 없음 (SECTOR_BATCH_PENDING) · Q 42.0 · G 41.0 · V 값 없음 (SECTOR_BATCH_PENDING)', '6개월 +5.0% · 오늘 0.0%'],
       L('company: four lines, a held value keeps its code, 0 is a value'));
-    ok(c1.text === c1.whole && (await o.page.$$eval('[data-co-priv] [data-ram-price]', (l) => l.length)) === 1, L('company: the whole line is one RAM text'));
+    ok(c1.text === c1.whole && (await o2.page.$$eval('[data-co-priv] [data-ram-price]', (l) => l.length)) === 1, L('company: the whole line is one RAM text'));
     // Another company (its industry rank missing): the same elements and attributes, only the RAM text differs.
     const other = keys[5];
-    await o.page.fill('[data-k=search]', other.split(':')[1]); await o.page.locator(`[data-hit="${other}"]`).click();
-    await o.page.waitForFunction(() => (document.querySelector('[data-co-priv] [data-ram-price]') || {}).textContent.includes('하위 산업 안 비교 불가'));
-    const c6 = await block(o.page, '[data-co-priv]');
+    await o2.page.fill('[data-k=search]', other.split(':')[1]); await o2.page.locator(`[data-hit="${other}"]`).click();
+    await o2.page.waitForFunction(() => (document.querySelector('[data-co-priv] [data-ram-price]') || {}).textContent.includes('하위 산업 안 비교 불가'));
+    const c6 = await block(o2.page, '[data-co-priv]');
     ok(c6.text.includes('하위 산업 안 비교 불가 (CLASSIFICATION_UNAVAILABLE)') && c6.text.includes('6개월 −0.0%') === false, L('company: a missing industry rank says why'));
     same(c6.shape, c1.shape, L('company: the shape does not depend on the private values'));
     // The evaluation day without a level (bot #770): said as missing, the last reading named with its own day, never 「오늘」.
@@ -947,11 +1012,11 @@ async function privateDetail(browser, server) {
       const ink = await m.page.$eval('[data-gidx-chart]', (cv) => { const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height - 20).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 100) n++; return n; });
       same(ink > 0, want, L('index: one session ' + (level === null ? 'missing draws nothing' : 'with a level is one dot')));
       await m.context.close(); }
-    await invariants(o.page, L('invariants'));
+    await invariants(o2.page, L('invariants'));
     // 공개: nothing of it.
-    await o.page.click('[data-k=zone-public]'); await o.page.locator('[data-card=company]').waitFor();
-    same([await o.page.$$eval('[data-co-priv], [data-gidx]', (l) => l.length), await o.page.$$eval('[data-ram-price]', (l) => l.length)], [0, 0], L('공개: no operating line, nothing private'));
-    await o.context.close();
+    await o2.page.click('[data-k=zone-public]'); await o2.page.locator('[data-card=company]').waitFor();
+    same([await o2.page.$$eval('[data-co-priv], [data-gidx]', (l) => l.length), await o2.page.$$eval('[data-ram-price]', (l) => l.length)], [0, 0], L('공개: no operating line, nothing private'));
+    await o2.context.close();
   }
 }
 
