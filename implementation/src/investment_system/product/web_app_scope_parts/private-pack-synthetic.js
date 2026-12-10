@@ -94,6 +94,7 @@ function syntheticPack() {
     row.push(rank, rank, industryRank, null, 6, 6, i === 5 ? null : 5, null,
       String(5-i), '0', null, '42', '41', null, {sector_model_rank:'SECTOR_BATCH_PENDING',
         sector_model_total:'SECTOR_BATCH_PENDING', sector_model_v:'SECTOR_BATCH_PENDING',
+        ...(i === 4 ? {total:'AXIS_MISSING', v:'INPUT_UNAVAILABLE'} : {}),
         ...(i === 5 ? {private_rank_industry:'CLASSIFICATION_UNAVAILABLE'} : {})});
   });
   operating.group_index = {display_label:'현재 구성 기준 · 과거 구성 변화 미반영', null_reason:null,

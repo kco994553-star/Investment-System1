@@ -14,3 +14,15 @@ const bad = structuredClone(p);
 bad.sort_orders.orders[0][0]=1;
 assert.deepEqual(order(bad,'private_rank_market','asc'),[]);
 assert.equal(company({...p,population_id:'candidate'},'SYN001'),null);
+
+const missing = company(p, 'SYN005');
+assert.deepEqual(missing.scores, {
+  total: {value: null, reason: 'AXIS_MISSING'}, q: {value: '44', reason: null},
+  g: {value: '54', reason: null}, v: {value: null, reason: 'INPUT_UNAVAILABLE'}
+});
+assert.notDeepEqual(missing.scores, missing.sectorModel);
+const reversed = structuredClone(p);
+reversed.companies.columns.reverse();
+reversed.companies.rows.forEach(r => r.reverse());
+reversed.companies.rows[0][reversed.companies.columns.indexOf('q')] = '0';
+assert.deepEqual(company(reversed, 'SYN001').scores.q, {value: '0', reason: null});
