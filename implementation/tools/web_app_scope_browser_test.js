@@ -1490,9 +1490,10 @@ async function liveWalk(browser, server, width, height) {
   await page.click('[data-k=fin-t-roic]');
   ok((await page.$eval('[data-fin-values]', (e) => e.textContent)).endsWith('FY2025 0.0%'), '① a zero is a value, shown as 0.0%');
   // ② 경쟁 성장 비교: four lines, the cohort under five peers left out of the drawing and said why.
-  same(await page.$$eval('[data-fin-legend] li', (l) => l.map((x) => [x.dataset.finScope, x.textContent])), [['company', '이 기업 합성 기업 · 3년 연평균 +18.2%'], ['subindustry', '하위 산업 합성 하위 산업 · 3년 연평균 값 없음 (PEER_COUNT_LT_5) · 3곳'],
+  same(await page.$$eval('[data-fin-legend] li', (l) => l.map((x) => [x.dataset.finScope, x.textContent.slice(0, x.textContent.length - ((x.querySelector('[data-fin-years]') || {}).textContent || '').length)])), [['company', '이 기업 합성 기업 · 3년 연평균 +18.2%'], ['subindustry', '하위 산업 합성 하위 산업 · 3년 연평균 값 없음 (PEER_COUNT_LT_5) · 3곳'],
     ['sector', '섹터 합성 섹터 · 3년 연평균 +6.5% · 5곳'], ['market', '운영 시장 운영 시장 · 3년 연평균 +4.1% · 8곳']], '② legend: CAGR per cohort (median), counts, the small cohort says why');
-  same(await page.$$eval('[data-core-chart=comp] svg polyline', (l) => l.length), 3, '② three drawn lines; the cohort under five peers is not drawn');
+  same(await page.$$eval('[data-core-chart=comp] svg polyline, [data-core-chart=comp] svg circle', (l) => l.map((x) => x.tagName)), ['polyline', 'polyline', 'circle', 'polyline'], '② lines: company; the sector as a line then a lone point after its short year; market; the cohort under five peers is not drawn');
+  same(await page.$eval('[data-fin-years=sector]', (e) => e.textContent), 'FY22 100.0 · 5곳 / FY23 104.0 · 5곳 / FY24 값 없음 (PEER_COUNT_LT_5) · 4곳 / FY25 120.0 · 5곳', '② each year with its own count; a short year keeps its reason (bot #766)');
   // ④ 실적 기대: newest first, the pending actual said in words.
   same(await page.$$eval('[data-fin-guide] li', (l) => l.map((x) => x.dataset.finMatch)), ['PENDING_ACTUAL', 'ABOVE', 'NOT_COMPARABLE'], '④ newest guidance first');
   ok((await page.$eval('[data-fin-guide] li[data-fin-match=NOT_COMPARABLE]', (e) => e.textContent)).includes('실제 기준이 달라 비교하지 않음') && !(await page.$eval('[data-fin-guide] li[data-fin-match=NOT_COMPARABLE]', (e) => e.textContent)).includes('발표 전'), '④ an incomparable actual is not called 발표 전 (bot #766)');

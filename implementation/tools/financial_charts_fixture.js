@@ -28,13 +28,13 @@ function guidance(id) {
 }
 function growth(id, n) {
   const cell = (key, k, median) => ({ key, n: k, eligible: k, mean: k < 5 ? null : median + 1, median: k < 5 ? null : median, reason: k < 5 ? 'PEER_COUNT_LT_5' : null });
-  const line = (key, name, values, k) => ({ key, name, points: values.map((value, i) => ({ n: k, value, period_end: value === null ? null : (2022 + i) + '-09-30',
+  const line = (key, name, values, k) => ({ key, name, points: values.map((value, i) => ({ n: Array.isArray(k) ? k[i] : k, value, period_end: value === null ? null : (2022 + i) + '-09-30',
     reason: value === null ? 'PEER_COUNT_LT_5' : null, known_at: value === null ? null : (2022 + i) + '-11-15T21:00:00Z' })) });
   return { status: 'READY', reason: null, rows: ['revenue', 'diluted_eps', 'operating_income', 'fcf'].map((metric) => ({
     metric, value: 18.2, reason: null, source: 'SEC_FY_CAGR_3Y', valuation_date: ROSTER_DAY, type_version: TYPE_VERSION,
     comparisons: { subindustry: cell('fixture-industry', 3, 0), sector: cell('fixture-sector', 5, 6.5), market: cell('operating', n, 4.1), same_type: cell('growth', 5, 12) },
     annual: { years: [2022, 2023, 2024, 2025], lines: { company: line(id, '합성 기업', [100, 120, 150, 165], 1), subindustry: line('fixture-industry', '합성 하위 산업', [null, null, null, null], 3),
-      sector: line('fixture-sector', '합성 섹터', [100, 104, 110, 120], 5), market: line('operating', '운영 시장', [100, 103, 107, 113], n) } } })) };
+      sector: line('fixture-sector', '합성 섹터', [100, 104, null, 120], [5, 5, 4, 5]), market: line('operating', '운영 시장', [100, 103, 107, 113], n) } } })) };
 }
 function payload(ciks) {
   const ids = [...new Set(ciks)];

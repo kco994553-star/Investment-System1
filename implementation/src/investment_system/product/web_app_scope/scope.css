@@ -433,3 +433,4 @@ td:first-child .sc-na{text-align:left}
 .sc-role-list li{margin:3px 0}
 @media (min-width:1024px){.sc-pr-list.sc-pr-seq{grid-template-columns:minmax(0,1fr)}}
 .sc-pr-no{font-variant-numeric:tabular-nums}
+.sc-fin-years{display:block;opacity:.8;overflow-wrap:anywhere}

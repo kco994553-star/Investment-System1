@@ -920,13 +920,15 @@ function finGrowth(r){
  const legend=['company','subindustry','sector','market'].map(sc=>{
   const own=sc==='company',c=own?{value:cagr.value,reason:cagr.reason,n:null,key:'x'}:cagr.comparisons[sc],line=row&&row.status==='READY'?row.lines.find(x=>x.scope===sc):null;
   const name=line&&line.name?line.name:FIN_SCOPE[sc];
-  return h('li',{dataset:{finScope:sc}},h('span',{class:'sc-fin-key','data-dash':FIN_DASH[sc]||'solid'},FIN_SCOPE[sc]),' ',name,' · 3년 연평균 ',c.key===null?finWhy(c.reason):c.value===null?finWhy(c.reason):pct(c.value),own||c.n===null?'':' · '+c.n+'곳');
+  // Every year's index with its own count and reason (bot #766): a year left out of the drawing says why here.
+  const years=line?h('small',{class:'sc-fin-years',dataset:{finYears:sc}},line.points.map((p,i)=>'FY'+String(row.years[i]).slice(2)+' '+(p.value===null?finWhy(p.reason):fx(p.value,1))+(own||p.n===null?'':' · '+p.n+'곳')).join(' / ')):null;
+  return h('li',{dataset:{finScope:sc}},h('span',{class:'sc-fin-key','data-dash':FIN_DASH[sc]||'solid'},FIN_SCOPE[sc]),' ',name,' · 3년 연평균 ',c.key===null?finWhy(c.reason):c.value===null?finWhy(c.reason):pct(c.value),own||c.n===null?'':' · '+c.n+'곳',years);
  });
  const pic=row&&row.status==='READY'?finChart(FIN_KO[m]+' 성장 비교 · 첫 해 = 100 · 값은 아래 줄에 있습니다',row.years,row.lines.map(l=>({name:FIN_SCOPE[l.scope],pts:l.points.map(p=>p.value),dash:FIN_DASH[l.scope],main:l.scope==='company'}))):null;
  return[finChips('fin-c',FIN_GROWTH,m,(x)=>{V.finComp=x;}),
   pic||h('p',{class:'pending',dataset:{finEmpty:''}},row?'연도별 선은 '+finWhy(row.reason):'연도별 선 준비 중'),
   h('ul',{class:'sc-fin-legend',dataset:{finLegend:m}},...legend),
-  h('p',{class:'reason'},'선은 첫 해를 100으로 둔 연도별 지수 · 집단은 중앙값 · 5곳 미만이면 비워 둡니다 · SEC 연간 보고 기준')];
+  h('p',{class:'reason'},'선은 첫 해를 100으로 둔 연도별 지수(각 줄 아래 해마다의 값과 곳 수) · 집단은 중앙값 · 그해 5곳 미만이면 비워 둡니다 · SEC 연간 보고 기준')];
 }
 function finGuide(r){
  const f=finOf(r);if(!f.x)return[h('p',{class:'pending sc-cc-wait'},f.why)];
