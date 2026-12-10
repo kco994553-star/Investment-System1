@@ -1399,11 +1399,17 @@ function privRankTable(rows,sc){
  const sort=V.psort||(V.psort={key:'total',dir:'desc'}),inScope=new Set(rows.map(r=>r.company_id));
  let all=[];try{all=api.order(s.value,sort.key,sort.dir);}catch(_){all=[];}
  if(!all.length)return null;
- const ids=all.filter(id=>inScope.has(id)),kind=sc.kind==='industry'?'industry':sc.kind==='sector'?'sector':'market';
+ // The private table only when the pack orders every company of this public scope (Codex #772): a partial or empty
+ // overlap keeps the public table rather than showing fewer rows than the scope holds.
+ const ids=all.filter(id=>inScope.has(id));if(!ids.length||ids.length!==inScope.size)return null;
+ const kind=sc.kind==='industry'?'industry':sc.kind==='sector'?'sector':'market';
  const sig=JSON.stringify([V.path,sort]);if(sig!==PRT.sig){PRT.sig=sig;V.ppage=1;}
  const pages=Math.max(1,Math.ceil(ids.length/PAGE)),page=Math.min(Math.max(1,V.ppage||1),pages);V.ppage=page;
  const shown=ids.slice((page-1)*PAGE,page*PAGE);PRT.ids=shown;
- const cell=(i,f)=>{const id=shown[i];let x=null;try{x=api.company(s.value,id);}catch(_){x=null;}return x?f(x):'값 없음';};
+ // One read of the page (Codex #775); a page the part cannot read whole falls back to the public table.
+ let recs=null;try{recs=api.companies?api.companies(s.value,shown):shown.map(id=>api.company(s.value,id));}catch(_){recs=null;}
+ if(!recs||recs.length!==shown.length||recs.some(x=>!x))return null;
+ const cell=(i,f)=>f(recs[i]);
  const nameOf=(id)=>{const r=M.byId.get(id);return r?shortName(r):id;};
  const open=(i)=>()=>{const id=PRT.ids[i];if(id)openCompany(id);};
  const star=(i)=>(e)=>{e.stopPropagation();const id=PRT.ids[i];if(!id)return;const on=V.favs.has(id);
@@ -1411,10 +1417,10 @@ function privRankTable(rows,sc){
   deviceWrite(e,'toggleFavorite',id,()=>{if(on)V.favs.delete(id);else V.favs.add(id);});render();};
  const tr=(id,i)=>h('tr',{class:'sc-prt-row',onclick:open(i)},
   h('td',null,ram(cell(i,x=>opRank(x.ranks[kind])))),
-  h('td',{class:'sc-nm'},h('button',{type:'button',class:'sc-name',dataset:{k:'prt-open'},'aria-label':'이 줄의 기업 열기',onclick:(e)=>{e.stopPropagation();open(i)();}},ram(nameOf(id)))),
+  h('td',{class:'sc-nm'},h('button',{type:'button',class:'sc-name',dataset:{k:'prt-open-'+i},'aria-label':'이 줄의 기업 열기',onclick:(e)=>{e.stopPropagation();open(i)();}},ram(nameOf(id)))),
   h('td',{class:'sc-total'},ram(cell(i,x=>opScore(x.scores.total)))),h('td',{class:'ax-q'},ram(cell(i,x=>opScore(x.scores.q)))),
   h('td',{class:'ax-g'},ram(cell(i,x=>opScore(x.scores.g)))),h('td',{class:'ax-v'},ram(cell(i,x=>opScore(x.scores.v)))),
-  h('td',{class:'sc-prt-fav'},h('button',{type:'button',class:'btn sc-btn sc-prt-star',dataset:{k:'prt-fav'},'aria-label':'이 줄의 기업 즐겨찾기 바꾸기',onclick:star(i)},ram(V.favs.has(id)?'★':'☆'))));
+  h('td',{class:'sc-prt-fav'},h('button',{type:'button',class:'btn sc-btn sc-prt-star',dataset:{k:'prt-fav-'+i},'aria-label':'이 줄의 기업 즐겨찾기 바꾸기',onclick:star(i)},ram(V.favs.has(id)?'★':'☆'))));
  const th=(key,label,cls)=>h('th',{scope:'col',class:cls||null,'aria-sort':sort.key===key?(sort.dir==='asc'?'ascending':'descending'):null},
   h('button',{type:'button',class:'sc-sort',dataset:{k:'psort-'+key},onclick:()=>{V.psort=sort.key===key?{key,dir:sort.dir==='asc'?'desc':'asc'}:{key,dir:key==='display_name'?'asc':'desc'};render();}},label));
  const pg=(n,label,k)=>h('button',{type:'button',class:'sc-pgarrow',dataset:{k},disabled:n<1||n>pages,'aria-label':label,onclick:()=>{V.ppage=n;render();}},k==='ppage-prev'?'‹':'›');

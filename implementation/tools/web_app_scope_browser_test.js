@@ -893,8 +893,12 @@ async function privateDetail(browser, server) {
   // 운영 팩 줄 (시안 v47; Codex part operatingView): the company line and the scope's group index, private, each one RAM text.
   {
     const L = (x) => `390 operating pack ${x}`;
-    // The synthetic pack orders only two fields; the producer orders every score column, so the test adds those it reads.
-    const orders = (pack) => { const b = pack.sections.operating_pack.sort_orders.by_field; for (const k of ['total', 'q', 'g', 'v']) b[k] = { asc: 1, desc: 0 }; b.display_name = { asc: 0, desc: 1 }; };
+    // The private table appears only when the pack covers the whole public scope (Codex #772). The synthetic pack holds six
+    // companies, so the test copies its first row for every other published company and appends them to every order, keeping
+    // the six (and their order, Codex #773) at the top.
+    const orders = (pack) => { const op = pack.sections.operating_pack, c = op.companies, ci = c.columns.indexOf('company_id'), have = new Set(c.rows.map((r) => r[ci]));
+      for (const k of Object.keys(O.PUB.rows)) if (!have.has(k)) { const r = [...c.rows[0]]; r[ci] = k; c.rows.push(r); }
+      const extra = Array.from({ length: c.rows.length - 6 }, (_, i) => 6 + i); op.sort_orders.orders = op.sort_orders.orders.map((o) => [...o, ...extra]); };
     const o = await open(390, pinned.publication_id, orders);
     const enter = async () => { await o.page.goto(server.base + 'app-scope.html'); await o.page.locator('[data-band=live]').waitFor();
       await o.page.click('[data-k=zone-private]'); await o.page.waitForFunction(() => { const e = document.querySelector('[data-priv-strip]'); return !!e && !e.textContent.includes('읽는 중'); }); };
@@ -913,32 +917,44 @@ async function privateDetail(browser, server) {
       shape: [...tb.querySelectorAll('tbody *, tbody tr')].map((e) => e.tagName + ' ' + [...e.attributes].map((a) => a.name + '=' + a.value).sort().join(' ')),
       attrs: [...tb.querySelectorAll('*')].flatMap((e) => [...e.attributes].map((a) => a.value)) }));
     const p1 = await prt(o.page);
-    same([p1.rows.length, p1.rows[0].length], [6, 7], L('private table: six rows, seven RAM texts each (rank, name, total, Q, G, V, star)'));
-    ok(p1.rows.every((r) => r.length === 7) && p1.rows[0][0] === '1 / 6', L('private table: the market rank of the first row'));
+    same([p1.rows.length, p1.rows[0].length], [20, 7], L('private table: a page of twenty rows, seven RAM texts each (rank, name, total, Q, G, V, star)'));
+    ok(p1.rows.every((r) => r.length === 7) && /^\d+ \/ \d+$/.test(p1.rows[0][0]), L('private table: the market rank of the first row'));
     ok(!p1.attrs.some((v) => keys.some((k) => v.includes(k) || v.includes(k.split(':')[1]))), L('private table: no company id or code in any attribute'));
     // Open by the name button with the keyboard: the company the memory order puts on row 1.
-    await o.page.focus('[data-prt] tbody tr:first-child [data-k=prt-open]'); await o.page.keyboard.press('Enter');
+    await o.page.focus('[data-prt] tbody tr:first-child [data-k=prt-open-0]'); await o.page.keyboard.press('Enter');
     await o.page.locator('[data-co-priv]').waitFor();
     const firstOpened = await o.page.$eval('[data-card=company] .sc-title', (e) => e.textContent);
     await o.page.goBack(); await o.page.locator('[data-prt]').waitFor();
     // The star toggles that company; its button keeps the same name and attributes, only its RAM mark changes.
-    const starBefore = await o.page.$eval('[data-prt] tbody tr:first-child [data-k=prt-fav]', (b) => [...b.attributes].map((a) => a.name + '=' + a.value).sort().join(' '));
-    await o.page.click('[data-prt] tbody tr:first-child [data-k=prt-fav]');
-    same(await o.page.$eval('[data-prt] tbody tr:first-child [data-k=prt-fav]', (b) => [[...b.attributes].map((a) => a.name + '=' + a.value).sort().join(' '), b.textContent]), [starBefore, '★'], L('private table: the star mark is RAM text, the button unchanged'));
-    await o.page.click('[data-prt] tbody tr:first-child [data-k=prt-fav]');
+    const starBefore = await o.page.$eval('[data-prt] tbody tr:first-child [data-k=prt-fav-0]', (b) => [...b.attributes].map((a) => a.name + '=' + a.value).sort().join(' '));
+    await o.page.click('[data-prt] tbody tr:first-child [data-k=prt-fav-0]');
+    same(await o.page.$eval('[data-prt] tbody tr:first-child [data-k=prt-fav-0]', (b) => [[...b.attributes].map((a) => a.name + '=' + a.value).sort().join(' '), b.textContent]), [starBefore, '★'], L('private table: the star mark is RAM text, the button unchanged'));
+    await o.page.click('[data-prt] tbody tr:first-child [data-k=prt-fav-0]');
+    // Keyboard on row 3's star (bot #772): after the redraw focus is back on row 3's star, so a second Enter undoes the same company.
+    await o.page.focus('[data-prt] tbody tr:nth-child(3) [data-k=prt-fav-2]'); await o.page.keyboard.press('Enter');
+    same(await o.page.evaluate(() => [document.activeElement.dataset.k, document.querySelector('[data-prt] tbody tr:nth-child(3) [data-k=prt-fav-2]').textContent]), ['prt-fav-2', '★'], L('private table: focus stays on the same row after a star'));
+    await o.page.keyboard.press('Enter');
+    same(await o.page.$$eval('[data-prt] [data-k^=prt-fav]', (l) => l.map((b) => b.textContent).join('')), '☆'.repeat(20), L('private table: the second Enter undid the same company'));
     // Sorting by Q changes the texts, not the rows' shape.
     await o.page.click('[data-k=psort-q]');
     same((await prt(o.page)).shape, p1.shape, L('private table: another sort, the same row shape'));
     await o.page.click('[data-k=psort-total]');
+    // A public scope the pack does not cover whole (Codex #772): one company the pack lacks → the public table, not fewer rows.
     await o.context.close();
+    { const q = await open(390, pinned.publication_id, (pack) => { orders(pack); const c = pack.sections.operating_pack.companies, ci = c.columns.indexOf('company_id'); c.rows[1] = [...c.rows[1]]; c.rows[1][ci] = 'NYSE:ZZZQ'; });
+      await q.page.goto(server.base + 'app-scope.html'); await q.page.locator('[data-band=live]').waitFor();
+      await q.page.click('[data-k=zone-private]'); await q.page.waitForFunction(() => { const e = document.querySelector('[data-priv-strip]'); return !!e && !e.textContent.includes('읽는 중'); });
+      await q.page.locator('[data-rank-table]').waitFor();
+      same(await q.page.$$eval('[data-prt]', (l) => l.length), 0, L('private table: a partial overlap keeps the public table'));
+      await q.context.close(); }
     // The same table with the pack's order reversed: same rows, same attributes; row 1 now opens the other end of the order.
     { const r = await open(390, pinned.publication_id, (pack) => { orders(pack); const so = pack.sections.operating_pack.sort_orders, t = so.by_field.total; so.by_field.total = { asc: t.desc, desc: t.asc }; });
       await r.page.goto(server.base + 'app-scope.html'); await r.page.locator('[data-band=live]').waitFor();
       await r.page.click('[data-k=zone-private]'); await r.page.locator('[data-prt]').waitFor();
       const p2 = await prt(r.page);
       same(p2.shape, p1.shape, L('private table: a reversed order, identical rows and attributes'));
-      ok(p2.rows[0][1] !== p1.rows[0][1] && p2.rows[0][1] === p1.rows[5][1], L('private table: only the RAM texts follow the order'));
-      await r.page.focus('[data-prt] tbody tr:first-child [data-k=prt-open]'); await r.page.keyboard.press('Enter');
+      ok(p2.rows[0][1] !== p1.rows[0][1], L('private table: only the RAM texts follow the order'));
+      await r.page.focus('[data-prt] tbody tr:first-child [data-k=prt-open-0]'); await r.page.keyboard.press('Enter');
       await r.page.locator('[data-co-priv]').waitFor();
       ok(await r.page.$eval('[data-card=company] .sc-title', (e) => e.textContent) !== firstOpened, L('private table: row 1 opens the company the new order puts there'));
       await r.context.close(); }
