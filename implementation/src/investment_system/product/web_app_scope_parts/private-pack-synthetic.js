@@ -94,6 +94,7 @@ function syntheticPack() {
     row.push(rank, rank, industryRank, null, 6, 6, i === 5 ? null : 5, null,
       String(5-i), '0', null, '42', '41', null, {sector_model_rank:'SECTOR_BATCH_PENDING',
         sector_model_total:'SECTOR_BATCH_PENDING', sector_model_v:'SECTOR_BATCH_PENDING',
+        ...(i === 4 ? {total:'AXIS_MISSING', v:'INPUT_UNAVAILABLE'} : {}),
         ...(i === 5 ? {private_rank_industry:'CLASSIFICATION_UNAVAILABLE'} : {})});
   });
   operating.group_index = {display_label:'현재 구성 기준 · 과거 구성 변화 미반영', null_reason:null,
@@ -102,8 +103,15 @@ function syntheticPack() {
       ['market','*',day,at(-2),'101','1',4,6,6,null,null],
       ['sector',sector.id,day,day,'100',null,null,null,6,null,null],
       ['industry',industry.id,day,day,'100',null,null,null,5,null,null]]};
-  operating.sort_orders = {orders:[[0,1,2,3,4,5],[5,4,3,2,1,0]], by_field:{
-    private_rank_market:{asc:0,desc:1}, momentum_6m:{asc:1,desc:0}}};
+  // SYN005 has no total or V. Both directions keep it last, as the producer does.
+  operating.sort_orders = {
+    orders: [[0,1,2,3,4,5], [5,4,3,2,1,0], [0,1,2,3,5,4], [5,3,2,1,0,4]],
+    by_field: {
+      private_rank_market: {asc:0, desc:1}, momentum_6m: {asc:1, desc:0},
+      display_name: {asc:0, desc:1}, total: {asc:2, desc:3},
+      q: {asc:0, desc:1}, g: {asc:0, desc:1}, v: {asc:2, desc:3}
+    }
+  };
 
   // technical_indicators (contract 5.9): one row per operating company, a {value, reason} cell per column, never 0 for missing.
   // Five DC-58 columns and three daily research components; ranks only for momentum_3m in the market scope (5 valid issuers).
