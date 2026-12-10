@@ -927,6 +927,16 @@ async function privateDetail(browser, server) {
       const lines = (await m.page.$eval('[data-gidx] [data-ram-price]', (e) => e.textContent)).split('\n');
       ok(lines[0].startsWith('지수 값 없음 · 마지막 값 101.0 (') && lines[0].endsWith(' · 오늘 값 없음') && lines[1] === '상승 값 없음 / 평가 가능 0 · 구성 6곳 · 기준일 2099-12-31', L('index: a missing last session is said so — ' + lines.slice(0, 2).join(' | ')));
       await m.context.close(); }
+    // A session in the middle without a level (Codex #770): the line breaks there, nothing is drawn across the gap.
+    { const m = await open(390, pinned.publication_id, (pack) => { const g = pack.sections.operating_pack.group_index, c = g.columns, ix = (k) => c.indexOf(k);
+        const mk = (day, level) => { const r = [...g.rows.find((x) => x[0] === 'market')]; r[ix('day')] = day; r[ix('level')] = level; r[ix('daily_return_pct')] = null; return r; };
+        g.rows = g.rows.filter((x) => x[0] !== 'market').concat([mk('2026-12-01', '100'), mk('2026-12-02', null), mk('2026-12-03', '108')]); });
+      await m.page.goto(server.base + 'app-scope.html'); await m.page.locator('[data-band=live]').waitFor();
+      await m.page.click('[data-k=zone-private]'); await m.page.locator('[data-gidx]').waitFor();
+      await m.page.waitForFunction(() => !document.querySelector('[data-gidx] [data-ram-price]').textContent.includes('읽는 중'));
+      const mid = await m.page.$eval('[data-gidx-chart]', (cv) => { const g = cv.getContext('2d'), x = Math.round(12 + (cv.width - 24) / 2), d = g.getImageData(x - 3, 0, 7, cv.height - 20).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 100) n++; return n; });
+      same(mid, 0, L('index: no ink over the missing middle session'));
+      await m.context.close(); }
     await invariants(o.page, L('invariants'));
     // 공개: nothing of it.
     await o.page.click('[data-k=zone-public]'); await o.page.locator('[data-card=company]').waitFor();

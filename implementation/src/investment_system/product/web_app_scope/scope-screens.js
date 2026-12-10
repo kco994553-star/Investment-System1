@@ -1360,7 +1360,7 @@ function opIndexText(P,sc){
  // by an earlier session's reading.
  const ok=(d)=>opNum(d.level)!==null&&Number.isFinite(opNum(d.level)),days=x.days.filter(ok);
  if(!x.days.length||!days.length)return'그룹 지수 값이 없습니다';
- GIDX=days;
+ GIDX=x.days;
  const last=x.days[x.days.length-1],prev=days[days.length-1],chg=opNum(last.change),num=(v)=>v===null||v===undefined?'값 없음':v;
  return[(ok(last)?'지수 '+fx(opNum(last.level),1):'지수 값 없음 · 마지막 값 '+fx(opNum(prev.level),1)+' ('+prev.day+')')+' (첫날 '+days[0].day+' = 100) · 오늘 '+(chg===null||!Number.isFinite(chg)?'값 없음':(chg>0?'+':chg<0?'−':'')+fx(Math.abs(chg),2)+'%'),
   '상승 '+num(last.up)+' / 평가 가능 '+num(last.evaluable)+' · 구성 '+last.members+'곳 · 기준일 '+last.day+(s.late?' · 갱신 지연':''),
@@ -1376,9 +1376,14 @@ function drawGroupIndex(c){
  const g=c.getContext&&c.getContext('2d');if(!g)return;
  const Wd=c.width,Ht=c.height,css=W.getComputedStyle(root),ink=css.getPropertyValue('--ink').trim()||'#161616',hair=css.getPropertyValue('--hair').trim()||'#D6D6D6';
  g.clearRect(0,0,Wd,Ht);g.lineWidth=1;g.strokeStyle=hair;g.beginPath();g.moveTo(12,Ht-14.5);g.lineTo(Wd-12,Ht-14.5);g.stroke();
+ // Every session keeps its place on the axis; a session without a level breaks the line (Codex #770), and a lone value
+ // between two gaps is a dot. Nothing is drawn across a missing session.
  const d=GIDX||[];if(d.length<2)return;
- const v=d.map(x=>opNum(x.level)),lo=Math.min(...v),hi=Math.max(...v),X=i=>12+(Wd-24)*i/(d.length-1),Y=y=>Ht-20-(Ht-36)*(hi===lo?.5:(y-lo)/(hi-lo));
- g.strokeStyle=ink;g.lineWidth=2;g.lineJoin='round';g.beginPath();v.forEach((y,i)=>i?g.lineTo(X(i),Y(y)):g.moveTo(X(i),Y(y)));g.stroke();
+ const v=d.map(x=>{const n=opNum(x.level);return n!==null&&Number.isFinite(n)?n:null;}),have=v.filter(y=>y!==null);if(!have.length)return;
+ const lo=Math.min(...have),hi=Math.max(...have),X=i=>12+(Wd-24)*i/(d.length-1),Y=y=>Ht-20-(Ht-36)*(hi===lo?.5:(y-lo)/(hi-lo));
+ g.strokeStyle=ink;g.fillStyle=ink;g.lineWidth=2;g.lineJoin='round';
+ let run=[];const flush=()=>{if(run.length===1){g.beginPath();g.arc(X(run[0]),Y(v[run[0]]),2.5,0,7);g.fill();}else if(run.length>1){g.beginPath();run.forEach((i,k)=>k?g.lineTo(X(i),Y(v[i])):g.moveTo(X(i),Y(v[i])));g.stroke();}run=[];};
+ v.forEach((y,i)=>{if(y===null)flush();else run.push(i);});flush();
 }
 function techCard(r){
  const P=privSignedIn();if(!P)return null;
