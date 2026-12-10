@@ -59,7 +59,7 @@ function axesDoc(rows, without = []) {
   return { version: 'operating-display-axes/1', as_of: '2026-12-06T03:18:24.994944Z', records: Object.fromEntries(ids.slice(0, 504).map((k) => [k, structuredClone(rows[k] || AX_PLAIN)])) };
 }
 const routeAxes = (context, doc) => context.route('**/' + AX_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(doc) }));
-const axesOf = (page) => page.$eval('[data-card=company]', (c) => { const b = c.querySelector('[data-axes]'); return b ? { pills: [...b.querySelectorAll('.pill')].map((x) => x.textContent), note: b.querySelector('[data-axes-note]').textContent, basis: b.querySelector('[data-axes-basis]').textContent } : null; });
+const axesOf = (page) => page.$eval('[data-card=company]', (c) => { const b = c.querySelector('[data-axes]'); return b ? { pills: [...b.querySelectorAll('.pill')].map((x) => x.textContent), notes: [...b.querySelectorAll('[data-ax-note]')].map((x) => x.dataset.axNote), guides: [...b.querySelectorAll('[data-ax-guide]')].map((x) => [x.dataset.axGuide, x.querySelectorAll('li').length, x.open]), basis: b.querySelector('[data-axes-basis]').textContent, text: b.textContent } : null; });
 
 function buildPages() {
   // The deploy CLI as the workflows run it: since PR-C (SCOPE_PREVIEW_PUBLISH True) it writes the three files itself.
@@ -898,8 +898,8 @@ async function privateDetail(browser, server) {
 async function axesWalk(browser, server) {
   phase = 'axes';
   const ranked = Object.keys(O.PUB.rows).filter((k) => !k.startsWith('TARGET:') && Number.isInteger(O.PUB.rows[k].rank)).sort((a, b) => O.PUB.rows[a].rank - O.PUB.rows[b].rank);
-  const [a, b, c, d, e, out] = ranked;
-  const CASES = { [a]: { growth: 'low', cycle: 'cyclical', tags: ['earnings_decline', 'cyclical'], stale: true, reasons: [] },
+  const [a, b, c, d, e, out, g] = ranked;
+  const CASES = { [g]: { growth: 'low', cycle: 'not_cyclical', tags: ['earnings_decline'], stale: false, reasons: [] }, [a]: { growth: 'low', cycle: 'cyclical', tags: ['earnings_decline', 'cyclical'], stale: true, reasons: [] },
     [b]: { growth: null, cycle: null, tags: [], stale: false, reasons: ['REVENUE_CAGR_MISSING', 'CYCLICAL_UNRESOLVED'] },
     [c]: { growth: null, cycle: null, tags: [], stale: false, reasons: ['SOURCE_UNAVAILABLE'] },
     [d]: { growth: 'medium', cycle: 'not_cyclical', tags: ['stalwart', 'reit_asset_review'], stale: false, reasons: [] },
@@ -917,19 +917,24 @@ async function axesWalk(browser, server) {
   const w = await open(axesDoc(CASES, [out]));
   await w.home(a); await w.page.locator('[data-axes]').waitFor();
   let x = await axesOf(w.page);
-  same(x.pills, ['매출 성장 낮음', '경기순환 업종', '이익 감소', '지연 자료 기준'], 'axes: the cyclical tag is not drawn twice; a stale source says 지연 자료 기준');
-  same(x.note, '매출 성장 낮음: 3년 연평균 5% 미만\n이익 감소: 주당이익 3년 연평균 성장률이 0보다 작음', 'axes: 이익 감소 is explained as the EPS growth rule (decision 119), never as a turnaround');
-  ok(!/회생/.test(await w.page.$eval('[data-card=company]', (n) => n.textContent)), 'axes: no 회생 wording');
+  same(x.pills, ['매출 성장 낮음 · 경기 민감', '경기 민감', '이익 감소', '지연 자료 기준'], 'axes: the 시안 shape: one axis pill, then the tags, 이익 감소 and 지연 자료 기준');
+  same(x.guides, [['경기 민감', 4, false]], 'axes: one folded checklist per tag that has one (decision 107 wording), closed until pressed');
+  same(x.notes, ['growth', 'down', 'stale'], 'axes: the growth band, 이익 감소 and the stale source each get one note');
+  ok(x.text.includes('주당이익 3년 연평균 성장률이 0보다 작은 기업') && x.text.includes('지금은 붙이지 않습니다'), 'axes: 이익 감소 is the EPS growth rule (decision 119); 회생 검토 후보 is said to be not given now');
+  await w.page.click('[data-ax-guide] summary');
+  same(await w.page.$$eval('[data-ax-guide] li', (l) => l.map((x) => x.textContent)), ['업황이 지금 사이클의 어디쯤인지 (재고, 가격, 가동률)', '이익이 가장 좋을 때 값이 싸 보이는 착시', '불황을 버틸 재무인지 (빚과 현금)', '사이클이 꺾이는 신호가 보이면 다시 보기'], 'axes: the checklist opens with the approved four lines');
   await w.home(b); await w.page.locator('[data-axes]').waitFor(); x = await axesOf(w.page);
-  same([x.pills, x.note], [['매출 성장 판단 불가', '경기순환 여부 미정'], '매출 3년 성장률을 계산할 자료가 없습니다\n경기순환 업종 여부를 아직 정하지 못했습니다'], 'axes: a missing axis says why, no guess');
-  same(await w.page.$$eval('[data-axes] .pill .na', (l) => l.length), 2, 'axes: missing values use the NA mark');
+  same([x.pills, x.notes, x.guides], [['매출 성장 판단 불가 · 경기 민감 여부 미정'], ['REVENUE_CAGR_MISSING', 'CYCLICAL_UNRESOLVED', 'none'], []], 'axes: a missing axis says why, no guess, no checklist');
   await w.home(c); await w.page.locator('[data-axes]').waitFor(); x = await axesOf(w.page);
-  same([x.pills, x.note], [['분류 없음'], '공시 재무 자료를 읽지 못해 분류하지 않았습니다'], 'axes: an unread source is one 분류 없음 with its reason');
+  same([x.pills, x.notes], [['분류 유보'], ['held']], 'axes: an unread source is 분류 유보 with its reason (시안 wording)');
+  ok(x.text.includes('나쁘다는 뜻이 아닙니다'), 'axes: 분류 유보 says it is not a bad mark');
   await w.home(d); await w.page.locator('[data-axes]').waitFor(); x = await axesOf(w.page);
-  same(x.pills, ['매출 성장 중간', '경기순환 업종 아님', '꾸준한 성장형', '리츠 · 자산 검토'], 'axes: two tags in the published order');
-  ok(x.note.endsWith('리츠 · 자산 검토: 리츠는 이익 성장보다 보유 자산으로 살피는 편이 맞아 따로 표시'), 'axes: the REIT note');
+  same(x.pills, ['매출 성장 중간 · 경기 민감 아님', '꾸준한 성장', '리츠'], 'axes: a tag and the REIT mark');
+  same([x.guides.map((g) => g[0]), x.notes], [['꾸준한 성장'], ['growth', 'reit']], 'axes: the REIT note, one checklist');
   await w.home(e); await w.page.locator('[data-axes]').waitFor(); x = await axesOf(w.page);
-  same(x.pills, ['매출 성장 낮음', '경기순환 업종 아님', '저성장형'], 'axes: slow grower');
+  same([x.pills, x.guides], [['매출 성장 낮음 · 경기 민감 아님', '느린 성장'], [['느린 성장', 3, false]]], 'axes: slow grower with its three-line checklist');
+  await w.home(g); await w.page.locator('[data-axes]').waitFor(); x = await axesOf(w.page);
+  same([x.pills, x.notes], [['매출 성장 낮음 · 경기 민감 아님', '이익 감소'], ['growth', 'down']], 'axes: a company whose only tag is 이익 감소 is not told 꼬리표 없음 (bot #765)');
   await w.home(out); await w.page.locator('[data-analysis=macro]').waitFor(); await w.page.waitForTimeout(300);
   same(await axesOf(w.page), null, 'axes: a company outside the file draws no block');
   await invariants(w.page, 'axes');
@@ -1113,6 +1118,10 @@ async function walk(browser, server, width, height) {
   same(await page.$$eval('[data-k^=preset-]', (b) => b.map((x) => x.textContent)), ['균형', '우량 중심', '성장 친화', '가치(관문 켬)'], 'QgvV2.PRESETS names');
   await page.click('[data-k=preset-growth]');
   same(await page.$$eval('[data-weight]', (o) => o.map((x) => x.textContent)), ['30%', '50%', '20%'], 'preset weights');
+  // 역할 5개 (시안 v47, read-only): every axis folds open to its five official roles; shares follow the axis weight on screen.
+  same(await page.$$eval('[data-roles]', (l) => l.map((x) => [x.dataset.roles, x.querySelectorAll('[data-role]').length, x.open])), [['Q', 5, false], ['G', 5, false], ['V', 5, false]], 'roles: three folded lists of five');
+  await page.click('[data-roles=G] summary');
+  same(await page.$eval('[data-roles=G] [data-role=g_revenue_growth]', (e) => e.textContent), '매출 성장 축 안 25% · 종합의 12.5%', 'roles: share inside the axis and of the total at G 50%');
   await page.locator('[data-k=w-Q]').fill('40');
   same(await page.$eval('[data-weight-sum]', (b) => b.textContent), '100%', 'sum stays 100');
   same(await page.$eval('[data-k=w-Q]', (i) => i.value), '40', 'slider moved');
@@ -1432,8 +1441,10 @@ async function liveWalk(browser, server, width, height) {
   ok((await page.$eval('[data-analysis=macro] .sc-fc-line', (e) => e.textContent)).includes('켜짐 2 / 확인 3'), 'company home: lights summary as the reader says');
   // 기업 성격 두 축 · 꼬리표: one read of the classification file; both axes, the tag with its rule in words, the basis line.
   await page.locator('[data-axes]').waitFor();
-  same(await axesOf(page), { pills: ['매출 성장 높음', '경기순환 업종 아님', '고성장형'], note: '매출 성장 높음: 3년 연평균 10% 이상\n고성장형: 주당이익 3년 연평균 20% 이상 · 매출 10% 이상',
-    basis: '공시 재무 기준 · 분류 기준일 2026-12-06 · 가격과 무관 · QGV 점수와 순위에는 쓰이지 않습니다' }, 'axes: growth, cycle and the tag as published, each rule in words, the classification day');
+  { const x = await axesOf(page);
+    same([x.pills, x.guides, x.notes, x.basis], [['매출 성장 높음 · 경기 민감 아님', '빠른 성장'], [['빠른 성장', 4, false]], ['growth'],
+      '공시 재무 기준 · 분류 기준일 2026-12-06 · 확인 순서를 돕는 요령입니다 · 분류와 요령은 점수와 순위에 쓰지 않습니다'], 'axes: the 시안 shape with the tag checklist and the classification day');
+    same(await page.$eval('[data-card=company]', (c) => { const k = [...c.children].map((e) => e.dataset.axes !== undefined ? 'axes' : e.dataset.aiSlot ? 'ai' : e.dataset.coScores !== undefined ? 'scores' : null).filter(Boolean); return k; }), ['axes', 'ai', 'scores'], 'company card: 시안 order · 성격, then the AI line, then the scores'); }
   same(asked(AX_FILE), 1, 'axes: one read');
   same(await page.$$eval('[data-core-chart]', (l) => l.map((x) => [x.dataset.coreChart, !!x.querySelector('.sc-cc-wait'), x.querySelectorAll('svg, canvas').length])), [['fund', true, 0], ['comp', true, 0], ['price', false, 0], ['guide', true, 0]], 'core charts: four frames in the 시안 order; ③ lists events, the others say what they wait for, nothing drawn');
   // ③ 주가·사건 (screen part B, decision 93): the latest five events, the rest behind 펼치기; one read of the operating list.
@@ -1759,6 +1770,22 @@ async function promptWalk(page, context, L, company) {
   await page.click('[data-k=pr-starter]');
   same(await page.$eval('[data-prompt-count]', (e) => Number(e.dataset.promptCount)), want.filter((p) => lib.starters.includes(p.prompt_id)).length, 'prompts: 바로 쓰기 filter');
   await page.click('[data-k=pr-starter]');
+  // 묶음 (시안 v47): every frozen bundle is listed with its order; picking one lists exactly its questions in that order;
+  // pressing it again returns to the filtered list.
+  if (!company) {
+    same(await page.$$eval('[data-prompt-set]', (l) => l.map((x) => x.dataset.promptSet)), lib.bundles.map((b) => String(b.number)), 'prompts 묶음: every frozen bundle, in its order');
+    const b = lib.bundles[0];
+    ok((await page.$eval(`[data-prompt-set="${b.number}"]`, (e) => e.textContent)).startsWith(b.name), 'prompts 묶음: the bundle by its name');
+    await page.click(`[data-k=pr-b-${b.number}]`);
+    await page.locator(`[data-prompt-bundle-on="${b.number}"]`).waitFor();
+    same(await page.$$eval('[data-prompt-list] [data-prompt]', (l) => l.map((x) => x.dataset.prompt)), b.prompt_ids, 'prompts 묶음: exactly the bundle\'s questions in its order');
+    same(await page.$$eval('[data-prompt-list] [data-prompt-no]', (l) => l.map((x) => x.textContent)), b.prompt_ids.map((_, i) => (i + 1) + '. '), 'prompts 묶음: each question shows its number in the sequence');
+    same(await page.$eval(`[data-k=pr-b-${b.number}]`, (e) => e.getAttribute('aria-pressed')), 'true', 'prompts 묶음: the picked bundle reads as pressed');
+    await invariants(page, L('prompts bundle'));
+    await page.click(`[data-k=pr-b-${b.number}]`);
+    await page.locator('[data-prompt-list]').waitFor();
+    same([await page.$$eval('[data-prompt-bundle-on]', (l) => l.length), await page.$eval('[data-prompt-count]', (e) => Number(e.dataset.promptCount))], [0, want.length], 'prompts 묶음: pressing it again returns to the full list');
+  }
   // Open the first prompt of the list that has a required text field the screen does not pre-fill.
   const pre = new Set(company ? ['company', 'ticker', 'seed_company', 'seed_ticker', 'as_of'] : ['as_of']);
   const p = want.slice(0, 12).find((x) => x.variables.some((v) => v.required && !pre.has(v.name)));

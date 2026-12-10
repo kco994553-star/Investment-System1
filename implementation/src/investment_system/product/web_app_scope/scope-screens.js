@@ -36,13 +36,14 @@ const METRICS=Object.freeze([{id:'total',ko:'종합'},{id:'q',ko:'Q',ax:'q'},{id
  ...(S.exampleData.factors||[]).map(f=>({id:f,ko:f[0].toUpperCase()+' · '+(FACTOR_KO[f]||f),ax:f[0]}))]);
 const METRIC=new Map(METRICS.map(x=>[x.id,x]));
 const AXIS_KO={Q:'Q',G:'G',V:'V'};
+const AXIS_NAME={Q:'Q 품질',G:'G 성장',V:'V 가치'};
 const official=()=>({...QV.PRESETS[QV.DEFAULT_PRESET].weights});
 const V={zone:'public',tab:'leaderboard',path:ST.EMPTY,conditions:[],
  draft:{metric:'total',mode:'median',side:'ge',deciles:[],min:'',max:'',group:null},basis:'headquarters',
  my:{source:'official',preset:QV.DEFAULT_PRESET,weights:official(),locked:null,applied:null},
  myV:'earnings:per',
  techRange:'6m',techLines:new Set(['SMA_20','SMA_60']),techMarks:new Set(['zone','box','dbl']),techSens:{zone:'standard',box:'standard',dbl:'standard'},patF:{kind:'BOX',dir:'ANY',st:'ANY',now:new Set()},
- sort:{key:'rank',dir:1},more:PAGE,page:1,pageSig:null,pageSlots:3,evOpen:null,opMore:30,privBoard:false,newsKind:'all',newsMore:30,metricOpen:false,detailOpen:null,techSub:'ind',favs:new Set(),recent:[],deviceNote:null,macroCycle:'economy',macroMore:10,pr:{scope:null,domain:'',starter:false,more:12,open:null,vals:Object.create(null),checked:false,confirmed:null},q:'',preview:null,expanded:null,sheet:false,notice:null};
+ sort:{key:'rank',dir:1},more:PAGE,page:1,pageSig:null,pageSlots:3,evOpen:null,opMore:30,privBoard:false,newsKind:'all',newsMore:30,metricOpen:false,detailOpen:null,techSub:'ind',favs:new Set(),recent:[],deviceNote:null,macroCycle:'economy',macroMore:10,pr:{scope:null,domain:'',starter:false,bundle:'',more:12,open:null,vals:Object.create(null),checked:false,confirmed:null},q:'',preview:null,expanded:null,sheet:false,notice:null};
 
 /* ---------- small parts ---------- */
 // A connected tab on real data carries the real basis day; every other card keeps 「예시 자료」 (owner 12/4).
@@ -537,23 +538,25 @@ function summary(r){
   r.total===null&&r.qg_reference_order!==null?h('p',{class:'reason',dataset:{qgRef:''}},'V 미산출 · 공식 QG 참고 순서 '+r.qg_reference_order):null];
 }
 function companyCard(r){
- return card('company',{label:r.display_name},h('div',{class:'sc-card-head sc-co-head'},h('h2',{class:'sc-title'},r.display_name),ex(),favButton(r)),...summary(r),...axesBlock(r),
+ return card('company',{label:r.display_name},h('div',{class:'sc-card-head sc-co-head'},h('h2',{class:'sc-title'},r.display_name),ex(),favButton(r)),...(s=>[s[0],...axesBlock(r),slot('one-line','한 줄 사업 설명'),...s.slice(1)])(summary(r)),
   reason('가격, 등락과 차트는 비공개 구역에만 있습니다.'),
-  h('p',{class:'reason',dataset:{vSource:''}},M.live?'V 출처: 공식 게시본 · '+M.data.v_status.label+' · 가격 기준일 '+M.population.evaluation_day:'V 출처: 예시 자료'),
-  slot('one-line','한 줄 사업 설명'));
+  h('p',{class:'reason',dataset:{vSource:''}},M.live?'V 출처: 공식 게시본 · '+M.data.v_status.label+' · 가격 기준일 '+M.population.evaluation_day:'V 출처: 예시 자료'));
 }
-/* 기업 성격 두 축 · 꼬리표 (owner decisions 112–115 · 119; 위임 판단 4 · 6). The published part IS2ScopeParts.displayAxes reads the
-   public classification file once (the part names the file; this bundle names no data file) and refuses it whole unless every
-   row is the fixed shape. The file holds five fixed-word columns per company made from public filings: no price, rank or score,
-   and nothing here feeds QGV. Shown on the company home in both zones, identical for every visitor; while the file is being
-   read, when it is absent or refused, or for a company outside it, the block is not drawn at all (no guess, no placeholder). */
-const AX_GROWTH={low:['매출 성장 낮음','3년 연평균 5% 미만'],medium:['매출 성장 중간','3년 연평균 5% 이상 10% 미만'],high:['매출 성장 높음','3년 연평균 10% 이상']};
-const AX_CYCLE={cyclical:'경기순환 업종',not_cyclical:'경기순환 업종 아님'};
-// The cyclical tag repeats the cycle axis, so it is not drawn a second time.
-const AX_TAG={fast_grower:['고성장형','주당이익 3년 연평균 20% 이상 · 매출 10% 이상'],stalwart:['꾸준한 성장형','주당이익 3년 연평균 10% 이상 · 매출 5% 이상'],
- slow_grower:['저성장형','주당이익 3년 연평균 10% 미만(줄지는 않음)'],earnings_decline:['이익 감소','주당이익 3년 연평균 성장률이 0보다 작음'],
- reit_asset_review:['리츠 · 자산 검토','리츠는 이익 성장보다 보유 자산으로 살피는 편이 맞아 따로 표시']};
-const AX_WHY={SOURCE_UNAVAILABLE:'공시 재무 자료를 읽지 못해 분류하지 않았습니다',REVENUE_CAGR_MISSING:'매출 3년 성장률을 계산할 자료가 없습니다',CYCLICAL_UNRESOLVED:'경기순환 업종 여부를 아직 정하지 못했습니다'};
+/* 기업 성격 두 축 · 꼬리표 (owner decisions 107 · 112–115 · 119; 위임 판단 4 · 7). The published part IS2ScopeParts.displayAxes reads
+   the public classification file once (the part names the file; this bundle names no data file) and refuses it whole unless
+   every row is the fixed shape. The file holds five fixed-word columns per company made from public filings: no price, rank
+   or score, and nothing here feeds QGV. Drawn in the 시안 v47 shape and words (위임 판단 7 replaces 위임 판단 6's tag names):
+   one axis pill, the tag pills, then per tag a folded 「… 기업을 볼 때 먼저 확인할 것」 list (the wording the owner approved in
+   decision 107, v46). Shown on the company home in both zones, identical for every visitor; while the file is being read,
+   when it is absent or refused, or for a company outside it, nothing is drawn (no guess, no placeholder). */
+const AX_GROWTH={low:['낮음','3년 연평균 5% 미만'],medium:['중간','3년 연평균 5~10%'],high:['높음','3년 연평균 10% 이상']};
+// Tags with a checklist, in the file's order; the other three are marks with a note.
+const AX_TAG={fast_grower:'빠른 성장',stalwart:'꾸준한 성장',slow_grower:'느린 성장',cyclical:'경기 민감'};
+const AX_GUIDE={'빠른 성장':['성장이 어디서 나오는지, 더 넓힐 자리가 남았는지','성장 속도에 비해 값이 과하지 않은지 (성장률과 배수를 함께)','빚에 기대지 않고 성장 자금을 대는지','매출 성장이 꺾이거나 재고가 쌓이면 다시 보기'],
+ '꾸준한 성장':['이익이 해마다 고르게 늘었는지','지금 값이 이 기업의 과거 범위에서 어느 쪽인지','경기가 나빴던 해에 얼마나 버텼는지','크게 오른 뒤에는 기대 수익을 낮춰 잡기'],
+ '느린 성장':['배당을 꾸준히 주고 늘려 왔는지','본업에서 번 현금으로 배당을 감당하는지','성장보다 안정과 배당이 보유 이유인지'],
+ '경기 민감':['업황이 지금 사이클의 어디쯤인지 (재고, 가격, 가동률)','이익이 가장 좋을 때 값이 싸 보이는 착시','불황을 버틸 재무인지 (빚과 현금)','사이클이 꺾이는 신호가 보이면 다시 보기']};
+const AX_WHY={SOURCE_UNAVAILABLE:'공시 재무 자료를 읽지 못함',REVENUE_CAGR_MISSING:'매출 3년 성장률을 계산할 자료가 없음',CYCLICAL_UNRESOLVED:'경기 민감 여부를 아직 정하지 못함'};
 function askAxes(){
  if(AX.state!=='idle')return;
  const Part=W.IS2ScopeParts&&W.IS2ScopeParts.displayAxes;
@@ -566,17 +569,25 @@ function axesBlock(r){
  if(AX.state!=='ready')return[];
  const x=AX.api.get(r.company_id);
  if(!x)return[];
- const na=(t)=>h('span',{class:'pill'},h('span',{class:'na'},t));
- const tags=x.tags.filter(k=>k!=='cyclical'&&AX_TAG[k]);
- const pills=x.reasons.includes('SOURCE_UNAVAILABLE')?[na('분류 없음')]:[
-  x.growth?h('span',{class:'pill',dataset:{axGrowth:x.growth}},AX_GROWTH[x.growth][0]):na('매출 성장 판단 불가'),
-  x.cycle?h('span',{class:'pill',dataset:{axCycle:x.cycle}},AX_CYCLE[x.cycle]):na('경기순환 여부 미정'),
-  ...tags.map(k=>h('span',{class:'pill sc-ax-tag',dataset:{axTag:k}},AX_TAG[k][0]))];
- const notes=[x.growth?AX_GROWTH[x.growth][0]+': '+AX_GROWTH[x.growth][1]:null,...tags.map(k=>AX_TAG[k][0]+': '+AX_TAG[k][1]),...x.reasons.map(k=>AX_WHY[k]).filter(Boolean)].filter(Boolean);
- return[h('div',{class:'sc-axes',dataset:{axes:''}},
-  h('p',{class:'sc-tags'},h('b',{class:'sc-axes-title'},'기업 성격'),...pills,x.stale?h('span',{class:'pill sc-ax-stale',dataset:{axStale:''}},'지연 자료 기준'):null),
-  h('p',{class:'reason sc-axes-note',dataset:{axesNote:''}},notes.join('\n')),
-  h('p',{class:'reason',dataset:{axesBasis:''}},'공시 재무 기준 · 분류 기준일 '+AX.api.asOf.slice(0,10)+' · 가격과 무관 · QGV 점수와 순위에는 쓰이지 않습니다'))];
+ const note=(s,k)=>h('p',{class:'reason sc-ax-note',dataset:{axNote:k}},s);
+ const basis=h('p',{class:'reason',dataset:{axesBasis:''}},'공시 재무 기준 · 분류 기준일 '+AX.api.asOf.slice(0,10)+' · 확인 순서를 돕는 요령입니다 · 분류와 요령은 점수와 순위에 쓰지 않습니다');
+ if(x.reasons.includes('SOURCE_UNAVAILABLE'))return[h('div',{class:'sc-axes',dataset:{axes:''}},h('p',{class:'sc-tags'},h('span',{class:'pill sc-ax-dim'},'분류 유보')),
+  note('분류 유보 · '+AX_WHY.SOURCE_UNAVAILABLE+'. 유형이 붙지 않았다는 뜻이지 나쁘다는 뜻이 아닙니다.','held'),basis)];
+ const axis='매출 성장 '+(x.growth?AX_GROWTH[x.growth][0]:'판단 불가')+' · '+(x.cycle==='cyclical'?'경기 민감':x.cycle==='not_cyclical'?'경기 민감 아님':'경기 민감 여부 미정');
+ const tags=x.tags.filter(k=>AX_TAG[k]).map(k=>AX_TAG[k]),down=x.tags.includes('earnings_decline'),reit=x.tags.includes('reit_asset_review');
+ const pills=[h('span',{class:'pill sc-ax-dim',dataset:{axAxis:(x.growth||'na')+'-'+(x.cycle||'na')}},axis),...tags.map(n=>h('span',{class:'pill',dataset:{axTag:n}},n)),
+  down?h('span',{class:'pill',dataset:{axTag:'이익 감소'}},'이익 감소'):null,reit?h('span',{class:'pill sc-ax-dim',dataset:{axTag:'리츠'}},'리츠'):null,
+  x.stale?h('span',{class:'pill sc-ax-dim',dataset:{axStale:''}},'지연 자료 기준'):null];
+ const guides=tags.map(n=>h('details',{class:'sc-ax-guide',dataset:{axGuide:n}},h('summary',null,n+' 기업을 볼 때 먼저 확인할 것'),h('ul',null,...AX_GUIDE[n].map(s=>h('li',null,s)))));
+ const notes=[
+  x.growth?note('매출 성장 '+AX_GROWTH[x.growth][0]+' · '+AX_GROWTH[x.growth][1],'growth'):null,
+  ...x.reasons.filter(k=>AX_WHY[k]).map(k=>note(AX_WHY[k],k)),
+  tags.length>1?note('꼬리표가 둘이면 두 요령을 함께 봅니다. 꼬리표는 겹칠 수 있습니다.','two'):null,
+  !tags.length&&!down&&!reit?note('꼬리표 없음 · 두 축의 자리만 적습니다. 나쁘다는 뜻이 아닙니다.','none'):null,
+  down?note('「이익 감소」 꼬리표 · 주당이익 3년 연평균 성장률이 0보다 작은 기업입니다. 「회생 검토 후보」는 순이익 자료가 준비된 뒤 최근 적자 기준으로 따로 붙이며, 지금은 붙이지 않습니다.','down'):null,
+  reit?note('리츠 · 자산 가치는 장부 금액과 다를 수 있어 공시에서 따로 확인합니다.','reit'):null,
+  x.stale?note('지연 자료 기준 · 최신 연차 자료가 아직 없어 그 전 자료로 분류했습니다.','stale'):null];
+ return[h('div',{class:'sc-axes',dataset:{axes:''}},h('p',{class:'sc-tags'},...pills),...guides,...notes,basis)];
 }
 function previewCard(){
  if(!V.preview)return h('p',{class:'reason sc-preview-none',dataset:{previewNone:''}},'순위표의 기업을 한 번 누르면 여기에 미리보기가 나옵니다 · 한 번 더 누르면 기업 화면으로 갑니다');
@@ -602,7 +613,13 @@ function qgvCard(){
   h('div',{class:'sc-sub'},h('p',{class:'sc-sub-title'},'묶음 (QGV 가중치 프리셋)'),
    h('div',{class:'sc-row'},...presets.map(([id,p])=>chip('preset-'+id,p.name,mine&&V.my.preset===id,()=>{V.my.source='mine';V.my.preset=id;V.my.weights={...p.weights};V.my.locked=null;render();})))),
   h('div',{class:'sc-sub'},h('p',{class:'sc-sub-title'},'축 비중 · 합계 ',h('b',{dataset:{weightSum:''}},String(A.AXES.reduce((t,a)=>t+w[a],0))+'%')),...A.AXES.map(slider)),
-  h('p',{class:'pending'},'축 안의 역할 비중과 사용 여부: 0단계 미리보기에서는 바꾸지 않습니다 (공식 비중 그대로, 축 비중만 바꿈)'),
+  // 시안 v47 「역할 5개와 지표」: each axis folds open to its five official roles (calc 23.1 QgvV2.WEIGHTS) with the role's share
+  // inside the axis and, with the axis weight now on screen, of the whole total. Read-only at this stage; the metrics behind
+  // a role depend on the company's type and are listed in the company's QGV 상세.
+  ...A.AXES.map(a=>{const roles=Object.entries(QV.WEIGHTS[a]||{}),sum=roles.reduce((s,[,x])=>s+x,0)||1;
+   return h('details',{class:'sc-roles',dataset:{roles:a}},h('summary',null,AXIS_NAME[a]+' · 역할 '+roles.length+'개'),
+    h('ul',{class:'sc-role-list'},...roles.map(([id,x])=>h('li',{dataset:{role:id}},h('b',null,FACTOR_KO[id]||id),' 축 안 '+fx(x/sum*100,0)+'% · 종합의 '+fx(w[a]*x/sum,1)+'%'))));}),
+  h('p',{class:'reason',dataset:{rolesNote:''}},'역할 비중은 공식값 그대로입니다 (지금 단계에서는 축 비중만 바꿈) · 역할마다 쓰는 지표는 기업 유형에 따라 달라 기업의 QGV 상세에서 봅니다'),
   h('label',{class:'sc-check'},h('input',{type:'checkbox',checked:true,disabled:true,dataset:{k:'gate'}}),M.live?'가치 함정 관문 (기본 켬) · 순위표는 공식 게시본 값 그대로이고, 미리보기 종합은 관문을 다시 계산하지 않습니다':'가치 함정 관문 (기본 켬) · 예시 자료에서는 관문을 계산하지 않습니다'),
   mine?h('div',{class:'tbl-wrap'},h('table',{class:'tbl sc-compare',dataset:{compare:''}},h('caption',null,'적용 전후 비교 · 이 범위 기업 '+cmp.members+'개'),
    h('thead',null,h('tr',null,h('th',{scope:'col'},'항목'),h('th',{scope:'col'},'공식'),h('th',{scope:'col',class:'sc-my'},'내 설정'))),
@@ -1686,17 +1703,27 @@ function promptCard(){
  const P=W.IS2.promptsLive,note=reason('질문을 채워 복사한 뒤 쓰는 AI에 붙여 넣습니다 · 앱은 AI를 부르지 않습니다 · 답은 시스템 결과가 아닙니다');
  const open=V.pr.open!==null?lib.byId.get(V.pr.open):null;
  if(open)return box(note,...promptDetail(lib,open));
- const scope=promptScope(),f={kw:'',domain:V.pr.domain,role:'',scope,starter:V.pr.starter,bundle:''};
+ // 묶음 (시안 v47 「묶음 · 순서대로 이어 묻는 질문 세트」): the frozen library's own bundles, each a fixed order of questions.
+ // Picking one lists exactly those questions in that order, numbered; the other filters step aside while it is on.
+ const bundles=Array.isArray(lib.bundles)?lib.bundles:[],bundle=bundles.find(b=>String(b.number)===V.pr.bundle)||null;
+ const scope=bundle?'':promptScope(),f={kw:'',domain:bundle?'':V.pr.domain,role:'',scope,starter:bundle?false:V.pr.starter,bundle:bundle?String(bundle.number):''};
  const list=typeof P.filter==='function'?P.filter(lib,f):lib.prompts.filter(p=>(!f.domain||p.domain===f.domain)&&(!f.scope||p.scopes.includes(f.scope))&&(!f.starter||lib.starters.includes(p.prompt_id)));
  const pick=(k,label,on,fn)=>chip(k,label,on,()=>{fn();V.pr.more=PROMPT_PAGE;render();}),dom=new Map(P.DOMAINS||[]);
- const item=(p)=>h('li',null,h('button',{type:'button',class:'sc-pr-item',dataset:{k:'pr-open-'+p.prompt_id,prompt:p.prompt_id},onclick:()=>{V.pr.open=p.prompt_id;V.pr.checked=false;render();}},
-  h('b',null,p.title),h('small',null,p.prompt_code+' · '+(dom.get(p.domain)||p.domain)+(lib.starters.includes(p.prompt_id)?' · 바로 쓰기':''))));
- return box(note,
+ const code=(id)=>{const q=lib.byId.get(id);return q?q.prompt_code:id;};
+ const sets=bundles.length?h('div',{class:'sc-pr-sets',dataset:{promptSets:''}},h('p',{class:'sc-pr-sets-h'},h('b',null,'묶음'),' · 순서대로 이어 묻는 질문 세트'),
+  h('ul',{class:'sc-pr-setlist'},...bundles.map(b=>h('li',null,h('button',{type:'button',class:'sc-pr-set'+(bundle===b?' on':''),'aria-pressed':String(bundle===b),dataset:{k:'pr-b-'+b.number,promptSet:String(b.number)},
+   onclick:()=>{V.pr.bundle=bundle===b?'':String(b.number);V.pr.more=PROMPT_PAGE;render();}},h('b',null,b.name),h('small',null,b.prompt_ids.map(code).join(' → '))))))):null;
+ const item=(p,i,seq)=>h('li',null,h('button',{type:'button',class:'sc-pr-item',dataset:{k:'pr-open-'+p.prompt_id,prompt:p.prompt_id},onclick:()=>{V.pr.open=p.prompt_id;V.pr.checked=false;render();}},
+  h('b',null,seq?h('span',{class:'sc-pr-no',dataset:{promptNo:String(i+1)}},(i+1)+'. '):null,p.title),h('small',null,p.prompt_code+' · '+(dom.get(p.domain)||p.domain)+(lib.starters.includes(p.prompt_id)?' · 바로 쓰기':''))));
+ if(bundle)return box(note,sets,
+  h('p',{class:'reason',dataset:{promptCount:String(list.length),promptBundleOn:String(bundle.number)}},'묶음 「'+bundle.name+'」 · '+list.length+'개를 이 순서대로 · 묶음을 한 번 더 누르면 전체 목록으로 돌아갑니다'),
+  h('ol',{class:'sc-pr-list sc-pr-seq',dataset:{promptList:''}},...list.map((p,i)=>item(p,i,true))));
+ return box(note,sets,
   h('div',{class:'sc-row',role:'group','aria-label':'대상'},pick('pr-s-all','전체',scope==='',()=>{V.pr.scope='';}),...(P.SCOPES||[]).map(([id,ko])=>pick('pr-s-'+id,ko,scope===id,()=>{V.pr.scope=id;}))),
   h('div',{class:'sc-row',role:'group','aria-label':'분야'},pick('pr-d-all','모든 분야',V.pr.domain==='',()=>{V.pr.domain='';}),...(P.DOMAINS||[]).map(([id,ko])=>pick('pr-d-'+id,ko,V.pr.domain===id,()=>{V.pr.domain=id;})),
    pick('pr-starter','바로 쓰기 '+lib.starters.length,V.pr.starter,()=>{V.pr.starter=!V.pr.starter;})),
   h('p',{class:'reason',dataset:{promptCount:String(list.length)}},lib.prompts.length+'개 중 '+list.length+'개'),
-  list.length?h('ol',{class:'sc-pr-list',dataset:{promptList:''}},...list.slice(0,V.pr.more).map(item)):h('p',{class:'pending',dataset:{promptEmpty:''}},'이 조건에 맞는 프롬프트가 없습니다'),
+  list.length?h('ol',{class:'sc-pr-list',dataset:{promptList:''}},...list.slice(0,V.pr.more).map((p,i)=>item(p,i,false))):h('p',{class:'pending',dataset:{promptEmpty:''}},'이 조건에 맞는 프롬프트가 없습니다'),
   list.length>V.pr.more?btn('pr-more','더 보기 ('+(list.length-V.pr.more)+'개 남음)',()=>{V.pr.more+=PROMPT_PAGE;render();}):null);
 }
 function askCard(company){
