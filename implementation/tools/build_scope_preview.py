@@ -59,7 +59,9 @@ PUBLISHED_UNLOADED_PARTS = ()
 PUBLISHED_BUNDLED_PARTS = (('scope-part-technical.js', 'indicator-settings.json',
                             ('pattern-geometry.js', 'pattern-followup.js', 'pattern-filter.js', 'chart-sensitivity.js',
                              # 기업 성격 두 축 reader (Codex #757): joined here so the published entry count stays put (cap 200)
-                             'display-axes.js')),)
+                             'display-axes.js',
+                             # 핵심 차트 ①②④ reader (Codex companyFinancialCharts): joined here too, the entry count stays put
+                             'company-financial-charts.js')),)
 # The bundled files the page loads (after the single parts; the 기술적 분석 tab's per-family sensitivity reads
 # IS2ScopeParts.chartSensitivity). The published bytes are unchanged: only the script tag is new.
 LOADED_BUNDLED_PARTS = ('scope-part-technical.js',)
