@@ -14,21 +14,37 @@
     if (!Array.isArray(table?.columns) || !Array.isArray(table.rows) ||
         new Set(table.columns).size !== table.columns.length || !required.every(k => table.columns.includes(k))) return null;
     if (!table.rows.every(r => Array.isArray(r) && r.length === table.columns.length)) return null;
-    return table.rows.map(r => Object.fromEntries(required.map(k => [k,r[table.columns.indexOf(k)]])));
+    const positions = required.map(key => table.columns.indexOf(key));
+    return table.rows.map(row => Object.fromEntries(required.map((key, i) => [key, row[positions[i]]])));
   }
   const axes = ['total','q','g','v'];
   const companyFields = ['company_id','momentum_6m','daily_return_pct','null_reasons', ...axes, ...Object.values(ranks),
     ...Object.values(ranks).map(k => k+'_n'), ...axes.map(k => 'sector_model_'+k)];
-  function company(pack, id) {
-    if (!operating(pack)) return null;
-    const rows = records(pack.companies, companyFields)?.filter(r => r.company_id === id);
-    if (rows?.length !== 1 || !rows[0].null_reasons) return null;
-    const row = rows[0], reason = key => row.null_reasons[key] ?? null;
+  function companyResult(pack, row) {
+    const reason = key => row.null_reasons[key] ?? null;
     const cell = key => ({value:row[key], reason:reason(key)});
     return {day:pack.evaluation_day, ranks:Object.fromEntries(Object.entries(ranks).map(([k,f]) =>
       [k,{rank:row[f], n:row[f+'_n'], reason:reason(f)}])), returns:{m6:cell('momentum_6m'), today:cell('daily_return_pct')},
       scores:Object.fromEntries(axes.map(k => [k,cell(k)])),
       sectorModel:Object.fromEntries(axes.map(k => [k,cell('sector_model_'+k)]))};
+  }
+  // One ordered page from the supplied pack. A missing or ambiguous requested ID invalidates the page.
+  function companies(pack, ids) {
+    if (!operating(pack) || !Array.isArray(ids) || new Set(ids).size !== ids.length) return null;
+    const rows = records(pack.companies, companyFields);
+    if (!rows) return null;
+    const wanted = new Set(ids);
+    const found = new Map();
+    for (const row of rows) {
+      if (!wanted.has(row.company_id)) continue;
+      if (found.has(row.company_id) || !row.null_reasons) return null;
+      found.set(row.company_id, companyResult(pack, row));
+    }
+    if (found.size !== wanted.size) return null;
+    return ids.map(id => found.get(id));
+  }
+  function company(pack, id) {
+    return companies(pack, [id])?.[0] ?? null;
   }
   function index(pack, scope, scopeId) {
     if (!operating(pack) || !['market','sector','industry'].includes(scope) ||
@@ -49,5 +65,5 @@
         !indices.every(n => Number.isInteger(n) && n >= 0 && n < rows.length)) return [];
     return indices.map(n => rows[n].company_id);
   }
-  return Object.freeze({company,index,order});
+  return Object.freeze({company,companies,index,order});
 });
