@@ -706,3 +706,6 @@
 - 2026-12-09 #763 (Codex, #760 권고 후속) Main 검토 f29a346e 차단 0·권고 0, CI 7/2 → 병합 511fc1cc (연구 코드, 배포 없음)
 - 2026-12-09 #764 (Codex, 운영 기술 지표 null 상태) Main 검토 c07aca41 차단 0·권고 0, CI 7/2 → 병합 1478d228 (연구 코드, 배포 없음)
 - 2026-12-10 #765 (자문 세션 화면, 시안 맞추기 ①) 봇 0·Codex 독립 0 at b0c826a7, CI 7/2 → 병합 b80d3c54; 게시 48446414393 성공, css 794c9dec·js 6bf8b3db 핀 일치. #766은 기본 가지로 재지정(Codex 독립 차단 1 대기)
+- 2026-12-10 부품 #767 acf0aeb8→44e9c4f5, #768 1756c2a8→d01b28ee, #769 ce50c35d→62ee0a7f (자문 세션 0, CI 7/2, 부품만이라 배포 없음)
+- 2026-12-10 12/10 일일 48469360089 실패(517쪽 거부 DUPLICATE_OR_FUTURE_SESSION, 호출 525, 자료·세대 변화 없음) → D4 미시작, 12/11 04:45 D4 점검 trig_01DGj3wpoRHQxJKysCVaCcJA
+- 2026-12-10 비공개 결정 123/DC-111: #64 f38f5599(봇 0·Codex 독립 0)→0e1160cc; 범위 784a7160..0e1160cc = kis-stock-publish.yml PUBLIC_SHA 41f60c3b→44b12708 + tools/kis_backfill.py +3; #65 91b5a7d4(approvals 전용, p3 approved_commit ca48e0ff→0e1160cc, 봇 0)→b730cfcd. kis-year-pages 56ad440c4cf6·kis_recent_ledger bb75a6b2e1e7·daily-collect e7c490911389·recent-pages a947168d1e7c·auth-check 3ad3c28d9941 불변; kis-stock-publish ef9c8611cad0, tools 1370698f20b7; plan bbdf54ff·runner acde4d80 불변. 일일 예약 작업 기준 SHA→b730cfcd, 12/11 1회 점검 2 면제(결정 123)
