@@ -992,6 +992,16 @@ async function privateDetail(browser, server) {
       const mid = await m.page.$eval('[data-gidx-chart]', (cv) => { const g = cv.getContext('2d'), x = Math.round(12 + (cv.width - 24) / 2), d = g.getImageData(x - 3, 0, 7, cv.height - 20).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 100) n++; return n; });
       same(mid, 0, L('index: no ink over the missing middle session'));
       await m.context.close(); }
+    // One session (Codex #770): a valid single reading is one dot; a single missing reading draws nothing.
+    for (const [level, want] of [['100', true], [null, false]]) {
+      const m = await open(390, pinned.publication_id, (pack) => { const g = pack.sections.operating_pack.group_index, c = g.columns;
+        const r = [...g.rows.find((x) => x[0] === 'market')]; r[c.indexOf('level')] = level; r[c.indexOf('daily_return_pct')] = null; g.rows = g.rows.filter((x) => x[0] !== 'market').concat([r]); });
+      await m.page.goto(server.base + 'app-scope.html'); await m.page.locator('[data-band=live]').waitFor();
+      await m.page.click('[data-k=zone-private]'); await m.page.locator('[data-gidx]').waitFor();
+      await m.page.waitForFunction(() => !document.querySelector('[data-gidx] [data-ram-price]').textContent.includes('읽는 중'));
+      const ink = await m.page.$eval('[data-gidx-chart]', (cv) => { const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height - 20).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 100) n++; return n; });
+      same(ink > 0, want, L('index: one session ' + (level === null ? 'missing draws nothing' : 'with a level is one dot')));
+      await m.context.close(); }
     await invariants(o2.page, L('invariants'));
     // 공개: nothing of it.
     await o2.page.click('[data-k=zone-public]'); await o2.page.locator('[data-card=company]').waitFor();

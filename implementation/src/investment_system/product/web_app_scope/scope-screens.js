@@ -1378,9 +1378,10 @@ function drawGroupIndex(c){
  g.clearRect(0,0,Wd,Ht);g.lineWidth=1;g.strokeStyle=hair;g.beginPath();g.moveTo(12,Ht-14.5);g.lineTo(Wd-12,Ht-14.5);g.stroke();
  // Every session keeps its place on the axis; a session without a level breaks the line (Codex #770), and a lone value
  // between two gaps is a dot. Nothing is drawn across a missing session.
- const d=GIDX||[];if(d.length<2)return;
+ // A single session is a valid reading too (Codex #770): one dot in the middle; an empty or all-missing series draws nothing.
+ const d=GIDX||[];if(!d.length)return;
  const v=d.map(x=>{const n=opNum(x.level);return n!==null&&Number.isFinite(n)?n:null;}),have=v.filter(y=>y!==null);if(!have.length)return;
- const lo=Math.min(...have),hi=Math.max(...have),X=i=>12+(Wd-24)*i/(d.length-1),Y=y=>Ht-20-(Ht-36)*(hi===lo?.5:(y-lo)/(hi-lo));
+ const lo=Math.min(...have),hi=Math.max(...have),X=i=>d.length<2?Wd/2:12+(Wd-24)*i/(d.length-1),Y=y=>Ht-20-(Ht-36)*(hi===lo?.5:(y-lo)/(hi-lo));
  g.strokeStyle=ink;g.fillStyle=ink;g.lineWidth=2;g.lineJoin='round';
  let run=[];const flush=()=>{if(run.length===1){g.beginPath();g.arc(X(run[0]),Y(v[run[0]]),2.5,0,7);g.fill();}else if(run.length>1){g.beginPath();run.forEach((i,k)=>k?g.lineTo(X(i),Y(v[i])):g.moveTo(X(i),Y(v[i])));g.stroke();}run=[];};
  v.forEach((y,i)=>{if(y===null)flush();else run.push(i);});flush();
