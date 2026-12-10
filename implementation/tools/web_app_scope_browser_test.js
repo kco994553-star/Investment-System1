@@ -1116,6 +1116,10 @@ async function walk(browser, server, width, height) {
   same(await page.$$eval('[data-k^=preset-]', (b) => b.map((x) => x.textContent)), ['균형', '우량 중심', '성장 친화', '가치(관문 켬)'], 'QgvV2.PRESETS names');
   await page.click('[data-k=preset-growth]');
   same(await page.$$eval('[data-weight]', (o) => o.map((x) => x.textContent)), ['30%', '50%', '20%'], 'preset weights');
+  // 역할 5개 (시안 v47, read-only): every axis folds open to its five official roles; shares follow the axis weight on screen.
+  same(await page.$$eval('[data-roles]', (l) => l.map((x) => [x.dataset.roles, x.querySelectorAll('[data-role]').length, x.open])), [['Q', 5, false], ['G', 5, false], ['V', 5, false]], 'roles: three folded lists of five');
+  await page.click('[data-roles=G] summary');
+  same(await page.$eval('[data-roles=G] [data-role=g_revenue_growth]', (e) => e.textContent), '매출 성장 축 안 25% · 종합의 12.5%', 'roles: share inside the axis and of the total at G 50%');
   await page.locator('[data-k=w-Q]').fill('40');
   same(await page.$eval('[data-weight-sum]', (b) => b.textContent), '100%', 'sum stays 100');
   same(await page.$eval('[data-k=w-Q]', (i) => i.value), '40', 'slider moved');
