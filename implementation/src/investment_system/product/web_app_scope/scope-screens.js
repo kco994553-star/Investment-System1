@@ -234,7 +234,7 @@ function bigCard(){
  }
  return card('big',{label:ST.title(M,V.path)},head(ST.title(M,V.path),single?h('span',{class:'pill sc-tag',dataset:{singleTag:''}},single):null),
   criterion(),
-  reason('그룹 지수·차트: 비공개 구역 전용 (가격 값)'),
+  privSignedIn()?opIndexBlock(sc):reason('그룹 지수·차트: 비공개 구역 전용 (가격 값)'),
   groupStats(rows));
 }
 
@@ -539,7 +539,7 @@ function summary(r){
 }
 function companyCard(r){
  return card('company',{label:r.display_name},h('div',{class:'sc-card-head sc-co-head'},h('h2',{class:'sc-title'},r.display_name),ex(),favButton(r)),...(s=>[s[0],...axesBlock(r),slot('one-line','한 줄 사업 설명'),...s.slice(1)])(summary(r)),
-  reason('가격, 등락과 차트는 비공개 구역에만 있습니다.'),
+  privSignedIn()?opCompanyBlock(r):reason('가격, 등락과 차트는 비공개 구역에만 있습니다.'),
   h('p',{class:'reason',dataset:{vSource:''}},M.live?'V 출처: 공식 게시본 · '+M.data.v_status.label+' · 가격 기준일 '+M.population.evaluation_day:'V 출처: 예시 자료'));
 }
 /* 기업 성격 두 축 · 꼬리표 (owner decisions 107 · 112–115 · 119; 위임 판단 4 · 7). The published part IS2ScopeParts.displayAxes reads
@@ -1323,6 +1323,69 @@ function patFilterCard(){
   h('p',{class:'sc-tech-val sc-patf-out',dataset:{patfOut:''}},ram(patFilterText(P))),
   h('p',{class:'reason'},'「가까이」는 지금 종가에서 3% 안입니다 · 다른 패턴은 생산 쪽 평가가 붙는 대로 고를 수 있습니다 · 이름은 가나다순, 최대 '+PATF_MAX+'곳'));
 }
+/* 운영 팩 줄 (시안 v47 기업 요약 · 리더보드 범위 카드; 결정 124). The owner's operating pack (signed in, private) is read only
+   through Codex's part IS2ScopeParts.operatingView, which maps the pack's own column names; this bundle names none of them.
+   Every rank, return, level and count here is private: it is written only as one [data-ram-price] text (and the index line as
+   canvas pixels), and the elements around it are the same whatever the pack holds. A missing value keeps its reason code. */
+const OPV=()=>W.IS2ScopeParts&&W.IS2ScopeParts.operatingView||null;
+const opNum=(v)=>v===null||v===undefined?null:Number(v);
+const opPct=(c)=>{const v=opNum(c.value);return v===null||!Number.isFinite(v)?'값 없음'+(c.reason?' ('+c.reason+')':''):(v>0?'+':v<0?'−':'')+fx(Math.abs(v),1)+'%';};
+const opRank=(c)=>c.rank===null||c.rank===undefined?'비교 불가'+(c.reason?' ('+c.reason+')':''):c.rank+' / '+c.n;
+const opScore=(c)=>{const v=opNum(c.value);return v===null||!Number.isFinite(v)?'값 없음'+(c.reason?' ('+c.reason+')':''):fx(v,1);};
+function opCompanyText(P,r){
+ const s=privSection(P,'operating_pack','운영 기업 묶음 준비 중');if(s.wait)return s.wait;
+ const api=OPV();if(!api)return'운영 묶음을 읽는 부품이 없습니다';
+ let x=null;try{x=api.company(s.value,r.company_id);}catch(_){x=null;}
+ if(!x)return'이 기업은 운영 묶음에 없습니다';
+ return['기준일 '+x.day+(s.late?' · 갱신 지연':''),
+  '순위 · 전체 '+opRank(x.ranks.market)+' · 섹터 안 '+opRank(x.ranks.sector)+' · 하위 산업 안 '+opRank(x.ranks.industry),
+  '섹터별 기준 순위 '+opRank(x.ranks.sectorModel)+' · 종합 '+opScore(x.sectorModel.total)+' · Q '+opScore(x.sectorModel.q)+' · G '+opScore(x.sectorModel.g)+' · V '+opScore(x.sectorModel.v),
+  '6개월 '+opPct(x.returns.m6)+' · 오늘 '+opPct(x.returns.today)].join('\n');
+}
+function opCompanyBlock(r){
+ const P=privSignedIn();
+ return h('div',{class:'sc-co-priv',dataset:{coPriv:''}},h('p',{class:'sc-sub-title'},'비공개 · KIS 기준'),h('p',{class:'sc-tech-val'},ram(opCompanyText(P,r))));
+}
+// The group index of the scope on screen; the drawn line reads the same days from GIDX.
+let GIDX=null;
+function opIndexText(P,sc){
+ GIDX=null;
+ const s=privSection(P,'operating_pack','운영 기업 묶음 준비 중');if(s.wait)return s.wait;
+ const api=OPV();if(!api)return'운영 묶음을 읽는 부품이 없습니다';
+ const kind=sc.kind==='industry'?'industry':sc.kind==='sector'?'sector':'market',id=kind==='industry'?sc.industry:kind==='sector'?sc.sector:null;
+ let x=null;try{x=api.index(s.value,kind,id);}catch(_){x=null;}
+ if(!x)return'그룹 지수를 읽지 못했습니다';
+ if(x.reason)return'그룹 지수 없음 ('+x.reason+')';
+ // The latest session is the pack's last row even when its level is missing (bot #770): it is then said so, never replaced
+ // by an earlier session's reading.
+ const ok=(d)=>opNum(d.level)!==null&&Number.isFinite(opNum(d.level)),days=x.days.filter(ok);
+ if(!x.days.length||!days.length)return'그룹 지수 값이 없습니다';
+ GIDX=x.days;
+ const last=x.days[x.days.length-1],prev=days[days.length-1],chg=opNum(last.change),num=(v)=>v===null||v===undefined?'값 없음':v;
+ return[(ok(last)?'지수 '+fx(opNum(last.level),1):'지수 값 없음 · 마지막 값 '+fx(opNum(prev.level),1)+' ('+prev.day+')')+' (첫날 '+days[0].day+' = 100) · 오늘 '+(chg===null||!Number.isFinite(chg)?'값 없음':(chg>0?'+':chg<0?'−':'')+fx(Math.abs(chg),2)+'%'),
+  '상승 '+num(last.up)+' / 평가 가능 '+num(last.evaluable)+' · 구성 '+last.members+'곳 · 기준일 '+last.day+(s.late?' · 갱신 지연':''),
+  (x.label||'')+' · 값 있는 날 '+days.length+'일'].join('\n');
+}
+function opIndexBlock(sc){
+ const P=privSignedIn(),text=opIndexText(P,sc);
+ return h('div',{class:'sc-gidx',dataset:{gidx:''}},h('p',{class:'sc-sub-title'},'그룹 지수 · 비공개 · KIS 기준'),
+  h('canvas',{class:'sc-priv-chart sc-gidx-chart',width:'720',height:'200',dataset:{gidxChart:''},role:'img','aria-label':'비공개 그룹 지수 선 · 값은 아래 문장에 있습니다'}),
+  h('p',{class:'sc-tech-val'},ram(text)));
+}
+function drawGroupIndex(c){
+ const g=c.getContext&&c.getContext('2d');if(!g)return;
+ const Wd=c.width,Ht=c.height,css=W.getComputedStyle(root),ink=css.getPropertyValue('--ink').trim()||'#161616',hair=css.getPropertyValue('--hair').trim()||'#D6D6D6';
+ g.clearRect(0,0,Wd,Ht);g.lineWidth=1;g.strokeStyle=hair;g.beginPath();g.moveTo(12,Ht-14.5);g.lineTo(Wd-12,Ht-14.5);g.stroke();
+ // Every session keeps its place on the axis; a session without a level breaks the line (Codex #770), and a lone value
+ // between two gaps is a dot. Nothing is drawn across a missing session.
+ // A single session is a valid reading too (Codex #770): one dot in the middle; an empty or all-missing series draws nothing.
+ const d=GIDX||[];if(!d.length)return;
+ const v=d.map(x=>{const n=opNum(x.level);return n!==null&&Number.isFinite(n)?n:null;}),have=v.filter(y=>y!==null);if(!have.length)return;
+ const lo=Math.min(...have),hi=Math.max(...have),X=i=>d.length<2?Wd/2:12+(Wd-24)*i/(d.length-1),Y=y=>Ht-20-(Ht-36)*(hi===lo?.5:(y-lo)/(hi-lo));
+ g.strokeStyle=ink;g.fillStyle=ink;g.lineWidth=2;g.lineJoin='round';
+ let run=[];const flush=()=>{if(run.length===1){g.beginPath();g.arc(X(run[0]),Y(v[run[0]]),2.5,0,7);g.fill();}else if(run.length>1){g.beginPath();run.forEach((i,k)=>k?g.lineTo(X(i),Y(v[i])):g.moveTo(X(i),Y(v[i])));g.stroke();}run=[];};
+ v.forEach((y,i)=>{if(y===null)flush();else run.push(i);});flush();
+}
 function techCard(r){
  const P=privSignedIn();if(!P)return null;
  if(PRICE_AT!==r.company_id){PRICE_AT=r.company_id;PRICE_VISIT++;}
@@ -1388,6 +1451,7 @@ function drawTechChart(c){
 function drawPrivateCharts(){
  for(const c of root.querySelectorAll('canvas[data-tech-chart]'))drawTechChart(c);
  for(const c of root.querySelectorAll('canvas[data-radar-chart]'))drawRadar(c);
+ for(const c of root.querySelectorAll('canvas[data-gidx-chart]'))drawGroupIndex(c);
  for(const c of root.querySelectorAll('canvas[data-priv-chart]')){
   const g=c.getContext&&c.getContext('2d');if(!g)continue;
   const Wd=c.width,Ht=c.height,id=V.path.company,x=id!==null?PRICES[id]:null,css=W.getComputedStyle(root),ink=css.getPropertyValue('--ink').trim()||'#161616',hair=css.getPropertyValue('--hair').trim()||'#D6D6D6',dash=css.getPropertyValue('--dash').trim()||'#808080';

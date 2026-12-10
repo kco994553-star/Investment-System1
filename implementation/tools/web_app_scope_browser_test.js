@@ -376,7 +376,8 @@ async function privateDetail(browser, server) {
   const toScreen = (publicationId) => (pack) => { const v = pack.sections.valuation_rows; v.publicationId = publicationId; const ids = v.rows.map((r) => r.companyId); v.rows.forEach((r, i) => { r.companyId = keys[i]; r.publicationId = publicationId; });
     for (const sel of Object.values(v.personal)) sel.rows = Object.fromEntries(Object.entries(sel.rows).map(([id, row]) => [keys[ids.indexOf(id)], row]));
     for (const list of [pack.sections.technical_indicators && pack.sections.technical_indicators.rows, pack.sections.pattern_rows && pack.sections.pattern_rows.pattern_rows]) if (list) for (const row of list) row.company_id = keys[ids.indexOf(row.company_id)];
-    const radar = pack.sections.stat_radar; if (radar) radar.companies = Object.fromEntries(Object.entries(radar.companies).map(([id, rec]) => [keys[ids.indexOf(id)], { ...rec, companyId: keys[ids.indexOf(id)] }])); };
+    const radar = pack.sections.stat_radar; if (radar) radar.companies = Object.fromEntries(Object.entries(radar.companies).map(([id, rec]) => [keys[ids.indexOf(id)], { ...rec, companyId: keys[ids.indexOf(id)] }]));
+    const op = pack.sections.operating_pack; if (op && op.companies) { const ci = op.companies.columns.indexOf('company_id'); for (const row of op.companies.rows) row[ci] = keys[ids.indexOf(row[ci])]; } };
   const open = async (width, publicationId, more = null) => {
     const context = await browser.newContext({ viewport: { width, height: 800 }, hasTouch: width < 1024 }), page = await context.newPage();
     await page.addInitScript(trap);
@@ -888,6 +889,69 @@ async function privateDetail(browser, server) {
     const other = await priv(b.page);
     same([other.marks, other.values.length, other.empty, other.score], [[''], 0, ['NA · 비공개 자료가 지금 게시본과 다른 판이거나 받아들일 수 없습니다'], pub.score], L('a snapshot of another publication: refused, the scores stay'));
     await b.context.close();
+  }
+  // 운영 팩 줄 (시안 v47; Codex part operatingView): the company line and the scope's group index, private, each one RAM text.
+  {
+    const L = (x) => `390 operating pack ${x}`;
+    const o = await open(390, pinned.publication_id);
+    const enter = async () => { await o.page.goto(server.base + 'app-scope.html'); await o.page.locator('[data-band=live]').waitFor();
+      await o.page.click('[data-k=zone-private]'); await o.page.waitForFunction(() => { const e = document.querySelector('[data-priv-strip]'); return !!e && !e.textContent.includes('읽는 중'); }); };
+    const block = (page, sel) => page.$eval(sel, (r) => ({ text: r.querySelector('[data-ram-price]').textContent, whole: r.querySelector('.sc-tech-val').textContent,
+      shape: [r, ...r.querySelectorAll('*')].map((e) => e.tagName + ' ' + [...e.attributes].map((a) => a.name + '=' + a.value).sort().join(' ')) }));
+    const op = hookupCopy().pack.sections.operating_pack, day = op.evaluation_day;
+    await enter();
+    // 리더보드 범위 카드 (전체 시장): the market index of the pack's last day.
+    await o.page.locator('[data-gidx]').waitFor();
+    const gi = await block(o.page, '[data-gidx]'), gl = gi.text.split('\n');
+    same([gi.text === gi.whole, gl[0].startsWith('지수 101.0 (첫날 '), gl[0].endsWith(' = 100) · 오늘 +1.00%'), gl[1]], [true, true, true, '상승 4 / 평가 가능 6 · 구성 6곳 · 기준일 ' + day], L('index: level, day change, up/evaluable/members as one RAM text'));
+    ok(await o.page.$eval('[data-gidx-chart]', (cv) => { const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height - 20).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 200) n++; return n > 50; }), L('index: the line drawn on the canvas'));
+    // 기업 요약: ranks with counts, the sector-basis rank held with its reason, six months and today.
+    await o.page.fill('[data-k=search]', KEY.split(':')[1]); await o.page.locator(`[data-hit="${KEY}"]`).click(); await o.page.locator('[data-co-priv]').waitFor();
+    const c1 = await block(o.page, '[data-co-priv]');
+    same(c1.text.split('\n'), ['기준일 ' + day, '순위 · 전체 1 / 6 · 섹터 안 1 / 6 · 하위 산업 안 1 / 5', '섹터별 기준 순위 비교 불가 (SECTOR_BATCH_PENDING) · 종합 값 없음 (SECTOR_BATCH_PENDING) · Q 42.0 · G 41.0 · V 값 없음 (SECTOR_BATCH_PENDING)', '6개월 +5.0% · 오늘 0.0%'],
+      L('company: four lines, a held value keeps its code, 0 is a value'));
+    ok(c1.text === c1.whole && (await o.page.$$eval('[data-co-priv] [data-ram-price]', (l) => l.length)) === 1, L('company: the whole line is one RAM text'));
+    // Another company (its industry rank missing): the same elements and attributes, only the RAM text differs.
+    const other = keys[5];
+    await o.page.fill('[data-k=search]', other.split(':')[1]); await o.page.locator(`[data-hit="${other}"]`).click();
+    await o.page.waitForFunction(() => (document.querySelector('[data-co-priv] [data-ram-price]') || {}).textContent.includes('하위 산업 안 비교 불가'));
+    const c6 = await block(o.page, '[data-co-priv]');
+    ok(c6.text.includes('하위 산업 안 비교 불가 (CLASSIFICATION_UNAVAILABLE)') && c6.text.includes('6개월 −0.0%') === false, L('company: a missing industry rank says why'));
+    same(c6.shape, c1.shape, L('company: the shape does not depend on the private values'));
+    // The evaluation day without a level (bot #770): said as missing, the last reading named with its own day, never 「오늘」.
+    { const m = await open(390, pinned.publication_id, (pack) => { const g = pack.sections.operating_pack.group_index; const c = g.columns, last = g.rows.find((r) => r[0] === 'market' && r[c.indexOf('day')] === pack.sections.operating_pack.evaluation_day);
+        const next = [...last]; next[c.indexOf('day')] = '2099-12-31'; next[c.indexOf('level')] = null; next[c.indexOf('daily_return_pct')] = null; next[c.indexOf('up_count')] = null; next[c.indexOf('evaluable_count')] = 0; g.rows.push(next); });
+      await m.page.goto(server.base + 'app-scope.html'); await m.page.locator('[data-band=live]').waitFor();
+      await m.page.click('[data-k=zone-private]'); await m.page.locator('[data-gidx]').waitFor();
+      await m.page.waitForFunction(() => !document.querySelector('[data-gidx] [data-ram-price]').textContent.includes('읽는 중'));
+      const lines = (await m.page.$eval('[data-gidx] [data-ram-price]', (e) => e.textContent)).split('\n');
+      ok(lines[0].startsWith('지수 값 없음 · 마지막 값 101.0 (') && lines[0].endsWith(' · 오늘 값 없음') && lines[1] === '상승 값 없음 / 평가 가능 0 · 구성 6곳 · 기준일 2099-12-31', L('index: a missing last session is said so — ' + lines.slice(0, 2).join(' | ')));
+      await m.context.close(); }
+    // A session in the middle without a level (Codex #770): the line breaks there, nothing is drawn across the gap.
+    { const m = await open(390, pinned.publication_id, (pack) => { const g = pack.sections.operating_pack.group_index, c = g.columns, ix = (k) => c.indexOf(k);
+        const mk = (day, level) => { const r = [...g.rows.find((x) => x[0] === 'market')]; r[ix('day')] = day; r[ix('level')] = level; r[ix('daily_return_pct')] = null; return r; };
+        g.rows = g.rows.filter((x) => x[0] !== 'market').concat([mk('2026-12-01', '100'), mk('2026-12-02', null), mk('2026-12-03', '108')]); });
+      await m.page.goto(server.base + 'app-scope.html'); await m.page.locator('[data-band=live]').waitFor();
+      await m.page.click('[data-k=zone-private]'); await m.page.locator('[data-gidx]').waitFor();
+      await m.page.waitForFunction(() => !document.querySelector('[data-gidx] [data-ram-price]').textContent.includes('읽는 중'));
+      const mid = await m.page.$eval('[data-gidx-chart]', (cv) => { const g = cv.getContext('2d'), x = Math.round(12 + (cv.width - 24) / 2), d = g.getImageData(x - 3, 0, 7, cv.height - 20).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 100) n++; return n; });
+      same(mid, 0, L('index: no ink over the missing middle session'));
+      await m.context.close(); }
+    // One session (Codex #770): a valid single reading is one dot; a single missing reading draws nothing.
+    for (const [level, want] of [['100', true], [null, false]]) {
+      const m = await open(390, pinned.publication_id, (pack) => { const g = pack.sections.operating_pack.group_index, c = g.columns;
+        const r = [...g.rows.find((x) => x[0] === 'market')]; r[c.indexOf('level')] = level; r[c.indexOf('daily_return_pct')] = null; g.rows = g.rows.filter((x) => x[0] !== 'market').concat([r]); });
+      await m.page.goto(server.base + 'app-scope.html'); await m.page.locator('[data-band=live]').waitFor();
+      await m.page.click('[data-k=zone-private]'); await m.page.locator('[data-gidx]').waitFor();
+      await m.page.waitForFunction(() => !document.querySelector('[data-gidx] [data-ram-price]').textContent.includes('읽는 중'));
+      const ink = await m.page.$eval('[data-gidx-chart]', (cv) => { const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height - 20).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 100) n++; return n; });
+      same(ink > 0, want, L('index: one session ' + (level === null ? 'missing draws nothing' : 'with a level is one dot')));
+      await m.context.close(); }
+    await invariants(o.page, L('invariants'));
+    // 공개: nothing of it.
+    await o.page.click('[data-k=zone-public]'); await o.page.locator('[data-card=company]').waitFor();
+    same([await o.page.$$eval('[data-co-priv], [data-gidx]', (l) => l.length), await o.page.$$eval('[data-ram-price]', (l) => l.length)], [0, 0], L('공개: no operating line, nothing private'));
+    await o.context.close();
   }
 }
 
