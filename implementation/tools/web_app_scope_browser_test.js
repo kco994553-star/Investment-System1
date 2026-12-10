@@ -918,6 +918,15 @@ async function privateDetail(browser, server) {
     const c6 = await block(o.page, '[data-co-priv]');
     ok(c6.text.includes('하위 산업 안 비교 불가 (CLASSIFICATION_UNAVAILABLE)') && c6.text.includes('6개월 −0.0%') === false, L('company: a missing industry rank says why'));
     same(c6.shape, c1.shape, L('company: the shape does not depend on the private values'));
+    // The evaluation day without a level (bot #770): said as missing, the last reading named with its own day, never 「오늘」.
+    { const m = await open(390, pinned.publication_id, (pack) => { const g = pack.sections.operating_pack.group_index; const c = g.columns, last = g.rows.find((r) => r[0] === 'market' && r[c.indexOf('day')] === pack.sections.operating_pack.evaluation_day);
+        const next = [...last]; next[c.indexOf('day')] = '2099-12-31'; next[c.indexOf('level')] = null; next[c.indexOf('daily_return_pct')] = null; next[c.indexOf('up_count')] = null; next[c.indexOf('evaluable_count')] = 0; g.rows.push(next); });
+      await m.page.goto(server.base + 'app-scope.html'); await m.page.locator('[data-band=live]').waitFor();
+      await m.page.click('[data-k=zone-private]'); await m.page.locator('[data-gidx]').waitFor();
+      await m.page.waitForFunction(() => !document.querySelector('[data-gidx] [data-ram-price]').textContent.includes('읽는 중'));
+      const lines = (await m.page.$eval('[data-gidx] [data-ram-price]', (e) => e.textContent)).split('\n');
+      ok(lines[0].startsWith('지수 값 없음 · 마지막 값 101.0 (') && lines[0].endsWith(' · 오늘 값 없음') && lines[1] === '상승 값 없음 / 평가 가능 0 · 구성 6곳 · 기준일 2099-12-31', L('index: a missing last session is said so — ' + lines.slice(0, 2).join(' | ')));
+      await m.context.close(); }
     await invariants(o.page, L('invariants'));
     // 공개: nothing of it.
     await o.page.click('[data-k=zone-public]'); await o.page.locator('[data-card=company]').waitFor();

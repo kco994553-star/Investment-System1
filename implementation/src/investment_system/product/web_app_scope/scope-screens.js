@@ -1356,13 +1356,15 @@ function opIndexText(P,sc){
  let x=null;try{x=api.index(s.value,kind,id);}catch(_){x=null;}
  if(!x)return'그룹 지수를 읽지 못했습니다';
  if(x.reason)return'그룹 지수 없음 ('+x.reason+')';
- const days=x.days.filter(d=>opNum(d.level)!==null&&Number.isFinite(opNum(d.level)));
- if(!days.length)return'그룹 지수 값이 없습니다';
+ // The latest session is the pack's last row even when its level is missing (bot #770): it is then said so, never replaced
+ // by an earlier session's reading.
+ const ok=(d)=>opNum(d.level)!==null&&Number.isFinite(opNum(d.level)),days=x.days.filter(ok);
+ if(!x.days.length||!days.length)return'그룹 지수 값이 없습니다';
  GIDX=days;
- const last=days[days.length-1],chg=opNum(last.change);
- return['지수 '+fx(opNum(last.level),1)+' (첫날 '+days[0].day+' = 100) · 오늘 '+(chg===null||!Number.isFinite(chg)?'값 없음':(chg>0?'+':chg<0?'−':'')+fx(Math.abs(chg),2)+'%'),
-  '상승 '+(last.up===null?'값 없음':last.up)+' / 평가 가능 '+(last.evaluable===null?'값 없음':last.evaluable)+' · 구성 '+last.members+'곳 · 기준일 '+last.day+(s.late?' · 갱신 지연':''),
-  (x.label||'')+' · '+days.length+'일'].join('\n');
+ const last=x.days[x.days.length-1],prev=days[days.length-1],chg=opNum(last.change),num=(v)=>v===null||v===undefined?'값 없음':v;
+ return[(ok(last)?'지수 '+fx(opNum(last.level),1):'지수 값 없음 · 마지막 값 '+fx(opNum(prev.level),1)+' ('+prev.day+')')+' (첫날 '+days[0].day+' = 100) · 오늘 '+(chg===null||!Number.isFinite(chg)?'값 없음':(chg>0?'+':chg<0?'−':'')+fx(Math.abs(chg),2)+'%'),
+  '상승 '+num(last.up)+' / 평가 가능 '+num(last.evaluable)+' · 구성 '+last.members+'곳 · 기준일 '+last.day+(s.late?' · 갱신 지연':''),
+  (x.label||'')+' · 값 있는 날 '+days.length+'일'].join('\n');
 }
 function opIndexBlock(sc){
  const P=privSignedIn(),text=opIndexText(P,sc);
