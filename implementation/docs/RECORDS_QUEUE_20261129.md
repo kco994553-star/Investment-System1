@@ -709,3 +709,5 @@
 - 2026-12-10 부품 #767 acf0aeb8→44e9c4f5, #768 1756c2a8→d01b28ee, #769 ce50c35d→62ee0a7f (자문 세션 0, CI 7/2, 부품만이라 배포 없음)
 - 2026-12-10 12/10 일일 48469360089 실패(517쪽 거부 DUPLICATE_OR_FUTURE_SESSION, 호출 525, 자료·세대 변화 없음) → D4 미시작, 12/11 04:45 D4 점검 trig_01DGj3wpoRHQxJKysCVaCcJA
 - 2026-12-10 비공개 결정 123/DC-111: #64 f38f5599(봇 0·Codex 독립 0)→0e1160cc; 범위 784a7160..0e1160cc = kis-stock-publish.yml PUBLIC_SHA 41f60c3b→44b12708 + tools/kis_backfill.py +3; #65 91b5a7d4(approvals 전용, p3 approved_commit ca48e0ff→0e1160cc, 봇 0)→b730cfcd. kis-year-pages 56ad440c4cf6·kis_recent_ledger bb75a6b2e1e7·daily-collect e7c490911389·recent-pages a947168d1e7c·auth-check 3ad3c28d9941 불변; kis-stock-publish ef9c8611cad0, tools 1370698f20b7; plan bbdf54ff·runner acde4d80 불변. 일일 예약 작업 기준 SHA→b730cfcd, 12/11 1회 점검 2 면제(결정 123)
+- 2026-12-10 부품 #771 d499c490→f5b6513a (자문 세션 0, CI 7/2, 배포 없음)
+- 2026-12-10 결정 125(오늘 수정본 일일 1회 추가): 조건 ①②③ 통과, 그러나 원장 「UTC 날짜당 일일 1회」(kis_recent_ledger daily_already_recorded/daily_run_conflict)로 실행 불가 → 미실행·호출 0, #437 7578316884. 12/11 계획 그대로
