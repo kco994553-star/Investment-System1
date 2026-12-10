@@ -63,7 +63,8 @@
     const i = sort?.by_field?.[key]?.[dir], indices = Number.isInteger(i) && sort.orders?.[i];
     if (!rows || !Array.isArray(indices) || indices.length !== rows.length || new Set(indices).size !== rows.length ||
         !indices.every(n => Number.isInteger(n) && n >= 0 && n < rows.length)) return [];
-    return indices.map(n => rows[n].company_id);
+    const ids = indices.map(n => rows[n].company_id);
+    return new Set(ids).size === ids.length ? ids : [];
   }
   return Object.freeze({company,companies,index,order});
 });
