@@ -711,3 +711,5 @@
 - 2026-12-10 비공개 결정 123/DC-111: #64 f38f5599(봇 0·Codex 독립 0)→0e1160cc; 범위 784a7160..0e1160cc = kis-stock-publish.yml PUBLIC_SHA 41f60c3b→44b12708 + tools/kis_backfill.py +3; #65 91b5a7d4(approvals 전용, p3 approved_commit ca48e0ff→0e1160cc, 봇 0)→b730cfcd. kis-year-pages 56ad440c4cf6·kis_recent_ledger bb75a6b2e1e7·daily-collect e7c490911389·recent-pages a947168d1e7c·auth-check 3ad3c28d9941 불변; kis-stock-publish ef9c8611cad0, tools 1370698f20b7; plan bbdf54ff·runner acde4d80 불변. 일일 예약 작업 기준 SHA→b730cfcd, 12/11 1회 점검 2 면제(결정 123)
 - 2026-12-10 부품 #771 d499c490→f5b6513a (자문 세션 0, CI 7/2, 배포 없음)
 - 2026-12-10 결정 125(오늘 수정본 일일 1회 추가): 조건 ①②③ 통과, 그러나 원장 「UTC 날짜당 일일 1회」(kis_recent_ledger daily_already_recorded/daily_run_conflict)로 실행 불가 → 미실행·호출 0, #437 7578316884. 12/11 계획 그대로
+
+- 12/10 08:11 점검: #774(기준 시안 v47 문서, Main) 병합 4bfac803 → f7afe74f. 봇 검토 0(07:38Z)·Codex 독립 0(07:53Z)·CI 성공 7/생략 2. 문서만이라 게시 없음. 대기 시간: 요청 07:36Z → 검토 07:53Z → 병합 08:12Z.
