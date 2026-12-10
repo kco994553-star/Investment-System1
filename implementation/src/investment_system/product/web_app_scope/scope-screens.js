@@ -583,7 +583,7 @@ function axesBlock(r){
   x.growth?note('매출 성장 '+AX_GROWTH[x.growth][0]+' · '+AX_GROWTH[x.growth][1],'growth'):null,
   ...x.reasons.filter(k=>AX_WHY[k]).map(k=>note(AX_WHY[k],k)),
   tags.length>1?note('꼬리표가 둘이면 두 요령을 함께 봅니다. 꼬리표는 겹칠 수 있습니다.','two'):null,
-  !tags.length?note('꼬리표 없음 · 두 축의 자리만 적습니다. 나쁘다는 뜻이 아닙니다.','none'):null,
+  !tags.length&&!down&&!reit?note('꼬리표 없음 · 두 축의 자리만 적습니다. 나쁘다는 뜻이 아닙니다.','none'):null,
   down?note('「이익 감소」 꼬리표 · 주당이익 3년 연평균 성장률이 0보다 작은 기업입니다. 「회생 검토 후보」는 순이익 자료가 준비된 뒤 최근 적자 기준으로 따로 붙이며, 지금은 붙이지 않습니다.','down'):null,
   reit?note('리츠 · 자산 가치는 장부 금액과 다를 수 있어 공시에서 따로 확인합니다.','reit'):null,
   x.stale?note('지연 자료 기준 · 최신 연차 자료가 아직 없어 그 전 자료로 분류했습니다.','stale'):null];
@@ -1713,17 +1713,17 @@ function promptCard(){
  const sets=bundles.length?h('div',{class:'sc-pr-sets',dataset:{promptSets:''}},h('p',{class:'sc-pr-sets-h'},h('b',null,'묶음'),' · 순서대로 이어 묻는 질문 세트'),
   h('ul',{class:'sc-pr-setlist'},...bundles.map(b=>h('li',null,h('button',{type:'button',class:'sc-pr-set'+(bundle===b?' on':''),'aria-pressed':String(bundle===b),dataset:{k:'pr-b-'+b.number,promptSet:String(b.number)},
    onclick:()=>{V.pr.bundle=bundle===b?'':String(b.number);V.pr.more=PROMPT_PAGE;render();}},h('b',null,b.name),h('small',null,b.prompt_ids.map(code).join(' → '))))))):null;
- const item=(p)=>h('li',null,h('button',{type:'button',class:'sc-pr-item',dataset:{k:'pr-open-'+p.prompt_id,prompt:p.prompt_id},onclick:()=>{V.pr.open=p.prompt_id;V.pr.checked=false;render();}},
-  h('b',null,p.title),h('small',null,p.prompt_code+' · '+(dom.get(p.domain)||p.domain)+(lib.starters.includes(p.prompt_id)?' · 바로 쓰기':''))));
+ const item=(p,i,seq)=>h('li',null,h('button',{type:'button',class:'sc-pr-item',dataset:{k:'pr-open-'+p.prompt_id,prompt:p.prompt_id},onclick:()=>{V.pr.open=p.prompt_id;V.pr.checked=false;render();}},
+  h('b',null,seq?h('span',{class:'sc-pr-no',dataset:{promptNo:String(i+1)}},(i+1)+'. '):null,p.title),h('small',null,p.prompt_code+' · '+(dom.get(p.domain)||p.domain)+(lib.starters.includes(p.prompt_id)?' · 바로 쓰기':''))));
  if(bundle)return box(note,sets,
   h('p',{class:'reason',dataset:{promptCount:String(list.length),promptBundleOn:String(bundle.number)}},'묶음 「'+bundle.name+'」 · '+list.length+'개를 이 순서대로 · 묶음을 한 번 더 누르면 전체 목록으로 돌아갑니다'),
-  h('ol',{class:'sc-pr-list',dataset:{promptList:''}},...list.map(item)));
+  h('ol',{class:'sc-pr-list sc-pr-seq',dataset:{promptList:''}},...list.map((p,i)=>item(p,i,true))));
  return box(note,sets,
   h('div',{class:'sc-row',role:'group','aria-label':'대상'},pick('pr-s-all','전체',scope==='',()=>{V.pr.scope='';}),...(P.SCOPES||[]).map(([id,ko])=>pick('pr-s-'+id,ko,scope===id,()=>{V.pr.scope=id;}))),
   h('div',{class:'sc-row',role:'group','aria-label':'분야'},pick('pr-d-all','모든 분야',V.pr.domain==='',()=>{V.pr.domain='';}),...(P.DOMAINS||[]).map(([id,ko])=>pick('pr-d-'+id,ko,V.pr.domain===id,()=>{V.pr.domain=id;})),
    pick('pr-starter','바로 쓰기 '+lib.starters.length,V.pr.starter,()=>{V.pr.starter=!V.pr.starter;})),
   h('p',{class:'reason',dataset:{promptCount:String(list.length)}},lib.prompts.length+'개 중 '+list.length+'개'),
-  list.length?h('ol',{class:'sc-pr-list',dataset:{promptList:''}},...list.slice(0,V.pr.more).map(item)):h('p',{class:'pending',dataset:{promptEmpty:''}},'이 조건에 맞는 프롬프트가 없습니다'),
+  list.length?h('ol',{class:'sc-pr-list',dataset:{promptList:''}},...list.slice(0,V.pr.more).map((p,i)=>item(p,i,false))):h('p',{class:'pending',dataset:{promptEmpty:''}},'이 조건에 맞는 프롬프트가 없습니다'),
   list.length>V.pr.more?btn('pr-more','더 보기 ('+(list.length-V.pr.more)+'개 남음)',()=>{V.pr.more+=PROMPT_PAGE;render();}):null);
 }
 function askCard(company){

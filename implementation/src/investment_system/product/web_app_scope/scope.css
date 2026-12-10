@@ -419,3 +419,5 @@ td:first-child .sc-na{text-align:left}
 .sc-roles[open] summary::after{content:'▴'}
 .sc-role-list{margin:2px 0 6px;padding-left:20px;list-style:disc}
 .sc-role-list li{margin:3px 0}
+@media (min-width:1024px){.sc-pr-list.sc-pr-seq{grid-template-columns:minmax(0,1fr)}}
+.sc-pr-no{font-variant-numeric:tabular-nums}
