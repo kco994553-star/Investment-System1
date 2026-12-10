@@ -8,7 +8,7 @@
 | catalog, market, now | 기존 기기 카탈로그(종목 ticker 포함), RAM에서 준비한 시세·환율, 선택적 고정 검증 시각. |
 | deviceActual, deviceMarket | 기존 `DeviceActual.validate`, `DeviceMarket.canonical`·`valuation`을 제공하는 모듈. |
 | pack, identityCompanies, evaluationDay, generationId | 기존 판독기로 검증한 운영 팩 /2, 기존 티커 연결 배열, 기대 평가일과 세대. |
-| devicePortfolioWeights | #658의 같은 이름 RAM 계산 함수. /2 회사표의 기존 열과 세대 정보만 /1 함수 인자로 옮긴다. |
+| devicePortfolioWeights | 선택 입력. 생략하면 부품에 포함된 RAM 계산 함수가 동작한다. 단독 호출은 `IS2ScopeParts.portfolio.devicePortfolioWeights(input)`을 쓴다. /2 회사표의 기존 열과 세대 정보만 /1 함수 인자로 옮긴다. |
 | comparisons | 선택 입력. 가격을 읽지 않고 전달받은 `{evaluation_day, generation_id, type_version, companies}`. 각 회사의 `{confirmed_type, axes}`에서 종합(total)·q·g·v별 `{value,n,reason}`을 읽는다. 생산자는 대상 발행사를 제외한 운영 504의 고유 발행사별 유효값으로 같은 확정 대표 유형 평균을 준다. |
 
 반환은 `{state,reason,effective_at,available_at,stale,currency,denominator,holdings,analysis}`다. `denominator`는 KRW 환산 평가액 합계, holdings는 기기 카탈로그에서 찾은 ticker와 weight다. 요약이 가능한 경우 analysis는 #658의 종합·축별 가중점수와 섹터·하위 산업·보유별 결과를 담고, 보유별 same_type에 축별 비교값·분모·사유를 붙인다. 이를 그리는 작업은 자문 세션이 맡는다.

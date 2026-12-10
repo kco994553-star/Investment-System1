@@ -106,3 +106,19 @@ test('scope identity, type version, missing groups and generation remain indepen
   item[4] = null; item[5] = 'sector_only'; row = await read();
   assert.equal(row.industry.total.reason, 'CLASSIFICATION_UNAVAILABLE');
 });
+
+test('classic script calculates the same complete portfolio without an injected ES module', async () => {
+  const context = vm.createContext({crypto: globalThis.crypto, TextEncoder});
+  vm.runInContext(readFileSync(new URL('./portfolio.js', import.meta.url), 'utf8'), context);
+  const view = example();
+  const expected = await load(view);
+  assert.equal(expected.analysis.state, 'AVAILABLE');
+  delete view.devicePortfolioWeights;
+  assert.deepEqual(await load(view), expected);
+  const input = {ram: {state: 'AVAILABLE', rows: expected.holdings},
+    pack: {...view.pack, schema: 'screen-population-pack/1'}, identityCompanies: view.identityCompanies,
+    generationId: view.generationId, evaluationDay: view.evaluationDay};
+  const actual = context.IS2ScopeParts.portfolio.devicePortfolioWeights(input);
+  assert.equal(actual.state, 'AVAILABLE');
+  assert.deepEqual(JSON.parse(JSON.stringify(actual)), example().devicePortfolioWeights(input));
+});
