@@ -37,6 +37,7 @@ const METRICS=Object.freeze([{id:'total',ko:'종합'},{id:'q',ko:'Q',ax:'q'},{id
  ...(S.exampleData.factors||[]).map(f=>({id:f,ko:f[0].toUpperCase()+' · '+(FACTOR_KO[f]||f),ax:f[0]}))]);
 const METRIC=new Map(METRICS.map(x=>[x.id,x]));
 const AXIS_KO={Q:'Q',G:'G',V:'V'};
+const AXIS_NAME={Q:'Q 품질',G:'G 성장',V:'V 가치'};
 const official=()=>({...QV.PRESETS[QV.DEFAULT_PRESET].weights});
 const V={zone:'public',tab:'leaderboard',path:ST.EMPTY,conditions:[],
  draft:{metric:'total',mode:'median',side:'ge',deciles:[],min:'',max:'',group:null},basis:'headquarters',
@@ -613,7 +614,13 @@ function qgvCard(){
   h('div',{class:'sc-sub'},h('p',{class:'sc-sub-title'},'묶음 (QGV 가중치 프리셋)'),
    h('div',{class:'sc-row'},...presets.map(([id,p])=>chip('preset-'+id,p.name,mine&&V.my.preset===id,()=>{V.my.source='mine';V.my.preset=id;V.my.weights={...p.weights};V.my.locked=null;render();})))),
   h('div',{class:'sc-sub'},h('p',{class:'sc-sub-title'},'축 비중 · 합계 ',h('b',{dataset:{weightSum:''}},String(A.AXES.reduce((t,a)=>t+w[a],0))+'%')),...A.AXES.map(slider)),
-  h('p',{class:'pending'},'축 안의 역할 비중과 사용 여부: 0단계 미리보기에서는 바꾸지 않습니다 (공식 비중 그대로, 축 비중만 바꿈)'),
+  // 시안 v47 「역할 5개와 지표」: each axis folds open to its five official roles (calc 23.1 QgvV2.WEIGHTS) with the role's share
+  // inside the axis and, with the axis weight now on screen, of the whole total. Read-only at this stage; the metrics behind
+  // a role depend on the company's type and are listed in the company's QGV 상세.
+  ...A.AXES.map(a=>{const roles=Object.entries(QV.WEIGHTS[a]||{}),sum=roles.reduce((s,[,x])=>s+x,0)||1;
+   return h('details',{class:'sc-roles',dataset:{roles:a}},h('summary',null,AXIS_NAME[a]+' · 역할 '+roles.length+'개'),
+    h('ul',{class:'sc-role-list'},...roles.map(([id,x])=>h('li',{dataset:{role:id}},h('b',null,FACTOR_KO[id]||id),' 축 안 '+fx(x/sum*100,0)+'% · 종합의 '+fx(w[a]*x/sum,1)+'%'))));}),
+  h('p',{class:'reason',dataset:{rolesNote:''}},'역할 비중은 공식값 그대로입니다 (지금 단계에서는 축 비중만 바꿈) · 역할마다 쓰는 지표는 기업 유형에 따라 달라 기업의 QGV 상세에서 봅니다'),
   h('label',{class:'sc-check'},h('input',{type:'checkbox',checked:true,disabled:true,dataset:{k:'gate'}}),M.live?'가치 함정 관문 (기본 켬) · 순위표는 공식 게시본 값 그대로이고, 미리보기 종합은 관문을 다시 계산하지 않습니다':'가치 함정 관문 (기본 켬) · 예시 자료에서는 관문을 계산하지 않습니다'),
   mine?h('div',{class:'tbl-wrap'},h('table',{class:'tbl sc-compare',dataset:{compare:''}},h('caption',null,'적용 전후 비교 · 이 범위 기업 '+cmp.members+'개'),
    h('thead',null,h('tr',null,h('th',{scope:'col'},'항목'),h('th',{scope:'col'},'공식'),h('th',{scope:'col',class:'sc-my'},'내 설정'))),

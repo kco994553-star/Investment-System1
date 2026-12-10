@@ -424,3 +424,10 @@ td:first-child .sc-na{text-align:left}
 .sc-fin-legend,.sc-fin-guide{list-style:none;margin:4px 0;padding:0;display:grid;gap:4px}
 .sc-fin-key{display:inline-block;min-width:4.5em;font-weight:700}
 .sc-fin-guide small{display:block;opacity:.75}
+.sc-roles{margin:4px 0}
+.sc-roles summary{font-weight:700;min-height:44px;display:flex;align-items:center;justify-content:space-between;cursor:pointer;list-style:none}
+.sc-roles summary::-webkit-details-marker{display:none}
+.sc-roles summary::after{content:'▾'}
+.sc-roles[open] summary::after{content:'▴'}
+.sc-role-list{margin:2px 0 6px;padding-left:20px;list-style:disc}
+.sc-role-list li{margin:3px 0}
