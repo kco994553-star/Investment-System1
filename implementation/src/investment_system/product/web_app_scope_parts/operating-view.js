@@ -17,7 +17,7 @@
     return table.rows.map(r => Object.fromEntries(required.map(k => [k,r[table.columns.indexOf(k)]])));
   }
   const axes = ['total','q','g','v'];
-  const companyFields = ['company_id','momentum_6m','daily_return_pct','null_reasons', ...Object.values(ranks),
+  const companyFields = ['company_id','momentum_6m','daily_return_pct','null_reasons', ...axes, ...Object.values(ranks),
     ...Object.values(ranks).map(k => k+'_n'), ...axes.map(k => 'sector_model_'+k)];
   function company(pack, id) {
     if (!operating(pack)) return null;
@@ -27,6 +27,7 @@
     const cell = key => ({value:row[key], reason:reason(key)});
     return {day:pack.evaluation_day, ranks:Object.fromEntries(Object.entries(ranks).map(([k,f]) =>
       [k,{rank:row[f], n:row[f+'_n'], reason:reason(f)}])), returns:{m6:cell('momentum_6m'), today:cell('daily_return_pct')},
+      scores:Object.fromEntries(axes.map(k => [k,cell(k)])),
       sectorModel:Object.fromEntries(axes.map(k => [k,cell('sector_model_'+k)]))};
   }
   function index(pack, scope, scopeId) {
