@@ -36,3 +36,16 @@ const duplicate = structuredClone(p);
 duplicate.companies.rows.push(duplicate.companies.rows[0]);
 assert.equal(companies(duplicate,pageIds),null);
 assert.deepEqual(company(duplicate,'SYN006'),row);
+
+const laterPage = structuredClone(p);
+const idColumn = laterPage.companies.columns.indexOf('company_id');
+laterPage.companies.rows = Array.from({length: 22}, (_, i) => {
+  const fixtureRow = [...p.companies.rows[0]];
+  fixtureRow[idColumn] = 'fixture-' + i;
+  return fixtureRow;
+});
+const sequence = laterPage.companies.rows.map((_, i) => i);
+laterPage.sort_orders = {by_field: {total: {desc: 0}}, orders: [sequence]};
+assert.equal(order(laterPage, 'total', 'desc').length, 22);
+laterPage.companies.rows[21][idColumn] = laterPage.companies.rows[20][idColumn];
+assert.deepEqual(order(laterPage, 'total', 'desc'), []);
