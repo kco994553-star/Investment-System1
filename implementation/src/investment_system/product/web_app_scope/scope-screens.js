@@ -23,6 +23,7 @@ let NEWS={state:'idle',reason:null,sec:null,news:null};
 // 운영 기업 공시 목록 (screen part B): one read per visit, shared by the company home's events and the 뉴스·공시 tab.
 let OP={state:'idle',reason:null,data:null,api:null};
 let AX={state:'idle',api:null};
+let FIN={state:'idle',doc:null};
 // 매크로 근거선 (public zone, real data only): read once, when the tab is first opened on the real data.
 let MACRO={state:'idle',reason:null,payload:null};
 let LIGHTS={state:'idle',reason:null,value:null};
@@ -836,14 +837,110 @@ function newsBrief(){
 }
 /* 핵심 차트 (시안, spec v7 §2.4): the four charts in their order; each says what it will show and what it waits for. No
    value is drawn before its data contract is connected (Codex parts A·B, #687·#688). */
-function coreCharts(){
- const item=(k,no,title,q,wait)=>h('div',{class:'sc-fc sc-cc',dataset:{coreChart:k}},h('h3',{class:'sc-fc-title'},no+' '+title),h('p',{class:'sc-fc-line'},q),h('p',{class:'pending sc-cc-wait'},wait));
+/* 핵심 차트 ① · ② · ④ (시안 v47; 결정 124). Codex's published part IS2ScopeParts.companyFinancialCharts reads the public
+   financial chart file once (the part names the file; this bundle names none) and refuses the whole file unless every
+   row holds its fixed shape and every fact was public by the file's as_of. All values are public SEC figures, so they are
+   ordinary text and SVG here; none feeds a score. The company is found by its CIK from the publication. A missing file, a
+   company outside it, or a section not yet collected says so in words; a null point keeps its reason and is never drawn as 0. */
+const FIN_KO={revenue:'매출',diluted_eps:'EPS',operating_margin:'영업이익률',fcf:'FCF',fcf_margin:'FCF 마진',roic:'ROIC',operating_income:'영업이익'};
+const FIN_TREND=['revenue','diluted_eps','operating_margin','fcf_margin','roic'],FIN_GROWTH=['revenue','diluted_eps','operating_income','fcf'];
+const FIN_SCOPE={company:'이 기업',subindustry:'하위 산업',sector:'섹터',market:'운영 시장'},FIN_DASH={company:'',subindustry:'6 3',sector:'2 3',market:'10 4'};
+const FIN_MATCH={BELOW:'전망 아래',WITHIN:'전망 범위 안',ABOVE:'전망 위',PENDING_ACTUAL:'실제 발표 전',NOT_COMPARABLE:'기준이 달라 비교하지 않음'};
+function askFin(){
+ if(FIN.state!=='idle')return;
+ const Part=W.IS2ScopeParts&&W.IS2ScopeParts.companyFinancialCharts;
+ if(!Part||typeof Part.load!=='function'){FIN={state:'failed',doc:null};return;}
+ FIN={state:'loading',doc:null};
+ const done=(doc)=>{FIN=doc?{state:'ready',doc}:{state:'failed',doc:null};if(V.tab==='leaderboard'&&V.path.company!==null)render();};
+ Part.load({fetch:W.fetch.bind(W)}).then(done,()=>done(null));
+}
+// What the part says for this company, or a sentence why there is nothing to draw.
+function finOf(r){
+ if(FIN.state==='idle'||FIN.state==='loading')return{why:'읽는 중'};
+ if(FIN.state!=='ready')return{why:'준비 중 · 재무 자료 게시 전'};
+ const cik=(M.data&&M.data.ciks||{})[r.company_id]||null;
+ if(!cik)return{why:'이 기업은 공시 번호(CIK)가 없어 재무 자료와 잇지 못합니다'};
+ const x=W.IS2ScopeParts.companyFinancialCharts.company(FIN.doc,cik);
+ if(x.status==='OUT_OF_SCOPE')return{why:'이 기업은 재무 자료 범위 밖입니다'};
+ if(x.status!=='READY')return{why:'재무 자료를 읽지 못했습니다'};
+ return{x,cik};
+}
+const finNum=(v,d)=>(v<0?'−':'')+Math.abs(v).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+function finVal(v,unit,cur){
+ if(v===null||v===undefined)return'값 없음';
+ const u=String(unit||'').toLowerCase(),money=cur==='USD'?'$':cur+' ';
+ if(u==='percent'||u==='%'||u==='pct')return finNum(v,1)+'%';
+ if(u==='ratio')return finNum(v*100,1)+'%';
+ if(u==='million')return Math.abs(v)>=1000?(v<0?'−':'')+money+finNum(Math.abs(v)/1000,1)+'B':(v<0?'−':'')+money+finNum(Math.abs(v),0)+'M';
+ if(u==='per_share'||u==='usd/share'||u==='usd_per_share')return(v<0?'−':'')+money+finNum(Math.abs(v),2);
+ return finNum(v,2)+' '+unit;
+}
+const finWhy=(code)=>code?'값 없음 ('+code+')':'값 없음';
+// A small line chart: one polyline per series, nulls break the line; direct labels at the right end, so no colour is needed.
+function finChart(label,years,series){
+ const W0=320,H0=150,L=8,R=86,T=10,B=22,vals=series.flatMap(s=>s.pts).filter(v=>v!==null&&Number.isFinite(v));
+ if(!vals.length)return null;
+ let lo=Math.min(...vals),hi=Math.max(...vals);if(lo===hi){lo-=1;hi+=1;}
+ const X=(i)=>L+(years.length<2?0:i*(W0-L-R)/(years.length-1)),Y=(v)=>T+(hi-v)*(H0-T-B)/(hi-lo);
+ const kids=[];
+ if(lo<0&&hi>0)kids.push(h('svg:line',{x1:String(L),x2:String(W0-R),y1:String(Y(0)),y2:String(Y(0)),class:'sc-fin-zero'}));
+ for(const s of series){
+  let seg=[];const segs=[];s.pts.forEach((v,i)=>{if(v===null||!Number.isFinite(v)){if(seg.length)segs.push(seg);seg=[];}else seg.push(X(i).toFixed(1)+','+Y(v).toFixed(1));});if(seg.length)segs.push(seg);
+  for(const g of segs)kids.push(g.length>1?h('svg:polyline',{points:g.join(' '),class:'sc-fin-line'+(s.main?' sc-fin-main':''),'stroke-dasharray':s.dash||null}):h('svg:circle',{cx:g[0].split(',')[0],cy:g[0].split(',')[1],r:'2.5',class:'sc-fin-dot'}));
+  const last=s.pts.map((v,i)=>[v,i]).filter(([v])=>v!==null&&Number.isFinite(v)).pop();
+  if(last)kids.push(h('svg:text',{x:String(X(last[1])+4),y:String(Y(last[0])+3),class:'sc-fin-lab'},s.name));
+ }
+ years.forEach((y,i)=>kids.push(h('svg:text',{x:String(X(i)),y:String(H0-6),class:'sc-fin-year','text-anchor':i===0?'start':i===years.length-1?'end':'middle'},'FY'+String(y).slice(2))));
+ return h('svg:svg',{class:'sc-fin-chart',viewBox:'0 0 '+W0+' '+H0,role:'img','aria-label':label,preserveAspectRatio:'xMinYMin meet'},...kids);
+}
+function finChips(k,list,cur,set){return h('div',{class:'sc-row sc-fin-chips',role:'group','aria-label':'지표'},...list.map(m=>chip(k+'-'+m,FIN_KO[m],cur===m,()=>{set(m);render();})));}
+function finTrend(r){
+ const f=finOf(r);if(!f.x)return[h('p',{class:'pending sc-cc-wait'},f.why)];
+ const s=f.x.trends;if(s.status!=='READY')return[h('p',{class:'pending sc-cc-wait'},'준비 중 · '+finWhy(s.reason))];
+ const m=V.finTrend||'revenue',rows=s.rows.filter(x=>x.metric===m&&x.frequency==='FY').sort((a,b)=>a.fiscal_period.end<b.fiscal_period.end?-1:1);
+ const years=rows.map(x=>Number(x.fiscal_period.end.slice(0,4))),pts=rows.map(x=>x.value);
+ const pic=rows.length?finChart(FIN_KO[m]+' 연간 추이 · 값은 아래 줄에 있습니다',years,[{name:FIN_KO[m],pts,main:true}]):null;
+ return[finChips('fin-t',FIN_TREND,m,(x)=>{V.finTrend=x;}),
+  pic||h('p',{class:'pending',dataset:{finEmpty:''}},'이 지표의 연간 값이 없습니다'),
+  rows.length?h('p',{class:'reason sc-fin-vals',dataset:{finValues:m}},rows.map(x=>'FY'+x.fiscal_period.end.slice(0,4)+' '+(x.value===null?finWhy(x.reason):finVal(x.value,x.unit,x.currency))+(x.period_basis==='TTM'?' (최근 4분기)':'')).join(' · ')):null,
+  h('p',{class:'reason'},'SEC 연간 보고 · 자료 기준 '+f.x.as_of.slice(0,10))];
+}
+function finGrowth(r){
+ const f=finOf(r);if(!f.x)return[h('p',{class:'pending sc-cc-wait'},f.why)];
+ const g=f.x.growth;if(g.status!=='READY')return[h('p',{class:'pending sc-cc-wait'},'준비 중 · '+finWhy(g.reason))];
+ const m=V.finComp||'revenue',api=W.IS2ScopeParts.companyFinancialCharts,annual=api.annualGrowth(FIN.doc,f.cik),row=(annual.rows||[]).find(x=>x.metric===m),cagr=g.rows.find(x=>x.metric===m);
+ const pct=(v)=>v===null||v===undefined?null:(v>=0?'+':'−')+Math.abs(v).toFixed(1)+'%';
+ const legend=['company','subindustry','sector','market'].map(sc=>{
+  const own=sc==='company',c=own?{value:cagr.value,reason:cagr.reason,n:null,key:'x'}:cagr.comparisons[sc],line=row&&row.status==='READY'?row.lines.find(x=>x.scope===sc):null;
+  const name=line&&line.name?line.name:FIN_SCOPE[sc];
+  return h('li',{dataset:{finScope:sc}},h('span',{class:'sc-fin-key','data-dash':FIN_DASH[sc]||'solid'},FIN_SCOPE[sc]),' ',name,' · 3년 연평균 ',c.key===null?finWhy(c.reason):c.value===null?finWhy(c.reason):pct(c.value),own||c.n===null?'':' · '+c.n+'곳');
+ });
+ const pic=row&&row.status==='READY'?finChart(FIN_KO[m]+' 성장 비교 · 첫 해 = 100 · 값은 아래 줄에 있습니다',row.years,row.lines.map(l=>({name:FIN_SCOPE[l.scope],pts:l.points.map(p=>p.value),dash:FIN_DASH[l.scope],main:l.scope==='company'}))):null;
+ return[finChips('fin-c',FIN_GROWTH,m,(x)=>{V.finComp=x;}),
+  pic||h('p',{class:'pending',dataset:{finEmpty:''}},row?'연도별 선은 '+finWhy(row.reason):'연도별 선 준비 중'),
+  h('ul',{class:'sc-fin-legend',dataset:{finLegend:m}},...legend),
+  h('p',{class:'reason'},'선은 첫 해를 100으로 둔 연도별 지수 · 집단은 중앙값 · 5곳 미만이면 비워 둡니다 · SEC 연간 보고 기준')];
+}
+function finGuide(r){
+ const f=finOf(r);if(!f.x)return[h('p',{class:'pending sc-cc-wait'},f.why)];
+ const s=f.x.guidance;if(s.status!=='READY')return[h('p',{class:'pending sc-cc-wait'},'준비 중 · '+finWhy(s.reason))];
+ if(!s.rows.length)return[h('p',{class:'pending',dataset:{finEmpty:''}},'이 기업이 밝힌 전망이 없습니다')];
+ const rows=s.rows.slice().sort((a,b)=>a.issued_at<b.issued_at?1:-1).slice(0,6);
+ return[h('ul',{class:'sc-fin-guide',dataset:{finGuide:''}},...rows.map(x=>h('li',{dataset:{finMatch:x.match_status}},
+  h('b',null,(FIN_KO[x.metric]||x.metric)+' · '+x.fiscal_period.end.slice(0,7)+' 마감'),' ',
+  '전망 '+(x.point!==null?finVal(x.point,x.unit,x.currency):finVal(x.low,x.unit,x.currency)+' ~ '+finVal(x.high,x.unit,x.currency))+(x.revision_of?' (수정 전망)':''),
+  ' · 실제 '+(x.actual===null?'발표 전':finVal(x.actual,x.unit,x.currency)),' · ',h('span',{class:'pill'},FIN_MATCH[x.match_status]||x.match_status),
+  h('small',null,' 전망 발표 '+x.issued_at.slice(0,10))))),
+  h('p',{class:'reason'},'회사가 밝힌 전망과 같은 기준의 실제치 · 원인을 단정하지 않습니다')];
+}
+function coreCharts(company){
+ const item=(k,no,title,q,body)=>h('div',{class:'sc-fc sc-cc',dataset:{coreChart:k}},h('h3',{class:'sc-fc-title'},no+' '+title),h('p',{class:'sc-fc-line'},q),...body);
  return card('core',{label:'핵심 차트'},head('핵심 차트'),reason('실적 → 경쟁력 → 주가 반응 → 실적 기대'),
   h('div',{class:'sc-five'},
-   item('fund','①','펀더멘털 추세','실적이 길게 좋아지고 있는가 · 매출, EPS, 영업이익률, FCF 마진, ROIC','준비 중 · 재무 자료 연결 전'),
-   item('comp','②','경쟁 성장 비교','경쟁자보다 빠르게 성장하는가 · 최근 3년 연평균 성장률','준비 중 · 분류와 재무 자료 연결 전'),
+   item('fund','①','펀더멘털 추세','실적이 길게 좋아지고 있는가 · 매출, EPS, 영업이익률, FCF 마진, ROIC',finTrend(company)),
+   item('comp','②','경쟁 성장 비교','경쟁자보다 빠르게 성장하는가 · 최근 3년 연평균 성장률',finGrowth(company)),
    eventsBlock(),
-   item('guide','④','실적 기대','회사 전망 대비 실제','준비 중 · 회사 전망 추출 전')));
+   item('guide','④','실적 기대','회사 전망 대비 실제',finGuide(company))));
 }
 function analysisCards(){
  const item=(k,title,line,to,label,cls)=>h('div',{class:'sc-fc'+(cls?' '+cls:''),dataset:{analysis:k}},h('h3',{class:'sc-fc-title'},title),h('p',{class:'sc-fc-line'},line),
@@ -1892,7 +1989,7 @@ function publicScreen(){
   const peers=company.classification_status==='unpublished'?h('p',{class:'pending',dataset:{noPeers:''}},'공개 분류 게시 전이라 같은 산업 순위표가 없습니다 · 전체 시장 순위는 위에 있습니다')
    :company.classification_status==='outside'?h('p',{class:'pending',dataset:{noPeers:''}},'분류 대상 밖 · 섹터와 하위 산업 비교에서 제외되어 같은 산업 순위표가 없습니다')
    :rankTable({rows,sc,focus,title:'같은 산업 순위표 · '+name});
-  const center=V.tab==='leaderboard'?[companyCard(company),radarCard(company),phaseBrief(),coreCharts(),analysisCards(),moreCard(),askCard(company),peers]:V.tab==='qgv'?[qgvCompanyLine(company),personalCard(company),qgvDetailCard(company)]:V.tab==='technical'&&privSignedIn()?[techCard(company)]:promptTab()?[promptCard()]:newsLive()?[newsCard(),opLive()?operatingCard():null].filter(Boolean):V.tab==='macro'?macroCards():[placeholder(V.tab)];
+  const center=V.tab==='leaderboard'?[companyCard(company),radarCard(company),phaseBrief(),coreCharts(company),analysisCards(),moreCard(),askCard(company),peers]:V.tab==='qgv'?[qgvCompanyLine(company),personalCard(company),qgvDetailCard(company)]:V.tab==='technical'&&privSignedIn()?[techCard(company)]:promptTab()?[promptCard()]:newsLive()?[newsCard(),opLive()?operatingCard():null].filter(Boolean):V.tab==='macro'?macroCards():[placeholder(V.tab)];
   return layout(center,h('p',{class:'reason sc-left-none'},'기업 화면입니다 · 위 경로로 범위로 돌아갑니다'),[]);
  }
  if(V.tab==='leaderboard'){
@@ -1936,7 +2033,7 @@ function render(){
  if(newsLive()){askNews();if(opLive())askOperating();}
  if(macroLive()){askMacro();askLights();}
  // Company home on the real data: the two one-line summaries (each file once per visit).
- if(M&&M.live&&(V.zone==='public'||privSignedIn())&&V.tab==='leaderboard'&&V.path.company!==null&&S.live){if(typeof S.live.loadLights==='function')askLights();askAxes();if(typeof S.live.loadNews==='function')askNews();if(opLive())askOperating();}
+ if(M&&M.live&&(V.zone==='public'||privSignedIn())&&V.tab==='leaderboard'&&V.path.company!==null&&S.live){if(typeof S.live.loadLights==='function')askLights();askAxes();askFin();if(typeof S.live.loadNews==='function')askNews();if(opLive())askOperating();}
  if(!M){root.replaceChildren(h('p',{class:'pending',role:'status',dataset:{loading:''}},'공식 게시본을 읽는 중입니다'));return;}
  if(V.path.company===null||V.zone!=='private')PRICE_AT=null;   // leaving the company's private screen ends the visit (a failed price read is asked again next time)
  const active=document.activeElement&&root.contains(document.activeElement)&&document.activeElement.dataset?document.activeElement.dataset.k:null;

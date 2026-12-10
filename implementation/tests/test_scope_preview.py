@@ -67,7 +67,8 @@ class ScopePreviewTest(unittest.TestCase):
         # source byte for byte in the consultant's order; chart-sensitivity reads IS2ScopeParts.indicatorSettings when it installs.
         self.assertEqual(self.tool.PUBLISHED_BUNDLED_PARTS, (('scope-part-technical.js', 'indicator-settings.json',
                                                              ('pattern-geometry.js', 'pattern-followup.js', 'pattern-filter.js',
-                                                              'chart-sensitivity.js', 'display-axes.js')),))
+                                                              'chart-sensitivity.js', 'display-axes.js',
+                                                              'company-financial-charts.js')),))
         scripts = self.tool.page_refs((self.scoped / self.tool.PAGE).read_text(encoding='utf-8')).scripts
         for name, settings, sources in self.tool.PUBLISHED_BUNDLED_PARTS:
             payload = (self.scoped / name).read_bytes()

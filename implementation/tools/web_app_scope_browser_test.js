@@ -22,13 +22,14 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const site = require('./web_app_test_site');
 const OP_FIX = require('./operating_disclosures_fixture');
+const FIN_FIX = require('./financial_charts_fixture');
 const { ROOT } = require('./web_app_reuse');
 
 const OWN = new Set(['app-scope.html', 'app.css', 'app-scope.css', 'core.js', 'parts.js', 'qgv-v2.js', 'type-config-defaults.js',
   'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js', 'macro-evidence.js', 'screen-prompts-live.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js', 'app-config.js', 'kis-private.js', 'chart-bars.js', 'chart-indicators.js', 'pattern-config-defaults.js', 'pattern-engine.js', 'scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js', 'scope-part-private-hookup.js', 'scope-part-stat-radar-values.js', 'scope-part-event-price-response.js', 'scope-part-private-market-phase.js', 'scope-part-technical.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
 const OFFICIAL_FILE = 'qgv-official.json', NAMES_FILE = 'company-names-ko.json', SEC_FILE = 'sec-disclosures.json', NEWS_FILE = 'news-signals.json',
   MACRO_FILE = 'macro-evidence.json', LIGHTS_FILE = 'macro-screen.json',
-  DATA = new Set([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE, MACRO_FILE, LIGHTS_FILE, 'sec-disclosures-operating.json', 'operating-display-axes.json']);
+  DATA = new Set([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE, MACRO_FILE, LIGHTS_FILE, 'sec-disclosures-operating.json', 'operating-display-axes.json', 'company-financial-charts.json']);
 // Synthetic public lights (the shape tools/macro_lights_browser_test.js uses): employment and curve lit, inflation not.
 const LIGHTS_FIX = (() => { const A = 'a'.repeat(64), B = 'b'.repeat(64), AT = '2026-01-01T00:00:00+00:00', p = structuredClone(require('./empty_public_screens.js').EMPTY[LIGHTS_FILE]);
   p.state = 'LIVE'; p.sources = [{ agency: 'BLS', sha256: A, acquired_at: AT }, { agency: 'TREASURY', sha256: B, acquired_at: AT }];
@@ -949,6 +950,38 @@ async function axesWalk(browser, server) {
   }
 }
 
+// 핵심 차트 ①②④ without data: an absent file, a company outside it, and a company whose guidance is not collected.
+async function finWalk(browser, server) {
+  phase = 'financial charts';
+  const ranked = Object.keys(O.PUB.rows).filter((k) => !k.startsWith('TARGET:') && Number.isInteger(O.PUB.rows[k].rank)).sort((a, b) => O.PUB.rows[a].rank - O.PUB.rows[b].rank);
+  const [a, b, c] = ranked;
+  const open = async (body, status) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true }), page = await context.newPage(), errors = [];
+    await page.addInitScript(trap);
+    await O.routeOfficial(context);
+    await context.route('**/' + FIN_FIX.FILE + '*', (r) => r.fulfill({ status, contentType: 'application/json', body }));
+    page.on('console', (m) => { if (m.type() === 'error' && !notFound(m.text())) errors.push(m.text()); });
+    page.on('pageerror', (x) => errors.push(String(x)));
+    const home = async (k) => { await page.goto(server.base + 'app-scope.html'); await page.locator('[data-band=live]').waitFor(); await page.locator(`[data-k="row-${k}"]`).click(); await page.locator('[data-card=company]').waitFor(); };
+    return { context, page, errors, home };
+  };
+  const waits = (page) => page.$$eval('[data-core-chart]', (l) => l.filter((x) => x.dataset.coreChart !== 'price').map((x) => [x.dataset.coreChart, (x.querySelector('.sc-cc-wait') || {}).textContent || null, x.querySelectorAll('svg').length]));
+  const none = await open('', 404);
+  await none.home(a); await none.page.waitForFunction(() => /게시 전/.test((document.querySelector('[data-core-chart=fund] .sc-cc-wait') || {}).textContent || ''));
+  same(await waits(none.page), ['fund', 'comp', 'guide'].map((k) => [k, '준비 중 · 재무 자료 게시 전', 0]), 'financial charts: an absent file says 게시 전 in all three, nothing drawn');
+  same(none.errors, [], 'financial charts: an absent file raises no error beyond the 404 line');
+  await none.context.close();
+  const w = await open(JSON.stringify(FIN_FIX.payload([O.PUB.rows[a].cik, O.PUB.rows[b].cik])), 200);
+  await w.home(b); await w.page.locator('[data-fin-values]').waitFor();
+  same(await waits(w.page), [['fund', null, 1], ['comp', '준비 중 · 값 없음 (GROWTH_COMPARISON_PENDING)', 0], ['guide', '준비 중 · 값 없음 (AI_EXTRACTION_PENDING)', 0]],
+    'financial charts: ① drawn, ② and ④ say which section is not collected yet, with its code');
+  await w.home(c); await w.page.waitForFunction(() => !!document.querySelector('[data-core-chart=fund] .sc-cc-wait'));
+  ok(/범위 밖|CIK/.test(await w.page.$eval('[data-core-chart=fund] .sc-cc-wait', (e) => e.textContent)), 'financial charts: a company outside the file says so');
+  await invariants(w.page, 'financial charts');
+  same(w.errors, [], 'financial charts: no console or page error');
+  await w.context.close();
+}
+
 async function rosterPin(browser, server) {
   const context = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true }), page = await context.newPage();
   await page.addInitScript(trap);
@@ -1368,6 +1401,8 @@ async function liveWalk(browser, server, width, height) {
   await context.route('**/' + OP_FIX.FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(OPDOC) }));
   await context.route('**/' + MACRO_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: MACRO_TEXT }));
   await context.route('**/' + LIGHTS_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(LIGHTS_FIX) }));
+  // 핵심 차트 ①②④: the financial file carries the top company (every section) and the second (trends only).
+  await context.route('**/' + FIN_FIX.FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(FIN_FIX.payload([O.PUB.rows[OPKEYS[0]].cik, O.PUB.rows[OPKEYS[1]].cik].filter(Boolean))) }));
   await routeAxes(context, axesDoc({ [OPKEYS[0]]: { growth: 'high', cycle: 'not_cyclical', tags: ['fast_grower'], stale: false, reasons: [] } }));
   const seen = { requests: [], errors: [] };
   page.on('request', (r) => seen.requests.push(r.url()));
@@ -1422,7 +1457,7 @@ async function liveWalk(browser, server, width, height) {
 
   phase = L('company');
   const asked = (n) => seen.requests.filter((u) => new URL(u).pathname.endsWith('/' + n)).length;
-  same([asked(SEC_FILE), asked(NEWS_FILE), asked(LIGHTS_FILE), asked(MACRO_FILE), asked(OP_FIX.FILE), asked(AX_FILE)], [0, 0, 0, 0, 0, 0], 'nothing beyond the publication is read before a company home or a tab asks for it');
+  same([asked(SEC_FILE), asked(NEWS_FILE), asked(LIGHTS_FILE), asked(MACRO_FILE), asked(OP_FIX.FILE), asked(AX_FILE), asked(FIN_FIX.FILE)], [0, 0, 0, 0, 0, 0, 0], 'nothing beyond the publication is read before a company home or a tab asks for it');
   const top = ranked[0];
   await page.locator(`[data-k="row-${top}"]`).click();
   if (pc) await page.locator(`[data-k="row-${top}"]`).click();
@@ -1440,7 +1475,22 @@ async function liveWalk(browser, server, width, height) {
       '공시 재무 기준 · 분류 기준일 2026-12-06 · 확인 순서를 돕는 요령입니다 · 분류와 요령은 점수와 순위에 쓰지 않습니다'], 'axes: the 시안 shape with the tag checklist and the classification day');
     same(await page.$eval('[data-card=company]', (c) => { const k = [...c.children].map((e) => e.dataset.axes !== undefined ? 'axes' : e.dataset.aiSlot ? 'ai' : e.dataset.coScores !== undefined ? 'scores' : null).filter(Boolean); return k; }), ['axes', 'ai', 'scores'], 'company card: 시안 order · 성격, then the AI line, then the scores'); }
   same(asked(AX_FILE), 1, 'axes: one read');
-  same(await page.$$eval('[data-core-chart]', (l) => l.map((x) => [x.dataset.coreChart, !!x.querySelector('.sc-cc-wait'), x.querySelectorAll('svg, canvas').length])), [['fund', true, 0], ['comp', true, 0], ['price', false, 0], ['guide', true, 0]], 'core charts: four frames in the 시안 order; ③ lists events, the others say what they wait for, nothing drawn');
+  same(await page.$$eval('[data-core-chart]', (l) => l.map((x) => [x.dataset.coreChart, !!x.querySelector('.sc-cc-wait'), x.querySelectorAll('svg, canvas').length])), [['fund', false, 1], ['comp', false, 1], ['price', false, 0], ['guide', false, 0]], 'core charts: four frames in the 시안 order; ① and ② draw one chart each from the public financial file, ③ lists events, ④ lists guidance');
+  // ① 펀더멘털 추세: revenue first; the values line spells every fiscal year; EPS keeps its null year as a reason, never 0.
+  same(await page.$eval('[data-fin-values]', (e) => [e.dataset.finValues, e.textContent]), ['revenue', 'FY2022 $1.0B · FY2023 $1.2B · FY2024 $1.5B · FY2025 $1.7B'], '① revenue by fiscal year, in words');
+  await page.click('[data-k=fin-t-diluted_eps]');
+  same(await page.$eval('[data-fin-values]', (e) => e.textContent), 'FY2022 $1.50 · FY2023 $1.80 · FY2024 값 없음 (RESTATED_PERIOD) · FY2025 $2.40', '① a null year keeps its reason');
+  same(await page.$$eval('[data-core-chart=fund] svg polyline, [data-core-chart=fund] svg circle', (l) => l.length), 2, '① the null year breaks the line (two pieces), nothing drawn at 0');
+  await page.click('[data-k=fin-t-roic]');
+  ok((await page.$eval('[data-fin-values]', (e) => e.textContent)).endsWith('FY2025 0.0%'), '① a zero is a value, shown as 0.0%');
+  // ② 경쟁 성장 비교: four lines, the cohort under five peers left out of the drawing and said why.
+  same(await page.$$eval('[data-fin-legend] li', (l) => l.map((x) => [x.dataset.finScope, x.textContent])), [['company', '이 기업 합성 기업 · 3년 연평균 +18.2%'], ['subindustry', '하위 산업 합성 하위 산업 · 3년 연평균 값 없음 (PEER_COUNT_LT_5) · 3곳'],
+    ['sector', '섹터 합성 섹터 · 3년 연평균 +6.5% · 5곳'], ['market', '운영 시장 운영 시장 · 3년 연평균 +4.1% · 8곳']], '② legend: CAGR per cohort (median), counts, the small cohort says why');
+  same(await page.$$eval('[data-core-chart=comp] svg polyline', (l) => l.length), 3, '② three drawn lines; the cohort under five peers is not drawn');
+  // ④ 실적 기대: newest first, the pending actual said in words.
+  same(await page.$$eval('[data-fin-guide] li', (l) => l.map((x) => x.dataset.finMatch)), ['PENDING_ACTUAL', 'ABOVE'], '④ newest guidance first');
+  ok((await page.$eval('[data-fin-guide] li', (e) => e.textContent)).includes('실제 발표 전'), '④ a pending actual is 발표 전, not 0');
+  same(asked(FIN_FIX.FILE), 1, 'financial file: one read');
   // ③ 주가·사건 (screen part B, decision 93): the latest five events, the rest behind 펼치기; one read of the operating list.
   {
     same(OPKEYS.slice(0, 5), ranked.slice(0, 5), 'fixture: the five cases are the five top-ranked companies');
@@ -1742,7 +1792,7 @@ async function liveWalk(browser, server, width, height) {
   phase = L('network');
   const names = seen.requests.map((u) => { const x = new URL(u); return x.origin === server.origin ? decodeURIComponent(x.pathname.slice(1)) : u; });
   same(names.filter((n) => !OWN.has(n) && !DATA.has(n)), [], 'only own static files and the two same-origin public files');
-  same([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE, MACRO_FILE, LIGHTS_FILE, OP_FIX.FILE, AX_FILE].map((n) => names.filter((x) => x === n).length), [1, 1, 1, 1, 1, 1, 1, 1], 'each public file read once');
+  same([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE, MACRO_FILE, LIGHTS_FILE, OP_FIX.FILE, AX_FILE, FIN_FIX.FILE].map((n) => names.filter((x) => x === n).length), [1, 1, 1, 1, 1, 1, 1, 1, 1], 'each public file read once');
   same(seen.errors, [], 'no console, CSP or page error');
   await context.close();
 }
@@ -2075,6 +2125,7 @@ async function loginWalk(browser, server) {
     await privateDetail(browser, server);
     await rosterPin(browser, server);
     await axesWalk(browser, server);
+    await finWalk(browser, server);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await liveWalk(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await newsEdges(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await lightsEdges(browser, server, w, h);
