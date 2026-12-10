@@ -1,0 +1,16 @@
+const assert = require('node:assert/strict');
+const {company,index,order} = require('./operating-view');
+const p = require('./private-pack-synthetic').syntheticPack().sections.operating_pack;
+const row = company(p,'SYN006');
+assert.deepEqual(row.ranks.industry,{rank:null,n:null,reason:'CLASSIFICATION_UNAVAILABLE'});
+assert.deepEqual(row.returns.today,{value:'0',reason:null});
+assert.equal(row.sectorModel.total.value,null);
+assert.equal(company(p,'absent'),null);
+assert.deepEqual(index(p,'market',null).days.map(d=>d.level),['100','101']);
+assert.equal(index(p,'sector','SYN-SECTOR-A').days.length,1);
+assert.deepEqual(order(p,'private_rank_market','asc'),p.companies.rows.map(r=>r[0]));
+assert.equal(order(p,'momentum_6m','asc')[0],'SYN006');
+const bad = structuredClone(p);
+bad.sort_orders.orders[0][0]=1;
+assert.deepEqual(order(bad,'private_rank_market','asc'),[]);
+assert.equal(company({...p,population_id:'candidate'},'SYN001'),null);
