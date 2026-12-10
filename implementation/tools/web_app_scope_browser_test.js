@@ -899,8 +899,8 @@ async function privateDetail(browser, server) {
 async function axesWalk(browser, server) {
   phase = 'axes';
   const ranked = Object.keys(O.PUB.rows).filter((k) => !k.startsWith('TARGET:') && Number.isInteger(O.PUB.rows[k].rank)).sort((a, b) => O.PUB.rows[a].rank - O.PUB.rows[b].rank);
-  const [a, b, c, d, e, out] = ranked;
-  const CASES = { [a]: { growth: 'low', cycle: 'cyclical', tags: ['earnings_decline', 'cyclical'], stale: true, reasons: [] },
+  const [a, b, c, d, e, out, g] = ranked;
+  const CASES = { [g]: { growth: 'low', cycle: 'not_cyclical', tags: ['earnings_decline'], stale: false, reasons: [] }, [a]: { growth: 'low', cycle: 'cyclical', tags: ['earnings_decline', 'cyclical'], stale: true, reasons: [] },
     [b]: { growth: null, cycle: null, tags: [], stale: false, reasons: ['REVENUE_CAGR_MISSING', 'CYCLICAL_UNRESOLVED'] },
     [c]: { growth: null, cycle: null, tags: [], stale: false, reasons: ['SOURCE_UNAVAILABLE'] },
     [d]: { growth: 'medium', cycle: 'not_cyclical', tags: ['stalwart', 'reit_asset_review'], stale: false, reasons: [] },
@@ -934,6 +934,8 @@ async function axesWalk(browser, server) {
   same([x.guides.map((g) => g[0]), x.notes], [['꾸준한 성장'], ['growth', 'reit']], 'axes: the REIT note, one checklist');
   await w.home(e); await w.page.locator('[data-axes]').waitFor(); x = await axesOf(w.page);
   same([x.pills, x.guides], [['매출 성장 낮음 · 경기 민감 아님', '느린 성장'], [['느린 성장', 3, false]]], 'axes: slow grower with its three-line checklist');
+  await w.home(g); await w.page.locator('[data-axes]').waitFor(); x = await axesOf(w.page);
+  same([x.pills, x.notes], [['매출 성장 낮음 · 경기 민감 아님', '이익 감소'], ['growth', 'down']], 'axes: a company whose only tag is 이익 감소 is not told 꼬리표 없음 (bot #765)');
   await w.home(out); await w.page.locator('[data-analysis=macro]').waitFor(); await w.page.waitForTimeout(300);
   same(await axesOf(w.page), null, 'axes: a company outside the file draws no block');
   await invariants(w.page, 'axes');
@@ -1492,7 +1494,8 @@ async function liveWalk(browser, server, width, height) {
     ['sector', '섹터 합성 섹터 · 3년 연평균 +6.5% · 5곳'], ['market', '운영 시장 운영 시장 · 3년 연평균 +4.1% · 8곳']], '② legend: CAGR per cohort (median), counts, the small cohort says why');
   same(await page.$$eval('[data-core-chart=comp] svg polyline', (l) => l.length), 3, '② three drawn lines; the cohort under five peers is not drawn');
   // ④ 실적 기대: newest first, the pending actual said in words.
-  same(await page.$$eval('[data-fin-guide] li', (l) => l.map((x) => x.dataset.finMatch)), ['PENDING_ACTUAL', 'ABOVE'], '④ newest guidance first');
+  same(await page.$$eval('[data-fin-guide] li', (l) => l.map((x) => x.dataset.finMatch)), ['PENDING_ACTUAL', 'ABOVE', 'NOT_COMPARABLE'], '④ newest guidance first');
+  ok((await page.$eval('[data-fin-guide] li[data-fin-match=NOT_COMPARABLE]', (e) => e.textContent)).includes('실제 기준이 달라 비교하지 않음') && !(await page.$eval('[data-fin-guide] li[data-fin-match=NOT_COMPARABLE]', (e) => e.textContent)).includes('발표 전'), '④ an incomparable actual is not called 발표 전 (bot #766)');
   ok((await page.$eval('[data-fin-guide] li', (e) => e.textContent)).includes('실제 발표 전'), '④ a pending actual is 발표 전, not 0');
   same(asked(FIN_FIX.FILE), 1, 'financial file: one read');
   // ③ 주가·사건 (screen part B, decision 93): the latest five events, the rest behind 펼치기; one read of the operating list.
@@ -1827,6 +1830,7 @@ async function promptWalk(page, context, L, company) {
     await page.click(`[data-k=pr-b-${b.number}]`);
     await page.locator(`[data-prompt-bundle-on="${b.number}"]`).waitFor();
     same(await page.$$eval('[data-prompt-list] [data-prompt]', (l) => l.map((x) => x.dataset.prompt)), b.prompt_ids, 'prompts 묶음: exactly the bundle\'s questions in its order');
+    same(await page.$$eval('[data-prompt-list] [data-prompt-no]', (l) => l.map((x) => x.textContent)), b.prompt_ids.map((_, i) => (i + 1) + '. '), 'prompts 묶음: each question shows its number in the sequence');
     same(await page.$eval(`[data-k=pr-b-${b.number}]`, (e) => e.getAttribute('aria-pressed')), 'true', 'prompts 묶음: the picked bundle reads as pressed');
     await invariants(page, L('prompts bundle'));
     await page.click(`[data-k=pr-b-${b.number}]`);

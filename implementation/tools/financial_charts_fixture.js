@@ -22,7 +22,9 @@ function guidance(id) {
     { ...base, guidance_id: 'g-rev-1', metric: 'revenue', issued_at: '2025-11-15T21:00:00Z', point: null, low: 1700, high: 1800, actual: 1850, actual_published_at: '2026-11-14T21:00:00Z',
       evidence_refs: { guidance: 'synthetic-g1', actual: 'synthetic-a1' }, match_status: 'ABOVE', reason: null },
     { ...base, guidance_id: 'g-rev-2', metric: 'revenue', fiscal_period: { start: '2026-10-01', end: '2027-09-30' }, issued_at: '2026-11-14T21:00:00Z', point: 2000, low: null, high: null,
-      actual: null, actual_published_at: null, evidence_refs: { guidance: 'synthetic-g2', actual: null }, match_status: 'PENDING_ACTUAL', reason: 'NOT_PUBLIC_AS_OF' }] };
+      actual: null, actual_published_at: null, evidence_refs: { guidance: 'synthetic-g2', actual: null }, match_status: 'PENDING_ACTUAL', reason: 'NOT_PUBLIC_AS_OF' },
+    { ...base, guidance_id: 'g-eps-1', metric: 'diluted_eps', unit: 'per_share', issued_at: '2025-11-15T21:00:00Z', point: 2.5, low: null, high: null,
+      actual: null, actual_published_at: null, evidence_refs: { guidance: 'synthetic-g3', actual: null }, match_status: 'NOT_COMPARABLE', reason: 'BASIS_MISMATCH' }] };
 }
 function growth(id, n) {
   const cell = (key, k, median) => ({ key, n: k, eligible: k, mean: k < 5 ? null : median + 1, median: k < 5 ? null : median, reason: k < 5 ? 'PEER_COUNT_LT_5' : null });
