@@ -86,6 +86,25 @@ function syntheticPack() {
     companies: {columns, rows: ids.map((id, i) => [id, '합성기업 ' + id, true, sector.id, i === 5 ? null : industry.id,
       i === 5 ? 'sector_only' : 'assigned', i === 4 ? null : String(40 + i * 5), String(40 + i), String(50 + i), i === 4 ? null : String(30 + i)])}};
 
+  const rankKeys = ['private_rank_market','private_rank_sector','private_rank_industry','sector_model_rank'];
+  columns.push(...rankKeys, ...rankKeys.map(k => k + '_n'), 'momentum_6m','daily_return_pct',
+    'sector_model_total','sector_model_q','sector_model_g','sector_model_v','null_reasons');
+  operating.companies.rows.forEach((row,i) => {
+    const rank = i + 1, industryRank = i === 5 ? null : rank;
+    row.push(rank, rank, industryRank, null, 6, 6, i === 5 ? null : 5, null,
+      String(5-i), '0', null, '42', '41', null, {sector_model_rank:'SECTOR_BATCH_PENDING',
+        sector_model_total:'SECTOR_BATCH_PENDING', sector_model_v:'SECTOR_BATCH_PENDING',
+        ...(i === 5 ? {private_rank_industry:'CLASSIFICATION_UNAVAILABLE'} : {})});
+  });
+  operating.group_index = {display_label:'현재 구성 기준 · 과거 구성 변화 미반영', null_reason:null,
+    columns:['scope','scope_id','day','base_day','level','daily_return_pct','up_count','evaluable_count','member_count','ma5','ma20'],
+    rows:[['market','*',at(-2),at(-2),'100',null,null,null,6,null,null],
+      ['market','*',day,at(-2),'101','1',4,6,6,null,null],
+      ['sector',sector.id,day,day,'100',null,null,null,6,null,null],
+      ['industry',industry.id,day,day,'100',null,null,null,5,null,null]]};
+  operating.sort_orders = {orders:[[0,1,2,3,4,5],[5,4,3,2,1,0]], by_field:{
+    private_rank_market:{asc:0,desc:1}, momentum_6m:{asc:1,desc:0}}};
+
   // technical_indicators (contract 5.9): one row per operating company, a {value, reason} cell per column, never 0 for missing.
   // Five DC-58 columns and three daily research components; ranks only for momentum_3m in the market scope (5 valid issuers).
   const col = (key, indicator_id, component_id, unit, extra = {}) =>
