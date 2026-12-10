@@ -1402,7 +1402,8 @@ function privRankTable(rows,sc){
  if(!all.length)return null;
  // The private table only when the pack orders every company of this public scope (Codex #772): a partial or empty
  // overlap keeps the public table rather than showing fewer rows than the scope holds.
- const ids=all.filter(id=>inScope.has(id));if(!ids.length||ids.length!==inScope.size)return null;
+ // Checked before paging (Codex #772): the scope's ordered IDs are unique and cover every public member, else the public table.
+ const ids=all.filter(id=>inScope.has(id)),seen=new Set(ids);if(!ids.length||seen.size!==ids.length||seen.size!==inScope.size||[...inScope].some(id=>!seen.has(id)))return null;
  const kind=sc.kind==='industry'?'industry':sc.kind==='sector'?'sector':'market';
  const sig=JSON.stringify([V.path,sort]);if(sig!==PRT.sig){PRT.sig=sig;V.ppage=1;}
  const pages=Math.max(1,Math.ceil(ids.length/PAGE)),page=Math.min(Math.max(1,V.ppage||1),pages);V.ppage=page;

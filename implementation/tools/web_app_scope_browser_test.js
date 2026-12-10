@@ -947,6 +947,16 @@ async function privateDetail(browser, server) {
       await q.page.locator('[data-rank-table]').waitFor();
       same(await q.page.$$eval('[data-prt]', (l) => l.length), 0, L('private table: a partial overlap keeps the public table'));
       await q.context.close(); }
+    // A duplicate beyond page 1 (Codex #772): of the last two published companies past row 20, the later takes the earlier's ID,
+    // so the pack holds one twice and misses one; the order is still a valid permutation and both sit beyond the first page. The public table from page 1 on.
+    { const q = await open(390, pinned.publication_id, (pack) => { orders(pack); const c = pack.sections.operating_pack.companies, ci = c.columns.indexOf('company_id'), n = c.rows.length;
+        const pub = c.rows.map((r, i) => [r[ci], i]).filter(([id, i]) => i >= 20 && !id.startsWith('TARGET:')).map(([, i]) => i), [x, y] = pub.slice(-2);
+        c.rows[y] = [...c.rows[y]]; c.rows[y][ci] = c.rows[x][ci]; });
+      await q.page.goto(server.base + 'app-scope.html'); await q.page.locator('[data-band=live]').waitFor();
+      await q.page.click('[data-k=zone-private]'); await q.page.waitForFunction(() => { const e = document.querySelector('[data-priv-strip]'); return !!e && !e.textContent.includes('읽는 중'); });
+      await q.page.locator('[data-rank-table]').waitFor();
+      same(await q.page.$$eval('[data-prt]', (l) => l.length), 0, L('private table: a duplicate ID beyond the first page keeps the public table'));
+      await q.context.close(); }
     // The same table with the pack's order reversed: same rows, same attributes; row 1 now opens the other end of the order.
     { const r = await open(390, pinned.publication_id, (pack) => { orders(pack); const so = pack.sections.operating_pack.sort_orders, t = so.by_field.total; so.by_field.total = { asc: t.desc, desc: t.asc }; });
       await r.page.goto(server.base + 'app-scope.html'); await r.page.locator('[data-band=live]').waitFor();
