@@ -1080,6 +1080,117 @@ async function axesWalk(browser, server) {
   }
 }
 
+/* 관계망 (시안 v47 relMini · relCard): the public relation summary read through IS2Scope.live.loadRelations (Main's read path,
+   stubbed here around Codex's relationshipView part with a synthetic, schema-valid summary). */
+function relDoc(keys) {
+  const [a, b, c, d] = keys, n = (id, label, kind = 'issuer') => ({ id, label, kind, resolution: 'confirmed' });
+  const e = (id, from, to, kind, date) => ({ id, from, to, kind, status: 'FACT', publicAllowed: true, sortValue: null, documentDate: date });
+  return { schema: 'public-relationship-summary/1',
+    nodes: [n('A', '합성 중심 가'), n('B', '합성 이웃 나'), n('C', '합성 미수집 다'), n('D', '합성 검토 라'), n('H', '합성 보유자', 'holder'), n('S', '합성 자회사'),
+      n('M', '합성 운용사', 'manager'), n('K', '합성 고객'), n('F', '합성 먼 곳')],
+    centers: [{ companyId: a, nodeId: 'A', collectionState: 'REVIEWED', evidenceState: 'FACT' }, { companyId: b, nodeId: 'B', collectionState: 'REVIEWED', evidenceState: 'FACT' },
+      { companyId: c, nodeId: 'C', collectionState: 'NOT_COLLECTED', evidenceState: 'NOT_COLLECTED' }, { companyId: d, nodeId: 'D', collectionState: 'REVIEWED', evidenceState: 'NO_EVIDENCE' }],
+    edges: [e('e1', 'H', 'A', 'ownership_5pct', '2026-11-02'), e('e2', 'A', 'S', 'subsidiary', '2026-02-20'), e('e3', 'M', 'A', 'manager_holding', '2026-11-14'),
+      e('e4', 'B', 'A', 'supplier_customer', '2026-02-10'), e('e5', 'A', 'K', 'supplier_customer', '2026-02-10'), e('e6', 'A', 'B', 'competitor', '2026-02-10'),
+      e('e7', 'B', 'F', 'supplier_customer', '2026-03-01')] };
+}
+async function relWalk(browser, server) {
+  phase = 'relations';
+  const ranked = Object.keys(O.PUB.rows).filter((k) => !k.startsWith('TARGET:') && Number.isInteger(O.PUB.rows[k].rank)).sort((x, y) => O.PUB.rows[x].rank - O.PUB.rows[y].rank);
+  const [a, b, c, d, outside] = ranked, doc = relDoc(ranked);
+  const open = async (width, height, stub) => {
+    const context = await browser.newContext({ viewport: { width, height }, hasTouch: width < 1024 }), page = await context.newPage(), errors = [];
+    await page.addInitScript(trap);
+    if (stub) await page.addInitScript(({ doc: body, fail }) => {
+      const S = window.IS2Scope = window.IS2Scope || {}; let live; window.__relReads = 0;
+      Object.defineProperty(S, 'live', { configurable: true, enumerable: true, get() { return live; }, set(api) {
+        live = Object.freeze(Object.assign({}, api, { async loadRelations(g) { window.__relReads++; if (fail) return { ok: false, reason: 'RELATION_UNAVAILABLE' };
+          const parsed = await g.Part.load({ readPublicRelationships: () => body }); return parsed ? { ok: true, doc: parsed } : { ok: false, reason: 'RELATION_INVALID' }; } })); } });
+    }, stub);
+    await O.routeOfficial(context);
+    page.on('console', (m) => { if (m.type() === 'error' && !notFound(m.text())) errors.push(m.text()); });
+    page.on('pageerror', (x) => errors.push(String(x)));
+    const home = async (k) => { await page.goto(server.base + 'app-scope.html'); await page.locator('[data-band=live]').waitFor(); await page.locator(`[data-k="row-${k}"]`).click(); if (width >= 1024) await page.locator(`[data-k="row-${k}"]`).click(); await page.locator('[data-card=company]').waitFor(); };
+    return { context, page, errors, home };
+  };
+  const info = (p) => p.$eval('[data-rel-info]', (x) => [x.dataset.relInfo, x.querySelector('h3').textContent, x.textContent]);
+  for (const [width, height] of [[390, 844], [1440, 1000]]) {
+    const L = (m) => `${width} relations: ${m}`, w = await open(width, height, { doc, fail: false }), p = w.page;
+    // Company home: the small 1단계 picture, every line of the centre, the way to the big one.
+    await w.home(a); await p.locator('[data-card=rel] [data-rel-svg=mini]').waitFor();
+    same([await p.$eval('[data-card=rel] [data-rel-count]', (x) => x.textContent), await p.$$eval('[data-rel-svg=mini] .sc-rel-nd', (l) => l.length), await p.$$eval('[data-rel-svg=mini] .sc-rel-e', (l) => l.length),
+      await p.$$eval('[data-rel-svg=mini] .sc-rel-nd.me', (l) => l.map((x) => x.textContent)), await p.$$eval('[data-rel-svg=mini] .sc-rel-hit', (l) => l.length)],
+      ['관계 6건', 6, 6, ['합성 중심 가'], 0], L('company home draws the 1단계 picture: six facts, six dots, the centre marked, no line targets on the small one'));
+    const order = await p.$$eval('[data-card]', (l) => l.map((x) => x.dataset.card));
+    ok(order.indexOf('rel') === order.indexOf('analysis') + 1 && order.indexOf('more') === order.indexOf('rel') + 1, L('the card sits between 다섯 가지 분석 and 기업 더 알기 (시안 order)'));
+    same(await p.$$eval('[data-rel-svg=mini] .sc-rel-nd', (l) => l.map((x) => [x.querySelector('text').textContent, x.getAttribute('class').replace(/\s+/g, ' ')]).sort()),
+      [['합성 고객', 'sc-rel-nd'], ['합성 보유자', 'sc-rel-nd ext'], ['합성 운용사', 'sc-rel-nd mgr'], ['합성 이웃 나', 'sc-rel-nd'], ['합성 자회사', 'sc-rel-nd'], ['합성 중심 가', 'sc-rel-nd me']],
+      L('dots: an issuer is a plain circle, a holder outside the list dashed, a manager a double circle'));
+    same(await p.$$eval('[data-rel-svg=mini] .sc-rel-e', (l) => l.map((x) => [x.getAttribute('stroke-dasharray') || '-', x.getAttribute('marker-end') ? 'arrow' : '-', x.getAttribute('stroke-width')].join(' | ')).sort()),
+      ['- | - | 3', '- | arrow | 1.6', '- | arrow | 1.6', '- | arrow | 3', '3 5 | - | 1.6', '8 3 | - | 1.6'], L('the kind is the line shape (solid, arrow, long dash, dash), not a colour'));
+    same(await p.evaluate(() => window.__relReads), 1, L('one read on the company home'));
+    await p.click('[data-k=relgo]'); await p.locator('[data-rel-svg=big]').waitFor();
+    same([await p.evaluate(() => location.hash.includes('news')), await p.evaluate(() => window.__relReads)], [true, 1], L('→ 크게 보기 opens 뉴스·공시 with the same company; no second read'));
+    // Big picture: the centre's facts first, a line from the list picks that line and shows its document date.
+    let x = await info(p);
+    same([x[0], x[1], x[2].includes('지금 가운데 기업 · 이어진 곳 6개'), await p.$$eval('[data-rel-info] li', (l) => l.length)], ['node', '합성 중심 가', true, 6], L('info starts at the centre with its six lines'));
+    await p.click('[data-k=relline-e4]'); x = await info(p);
+    same([x[0], x[1], x[2].includes('사 오는 곳·파는 곳'), x[2].includes('근거 문서일 2026-02-10'), await p.$$eval('[data-rel-svg=big] .sc-rel-e.on', (l) => l.length), await p.$$eval('[data-rel-svg=big] .sc-rel-elab', (l) => l.map((t) => t.textContent))],
+      ['edge', '합성 이웃 나 → 합성 중심 가', true, true, 1, ['사 오는 곳·파는 곳']], L('a picked line: direction (supplier → customer), kind, document date, the line lit and named'));
+    await p.click('[data-k=relsel-a]'); x = await info(p);
+    same([x[1], x[2].includes('가운데에서 1단계 · 이어진 곳 2개'), await p.$$eval('[data-rel-info] li .pill', (l) => l.map((t) => t.textContent).sort())], ['합성 이웃 나', true, ['경쟁', '파는 곳']], L('picking the other end lists its lines in its own words (파는 곳)'));
+    same(await p.$$eval('[data-k=relopen]', (l) => l.length), 0, L('no 기업 열기 while the summary does not link a dot to a listed company'));
+    // Kind chips turn a kind off; the count and the picture follow; a dot left without a line drops out.
+    await p.click('[data-k=relk-supplier_customer]');
+    same([await p.$eval('[data-card=rel] [data-rel-count]', (t) => t.textContent), await p.$eval('[data-k=relk-supplier_customer]', (b) => b.getAttribute('aria-pressed')), await p.$$eval('[data-rel-svg=big] .sc-rel-nd', (l) => l.length)],
+      ['관계 4건', 'false', 5], L('a kind chip off: two lines and the customer dot leave'));
+    await p.click('[data-k=relk-supplier_customer]');
+    // 2단계: the neighbour's own line comes in; the far dot is drawn small.
+    await p.click('[data-k=reld-2]'); await p.locator('[data-rel-svg=big] .sc-rel-nd.far').waitFor();
+    same([await p.$eval('[data-card=rel] [data-rel-count]', (t) => t.textContent), await p.$$eval('[data-rel-svg=big] .sc-rel-nd.far text', (l) => l.map((t) => t.textContent))], ['관계 7건', ['합성 먼…']], L('2단계 adds the neighbour\'s line and its far dot'));
+    // Keyboard: Enter on a dot picks it.
+    await p.focus('[data-rel-svg=big] [data-rel-node=K]'); await p.keyboard.press('Enter'); x = await info(p);
+    same([x[1], await p.$eval('[data-rel-svg=big] [data-rel-node=K]', (g) => g.classList.contains('sel'))], ['합성 고객', true], L('Enter on a dot picks it'));
+    // Zoom changes only the view box; 전체 보기 brings it back.
+    const vb0 = await p.$eval('[data-rel-svg=big]', (s) => s.getAttribute('viewBox'));
+    await p.click('[data-k=relzoom-in]'); const vb1 = await p.$eval('[data-rel-svg=big]', (s) => s.getAttribute('viewBox'));
+    await p.click('[data-k=relzoom-fit]');
+    ok(vb1 !== vb0 && (await p.$eval('[data-rel-svg=big]', (s) => s.getAttribute('viewBox'))) === vb0, L('+ narrows the view box, 전체 보기 restores it'));
+    // Drag moves that dot only and keeps it there after the next drawing.
+    const t0 = await p.$eval('[data-rel-svg=big] [data-rel-node=S]', (g) => g.getAttribute('transform'));
+    const box = await p.$eval('[data-rel-svg=big] [data-rel-node=S] circle', (c) => { const r = c.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+    await p.mouse.move(box[0], box[1]); await p.mouse.down(); await p.mouse.move(box[0] + 30, box[1] + 20, { steps: 5 }); await p.mouse.up();
+    const t1 = await p.$eval('[data-rel-svg=big] [data-rel-node=S]', (g) => g.getAttribute('transform'));
+    ok(t1 !== t0 && (await info(p))[1] === '합성 고객', L('a drag moves the dot and does not pick it'));
+    // The list view: one row per drawn line, readable without the picture; a row opens that line in the picture.
+    await p.click('[data-k=relv-list]');
+    same([await p.$$eval('[data-rel-list-view] li', (l) => l.length), await p.$$eval('[data-rel-svg]', (l) => l.length)], [7, 0], L('목록 lists the seven lines and hides the picture'));
+    await p.click('[data-k=relrow-e7]'); x = await info(p);
+    same([x[1], await p.$eval('[data-k=relv-graph]', (b) => b.getAttribute('aria-pressed'))], ['합성 이웃 나 → 합성 먼 곳', 'true'], L('a list row goes back to the picture with that line picked'));
+    if (width >= 1024) {
+      const [g, i] = await p.$$eval('.sc-rel-grid > *', (l) => l.map((e) => e.getBoundingClientRect().left));
+      ok(i > g + 100, L('PC: the facts stand beside the picture'));
+    }
+    // Other states: not collected, reviewed with nothing found, outside the summary.
+    for (const [k, want] of [[c, '아직 모으지 않은 기업입니다'], [d, '검토한 범위 안에서 확인된 관계 0건']]) {
+      await w.home(k); await p.locator('[data-card=rel] [data-rel-empty]').waitFor();
+      same([await p.$eval('[data-card=rel] [data-rel-empty]', (e) => e.textContent), await p.$$eval('[data-card=rel] svg.sc-rel-g', (l) => l.length)], [want, 0], L(`state ${want}: said, nothing drawn`));
+    }
+    await w.home(outside); await p.locator('[data-card=rel] [data-rel-why]').waitFor();
+    same(await p.$eval('[data-card=rel] [data-rel-why]', (e) => e.textContent), '관계 자료 대상이 아닌 기업입니다', L('a company outside the summary says so'));
+    ok(!(await p.$eval('[data-card=rel]', (e) => e.textContent)).match(/추론|미확인/), L('the public card never speaks of inferred or unverified relations'));
+    same(await p.evaluate(() => [window.__storage, window.__csp, document.documentElement.scrollWidth - window.innerWidth]), [0, 0, 0], L('no storage touch, no CSP violation, no horizontal overflow'));
+    same(w.errors, [], L('no console error'));
+    await w.context.close();
+  }
+  // Without Main's read path (today's site) and with a failed read: a sentence, no picture.
+  for (const [stub, want] of [[null, '준비 중 · 관계 자료 게시 전'], [{ doc, fail: true }, '관계 자료를 읽지 못했습니다'], [{ doc: { ...doc, schema: 'x' }, fail: false }, '관계 자료를 읽지 못했습니다']]) {
+    const w = await open(390, 844, stub);
+    await w.home(a); await w.page.locator('[data-card=rel] [data-rel-why]').waitFor();
+    same([await w.page.$eval('[data-card=rel] [data-rel-why]', (e) => e.textContent), await w.page.$$eval('[data-card=rel] svg.sc-rel-g', (l) => l.length), w.errors], [want, 0, []], `relations: ${want}`);
+    await w.context.close();
+  }
+}
 async function rosterPin(browser, server) {
   const context = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true }), page = await context.newPage();
   await page.addInitScript(trap);
@@ -1382,7 +1493,8 @@ async function walk(browser, server, width, height) {
   await invariants(page, L('company'));
   // Company home (spec v7 §2.4): summary → the other four analyses → 기업 더 알기 → peer table, in that order; an analysis card
   // opens its tab with the company kept; the AI 정리 slots say 준비 중 and nothing is requested.
-  same(await page.$$eval('.sc-center [data-card]', (c) => c.map((x) => x.dataset.card)), ['company', 'core', 'analysis', 'more', 'ask', 'table'], 'company home order');
+  same(await page.$$eval('.sc-center [data-card]', (c) => c.map((x) => x.dataset.card)), ['company', 'core', 'analysis', 'rel', 'more', 'ask', 'table'], 'company home order (관계망 between 다섯 가지 분석 and 기업 더 알기, 시안)');
+  same([await page.$eval('[data-card=rel] [data-rel-why]', (e) => e.textContent), await page.$$eval('[data-card=rel] svg', (l) => l.length)], ['예시 자료에는 관계가 없습니다', 0], 'example data: 관계망 says it has no relations, draws nothing');
   same(await page.$$eval('[data-analysis]', (c) => c.map((x) => x.dataset.analysis)), ['technical', 'macro', 'news', 'portfolio'], 'four analysis cards');
   same(await page.$$eval('[data-ai-slot]', (c) => c.every((x) => x.textContent.includes('준비 중')) && c.length), 4, 'AI 정리 slots are 준비 중');
   same(await page.$$eval('[data-more]', (c) => c.map((x) => [x.dataset.more, x.open])), [['business', false], ['intangible', false], ['margin', false], ['regions', false]], '기업 더 알기 is folded');
@@ -2211,6 +2323,7 @@ async function loginWalk(browser, server) {
     await privateDetail(browser, server);
     await rosterPin(browser, server);
     await axesWalk(browser, server);
+    await relWalk(browser, server);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await liveWalk(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await newsEdges(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await lightsEdges(browser, server, w, h);
