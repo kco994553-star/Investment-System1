@@ -923,9 +923,10 @@ function relWord(e,from){
   default:return '경쟁';
  }
 }
-const REL_POS={};
+// Positions by dot id in prototype-free stores: a summary id such as constructor or __proto__ must not find an inherited value.
+const REL_POS=Object.create(null);
 function relLayout(view,w,hh,key){
- const P=REL_POS[key]||(REL_POS[key]={}),cx=w/2,cy=hh/2;let fresh=false;
+ const P=REL_POS[key]||(REL_POS[key]=Object.create(null)),cx=w/2,cy=hh/2;let fresh=false;
  view.nodes.forEach((n,i)=>{if(P[n.id])return;fresh=true;if(n.d===0){P[n.id]={x:cx,y:cy};return;}
   const a=i*2.399963+(n.d-1)*0.7,rd=(n.d===1?0.30:0.44)*Math.min(w,hh*1.25);P[n.id]={x:cx+Math.cos(a)*rd,y:cy+Math.sin(a)*rd*0.82};});
  const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));

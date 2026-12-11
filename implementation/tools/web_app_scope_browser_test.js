@@ -1188,6 +1188,21 @@ async function relWalk(browser, server) {
     same(w.errors, [], L('no console error'));
     await w.context.close();
   }
+  // Dot ids that are Object.prototype names (accepted by the part) still get their own places (Codex #777).
+  {
+    const odd = JSON.parse(JSON.stringify(doc)), ren = { H: 'constructor', S: '__proto__', K: 'toString' };
+    for (const n of odd.nodes) if (ren[n.id]) n.id = ren[n.id];
+    for (const e of odd.edges) { if (ren[e.from]) e.from = ren[e.from]; if (ren[e.to]) e.to = ren[e.to]; }
+    const w = await open(390, 844, { doc: odd, fail: false }), p = w.page;
+    await w.home(a); await p.locator('[data-rel-svg=mini]').waitFor();
+    const placed = await p.$$eval('[data-rel-svg=mini] .sc-rel-nd', (l) => l.map((g) => [g.dataset.relNode, /^translate\(\d+(\.\d+)?,\d+(\.\d+)?\)$/.test(g.getAttribute('transform'))]).sort());
+    same(placed, [['A', true], ['B', true], ['M', true], ['__proto__', true], ['constructor', true], ['toString', true]], 'relations: prototype-named dot ids are drawn at their own numeric places');
+    same(await p.$$eval('[data-rel-svg=mini] .sc-rel-e', (l) => l.filter((x) => ['x1', 'y1', 'x2', 'y2'].every((k) => Number.isFinite(Number(x.getAttribute(k))))).length), 6, 'relations: every line has numeric ends');
+    await p.click('[data-k=relgo]'); await p.locator('[data-rel-svg=big]').waitFor();
+    await p.focus('[data-rel-svg=big] [data-rel-node=toString]'); await p.keyboard.press('Enter');
+    same([await p.$eval('[data-rel-info] h3', (x) => x.textContent), w.errors], ['합성 고객', []], 'relations: a prototype-named dot can be picked; no console error');
+    await w.context.close();
+  }
   // Without Main's read path (today's site) and with a failed read: a sentence, no picture.
   for (const [stub, want] of [[null, '준비 중 · 관계 자료 게시 전'], [{ doc, fail: true }, '관계 자료를 읽지 못했습니다'], [{ doc: { ...doc, schema: 'x' }, fail: false }, '관계 자료를 읽지 못했습니다']]) {
     const w = await open(390, 844, stub);
