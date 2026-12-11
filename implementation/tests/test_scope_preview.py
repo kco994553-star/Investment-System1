@@ -169,7 +169,7 @@ class ScopePreviewTest(unittest.TestCase):
         self.assertEqual(page.inline, 0)
         self.assertEqual(page.scripts, ['core.js', 'parts.js', 'qgv-v2.js', 'type-config-defaults.js', 'dcf-parameters-defaults.js',
                                         'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js',
-                                        'macro-evidence.js', 'screen-prompts-live.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js',
+                                        'macro-evidence.js', 'screen-prompts-live.js', 'macro-cycle-ring.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js',
                                         # DC-109 login step: the site's public config (client id, Worker address), then
                                         # DC-109 P2: the owner-private reader the private hookup's kisSupplier is given
                                         'app-config.js', 'kis-private.js', 'chart-bars.js', 'chart-indicators.js', 'pattern-config-defaults.js', 'pattern-engine.js',

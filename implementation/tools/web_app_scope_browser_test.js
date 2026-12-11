@@ -25,7 +25,7 @@ const OP_FIX = require('./operating_disclosures_fixture');
 const { ROOT } = require('./web_app_reuse');
 
 const OWN = new Set(['app-scope.html', 'app.css', 'app-scope.css', 'core.js', 'parts.js', 'qgv-v2.js', 'type-config-defaults.js',
-  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js', 'macro-evidence.js', 'screen-prompts-live.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js', 'app-config.js', 'kis-private.js', 'chart-bars.js', 'chart-indicators.js', 'pattern-config-defaults.js', 'pattern-engine.js', 'scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js', 'scope-part-private-hookup.js', 'scope-part-stat-radar-values.js', 'scope-part-event-price-response.js', 'scope-part-private-market-phase.js', 'scope-part-technical.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
+  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js', 'macro-evidence.js', 'screen-prompts-live.js', 'macro-cycle-ring.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js', 'app-config.js', 'kis-private.js', 'chart-bars.js', 'chart-indicators.js', 'pattern-config-defaults.js', 'pattern-engine.js', 'scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js', 'scope-part-private-hookup.js', 'scope-part-stat-radar-values.js', 'scope-part-event-price-response.js', 'scope-part-private-market-phase.js', 'scope-part-technical.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
 const OFFICIAL_FILE = 'qgv-official.json', NAMES_FILE = 'company-names-ko.json', SEC_FILE = 'sec-disclosures.json', NEWS_FILE = 'news-signals.json',
   MACRO_FILE = 'macro-evidence.json', LIGHTS_FILE = 'macro-screen.json',
   DATA = new Set([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE, MACRO_FILE, LIGHTS_FILE, 'sec-disclosures-operating.json', 'operating-display-axes.json']);
@@ -87,11 +87,12 @@ function buildPages() {
 }
 
 // Counts every device-storage touch the screen may not make, and CSP violations. The only storage the screen uses is the device
-// store's two localStorage keys (recent searches, ★ favourites; owner DC-42): any other localStorage key, key()/clear(),
+// store's localStorage keys: recent searches and ★ favourites (owner DC-42), and the old ring's macro estimate record that 내 판단
+// writes (owner 12/12 07:26 KST, no new key): any other localStorage key, key()/clear(),
 // sessionStorage, or an IndexedDB open / delete counts. Allowed writes are listed in __writes.
 function trap() {
   window.__storage = 0; window.__csp = 0; window.__writes = [];
-  const ALLOW = new Set(['investment.web.v1.recent-search', 'investment.web.v1.company-favorites']), LS = window.localStorage;
+  const ALLOW = new Set(['investment.web.v1.recent-search', 'investment.web.v1.company-favorites', 'investment.web.v1.macro-cycle-user-estimate']), LS = window.localStorage;
   for (const m of ['getItem', 'setItem', 'removeItem', 'key', 'clear']) {
     const f = Storage.prototype[m];
     Storage.prototype[m] = function (k, ...rest) {
@@ -1222,6 +1223,65 @@ async function relWalk(browser, server) {
     same([await w.page.$eval('[data-card=rel] [data-rel-why]', (e) => e.textContent), await w.page.$$eval('[data-card=rel] svg.sc-rel-g', (l) => l.length), w.errors], [want, 0, []], `relations: ${want}`);
     await w.context.close();
   }
+}
+/* 내 판단 (시안 v47 매크로 · 전체 시장; owner 12/12): the user's own phase and reason, on this device only, through the device store's
+   existing macro estimate record (old ring key and schema); written only on the save click. */
+async function judgeWalk(browser, server) {
+  phase = 'judge';
+  const KEY = 'investment.web.v1.macro-cycle-user-estimate';
+  const open = async (width, seed) => {
+    const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 1024 }), page = await context.newPage(), errors = [];
+    // The stored value a device already has, put there before the counting starts.
+    if (seed !== undefined) await page.addInitScript(({ k, v }) => { localStorage.setItem(k, v); }, { k: KEY, v: seed });
+    await page.addInitScript(trap);
+    await O.routeOfficial(context);
+    page.on('console', (m) => { if (m.type() === 'error' && !notFound(m.text())) errors.push(m.text()); });
+    page.on('pageerror', (x) => errors.push(String(x)));
+    await page.goto(server.base + 'app-scope.html'); await page.locator('[data-band=live]').waitFor();
+    await page.click('[data-k="tab-macro"]'); await page.locator('[data-card=judge]').waitFor();
+    return { context, page, errors };
+  };
+  const stored = (p) => p.evaluate((k) => JSON.parse(localStorage.getItem(k) || 'null'), KEY);
+  for (const width of [390, 1440]) {
+    const L = (m) => `${width} judge: ${m}`, w = await open(width), p = w.page;
+    const order = await p.$$eval('[data-card]', (l) => l.map((x) => x.dataset.card));
+    same(order[order.length - 1], 'judge', L('내 판단 is the last card of the 매크로 tab (시안 order)'));
+    same(await p.$eval('[data-card=judge] [data-basis-chip]', (x) => x.textContent), '이 기기 기록', L('its chip names this device\'s record, not the macro files\' time'));
+    same([await p.$$eval('[data-card=judge] [data-k^=judge-]', (l) => l.map((b) => b.textContent)), await p.$$eval('[data-k=judge-save]', (l) => l.length), await p.$eval('[data-judge-hint]', (x) => x.textContent), await stored(p)],
+      [['회복', '확장', '둔화', '침체', ''], 0, '국면을 고르면 저장할 수 있습니다', null], L('four phases, the reason box, no save before a phase, nothing stored'));
+    await p.click('[data-k="judge-둔화"]');
+    await p.fill('[data-k=judge-note]', '신규 주문 둔화 · 금리 부담');
+    same([await p.$eval('[data-k="judge-둔화"]', (b) => b.getAttribute('aria-pressed')), await p.$eval('[data-judge-count]', (x) => x.textContent), await stored(p), await p.evaluate(() => window.__writes.length)],
+      ['true', '16/200', null, 0], L('picking and typing write nothing'));
+    await p.click('[data-k=judge-save]');
+    let v = await stored(p);
+    same([v.schema, v.rings.economy.length, v.rings.economy[0].from, v.rings.economy[0].to, v.rings.economy[0].note, await p.evaluate(() => window.__writes)],
+      ['macro-cycle-user-estimate/2', 1, { phase: '둔화', part: '초입' }, { phase: '둔화', part: '후반' }, '신규 주문 둔화 · 금리 부담', ['setItem ' + KEY]], L('the save click writes one record in the old ring schema'));
+    same([await p.$eval('[data-judge-msg]', (x) => x.textContent), await p.$$eval('[data-judge-list] li .pill', (l) => l.map((x) => x.textContent)), await p.$eval('[data-k=judge-note]', (x) => x.value), await p.$$eval('[data-k=judge-save]', (l) => l.length)],
+      ['이 기기에 저장했습니다', ['둔화'], '', 0], L('saved: said, listed, the draft cleared'));
+    // 침체 is stored with the old ring's word (수축) and shown as 침체; the box keeps at most 200 characters.
+    await p.click('[data-k="judge-수축"]'); await p.fill('[data-k=judge-note]', '가'.repeat(250));
+    same([await p.$eval('[data-k=judge-note]', (x) => x.value.length), await p.$eval('[data-judge-count]', (x) => x.textContent)], [200, '200/200'], L('the reason stops at 200 characters'));
+    await p.click('[data-k=judge-save]'); v = await stored(p);
+    same([v.rings.economy.map((e) => e.from.phase), v.rings.economy[1].note.length, await p.$$eval('[data-judge-list] li .pill', (l) => l.map((x) => x.textContent))], [['둔화', '수축'], 200, ['침체', '둔화']], L('침체 is kept as the old ring\'s 수축 and listed newest first'));
+    // It stays after a reload; deleting one record removes only that one.
+    await p.reload(); await p.click('[data-k="tab-macro"]').catch(() => {}); await p.locator('[data-judge-list]').waitFor();
+    same(await p.$eval('[data-judge-list] h3', (x) => x.textContent), '이 기기의 기록 2개 · 최근 2개', L('kept on this device'));
+    const seq = (await stored(p)).rings.economy[0].seq;
+    await p.click(`[data-k=judge-del-${seq}]`); v = await stored(p);
+    same([v.rings.economy.map((e) => e.from.phase), await p.$eval('[data-judge-msg]', (x) => x.textContent)], [['수축'], '기록 하나를 지웠습니다'], L('지우기 removes that record only'));
+    // Keyboard: Enter on a phase, Tab to the box.
+    await p.focus('[data-k="judge-회복"]'); await p.keyboard.press('Enter');
+    same(await p.evaluate(() => [document.activeElement.dataset.k, document.activeElement.getAttribute('aria-pressed')]), ['judge-회복', 'true'], L('Enter picks a phase and keeps focus'));
+    same(await p.evaluate(() => [window.__storage, window.__csp, document.documentElement.scrollWidth - window.innerWidth]), [0, 0, 0], L('no other storage, no CSP violation, no overflow'));
+    same(w.errors, [], L('no console error'));
+    await w.context.close();
+  }
+  // An unreadable stored value is never overwritten.
+  const w = await open(390, '{not json');
+  same([await w.page.$eval('[data-judge-why]', (x) => x.textContent), await w.page.$$eval('[data-k=judge-save],[data-k^="judge-"]', (l) => l.length), await w.page.evaluate((k) => localStorage.getItem(k), KEY), await w.page.evaluate(() => window.__writes), w.errors],
+    ['이 기기에 저장된 기록을 읽을 수 없어 덮어쓰지 않습니다', 0, '{not json', [], []], 'judge: an unreadable record is said and left alone');
+  await w.context.close();
 }
 async function rosterPin(browser, server) {
   const context = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true }), page = await context.newPage();
@@ -2356,6 +2416,7 @@ async function loginWalk(browser, server) {
     await rosterPin(browser, server);
     await axesWalk(browser, server);
     await relWalk(browser, server);
+    await judgeWalk(browser, server);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await liveWalk(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await newsEdges(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await lightsEdges(browser, server, w, h);
