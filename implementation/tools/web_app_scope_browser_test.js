@@ -1139,7 +1139,7 @@ async function relWalk(browser, server) {
       ['edge', '합성 이웃 나 → 합성 중심 가', true, true, 1, ['사 오는 곳·파는 곳']], L('a picked line: direction (supplier → customer), kind, document date, the line lit and named'));
     await p.click('[data-k=relsel-a]'); x = await info(p);
     same([x[1], x[2].includes('가운데에서 1단계 · 이어진 곳 2개'), await p.$$eval('[data-rel-info] li .pill', (l) => l.map((t) => t.textContent).sort())], ['합성 이웃 나', true, ['경쟁', '파는 곳']], L('picking the other end lists its lines in its own words (파는 곳)'));
-    same(await p.$$eval('[data-k=relopen]', (l) => l.length), 0, L('no 기업 열기 while the summary does not link a dot to a listed company'));
+    same(await p.$$eval('[data-k=relopen]', (l) => l.length), 1, L('a confirmed issuer that is a listed company offers 기업 열기 (#778)'));
     // Kind chips turn a kind off; the count and the picture follow; a dot left without a line drops out.
     await p.click('[data-k=relk-supplier_customer]');
     same([await p.$eval('[data-card=rel] [data-rel-count]', (t) => t.textContent), await p.$eval('[data-k=relk-supplier_customer]', (b) => b.getAttribute('aria-pressed')), await p.$$eval('[data-rel-svg=big] .sc-rel-nd', (l) => l.length)],
@@ -1152,6 +1152,7 @@ async function relWalk(browser, server) {
     await p.focus('[data-rel-svg=big] [data-rel-node=K]'); await p.keyboard.press('Enter'); x = await info(p);
     same([x[1], await p.$eval('[data-rel-svg=big] [data-rel-node=K]', (g) => g.classList.contains('sel'))], ['합성 고객', true], L('Enter on a dot picks it'));
     same(await p.evaluate(() => [document.activeElement.dataset.relNode, document.activeElement.closest('[data-rel-svg]').dataset.relSvg]), ['K', 'big'], L('focus stays on the picked dot after the redraw (Codex #777)'));
+    same(await p.$$eval('[data-k=relopen]', (l) => l.length), 0, L('no 기업 열기 for a dot that is not a listed company'));
     const order0 = await p.$$eval('[data-rel-svg=big] [data-rel-node]', (l) => l.map((g) => g.dataset.relNode));
     await p.keyboard.press('Tab'); const nextDot = await p.evaluate(() => document.activeElement.dataset.relNode || null);
     same(nextDot, order0[order0.indexOf('K') + 1] || null, L('Tab goes on to the next dot'));
@@ -1176,6 +1177,12 @@ async function relWalk(browser, server) {
       const [g, i] = await p.$$eval('.sc-rel-grid > *', (l) => l.map((e) => e.getBoundingClientRect().left));
       ok(i > g + 100, L('PC: the facts stand beside the picture'));
     }
+    // 기업 열기: that company becomes the centre, on the same tab.
+    await p.click('[data-rel-svg=big] [data-rel-node=B]').catch(async () => { await p.focus('[data-rel-svg=big] [data-rel-node=B]'); await p.keyboard.press('Enter'); });
+    if (!(await p.$$eval('[data-k=relopen]', (l) => l.length))) { await p.focus('[data-rel-svg=big] [data-rel-node=B]'); await p.keyboard.press('Enter'); }
+    await p.click('[data-k=relopen]'); await p.waitForFunction(() => { const g = document.querySelector('[data-rel-svg=big] .sc-rel-nd.me'); return g && g.dataset.relNode === 'B'; }, null, { timeout: 5000 }).catch(() => {});
+    same([await p.$eval('[data-rel-svg=big] .sc-rel-nd.me', (g) => g.dataset.relNode), await p.$eval('[data-rel-info] h3', (x) => x.textContent), await p.evaluate(() => location.hash.includes('news'))],
+      ['B', '합성 이웃 나', true], L('기업 열기 puts that company at the centre on the 뉴스·공시 tab'));
     // Other states: not collected, reviewed with nothing found, outside the summary.
     for (const [k, want] of [[c, '아직 모으지 않은 기업입니다'], [d, '검토한 범위 안에서 확인된 관계 0건']]) {
       await w.home(k); await p.locator('[data-card=rel] [data-rel-empty]').waitFor();

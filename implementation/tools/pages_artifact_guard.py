@@ -256,7 +256,7 @@ APPROVED_SHA256 = {
     # 200-entry cap: two single parts, and the chart family joined into one file (build_scope_preview.PUBLISHED_BUNDLED_PARTS).
     "scope-part-stat-radar-values.js": "0ed067a283849edb750d671ef7bbb950148baadb94e91803f2c470b6885bb15d",
     "scope-part-event-price-response.js": "b51d67d212a040bf166097c5e0e652a9f9ea21b525f9ad4ada16978d9d1513ce",
-    "scope-part-technical.js": "2de047dea9d08c17500ec23f6a4b28ceb09b7fb2335fc815ea00d22a25ceb73c",
+    "scope-part-technical.js": "f4e253485e3766bba1e102152286cbfe4b678daad0732799afb58314edeed1b2",
     # The market phase part, once #745 gave it a browser wrapper (consultant #745 review af5c20ab, 0 blockers).
     "scope-part-private-market-phase.js": "e88df7dede407cabaf6b374b5a30c39bdeff442d4dbb901df4634d74139738a7",
 }
