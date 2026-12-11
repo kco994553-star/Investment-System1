@@ -24,6 +24,10 @@
           !nodes.has(c.nodeId) || centers.has(c.companyId) || !states.includes(c.collectionState) ||
           !['FACT','PARTIAL','NO_EVIDENCE','UNAVAILABLE','NOT_COLLECTED'].includes(c.evidenceState)) return null;
       centers.set(c.companyId,{...c});
+      const node = nodes.get(c.nodeId);
+      if (node.kind === 'issuer' && node.resolution === 'confirmed') {
+        nodes.set(c.nodeId, Object.freeze({...node, companyId: c.companyId}));
+      }
     }
     const bridges = new Set([...centers.values()].map(c => c.nodeId));
     if (bridges.size !== centers.size) return null;
