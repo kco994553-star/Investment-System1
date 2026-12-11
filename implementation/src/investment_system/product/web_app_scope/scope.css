@@ -421,3 +421,36 @@ td:first-child .sc-na{text-align:left}
 .sc-role-list li{margin:3px 0}
 @media (min-width:1024px){.sc-pr-list.sc-pr-seq{grid-template-columns:minmax(0,1fr)}}
 .sc-pr-no{font-variant-numeric:tabular-nums}
+/* 관계망 (시안 v47 relMini · relCard): dots and lines in ink; the kind is the line's shape and its name, never colour alone. */
+.sc-rel .sc-go{border:0;padding:0;min-height:44px;font-weight:700;font-size:13.5px;text-decoration:underline;text-underline-offset:3px;background:none}
+.sc-rel-stage{position:relative;width:100%;max-width:560px;margin:0 auto}
+.sc-rel-g{display:block;width:100%;height:auto;touch-action:none;user-select:none;-webkit-user-select:none;border:2px solid var(--ink);border-radius:14px;background:var(--bg)}
+.sc-rel-nd{cursor:pointer}
+.sc-rel-nd:focus{outline:none}
+.sc-rel-nd:focus-visible circle{stroke-width:4}
+.sc-rel-nd circle{fill:var(--bg);stroke:var(--ink);stroke-width:2}
+.sc-rel-nd.me circle{fill:var(--mark);stroke-width:3}
+.sc-rel-nd.sel circle{stroke-width:4}
+.sc-rel-nd.ext circle{stroke-dasharray:4 3}
+.sc-rel-nd circle.in{fill:none;stroke-width:1.4}
+.sc-rel-nd text{font-size:10.5px;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:3.5px;stroke-linejoin:round}
+.sc-rel-nd.me text,.sc-rel-nd.sel text{font-weight:700;font-size:12px}
+.sc-rel-nd.far text{font-size:9px}
+.sc-rel-e{stroke:var(--ink);fill:none}
+.sc-rel-e.on{stroke:var(--mine)}
+.sc-rel-hit{stroke:transparent;stroke-width:18;cursor:pointer}
+.sc-rel-elab{font-size:10px;font-weight:700;fill:var(--mine);paint-order:stroke;stroke:var(--bg);stroke-width:3.5px}
+.sc-rel-ah{fill:var(--ink)}
+.sc-rel-g .dimd{opacity:.16}
+.sc-rel-zoom{position:absolute;right:8px;top:8px;display:flex;gap:6px}
+.sc-rel-zoom button{width:44px;height:44px;display:grid;place-items:center;padding:0;border:2px solid var(--ink);border-radius:12px;background:var(--bg);font-size:18px;line-height:1}
+.sc-rel-kinds .sc-chip{display:inline-flex;align-items:center;gap:5px}
+.sc-rel-ico{flex:none}
+.sc-rel-grid{display:grid;gap:10px;min-width:0}
+@media (min-width:1024px){.sc-rel-grid{grid-template-columns:minmax(0,1fr) minmax(220px,300px);align-items:start}}
+.sc-rel-info{border-top:2px solid var(--ink);padding-top:8px;min-width:0}
+@media (min-width:1024px){.sc-rel-info{border-top:0;padding-top:0}}
+.sc-rel-sec{font-family:var(--font-d);font-size:14.5px;margin:0 0 4px}
+.sc-rel-list{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:6px}
+.sc-rel-list button{width:100%;min-height:44px;text-align:left;border:1.5px solid var(--hair);border-radius:10px;padding:6px 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sc-rel-list button:hover{border-color:var(--ink)}

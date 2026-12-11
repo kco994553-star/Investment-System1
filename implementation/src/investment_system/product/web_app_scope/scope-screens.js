@@ -870,6 +870,188 @@ function moreCard(){
   sec('margin','안전마진',reason('가격을 쓰는 값이라 비공개 구역에만 나옵니다.')),
   sec('regions','매출 지역 비중',slot('regions','연례 보고서의 부문 자료에서 뽑음')));
 }
+/* ---------- 관계망 (시안 v47 relMini · relCard; Codex part relationshipView #768) ----------
+   Public relation facts only: the part accepts a file whose every line is FACT and publicAllowed, so this card shows no count
+   of inferred or unverified relations (there is none to count). Read once per visit through the site's own reader
+   (IS2Scope.live.loadRelations, Main's read path; this bundle names no data file). Company home: the 1단계 picture and a way to
+   the 뉴스·공시 tab; 뉴스·공시 tab with a company: the big picture (1단계 · 2단계), kind chips, a list view, zoom, drag, and the
+   facts of the picked dot or line. Not a score input; no good/bad or probability words. */
+const REL_KINDS=[['ownership_5pct','5% 이상 보유',{w:3},'굵은 실선 · 보유자 → 기업'],['subsidiary','모회사·자회사',{w:3,arrow:1},'굵은 화살표 · 모회사 → 자회사'],
+ ['manager_holding','운용사 보유',{w:1.6,dash:'8 3'},'긴 점선 · 운용사 → 기업'],['supplier_customer','사 오는 곳·파는 곳',{w:1.6,arrow:1},'가는 화살표 · 가리키는 쪽이 고객'],
+ ['competitor','경쟁',{w:1.6,dash:'3 5'},'점선 · 서로 경쟁']];
+const REL_KIND=new Map(REL_KINDS.map(k=>[k[0],k]));
+let REL={state:'idle',reason:null,doc:null,api:null};
+V.rel={depth:1,off:new Set(),sel:null,edge:null,view:'graph',zoom:1};
+const relLive=()=>!!(M&&M.live&&S.live&&typeof S.live.loadRelations==='function');
+function askRel(){
+ if(REL.state!=='idle'||!relLive())return;
+ const Part=W.IS2ScopeParts&&W.IS2ScopeParts.relationshipView;
+ if(!Part||typeof Part.load!=='function'||typeof Part.around!=='function'){REL={state:'failed',reason:'RELATION_READER_MISSING',doc:null,api:null};return;}
+ REL={state:'loading',reason:null,doc:null,api:null};
+ const done=(r)=>{REL=r&&r.ok&&r.doc?{state:'ready',reason:null,doc:r.doc,api:Part}:{state:'failed',reason:r&&r.reason?r.reason:'RELATION_UNAVAILABLE',doc:null,api:null};
+  if(V.path.company!==null&&(V.tab==='news'||V.tab==='leaderboard'))render();};
+ S.live.loadRelations({Part,fetch:W.fetch.bind(W)}).then(done,()=>done(null));
+}
+// The part's picture around this company, or a sentence why there is none.
+function relOf(company,depth){
+ if(!M||!M.live)return{why:'예시 자료에는 관계가 없습니다'};
+ if(!relLive())return{why:'준비 중 · 관계 자료 게시 전'};
+ if(REL.state==='idle'||REL.state==='loading')return{why:'읽는 중'};
+ if(REL.state!=='ready')return{why:'관계 자료를 읽지 못했습니다'};
+ let g=null;try{g=REL.api.around(REL.doc,company.company_id,depth);}catch(_){g=null;}
+ return g?{g}:{why:'관계 자료 대상이 아닌 기업입니다'};
+}
+const REL_STATE={NOT_COLLECTED:'아직 모으지 않은 기업입니다',PARTIAL:'일부 문서만 모았습니다',UNAVAILABLE:'자료를 확인할 수 없습니다',REVIEWED:null};
+// What is drawn: the part's lines of the kinds left on, and the dots still reachable from the centre through them.
+// The kind chips live on the 뉴스·공시 card only; the company home's small picture always takes every kind (off = none).
+function relView(g,off){
+ const edges=g.edges.filter(e=>!off.has(e.kind)),dist=new Map([[g.centerId,0]]);
+ for(let changed=true;changed;){changed=false;for(const e of edges){const a=dist.get(e.from),b=dist.get(e.to);
+  if(a!==undefined&&b===undefined){dist.set(e.to,a+1);changed=true;}else if(b!==undefined&&a===undefined){dist.set(e.from,b+1);changed=true;}}}
+ const byId=new Map(g.nodes.map(n=>[n.id,n]));
+ const nodes=[...dist.keys()].filter(id=>byId.has(id)).map(id=>({...byId.get(id),d:dist.get(id)}));
+ const keep=new Set(nodes.map(n=>n.id));
+ return{nodes,edges:edges.filter(e=>keep.has(e.from)&&keep.has(e.to)),byId:new Map(nodes.map(n=>[n.id,n])),me:g.centerId};
+}
+// Words for a line seen from one of its two dots.
+function relWord(e,from){
+ const mine=e.from===from;
+ switch(e.kind){
+  case 'supplier_customer':return mine?'파는 곳':'사 오는 곳';
+  case 'subsidiary':return mine?'자회사':'모회사';
+  case 'ownership_5pct':return mine?'5% 이상 보유 중':'5% 이상 보유자';
+  case 'manager_holding':return mine?'보유 보고한 기업':'보고한 운용사';
+  default:return '경쟁';
+ }
+}
+// Positions by dot id in prototype-free stores: a summary id such as constructor or __proto__ must not find an inherited value.
+const REL_POS=Object.create(null);
+function relLayout(view,w,hh,key){
+ const P=REL_POS[key]||(REL_POS[key]=Object.create(null)),cx=w/2,cy=hh/2;let fresh=false;
+ view.nodes.forEach((n,i)=>{if(P[n.id])return;fresh=true;if(n.d===0){P[n.id]={x:cx,y:cy};return;}
+  const a=i*2.399963+(n.d-1)*0.7,rd=(n.d===1?0.30:0.44)*Math.min(w,hh*1.25);P[n.id]={x:cx+Math.cos(a)*rd,y:cy+Math.sin(a)*rd*0.82};});
+ const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+ if(fresh)for(let it=0;it<260;it++)for(const n of view.nodes){
+  if(n.d===0)continue;const pa=P[n.id];let fx=0,fy=0;
+  for(const o of view.nodes){if(o===n)continue;const pb=P[o.id],dx=pa.x-pb.x,dy=(pa.y-pb.y)*1.9,d2=dx*dx+dy*dy+0.01,f=Math.min(7600/d2,7),d=Math.sqrt(d2);fx+=dx/d*f;fy+=dy/d*f;}
+  for(const e of view.edges){const other=e.from===n.id?e.to:e.to===n.id?e.from:null;if(!other)continue;const po=P[other],dx=po.x-pa.x,dy=po.y-pa.y,d=Math.sqrt(dx*dx+dy*dy)||1,L0=n.d===2||view.byId.get(other).d===2?70:104;fx+=dx/d*(d-L0)*0.05;fy+=dy/d*(d-L0)*0.05;}
+  pa.x=clamp(pa.x+fx,34,w-34);pa.y=clamp(pa.y+fy,18,hh-30);
+ }
+ return P;
+}
+function relIcon(kind){
+ const t=REL_KIND.get(kind)[2];
+ return h('svg:svg',{width:'28',height:'10','aria-hidden':'true',class:'sc-rel-ico'},
+  h('svg:line',{x1:'1',y1:'5',x2:t.arrow?'20':'27',y2:'5',stroke:'currentColor','stroke-width':String(t.w),...(t.dash?{'stroke-dasharray':t.dash}:{})}),
+  t.arrow?h('svg:path',{d:'M19 1l8 4-8 4z',fill:'currentColor'}):null);
+}
+const relCut=(s,m)=>s.length>m?s.slice(0,m-1)+'…':s;
+const relRad=(n)=>n.d===0?17:n.d===2?7:11;
+const relNodeCls=(n)=>n.kind==='issuer'?'':String(n.kind).indexOf('manager')>=0?' mgr':' ext';
+function relSvg(company,view,size){
+ const big=size==='big',w=340,hh=big?(V.rel.depth===2?520:380):240,key=company.company_id+'|'+size+'|'+(big?V.rel.depth:1)+'|'+(big?[...V.rel.off].sort().join(','):''),P=relLayout(view,w,hh,key);
+ const z=big?V.rel.zoom:1,vw=w/z,vh=hh/z,sel=big?V.rel.sel:null,se=big?V.rel.edge:null,any=!!(sel||se);
+ const near=(id)=>!any||id===sel||(sel&&view.edges.some(e=>(e.from===sel&&e.to===id)||(e.to===sel&&e.from===id)))||(se&&view.edges.some(e=>e.id===se&&(e.from===id||e.to===id)));
+ const lines=[],labels=[],dots=[];
+ for(const e of view.edges){
+  const a=P[e.from],b=P[e.to],t=REL_KIND.get(e.kind)[2],dx=b.x-a.x,dy=b.y-a.y,d=Math.sqrt(dx*dx+dy*dy)||1,ra=relRad(view.byId.get(e.from))+2,rb=relRad(view.byId.get(e.to))+(t.arrow?5:2);
+  const x1=a.x+dx/d*ra,y1=a.y+dy/d*ra,x2=b.x-dx/d*rb,y2=b.y-dy/d*rb,hot=(sel&&(e.from===sel||e.to===sel))||se===e.id;
+  const at={x1:x1.toFixed(1),y1:y1.toFixed(1),x2:x2.toFixed(1),y2:y2.toFixed(1)};
+  lines.push(h('svg:line',{class:'sc-rel-e'+(se===e.id?' on':'')+(any&&!hot?' dimd':''),dataset:{relFrom:e.from,relTo:e.to},'stroke-width':String(t.w),...(t.dash?{'stroke-dasharray':t.dash}:{}),...at,...(t.arrow?{'marker-end':'url(#sc-rel-ah-'+size+')'}:{})}));
+  if(big)lines.push(h('svg:line',{class:'sc-rel-hit',dataset:{relEdge:e.id,relFrom:e.from,relTo:e.to},...at,onclick:()=>{V.rel.edge=V.rel.edge===e.id?null:e.id;V.rel.sel=null;render();}}));
+  if(big&&hot)labels.push(h('svg:text',{class:'sc-rel-elab',x:((x1+x2)/2).toFixed(1),y:((y1+y2)/2-5).toFixed(1),'text-anchor':'middle'},REL_KIND.get(e.kind)[1]));
+ }
+ const slot=new Map(view.nodes.map((n,i)=>[n.id,i]));
+ for(const n of [...view.nodes].sort((a,b)=>b.d-a.d)){
+  const p=P[n.id],r=relRad(n);
+  const pick=()=>{if(!big){tab('news');return;}V.rel.sel=V.rel.sel===n.id?null:n.id;V.rel.edge=null;render();};
+  const g=h('svg:g',{class:'sc-rel-nd'+(n.d===0?' me':'')+relNodeCls(n)+(n.d===2?' far':'')+(sel===n.id?' sel':'')+(near(n.id)?'':' dimd'),dataset:{relNode:n.id,k:'rel'+size+'-'+slot.get(n.id)},
+   transform:'translate('+p.x.toFixed(1)+','+p.y.toFixed(1)+')',role:'button',tabindex:'0','aria-label':n.label+(big?'':' · 뉴스·공시·관계망에서 크게 보기'),
+   onkeydown:(ev)=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();pick();}}},
+   h('svg:circle',{r:String(r)}),relNodeCls(n)===' mgr'?h('svg:circle',{class:'in',r:String(r-3.5)}):null,
+   h('svg:text',{y:String(r+12),'text-anchor':'middle'},relCut(n.label,n.d===0?9:n.d===2?5:7)));
+  relDrag(g,n.id,P,w,hh,pick);
+  dots.push(g);
+ }
+ const vb=((w-vw)/2).toFixed(1)+' '+((hh-vh)/2).toFixed(1)+' '+vw.toFixed(1)+' '+vh.toFixed(1);
+ const svg=h('svg:svg',{class:'sc-rel-g',dataset:{relSvg:size},viewBox:vb,role:'group','aria-label':company.display_name+' 관계 그림'},
+  h('svg:defs',null,h('svg:marker',{id:'sc-rel-ah-'+size,viewBox:'0 0 10 10',refX:'9',refY:'5',markerWidth:'7',markerHeight:'7',markerUnits:'userSpaceOnUse',orient:'auto'},h('svg:path',{class:'sc-rel-ah',d:'M0 0L10 5L0 10z'}))),
+  ...lines,...labels,...dots);
+ const zoom=(k,label,f)=>h('button',{type:'button',dataset:{k:'relzoom-'+k},'aria-label':label,onclick:()=>{V.rel.zoom=f(V.rel.zoom);render();}},k==='in'?'+':k==='out'?'−':'⤢');
+ return h('div',{class:'sc-rel-stage'},svg,big?h('div',{class:'sc-rel-zoom'},zoom('in','확대',z=>Math.min(3,z*1.25)),zoom('out','축소',z=>Math.max(0.6,z/1.25)),zoom('fit','전체 보기',()=>1)):null);
+}
+// Drag moves that dot only (its lines follow); a press that hardly moved counts as a tap.
+function relDrag(g,id,P,w,hh,tap){
+ g.addEventListener('pointerdown',(ev)=>{
+  const svg=g.ownerSVGElement;if(!svg)return;const box=svg.getBoundingClientRect(),vb=svg.viewBox.baseVal,k=box.width?vb.width/box.width:1;
+  let x0=ev.clientX,y0=ev.clientY,moved=false;const pid=ev.pointerId;try{g.setPointerCapture(pid);}catch(_){}
+  const move=(e)=>{if(e.pointerId!==pid)return;const dx=e.clientX-x0,dy=e.clientY-y0;if(!moved&&dx*dx+dy*dy<36)return;moved=true;e.preventDefault();
+   const p=P[id];p.x=Math.max(30,Math.min(w-30,p.x+dx*k));p.y=Math.max(14,Math.min(hh-14,p.y+dy*k));x0=e.clientX;y0=e.clientY;
+   g.setAttribute('transform','translate('+p.x.toFixed(1)+','+p.y.toFixed(1)+')');
+   for(const l of svg.querySelectorAll('line[data-rel-from]')){if(l.dataset.relFrom===id){l.setAttribute('x1',p.x);l.setAttribute('y1',p.y);}if(l.dataset.relTo===id){l.setAttribute('x2',p.x);l.setAttribute('y2',p.y);}}};
+  const up=(e)=>{if(e.pointerId!==pid)return;g.removeEventListener('pointermove',move);g.removeEventListener('pointerup',up);g.removeEventListener('pointercancel',up);if(moved)render();else if(e.type==='pointerup')tap();};
+  g.addEventListener('pointermove',move,{passive:false});g.addEventListener('pointerup',up);g.addEventListener('pointercancel',up);
+  ev.preventDefault();
+ });
+ // A tap without a pointer (keyboard is handled by keydown) still selects.
+ g.addEventListener('click',(ev)=>{if(ev.detail===0)tap();});
+}
+// Focus keys are positions, never the summary's ids (the page restores focus by a [data-k="…"] lookup).
+function relLine(e,from,view){
+ const other=view.byId.get(e.from===from?e.to:e.from);
+ return h('li',null,h('button',{type:'button',dataset:{k:'relline-'+view.edges.indexOf(e),relLine:e.id},onclick:()=>{V.rel.edge=e.id;V.rel.sel=null;render();}},
+  h('span',{class:'pill'},relWord(e,from)),h('span',null,other.label+' · 근거 문서일 '+e.documentDate)));
+}
+function relInfo(view){
+ const se=V.rel.edge&&view.edges.find(e=>e.id===V.rel.edge);
+ if(se){const a=view.byId.get(se.from),b=view.byId.get(se.to);
+  return h('div',{class:'sc-rel-info',dataset:{relInfo:'edge'},'aria-live':'polite'},h('h3',{class:'sc-rel-sec'},a.label+(se.kind==='competitor'?' — ':' → ')+b.label),
+   h('p',null,h('span',{class:'pill'},REL_KIND.get(se.kind)[1]),' 확인된 사실'),h('p',{class:'reason'},'근거 문서일 '+se.documentDate),
+   h('div',{class:'sc-row'},btn('relsel-a',a.label,()=>{V.rel.sel=a.id;V.rel.edge=null;render();}),btn('relsel-b',b.label,()=>{V.rel.sel=b.id;V.rel.edge=null;render();})));}
+ const id=V.rel.sel&&view.byId.has(V.rel.sel)?V.rel.sel:view.me,n=view.byId.get(id),es=view.edges.filter(e=>e.from===id||e.to===id);
+ const co=n.companyId&&M.byId.has(n.companyId)&&id!==view.me?n.companyId:null;
+ return h('div',{class:'sc-rel-info',dataset:{relInfo:'node'},'aria-live':'polite'},h('h3',{class:'sc-rel-sec'},n.label),
+  h('p',{class:'reason'},(id===view.me?'지금 가운데 기업':'가운데에서 '+n.d+'단계')+' · 이어진 곳 '+es.length+'개'+(V.rel.sel?'':' · 점이나 선을 눌러 보세요')+(n.kind==='issuer'?'':' · 목록 밖')),
+  es.length?h('ul',{class:'sc-rel-list'},es.map(e=>relLine(e,id,view))):null,
+  co?h('div',{class:'sc-row'},btn('relopen','여기를 가운데로 · 기업 열기',()=>{V.rel.sel=null;V.rel.edge=null;openCompany(co);},{class:'btn solid sc-btn'})):null);
+}
+// The list view: every line drawn, one row each (the same facts as the picture, readable without it).
+function relList(view){
+ return h('ul',{class:'sc-rel-list',dataset:{relListView:''}},view.edges.map((e,i)=>{const a=view.byId.get(e.from),b=view.byId.get(e.to);
+  return h('li',null,h('button',{type:'button',dataset:{k:'relrow-'+i,relRow:e.id},onclick:()=>{V.rel.edge=e.id;V.rel.sel=null;V.rel.view='graph';render();}},
+   h('span',{class:'pill'},REL_KIND.get(e.kind)[1]),h('span',null,a.label+(e.kind==='competitor'?' — ':' → ')+b.label+' · '+e.documentDate)));}));
+}
+const relCutNote=(g)=>{const n=Object.values(g.truncated||{}).reduce((s,x)=>s+(Number(x)||0),0);return n?reason('점은 가운데 포함 40곳까지만 · 더 있는 선 '+n+'건은 그리지 않았습니다'):null;};
+function relEmpty(g,view){
+ const st=REL_STATE[g.collectionState];
+ if(view.edges.length)return st?reason(st):null;
+ return h('p',{class:'pending',dataset:{relEmpty:g.collectionState}},st||(g.edges.length?'고른 종류에 해당하는 관계가 없습니다':'검토한 범위 안에서 확인된 관계 0건'));
+}
+const REL_NOTE='관계망은 QGV 점수에 들어가지 않습니다 · 공개 구역에는 근거 문서가 확인된 사실만 나옵니다 · 색이 아니라 선 모양과 이름표로 종류를 구분합니다';
+// Company home: the 1단계 picture, small.
+function relMini(company){
+ const r=relOf(company,1),go=h('div',{class:'sc-row'},btn('relgo','→ 뉴스·공시·관계망에서 크게 보기',()=>tab('news'),{class:'btn sc-btn sc-go'}));
+ if(!r.g)return card('rel',{label:'관계망',cls:'sc-rel'},head('관계망'),h('p',{class:'pending',dataset:{relWhy:''}},r.why));
+ const view=relView(r.g,new Set());
+ return card('rel',{label:'관계망',cls:'sc-rel'},head('관계망',h('span',{class:'sub',dataset:{relCount:''}},'관계 '+view.edges.length+'건')),
+  view.edges.length?relSvg(company,view,'mini'):null,relEmpty(r.g,view),go);
+}
+// 뉴스·공시 tab with a company: the big picture.
+function relCard(company){
+ if(V.rel.co!==company.company_id){V.rel.co=company.company_id;V.rel.sel=null;V.rel.edge=null;V.rel.zoom=1;}
+ const r=relOf(company,V.rel.depth);
+ if(!r.g)return card('rel',{label:'관계망',cls:'sc-rel'},head('관계망 · '+company.display_name),h('p',{class:'pending',dataset:{relWhy:''}},r.why),reason(REL_NOTE));
+ const view=relView(r.g,V.rel.off);
+ const seg=(k,label,on,f)=>h('button',{type:'button',dataset:{k},'aria-pressed':String(on),onclick:f},label);
+ return card('rel',{label:'관계망',cls:'sc-rel'},head('관계망 · '+company.display_name,h('span',{class:'sub',dataset:{relCount:''}},'관계 '+view.edges.length+'건')),
+  h('div',{class:'sc-row'},
+   h('div',{class:'sc-seg',role:'group','aria-label':'보기'},seg('relv-graph','그림',V.rel.view==='graph',()=>{V.rel.view='graph';render();}),seg('relv-list','목록',V.rel.view==='list',()=>{V.rel.view='list';render();})),
+   h('div',{class:'sc-seg',role:'group','aria-label':'범위'},seg('reld-1','1단계',V.rel.depth===1,()=>{V.rel.depth=1;V.rel.sel=null;V.rel.edge=null;render();}),seg('reld-2','2단계',V.rel.depth===2,()=>{V.rel.depth=2;V.rel.sel=null;V.rel.edge=null;render();}))),
+  h('div',{class:'sc-row sc-rel-kinds',role:'group','aria-label':'관계 종류'},REL_KINDS.map(k=>chip('relk-'+k[0],[relIcon(k[0]),k[1]],!V.rel.off.has(k[0]),()=>{V.rel.off.has(k[0])?V.rel.off.delete(k[0]):V.rel.off.add(k[0]);V.rel.sel=null;V.rel.edge=null;render();},{title:k[3]}))),
+  relEmpty(r.g,view),
+  view.edges.length?(V.rel.view==='list'?relList(view):h('div',{class:'sc-rel-grid'},relSvg(company,view,'big'),relInfo(view))):null,
+  relCutNote(r.g),reason(REL_NOTE));
+}
 /* ---------- 뉴스·공시 (spec v7 §6, owner 12/5; public zone, real data): one list, newest first, of 공시·확정 (SEC 8-K) and
    뉴스·신호 (GDELT, company IR) for the companies of this scope, read by the site's own readers (IS2Scope.live.loadNews). Title,
    link, time, company and classification only; no score is touched. The public files cover a fixed company list today, so the
@@ -2013,7 +2195,7 @@ function publicScreen(){
   const peers=company.classification_status==='unpublished'?h('p',{class:'pending',dataset:{noPeers:''}},'공개 분류 게시 전이라 같은 산업 순위표가 없습니다 · 전체 시장 순위는 위에 있습니다')
    :company.classification_status==='outside'?h('p',{class:'pending',dataset:{noPeers:''}},'분류 대상 밖 · 섹터와 하위 산업 비교에서 제외되어 같은 산업 순위표가 없습니다')
    :rankTable({rows,sc,focus,title:'같은 산업 순위표 · '+name});
-  const center=V.tab==='leaderboard'?[companyCard(company),radarCard(company),phaseBrief(),coreCharts(),analysisCards(),moreCard(),askCard(company),peers]:V.tab==='qgv'?[qgvCompanyLine(company),personalCard(company),qgvDetailCard(company)]:V.tab==='technical'&&privSignedIn()?[techCard(company)]:promptTab()?[promptCard()]:newsLive()?[newsCard(),opLive()?operatingCard():null].filter(Boolean):V.tab==='macro'?macroCards():[placeholder(V.tab)];
+  const center=V.tab==='leaderboard'?[companyCard(company),radarCard(company),phaseBrief(),coreCharts(),analysisCards(),relMini(company),moreCard(),askCard(company),peers]:V.tab==='qgv'?[qgvCompanyLine(company),personalCard(company),qgvDetailCard(company)]:V.tab==='technical'&&privSignedIn()?[techCard(company)]:promptTab()?[promptCard()]:newsLive()?[newsCard(),opLive()?operatingCard():null,relCard(company)].filter(Boolean):V.tab==='news'?[placeholder(V.tab),relCard(company)]:V.tab==='macro'?macroCards():[placeholder(V.tab)];
   return layout(center,h('p',{class:'reason sc-left-none'},'기업 화면입니다 · 위 경로로 범위로 돌아갑니다'),[]);
  }
  if(V.tab==='leaderboard'){
@@ -2059,6 +2241,8 @@ function render(){
  if(macroLive()){askMacro();askLights();}
  // Company home on the real data: the two one-line summaries (each file once per visit).
  if(M&&M.live&&(V.zone==='public'||privSignedIn())&&V.tab==='leaderboard'&&V.path.company!==null&&S.live){if(typeof S.live.loadLights==='function')askLights();askAxes();if(typeof S.live.loadNews==='function')askNews();if(opLive())askOperating();}
+ // 관계망: the company home's small picture and the 뉴스·공시 tab's big one share one read per visit.
+ if(M&&M.live&&(V.zone==='public'||privSignedIn())&&V.path.company!==null&&(V.tab==='leaderboard'||V.tab==='news'))askRel();
  if(!M){root.replaceChildren(h('p',{class:'pending',role:'status',dataset:{loading:''}},'공식 게시본을 읽는 중입니다'));return;}
  if(V.path.company===null||V.zone!=='private')PRICE_AT=null;   // leaving the company's private screen ends the visit (a failed price read is asked again next time)
  const active=document.activeElement&&root.contains(document.activeElement)&&document.activeElement.dataset?document.activeElement.dataset.k:null;
