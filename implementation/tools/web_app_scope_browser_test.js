@@ -1144,6 +1144,11 @@ async function relWalk(browser, server) {
     await p.click('[data-k=relk-supplier_customer]');
     same([await p.$eval('[data-card=rel] [data-rel-count]', (t) => t.textContent), await p.$eval('[data-k=relk-supplier_customer]', (b) => b.getAttribute('aria-pressed')), await p.$$eval('[data-rel-svg=big] .sc-rel-nd', (l) => l.length)],
       ['관계 4건', 'false', 5], L('a kind chip off: two lines and the customer dot leave'));
+    // Round trip with the kind still off: the company home keeps every kind (it has no chips), the news card keeps its filter (Codex #777).
+    await p.click('[data-k="tab-leaderboard"]'); await p.locator('[data-rel-svg=mini]').waitFor();
+    same([await p.$eval('[data-card=rel] [data-rel-count]', (t) => t.textContent), await p.$$eval('[data-rel-svg=mini] .sc-rel-e', (l) => l.length)], ['관계 6건', 6], L('home summary ignores the news-tab kind filter'));
+    await p.click('[data-k=relgo]'); await p.locator('[data-rel-svg=big]').waitFor();
+    same([await p.$eval('[data-card=rel] [data-rel-count]', (t) => t.textContent), await p.$eval('[data-k=relk-supplier_customer]', (b) => b.getAttribute('aria-pressed'))], ['관계 4건', 'false'], L('back on 뉴스·공시 the filter is still shown and applied'));
     await p.click('[data-k=relk-supplier_customer]');
     // 2단계: the neighbour's own line comes in; the far dot is drawn small.
     await p.click('[data-k=reld-2]'); await p.locator('[data-rel-svg=big] .sc-rel-nd.far').waitFor();

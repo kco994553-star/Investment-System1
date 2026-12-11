@@ -903,8 +903,9 @@ function relOf(company,depth){
 }
 const REL_STATE={NOT_COLLECTED:'아직 모으지 않은 기업입니다',PARTIAL:'일부 문서만 모았습니다',UNAVAILABLE:'자료를 확인할 수 없습니다',REVIEWED:null};
 // What is drawn: the part's lines of the kinds left on, and the dots still reachable from the centre through them.
-function relView(g){
- const edges=g.edges.filter(e=>!V.rel.off.has(e.kind)),dist=new Map([[g.centerId,0]]);
+// The kind chips live on the 뉴스·공시 card only; the company home's small picture always takes every kind (off = none).
+function relView(g,off){
+ const edges=g.edges.filter(e=>!off.has(e.kind)),dist=new Map([[g.centerId,0]]);
  for(let changed=true;changed;){changed=false;for(const e of edges){const a=dist.get(e.from),b=dist.get(e.to);
   if(a!==undefined&&b===undefined){dist.set(e.to,a+1);changed=true;}else if(b!==undefined&&a===undefined){dist.set(e.from,b+1);changed=true;}}}
  const byId=new Map(g.nodes.map(n=>[n.id,n]));
@@ -948,7 +949,7 @@ const relCut=(s,m)=>s.length>m?s.slice(0,m-1)+'…':s;
 const relRad=(n)=>n.d===0?17:n.d===2?7:11;
 const relNodeCls=(n)=>n.kind==='issuer'?'':String(n.kind).indexOf('manager')>=0?' mgr':' ext';
 function relSvg(company,view,size){
- const big=size==='big',w=340,hh=big?(V.rel.depth===2?520:380):240,key=company.company_id+'|'+size+'|'+(big?V.rel.depth:1)+'|'+[...V.rel.off].sort().join(','),P=relLayout(view,w,hh,key);
+ const big=size==='big',w=340,hh=big?(V.rel.depth===2?520:380):240,key=company.company_id+'|'+size+'|'+(big?V.rel.depth:1)+'|'+(big?[...V.rel.off].sort().join(','):''),P=relLayout(view,w,hh,key);
  const z=big?V.rel.zoom:1,vw=w/z,vh=hh/z,sel=big?V.rel.sel:null,se=big?V.rel.edge:null,any=!!(sel||se);
  const near=(id)=>!any||id===sel||(sel&&view.edges.some(e=>(e.from===sel&&e.to===id)||(e.to===sel&&e.from===id)))||(se&&view.edges.some(e=>e.id===se&&(e.from===id||e.to===id)));
  const lines=[],labels=[],dots=[];
@@ -1031,7 +1032,7 @@ const REL_NOTE='관계망은 QGV 점수에 들어가지 않습니다 · 공개 �
 function relMini(company){
  const r=relOf(company,1),go=h('div',{class:'sc-row'},btn('relgo','→ 뉴스·공시·관계망에서 크게 보기',()=>tab('news'),{class:'btn sc-btn sc-go'}));
  if(!r.g)return card('rel',{label:'관계망',cls:'sc-rel'},head('관계망'),h('p',{class:'pending',dataset:{relWhy:''}},r.why));
- const view=relView(r.g);
+ const view=relView(r.g,new Set());
  return card('rel',{label:'관계망',cls:'sc-rel'},head('관계망',h('span',{class:'sub',dataset:{relCount:''}},'관계 '+view.edges.length+'건')),
   view.edges.length?relSvg(company,view,'mini'):null,relEmpty(r.g,view),go);
 }
@@ -1040,7 +1041,7 @@ function relCard(company){
  if(V.rel.co!==company.company_id){V.rel.co=company.company_id;V.rel.sel=null;V.rel.edge=null;V.rel.zoom=1;}
  const r=relOf(company,V.rel.depth);
  if(!r.g)return card('rel',{label:'관계망',cls:'sc-rel'},head('관계망 · '+company.display_name),h('p',{class:'pending',dataset:{relWhy:''}},r.why),reason(REL_NOTE));
- const view=relView(r.g);
+ const view=relView(r.g,V.rel.off);
  const seg=(k,label,on,f)=>h('button',{type:'button',dataset:{k},'aria-pressed':String(on),onclick:f},label);
  return card('rel',{label:'관계망',cls:'sc-rel'},head('관계망 · '+company.display_name,h('span',{class:'sub',dataset:{relCount:''}},'관계 '+view.edges.length+'건')),
   h('div',{class:'sc-row'},
