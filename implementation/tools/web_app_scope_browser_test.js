@@ -1134,7 +1134,7 @@ async function relWalk(browser, server) {
     // Big picture: the centre's facts first, a line from the list picks that line and shows its document date.
     let x = await info(p);
     same([x[0], x[1], x[2].includes('지금 가운데 기업 · 이어진 곳 6개'), await p.$$eval('[data-rel-info] li', (l) => l.length)], ['node', '합성 중심 가', true, 6], L('info starts at the centre with its six lines'));
-    await p.click('[data-k=relline-e4]'); x = await info(p);
+    await p.click('[data-rel-line=e4]'); x = await info(p);
     same([x[0], x[1], x[2].includes('사 오는 곳·파는 곳'), x[2].includes('근거 문서일 2026-02-10'), await p.$$eval('[data-rel-svg=big] .sc-rel-e.on', (l) => l.length), await p.$$eval('[data-rel-svg=big] .sc-rel-elab', (l) => l.map((t) => t.textContent))],
       ['edge', '합성 이웃 나 → 합성 중심 가', true, true, 1, ['사 오는 곳·파는 곳']], L('a picked line: direction (supplier → customer), kind, document date, the line lit and named'));
     await p.click('[data-k=relsel-a]'); x = await info(p);
@@ -1151,6 +1151,11 @@ async function relWalk(browser, server) {
     // Keyboard: Enter on a dot picks it.
     await p.focus('[data-rel-svg=big] [data-rel-node=K]'); await p.keyboard.press('Enter'); x = await info(p);
     same([x[1], await p.$eval('[data-rel-svg=big] [data-rel-node=K]', (g) => g.classList.contains('sel'))], ['합성 고객', true], L('Enter on a dot picks it'));
+    same(await p.evaluate(() => [document.activeElement.dataset.relNode, document.activeElement.closest('[data-rel-svg]').dataset.relSvg]), ['K', 'big'], L('focus stays on the picked dot after the redraw (Codex #777)'));
+    const order0 = await p.$$eval('[data-rel-svg=big] [data-rel-node]', (l) => l.map((g) => g.dataset.relNode));
+    await p.keyboard.press('Tab'); const nextDot = await p.evaluate(() => document.activeElement.dataset.relNode || null);
+    same(nextDot, order0[order0.indexOf('K') + 1] || null, L('Tab goes on to the next dot'));
+    if (nextDot) { await p.keyboard.press('Space'); same(await p.evaluate(() => document.activeElement.dataset.relNode), nextDot, L('Space picks it and keeps focus there')); await p.focus('[data-rel-svg=big] [data-rel-node=K]'); await p.keyboard.press('Enter'); }
     // Zoom changes only the view box; 전체 보기 brings it back.
     const vb0 = await p.$eval('[data-rel-svg=big]', (s) => s.getAttribute('viewBox'));
     await p.click('[data-k=relzoom-in]'); const vb1 = await p.$eval('[data-rel-svg=big]', (s) => s.getAttribute('viewBox'));
@@ -1165,7 +1170,7 @@ async function relWalk(browser, server) {
     // The list view: one row per drawn line, readable without the picture; a row opens that line in the picture.
     await p.click('[data-k=relv-list]');
     same([await p.$$eval('[data-rel-list-view] li', (l) => l.length), await p.$$eval('[data-rel-svg]', (l) => l.length)], [7, 0], L('목록 lists the seven lines and hides the picture'));
-    await p.click('[data-k=relrow-e7]'); x = await info(p);
+    await p.click('[data-rel-row=e7]'); x = await info(p);
     same([x[1], await p.$eval('[data-k=relv-graph]', (b) => b.getAttribute('aria-pressed'))], ['합성 이웃 나 → 합성 먼 곳', 'true'], L('a list row goes back to the picture with that line picked'));
     if (width >= 1024) {
       const [g, i] = await p.$$eval('.sc-rel-grid > *', (l) => l.map((e) => e.getBoundingClientRect().left));

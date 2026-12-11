@@ -959,10 +959,11 @@ function relSvg(company,view,size){
   if(big)lines.push(h('svg:line',{class:'sc-rel-hit',dataset:{relEdge:e.id,relFrom:e.from,relTo:e.to},...at,onclick:()=>{V.rel.edge=V.rel.edge===e.id?null:e.id;V.rel.sel=null;render();}}));
   if(big&&hot)labels.push(h('svg:text',{class:'sc-rel-elab',x:((x1+x2)/2).toFixed(1),y:((y1+y2)/2-5).toFixed(1),'text-anchor':'middle'},REL_KIND.get(e.kind)[1]));
  }
+ const slot=new Map(view.nodes.map((n,i)=>[n.id,i]));
  for(const n of [...view.nodes].sort((a,b)=>b.d-a.d)){
   const p=P[n.id],r=relRad(n);
   const pick=()=>{if(!big){tab('news');return;}V.rel.sel=V.rel.sel===n.id?null:n.id;V.rel.edge=null;render();};
-  const g=h('svg:g',{class:'sc-rel-nd'+(n.d===0?' me':'')+relNodeCls(n)+(n.d===2?' far':'')+(sel===n.id?' sel':'')+(near(n.id)?'':' dimd'),dataset:{relNode:n.id},
+  const g=h('svg:g',{class:'sc-rel-nd'+(n.d===0?' me':'')+relNodeCls(n)+(n.d===2?' far':'')+(sel===n.id?' sel':'')+(near(n.id)?'':' dimd'),dataset:{relNode:n.id,k:'rel'+size+'-'+slot.get(n.id)},
    transform:'translate('+p.x.toFixed(1)+','+p.y.toFixed(1)+')',role:'button',tabindex:'0','aria-label':n.label+(big?'':' · 뉴스·공시·관계망에서 크게 보기'),
    onkeydown:(ev)=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();pick();}}},
    h('svg:circle',{r:String(r)}),relNodeCls(n)===' mgr'?h('svg:circle',{class:'in',r:String(r-3.5)}):null,
@@ -993,9 +994,10 @@ function relDrag(g,id,P,w,hh,tap){
  // A tap without a pointer (keyboard is handled by keydown) still selects.
  g.addEventListener('click',(ev)=>{if(ev.detail===0)tap();});
 }
+// Focus keys are positions, never the summary's ids (the page restores focus by a [data-k="…"] lookup).
 function relLine(e,from,view){
  const other=view.byId.get(e.from===from?e.to:e.from);
- return h('li',null,h('button',{type:'button',dataset:{k:'relline-'+e.id},onclick:()=>{V.rel.edge=e.id;V.rel.sel=null;render();}},
+ return h('li',null,h('button',{type:'button',dataset:{k:'relline-'+view.edges.indexOf(e),relLine:e.id},onclick:()=>{V.rel.edge=e.id;V.rel.sel=null;render();}},
   h('span',{class:'pill'},relWord(e,from)),h('span',null,other.label+' · 근거 문서일 '+e.documentDate)));
 }
 function relInfo(view){
@@ -1013,8 +1015,8 @@ function relInfo(view){
 }
 // The list view: every line drawn, one row each (the same facts as the picture, readable without it).
 function relList(view){
- return h('ul',{class:'sc-rel-list',dataset:{relListView:''}},view.edges.map(e=>{const a=view.byId.get(e.from),b=view.byId.get(e.to);
-  return h('li',null,h('button',{type:'button',dataset:{k:'relrow-'+e.id},onclick:()=>{V.rel.edge=e.id;V.rel.sel=null;V.rel.view='graph';render();}},
+ return h('ul',{class:'sc-rel-list',dataset:{relListView:''}},view.edges.map((e,i)=>{const a=view.byId.get(e.from),b=view.byId.get(e.to);
+  return h('li',null,h('button',{type:'button',dataset:{k:'relrow-'+i,relRow:e.id},onclick:()=>{V.rel.edge=e.id;V.rel.sel=null;V.rel.view='graph';render();}},
    h('span',{class:'pill'},REL_KIND.get(e.kind)[1]),h('span',null,a.label+(e.kind==='competitor'?' — ':' → ')+b.label+' · '+e.documentDate)));}));
 }
 const relCutNote=(g)=>{const n=Object.values(g.truncated||{}).reduce((s,x)=>s+(Number(x)||0),0);return n?reason('점은 가운데 포함 40곳까지만 · 더 있는 선 '+n+'건은 그리지 않았습니다'):null;};
