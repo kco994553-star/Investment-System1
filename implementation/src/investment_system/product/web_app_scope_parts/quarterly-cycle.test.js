@@ -20,3 +20,15 @@ assert.equal(summarize([...input].reverse()), null);
 assert.equal(summarize([{quarter:'2000-Q5',phase:null}]), null);
 assert.equal(summarize(rows(['UNKNOWN'])), null);
 assert.equal(summarize([]).observed_current_length, null);
+const {parse} = require('./quarterly-cycle');
+const scope = {kind:'sector', id:'S10', name:'합성 섹터', rows:input};
+const doc = {schema:'quarterly-scope-cycle/1-draft', as_of_quarter:input.at(-1).quarter,
+  rule_version:'synthetic', scopes:[scope]};
+const parsed = parse(doc);
+assert.ok(Object.isFrozen(parsed.scopes[0].rows[0]));
+assert.notEqual(parsed.scopes[0].rows, input);
+assert.equal(parse({...doc, scopes:[scope, scope]}), null);
+assert.equal(parse({...doc, as_of_quarter:'2099-Q4'}), null);
+assert.equal(parse({...doc, scopes:[{...scope, name:''}]}), null);
+assert.equal(parse({...doc, scopes:[{...scope, rows:[{...input.at(-1), price:1}]}]}), null);
+assert.deepEqual(parse({...doc, scopes:[]}).scopes, []);
