@@ -1,0 +1,1564 @@
+{
+  "schema": "monthly-warning-card/1",
+  "as_of_month": "2025-12",
+  "rule_version": "synthetic/1",
+  "persistence_months": 2,
+  "months": [
+    "2024-01",
+    "2024-02",
+    "2024-03",
+    "2024-04",
+    "2024-05",
+    "2024-06",
+    "2024-07",
+    "2024-08",
+    "2024-09",
+    "2024-10",
+    "2024-11",
+    "2024-12",
+    "2025-01",
+    "2025-02",
+    "2025-03",
+    "2025-04",
+    "2025-05",
+    "2025-06",
+    "2025-07",
+    "2025-08",
+    "2025-09",
+    "2025-10",
+    "2025-11",
+    "2025-12"
+  ],
+  "indicators": [
+    {
+      "id": "E09",
+      "name": "금리차",
+      "importance": "high",
+      "history": [
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-01-31T23:59:59Z",
+          "source_hash": "c671b376ce3aab66c4fd7fab750013bffc4c0d07aa35c81d441485b1e7ffa85e"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-02-29T23:59:59Z",
+          "source_hash": "d1a791d8e14226cb10025f63f41424e35d1825a4790e580f7c95f243a63e068b"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-03-31T23:59:59Z",
+          "source_hash": "821a2895f3f297d93da17a7680227cea4a6848fbd5dd0f23a7ce3caaa7c8bf1f"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-04-30T23:59:59Z",
+          "source_hash": "10a38358c46ae94aff924677db79f8e378f836d3adb95f2b9f0f393cc1620332"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-05-31T23:59:59Z",
+          "source_hash": "906dd27f9c9f6a34e13b12f5c0e1bee939ef2c5f86208748dfbb3c1a46809ff6"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-06-30T23:59:59Z",
+          "source_hash": "bef51dca45d0fc5e6f3aff942ded47d887260eda4b7b5f9a9a137b125d3a2142"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-07-31T23:59:59Z",
+          "source_hash": "6e48627843b7920547f546ee27901584023a442fc0dadfe6900c90ac77a6f9ab"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-08-31T23:59:59Z",
+          "source_hash": "06232abf1ab1b000ab14439b96f2db5230b70e0d08612e5dcca78848730e966a"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-09-30T23:59:59Z",
+          "source_hash": "d7076d84b790746a96c4e148f2929fb183bc89e9a644b59f6a949c1402b5853c"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-10-31T23:59:59Z",
+          "source_hash": "ac78890b62d0592e5a881bf0646f1e0673ad29f727e377d3395f054af97553c7"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-11-30T23:59:59Z",
+          "source_hash": "98cb8e764028810e77d80a7decbd2cdcebe08459613a05ff580e372127ce89b1"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-12-31T23:59:59Z",
+          "source_hash": "8766062d701e7b1702f8abea90a5748ce9e33fdffe6d13a42edf3e0945d26669"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-01-31T23:59:59Z",
+          "source_hash": "37b84698197ea4f00735b3cf6ef6989ffd216d4df862c979a9f7936039cd37f7"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-02-28T23:59:59Z",
+          "source_hash": "9c86541d621cc5e92b3a4483e196a3c131217cffc5d84e41c9bbf610a63cbb8e"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-03-31T23:59:59Z",
+          "source_hash": "3b4f42ef96129099473bc9ed1d185d5a93950c70b6a608d88771a99a6c2baf0d"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-04-30T23:59:59Z",
+          "source_hash": "d66c3fca4a02b76b2afd03d810847862b04c81cf15587d9afab8d7624a9c7e94"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-05-31T23:59:59Z",
+          "source_hash": "ba358d2cf2dd1b16dc60ee0f3c7701cefd5146bd7f8aeb682782fcfe88717076"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-06-30T23:59:59Z",
+          "source_hash": "c80544c4a21ddbae175c6f69f586307bd9a56fbd2b050eeb7c80f3ccab30d858"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-07-31T23:59:59Z",
+          "source_hash": "0e3fe19539bf27164873b81711edbd73714169b18e941cd3ab71f49aa427a764"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-08-31T23:59:59Z",
+          "source_hash": "67e7f7128c1de84598f321ceb486114fb413a015ecde1c7dd6e3fead46177b16"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-09-30T23:59:59Z",
+          "source_hash": "0dc622e9f0efc69f7b96545d1c1c607a0e70ecc443acf0ab83bbf584f6a35411"
+        },
+        {
+          "phase": "CAUTION",
+          "reason": null,
+          "cutoff": "2025-10-31T23:59:59Z",
+          "source_hash": "b83070685a81400d0b8620b8bf859ffc4174b42617cb6b117c30be4cdd039107"
+        },
+        {
+          "phase": "WARNING",
+          "reason": null,
+          "cutoff": "2025-11-30T23:59:59Z",
+          "source_hash": "6ba8af240706036e7981958db1ff891ada64715b91655ad7c169c880bcb30fbd"
+        },
+        {
+          "phase": "WARNING",
+          "reason": null,
+          "cutoff": "2025-12-31T23:59:59Z",
+          "source_hash": "a44eef57f24050692a13352323afc7cc147fa7ed2172cb0d3dd5c7a8d0f415a8"
+        }
+      ],
+      "current_run_months": 2,
+      "run_is_lower_bound": false
+    },
+    {
+      "id": "E13",
+      "name": "실업률격차",
+      "importance": "high",
+      "history": [
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-01-31T23:59:59Z",
+          "source_hash": "c671b376ce3aab66c4fd7fab750013bffc4c0d07aa35c81d441485b1e7ffa85e"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-02-29T23:59:59Z",
+          "source_hash": "d1a791d8e14226cb10025f63f41424e35d1825a4790e580f7c95f243a63e068b"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-03-31T23:59:59Z",
+          "source_hash": "821a2895f3f297d93da17a7680227cea4a6848fbd5dd0f23a7ce3caaa7c8bf1f"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-04-30T23:59:59Z",
+          "source_hash": "10a38358c46ae94aff924677db79f8e378f836d3adb95f2b9f0f393cc1620332"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-05-31T23:59:59Z",
+          "source_hash": "906dd27f9c9f6a34e13b12f5c0e1bee939ef2c5f86208748dfbb3c1a46809ff6"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-06-30T23:59:59Z",
+          "source_hash": "bef51dca45d0fc5e6f3aff942ded47d887260eda4b7b5f9a9a137b125d3a2142"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-07-31T23:59:59Z",
+          "source_hash": "6e48627843b7920547f546ee27901584023a442fc0dadfe6900c90ac77a6f9ab"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-08-31T23:59:59Z",
+          "source_hash": "06232abf1ab1b000ab14439b96f2db5230b70e0d08612e5dcca78848730e966a"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-09-30T23:59:59Z",
+          "source_hash": "d7076d84b790746a96c4e148f2929fb183bc89e9a644b59f6a949c1402b5853c"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-10-31T23:59:59Z",
+          "source_hash": "ac78890b62d0592e5a881bf0646f1e0673ad29f727e377d3395f054af97553c7"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-11-30T23:59:59Z",
+          "source_hash": "98cb8e764028810e77d80a7decbd2cdcebe08459613a05ff580e372127ce89b1"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-12-31T23:59:59Z",
+          "source_hash": "8766062d701e7b1702f8abea90a5748ce9e33fdffe6d13a42edf3e0945d26669"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-01-31T23:59:59Z",
+          "source_hash": "37b84698197ea4f00735b3cf6ef6989ffd216d4df862c979a9f7936039cd37f7"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-02-28T23:59:59Z",
+          "source_hash": "9c86541d621cc5e92b3a4483e196a3c131217cffc5d84e41c9bbf610a63cbb8e"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-03-31T23:59:59Z",
+          "source_hash": "3b4f42ef96129099473bc9ed1d185d5a93950c70b6a608d88771a99a6c2baf0d"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-04-30T23:59:59Z",
+          "source_hash": "d66c3fca4a02b76b2afd03d810847862b04c81cf15587d9afab8d7624a9c7e94"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-05-31T23:59:59Z",
+          "source_hash": "ba358d2cf2dd1b16dc60ee0f3c7701cefd5146bd7f8aeb682782fcfe88717076"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-06-30T23:59:59Z",
+          "source_hash": "c80544c4a21ddbae175c6f69f586307bd9a56fbd2b050eeb7c80f3ccab30d858"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-07-31T23:59:59Z",
+          "source_hash": "0e3fe19539bf27164873b81711edbd73714169b18e941cd3ab71f49aa427a764"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-08-31T23:59:59Z",
+          "source_hash": "67e7f7128c1de84598f321ceb486114fb413a015ecde1c7dd6e3fead46177b16"
+        },
+        {
+          "phase": "CAUTION",
+          "reason": null,
+          "cutoff": "2025-09-30T23:59:59Z",
+          "source_hash": "0dc622e9f0efc69f7b96545d1c1c607a0e70ecc443acf0ab83bbf584f6a35411"
+        },
+        {
+          "phase": null,
+          "reason": "INSUFFICIENT_HISTORY",
+          "cutoff": "2025-10-31T23:59:59Z",
+          "source_hash": "b83070685a81400d0b8620b8bf859ffc4174b42617cb6b117c30be4cdd039107"
+        },
+        {
+          "phase": "GOOD",
+          "reason": null,
+          "cutoff": "2025-11-30T23:59:59Z",
+          "source_hash": "6ba8af240706036e7981958db1ff891ada64715b91655ad7c169c880bcb30fbd"
+        },
+        {
+          "phase": "GOOD",
+          "reason": null,
+          "cutoff": "2025-12-31T23:59:59Z",
+          "source_hash": "a44eef57f24050692a13352323afc7cc147fa7ed2172cb0d3dd5c7a8d0f415a8"
+        }
+      ],
+      "current_run_months": 2,
+      "run_is_lower_bound": true
+    },
+    {
+      "id": "E14",
+      "name": "청구",
+      "importance": "normal",
+      "history": [
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-01-31T23:59:59Z",
+          "source_hash": "c671b376ce3aab66c4fd7fab750013bffc4c0d07aa35c81d441485b1e7ffa85e"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-02-29T23:59:59Z",
+          "source_hash": "d1a791d8e14226cb10025f63f41424e35d1825a4790e580f7c95f243a63e068b"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-03-31T23:59:59Z",
+          "source_hash": "821a2895f3f297d93da17a7680227cea4a6848fbd5dd0f23a7ce3caaa7c8bf1f"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-04-30T23:59:59Z",
+          "source_hash": "10a38358c46ae94aff924677db79f8e378f836d3adb95f2b9f0f393cc1620332"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-05-31T23:59:59Z",
+          "source_hash": "906dd27f9c9f6a34e13b12f5c0e1bee939ef2c5f86208748dfbb3c1a46809ff6"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-06-30T23:59:59Z",
+          "source_hash": "bef51dca45d0fc5e6f3aff942ded47d887260eda4b7b5f9a9a137b125d3a2142"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-07-31T23:59:59Z",
+          "source_hash": "6e48627843b7920547f546ee27901584023a442fc0dadfe6900c90ac77a6f9ab"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-08-31T23:59:59Z",
+          "source_hash": "06232abf1ab1b000ab14439b96f2db5230b70e0d08612e5dcca78848730e966a"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-09-30T23:59:59Z",
+          "source_hash": "d7076d84b790746a96c4e148f2929fb183bc89e9a644b59f6a949c1402b5853c"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-10-31T23:59:59Z",
+          "source_hash": "ac78890b62d0592e5a881bf0646f1e0673ad29f727e377d3395f054af97553c7"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-11-30T23:59:59Z",
+          "source_hash": "98cb8e764028810e77d80a7decbd2cdcebe08459613a05ff580e372127ce89b1"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-12-31T23:59:59Z",
+          "source_hash": "8766062d701e7b1702f8abea90a5748ce9e33fdffe6d13a42edf3e0945d26669"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-01-31T23:59:59Z",
+          "source_hash": "37b84698197ea4f00735b3cf6ef6989ffd216d4df862c979a9f7936039cd37f7"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-02-28T23:59:59Z",
+          "source_hash": "9c86541d621cc5e92b3a4483e196a3c131217cffc5d84e41c9bbf610a63cbb8e"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-03-31T23:59:59Z",
+          "source_hash": "3b4f42ef96129099473bc9ed1d185d5a93950c70b6a608d88771a99a6c2baf0d"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-04-30T23:59:59Z",
+          "source_hash": "d66c3fca4a02b76b2afd03d810847862b04c81cf15587d9afab8d7624a9c7e94"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-05-31T23:59:59Z",
+          "source_hash": "ba358d2cf2dd1b16dc60ee0f3c7701cefd5146bd7f8aeb682782fcfe88717076"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-06-30T23:59:59Z",
+          "source_hash": "c80544c4a21ddbae175c6f69f586307bd9a56fbd2b050eeb7c80f3ccab30d858"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-07-31T23:59:59Z",
+          "source_hash": "0e3fe19539bf27164873b81711edbd73714169b18e941cd3ab71f49aa427a764"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-08-31T23:59:59Z",
+          "source_hash": "67e7f7128c1de84598f321ceb486114fb413a015ecde1c7dd6e3fead46177b16"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-09-30T23:59:59Z",
+          "source_hash": "0dc622e9f0efc69f7b96545d1c1c607a0e70ecc443acf0ab83bbf584f6a35411"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-10-31T23:59:59Z",
+          "source_hash": "b83070685a81400d0b8620b8bf859ffc4174b42617cb6b117c30be4cdd039107"
+        },
+        {
+          "phase": "GOOD",
+          "reason": null,
+          "cutoff": "2025-11-30T23:59:59Z",
+          "source_hash": "6ba8af240706036e7981958db1ff891ada64715b91655ad7c169c880bcb30fbd"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-12-31T23:59:59Z",
+          "source_hash": "a44eef57f24050692a13352323afc7cc147fa7ed2172cb0d3dd5c7a8d0f415a8"
+        }
+      ],
+      "current_run_months": 1,
+      "run_is_lower_bound": false
+    },
+    {
+      "id": "E16",
+      "name": "임시직",
+      "importance": "low",
+      "history": [
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-01-31T23:59:59Z",
+          "source_hash": "c671b376ce3aab66c4fd7fab750013bffc4c0d07aa35c81d441485b1e7ffa85e"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-02-29T23:59:59Z",
+          "source_hash": "d1a791d8e14226cb10025f63f41424e35d1825a4790e580f7c95f243a63e068b"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-03-31T23:59:59Z",
+          "source_hash": "821a2895f3f297d93da17a7680227cea4a6848fbd5dd0f23a7ce3caaa7c8bf1f"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-04-30T23:59:59Z",
+          "source_hash": "10a38358c46ae94aff924677db79f8e378f836d3adb95f2b9f0f393cc1620332"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-05-31T23:59:59Z",
+          "source_hash": "906dd27f9c9f6a34e13b12f5c0e1bee939ef2c5f86208748dfbb3c1a46809ff6"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-06-30T23:59:59Z",
+          "source_hash": "bef51dca45d0fc5e6f3aff942ded47d887260eda4b7b5f9a9a137b125d3a2142"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-07-31T23:59:59Z",
+          "source_hash": "6e48627843b7920547f546ee27901584023a442fc0dadfe6900c90ac77a6f9ab"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-08-31T23:59:59Z",
+          "source_hash": "06232abf1ab1b000ab14439b96f2db5230b70e0d08612e5dcca78848730e966a"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-09-30T23:59:59Z",
+          "source_hash": "d7076d84b790746a96c4e148f2929fb183bc89e9a644b59f6a949c1402b5853c"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-10-31T23:59:59Z",
+          "source_hash": "ac78890b62d0592e5a881bf0646f1e0673ad29f727e377d3395f054af97553c7"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-11-30T23:59:59Z",
+          "source_hash": "98cb8e764028810e77d80a7decbd2cdcebe08459613a05ff580e372127ce89b1"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-12-31T23:59:59Z",
+          "source_hash": "8766062d701e7b1702f8abea90a5748ce9e33fdffe6d13a42edf3e0945d26669"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-01-31T23:59:59Z",
+          "source_hash": "37b84698197ea4f00735b3cf6ef6989ffd216d4df862c979a9f7936039cd37f7"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-02-28T23:59:59Z",
+          "source_hash": "9c86541d621cc5e92b3a4483e196a3c131217cffc5d84e41c9bbf610a63cbb8e"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-03-31T23:59:59Z",
+          "source_hash": "3b4f42ef96129099473bc9ed1d185d5a93950c70b6a608d88771a99a6c2baf0d"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-04-30T23:59:59Z",
+          "source_hash": "d66c3fca4a02b76b2afd03d810847862b04c81cf15587d9afab8d7624a9c7e94"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-05-31T23:59:59Z",
+          "source_hash": "ba358d2cf2dd1b16dc60ee0f3c7701cefd5146bd7f8aeb682782fcfe88717076"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-06-30T23:59:59Z",
+          "source_hash": "c80544c4a21ddbae175c6f69f586307bd9a56fbd2b050eeb7c80f3ccab30d858"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-07-31T23:59:59Z",
+          "source_hash": "0e3fe19539bf27164873b81711edbd73714169b18e941cd3ab71f49aa427a764"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-08-31T23:59:59Z",
+          "source_hash": "67e7f7128c1de84598f321ceb486114fb413a015ecde1c7dd6e3fead46177b16"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-09-30T23:59:59Z",
+          "source_hash": "0dc622e9f0efc69f7b96545d1c1c607a0e70ecc443acf0ab83bbf584f6a35411"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-10-31T23:59:59Z",
+          "source_hash": "b83070685a81400d0b8620b8bf859ffc4174b42617cb6b117c30be4cdd039107"
+        },
+        {
+          "phase": "CAUTION",
+          "reason": null,
+          "cutoff": "2025-11-30T23:59:59Z",
+          "source_hash": "6ba8af240706036e7981958db1ff891ada64715b91655ad7c169c880bcb30fbd"
+        },
+        {
+          "phase": null,
+          "reason": "INSUFFICIENT_HISTORY",
+          "cutoff": "2025-12-31T23:59:59Z",
+          "source_hash": "a44eef57f24050692a13352323afc7cc147fa7ed2172cb0d3dd5c7a8d0f415a8"
+        }
+      ],
+      "current_run_months": null,
+      "run_is_lower_bound": null
+    },
+    {
+      "id": "E17",
+      "name": "근로시간",
+      "importance": "normal",
+      "history": [
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-01-31T23:59:59Z",
+          "source_hash": "c671b376ce3aab66c4fd7fab750013bffc4c0d07aa35c81d441485b1e7ffa85e"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-02-29T23:59:59Z",
+          "source_hash": "d1a791d8e14226cb10025f63f41424e35d1825a4790e580f7c95f243a63e068b"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-03-31T23:59:59Z",
+          "source_hash": "821a2895f3f297d93da17a7680227cea4a6848fbd5dd0f23a7ce3caaa7c8bf1f"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-04-30T23:59:59Z",
+          "source_hash": "10a38358c46ae94aff924677db79f8e378f836d3adb95f2b9f0f393cc1620332"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-05-31T23:59:59Z",
+          "source_hash": "906dd27f9c9f6a34e13b12f5c0e1bee939ef2c5f86208748dfbb3c1a46809ff6"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-06-30T23:59:59Z",
+          "source_hash": "bef51dca45d0fc5e6f3aff942ded47d887260eda4b7b5f9a9a137b125d3a2142"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-07-31T23:59:59Z",
+          "source_hash": "6e48627843b7920547f546ee27901584023a442fc0dadfe6900c90ac77a6f9ab"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-08-31T23:59:59Z",
+          "source_hash": "06232abf1ab1b000ab14439b96f2db5230b70e0d08612e5dcca78848730e966a"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-09-30T23:59:59Z",
+          "source_hash": "d7076d84b790746a96c4e148f2929fb183bc89e9a644b59f6a949c1402b5853c"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-10-31T23:59:59Z",
+          "source_hash": "ac78890b62d0592e5a881bf0646f1e0673ad29f727e377d3395f054af97553c7"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-11-30T23:59:59Z",
+          "source_hash": "98cb8e764028810e77d80a7decbd2cdcebe08459613a05ff580e372127ce89b1"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-12-31T23:59:59Z",
+          "source_hash": "8766062d701e7b1702f8abea90a5748ce9e33fdffe6d13a42edf3e0945d26669"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-01-31T23:59:59Z",
+          "source_hash": "37b84698197ea4f00735b3cf6ef6989ffd216d4df862c979a9f7936039cd37f7"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-02-28T23:59:59Z",
+          "source_hash": "9c86541d621cc5e92b3a4483e196a3c131217cffc5d84e41c9bbf610a63cbb8e"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-03-31T23:59:59Z",
+          "source_hash": "3b4f42ef96129099473bc9ed1d185d5a93950c70b6a608d88771a99a6c2baf0d"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-04-30T23:59:59Z",
+          "source_hash": "d66c3fca4a02b76b2afd03d810847862b04c81cf15587d9afab8d7624a9c7e94"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-05-31T23:59:59Z",
+          "source_hash": "ba358d2cf2dd1b16dc60ee0f3c7701cefd5146bd7f8aeb682782fcfe88717076"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-06-30T23:59:59Z",
+          "source_hash": "c80544c4a21ddbae175c6f69f586307bd9a56fbd2b050eeb7c80f3ccab30d858"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-07-31T23:59:59Z",
+          "source_hash": "0e3fe19539bf27164873b81711edbd73714169b18e941cd3ab71f49aa427a764"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-08-31T23:59:59Z",
+          "source_hash": "67e7f7128c1de84598f321ceb486114fb413a015ecde1c7dd6e3fead46177b16"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-09-30T23:59:59Z",
+          "source_hash": "0dc622e9f0efc69f7b96545d1c1c607a0e70ecc443acf0ab83bbf584f6a35411"
+        },
+        {
+          "phase": "CAUTION",
+          "reason": null,
+          "cutoff": "2025-10-31T23:59:59Z",
+          "source_hash": "b83070685a81400d0b8620b8bf859ffc4174b42617cb6b117c30be4cdd039107"
+        },
+        {
+          "phase": "WARNING",
+          "reason": null,
+          "cutoff": "2025-11-30T23:59:59Z",
+          "source_hash": "6ba8af240706036e7981958db1ff891ada64715b91655ad7c169c880bcb30fbd"
+        },
+        {
+          "phase": "WARNING",
+          "reason": null,
+          "cutoff": "2025-12-31T23:59:59Z",
+          "source_hash": "a44eef57f24050692a13352323afc7cc147fa7ed2172cb0d3dd5c7a8d0f415a8"
+        }
+      ],
+      "current_run_months": 2,
+      "run_is_lower_bound": false
+    },
+    {
+      "id": "E21",
+      "name": "자본재주문",
+      "importance": "normal",
+      "history": [
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-01-31T23:59:59Z",
+          "source_hash": "c671b376ce3aab66c4fd7fab750013bffc4c0d07aa35c81d441485b1e7ffa85e"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-02-29T23:59:59Z",
+          "source_hash": "d1a791d8e14226cb10025f63f41424e35d1825a4790e580f7c95f243a63e068b"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-03-31T23:59:59Z",
+          "source_hash": "821a2895f3f297d93da17a7680227cea4a6848fbd5dd0f23a7ce3caaa7c8bf1f"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-04-30T23:59:59Z",
+          "source_hash": "10a38358c46ae94aff924677db79f8e378f836d3adb95f2b9f0f393cc1620332"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-05-31T23:59:59Z",
+          "source_hash": "906dd27f9c9f6a34e13b12f5c0e1bee939ef2c5f86208748dfbb3c1a46809ff6"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-06-30T23:59:59Z",
+          "source_hash": "bef51dca45d0fc5e6f3aff942ded47d887260eda4b7b5f9a9a137b125d3a2142"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-07-31T23:59:59Z",
+          "source_hash": "6e48627843b7920547f546ee27901584023a442fc0dadfe6900c90ac77a6f9ab"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-08-31T23:59:59Z",
+          "source_hash": "06232abf1ab1b000ab14439b96f2db5230b70e0d08612e5dcca78848730e966a"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-09-30T23:59:59Z",
+          "source_hash": "d7076d84b790746a96c4e148f2929fb183bc89e9a644b59f6a949c1402b5853c"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-10-31T23:59:59Z",
+          "source_hash": "ac78890b62d0592e5a881bf0646f1e0673ad29f727e377d3395f054af97553c7"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-11-30T23:59:59Z",
+          "source_hash": "98cb8e764028810e77d80a7decbd2cdcebe08459613a05ff580e372127ce89b1"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-12-31T23:59:59Z",
+          "source_hash": "8766062d701e7b1702f8abea90a5748ce9e33fdffe6d13a42edf3e0945d26669"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-01-31T23:59:59Z",
+          "source_hash": "37b84698197ea4f00735b3cf6ef6989ffd216d4df862c979a9f7936039cd37f7"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-02-28T23:59:59Z",
+          "source_hash": "9c86541d621cc5e92b3a4483e196a3c131217cffc5d84e41c9bbf610a63cbb8e"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-03-31T23:59:59Z",
+          "source_hash": "3b4f42ef96129099473bc9ed1d185d5a93950c70b6a608d88771a99a6c2baf0d"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-04-30T23:59:59Z",
+          "source_hash": "d66c3fca4a02b76b2afd03d810847862b04c81cf15587d9afab8d7624a9c7e94"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-05-31T23:59:59Z",
+          "source_hash": "ba358d2cf2dd1b16dc60ee0f3c7701cefd5146bd7f8aeb682782fcfe88717076"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-06-30T23:59:59Z",
+          "source_hash": "c80544c4a21ddbae175c6f69f586307bd9a56fbd2b050eeb7c80f3ccab30d858"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-07-31T23:59:59Z",
+          "source_hash": "0e3fe19539bf27164873b81711edbd73714169b18e941cd3ab71f49aa427a764"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-08-31T23:59:59Z",
+          "source_hash": "67e7f7128c1de84598f321ceb486114fb413a015ecde1c7dd6e3fead46177b16"
+        },
+        {
+          "phase": "CAUTION",
+          "reason": null,
+          "cutoff": "2025-09-30T23:59:59Z",
+          "source_hash": "0dc622e9f0efc69f7b96545d1c1c607a0e70ecc443acf0ab83bbf584f6a35411"
+        },
+        {
+          "phase": null,
+          "reason": "INSUFFICIENT_HISTORY",
+          "cutoff": "2025-10-31T23:59:59Z",
+          "source_hash": "b83070685a81400d0b8620b8bf859ffc4174b42617cb6b117c30be4cdd039107"
+        },
+        {
+          "phase": "GOOD",
+          "reason": null,
+          "cutoff": "2025-11-30T23:59:59Z",
+          "source_hash": "6ba8af240706036e7981958db1ff891ada64715b91655ad7c169c880bcb30fbd"
+        },
+        {
+          "phase": "GOOD",
+          "reason": null,
+          "cutoff": "2025-12-31T23:59:59Z",
+          "source_hash": "a44eef57f24050692a13352323afc7cc147fa7ed2172cb0d3dd5c7a8d0f415a8"
+        }
+      ],
+      "current_run_months": 2,
+      "run_is_lower_bound": true
+    },
+    {
+      "id": "E22",
+      "name": "산업생산",
+      "importance": "low",
+      "history": [
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-01-31T23:59:59Z",
+          "source_hash": "c671b376ce3aab66c4fd7fab750013bffc4c0d07aa35c81d441485b1e7ffa85e"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-02-29T23:59:59Z",
+          "source_hash": "d1a791d8e14226cb10025f63f41424e35d1825a4790e580f7c95f243a63e068b"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-03-31T23:59:59Z",
+          "source_hash": "821a2895f3f297d93da17a7680227cea4a6848fbd5dd0f23a7ce3caaa7c8bf1f"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-04-30T23:59:59Z",
+          "source_hash": "10a38358c46ae94aff924677db79f8e378f836d3adb95f2b9f0f393cc1620332"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-05-31T23:59:59Z",
+          "source_hash": "906dd27f9c9f6a34e13b12f5c0e1bee939ef2c5f86208748dfbb3c1a46809ff6"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-06-30T23:59:59Z",
+          "source_hash": "bef51dca45d0fc5e6f3aff942ded47d887260eda4b7b5f9a9a137b125d3a2142"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-07-31T23:59:59Z",
+          "source_hash": "6e48627843b7920547f546ee27901584023a442fc0dadfe6900c90ac77a6f9ab"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-08-31T23:59:59Z",
+          "source_hash": "06232abf1ab1b000ab14439b96f2db5230b70e0d08612e5dcca78848730e966a"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-09-30T23:59:59Z",
+          "source_hash": "d7076d84b790746a96c4e148f2929fb183bc89e9a644b59f6a949c1402b5853c"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-10-31T23:59:59Z",
+          "source_hash": "ac78890b62d0592e5a881bf0646f1e0673ad29f727e377d3395f054af97553c7"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-11-30T23:59:59Z",
+          "source_hash": "98cb8e764028810e77d80a7decbd2cdcebe08459613a05ff580e372127ce89b1"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-12-31T23:59:59Z",
+          "source_hash": "8766062d701e7b1702f8abea90a5748ce9e33fdffe6d13a42edf3e0945d26669"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-01-31T23:59:59Z",
+          "source_hash": "37b84698197ea4f00735b3cf6ef6989ffd216d4df862c979a9f7936039cd37f7"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-02-28T23:59:59Z",
+          "source_hash": "9c86541d621cc5e92b3a4483e196a3c131217cffc5d84e41c9bbf610a63cbb8e"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-03-31T23:59:59Z",
+          "source_hash": "3b4f42ef96129099473bc9ed1d185d5a93950c70b6a608d88771a99a6c2baf0d"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-04-30T23:59:59Z",
+          "source_hash": "d66c3fca4a02b76b2afd03d810847862b04c81cf15587d9afab8d7624a9c7e94"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-05-31T23:59:59Z",
+          "source_hash": "ba358d2cf2dd1b16dc60ee0f3c7701cefd5146bd7f8aeb682782fcfe88717076"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-06-30T23:59:59Z",
+          "source_hash": "c80544c4a21ddbae175c6f69f586307bd9a56fbd2b050eeb7c80f3ccab30d858"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-07-31T23:59:59Z",
+          "source_hash": "0e3fe19539bf27164873b81711edbd73714169b18e941cd3ab71f49aa427a764"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-08-31T23:59:59Z",
+          "source_hash": "67e7f7128c1de84598f321ceb486114fb413a015ecde1c7dd6e3fead46177b16"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-09-30T23:59:59Z",
+          "source_hash": "0dc622e9f0efc69f7b96545d1c1c607a0e70ecc443acf0ab83bbf584f6a35411"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-10-31T23:59:59Z",
+          "source_hash": "b83070685a81400d0b8620b8bf859ffc4174b42617cb6b117c30be4cdd039107"
+        },
+        {
+          "phase": "GOOD",
+          "reason": null,
+          "cutoff": "2025-11-30T23:59:59Z",
+          "source_hash": "6ba8af240706036e7981958db1ff891ada64715b91655ad7c169c880bcb30fbd"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-12-31T23:59:59Z",
+          "source_hash": "a44eef57f24050692a13352323afc7cc147fa7ed2172cb0d3dd5c7a8d0f415a8"
+        }
+      ],
+      "current_run_months": 1,
+      "run_is_lower_bound": false
+    },
+    {
+      "id": "E25",
+      "name": "실질GDP",
+      "importance": "low",
+      "history": [
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-01-31T23:59:59Z",
+          "source_hash": "c671b376ce3aab66c4fd7fab750013bffc4c0d07aa35c81d441485b1e7ffa85e"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-02-29T23:59:59Z",
+          "source_hash": "d1a791d8e14226cb10025f63f41424e35d1825a4790e580f7c95f243a63e068b"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-03-31T23:59:59Z",
+          "source_hash": "821a2895f3f297d93da17a7680227cea4a6848fbd5dd0f23a7ce3caaa7c8bf1f"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-04-30T23:59:59Z",
+          "source_hash": "10a38358c46ae94aff924677db79f8e378f836d3adb95f2b9f0f393cc1620332"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-05-31T23:59:59Z",
+          "source_hash": "906dd27f9c9f6a34e13b12f5c0e1bee939ef2c5f86208748dfbb3c1a46809ff6"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-06-30T23:59:59Z",
+          "source_hash": "bef51dca45d0fc5e6f3aff942ded47d887260eda4b7b5f9a9a137b125d3a2142"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-07-31T23:59:59Z",
+          "source_hash": "6e48627843b7920547f546ee27901584023a442fc0dadfe6900c90ac77a6f9ab"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-08-31T23:59:59Z",
+          "source_hash": "06232abf1ab1b000ab14439b96f2db5230b70e0d08612e5dcca78848730e966a"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-09-30T23:59:59Z",
+          "source_hash": "d7076d84b790746a96c4e148f2929fb183bc89e9a644b59f6a949c1402b5853c"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-10-31T23:59:59Z",
+          "source_hash": "ac78890b62d0592e5a881bf0646f1e0673ad29f727e377d3395f054af97553c7"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-11-30T23:59:59Z",
+          "source_hash": "98cb8e764028810e77d80a7decbd2cdcebe08459613a05ff580e372127ce89b1"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-12-31T23:59:59Z",
+          "source_hash": "8766062d701e7b1702f8abea90a5748ce9e33fdffe6d13a42edf3e0945d26669"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-01-31T23:59:59Z",
+          "source_hash": "37b84698197ea4f00735b3cf6ef6989ffd216d4df862c979a9f7936039cd37f7"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-02-28T23:59:59Z",
+          "source_hash": "9c86541d621cc5e92b3a4483e196a3c131217cffc5d84e41c9bbf610a63cbb8e"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-03-31T23:59:59Z",
+          "source_hash": "3b4f42ef96129099473bc9ed1d185d5a93950c70b6a608d88771a99a6c2baf0d"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-04-30T23:59:59Z",
+          "source_hash": "d66c3fca4a02b76b2afd03d810847862b04c81cf15587d9afab8d7624a9c7e94"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-05-31T23:59:59Z",
+          "source_hash": "ba358d2cf2dd1b16dc60ee0f3c7701cefd5146bd7f8aeb682782fcfe88717076"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-06-30T23:59:59Z",
+          "source_hash": "c80544c4a21ddbae175c6f69f586307bd9a56fbd2b050eeb7c80f3ccab30d858"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-07-31T23:59:59Z",
+          "source_hash": "0e3fe19539bf27164873b81711edbd73714169b18e941cd3ab71f49aa427a764"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-08-31T23:59:59Z",
+          "source_hash": "67e7f7128c1de84598f321ceb486114fb413a015ecde1c7dd6e3fead46177b16"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-09-30T23:59:59Z",
+          "source_hash": "0dc622e9f0efc69f7b96545d1c1c607a0e70ecc443acf0ab83bbf584f6a35411"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-10-31T23:59:59Z",
+          "source_hash": "b83070685a81400d0b8620b8bf859ffc4174b42617cb6b117c30be4cdd039107"
+        },
+        {
+          "phase": "CAUTION",
+          "reason": null,
+          "cutoff": "2025-11-30T23:59:59Z",
+          "source_hash": "6ba8af240706036e7981958db1ff891ada64715b91655ad7c169c880bcb30fbd"
+        },
+        {
+          "phase": null,
+          "reason": "INSUFFICIENT_HISTORY",
+          "cutoff": "2025-12-31T23:59:59Z",
+          "source_hash": "a44eef57f24050692a13352323afc7cc147fa7ed2172cb0d3dd5c7a8d0f415a8"
+        }
+      ],
+      "current_run_months": null,
+      "run_is_lower_bound": null
+    },
+    {
+      "id": "E26",
+      "name": "건축허가",
+      "importance": "normal",
+      "history": [
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-01-31T23:59:59Z",
+          "source_hash": "c671b376ce3aab66c4fd7fab750013bffc4c0d07aa35c81d441485b1e7ffa85e"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-02-29T23:59:59Z",
+          "source_hash": "d1a791d8e14226cb10025f63f41424e35d1825a4790e580f7c95f243a63e068b"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-03-31T23:59:59Z",
+          "source_hash": "821a2895f3f297d93da17a7680227cea4a6848fbd5dd0f23a7ce3caaa7c8bf1f"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-04-30T23:59:59Z",
+          "source_hash": "10a38358c46ae94aff924677db79f8e378f836d3adb95f2b9f0f393cc1620332"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-05-31T23:59:59Z",
+          "source_hash": "906dd27f9c9f6a34e13b12f5c0e1bee939ef2c5f86208748dfbb3c1a46809ff6"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-06-30T23:59:59Z",
+          "source_hash": "bef51dca45d0fc5e6f3aff942ded47d887260eda4b7b5f9a9a137b125d3a2142"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-07-31T23:59:59Z",
+          "source_hash": "6e48627843b7920547f546ee27901584023a442fc0dadfe6900c90ac77a6f9ab"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-08-31T23:59:59Z",
+          "source_hash": "06232abf1ab1b000ab14439b96f2db5230b70e0d08612e5dcca78848730e966a"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-09-30T23:59:59Z",
+          "source_hash": "d7076d84b790746a96c4e148f2929fb183bc89e9a644b59f6a949c1402b5853c"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-10-31T23:59:59Z",
+          "source_hash": "ac78890b62d0592e5a881bf0646f1e0673ad29f727e377d3395f054af97553c7"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-11-30T23:59:59Z",
+          "source_hash": "98cb8e764028810e77d80a7decbd2cdcebe08459613a05ff580e372127ce89b1"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-12-31T23:59:59Z",
+          "source_hash": "8766062d701e7b1702f8abea90a5748ce9e33fdffe6d13a42edf3e0945d26669"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-01-31T23:59:59Z",
+          "source_hash": "37b84698197ea4f00735b3cf6ef6989ffd216d4df862c979a9f7936039cd37f7"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-02-28T23:59:59Z",
+          "source_hash": "9c86541d621cc5e92b3a4483e196a3c131217cffc5d84e41c9bbf610a63cbb8e"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-03-31T23:59:59Z",
+          "source_hash": "3b4f42ef96129099473bc9ed1d185d5a93950c70b6a608d88771a99a6c2baf0d"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-04-30T23:59:59Z",
+          "source_hash": "d66c3fca4a02b76b2afd03d810847862b04c81cf15587d9afab8d7624a9c7e94"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-05-31T23:59:59Z",
+          "source_hash": "ba358d2cf2dd1b16dc60ee0f3c7701cefd5146bd7f8aeb682782fcfe88717076"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-06-30T23:59:59Z",
+          "source_hash": "c80544c4a21ddbae175c6f69f586307bd9a56fbd2b050eeb7c80f3ccab30d858"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-07-31T23:59:59Z",
+          "source_hash": "0e3fe19539bf27164873b81711edbd73714169b18e941cd3ab71f49aa427a764"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-08-31T23:59:59Z",
+          "source_hash": "67e7f7128c1de84598f321ceb486114fb413a015ecde1c7dd6e3fead46177b16"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-09-30T23:59:59Z",
+          "source_hash": "0dc622e9f0efc69f7b96545d1c1c607a0e70ecc443acf0ab83bbf584f6a35411"
+        },
+        {
+          "phase": "CAUTION",
+          "reason": null,
+          "cutoff": "2025-10-31T23:59:59Z",
+          "source_hash": "b83070685a81400d0b8620b8bf859ffc4174b42617cb6b117c30be4cdd039107"
+        },
+        {
+          "phase": "WARNING",
+          "reason": null,
+          "cutoff": "2025-11-30T23:59:59Z",
+          "source_hash": "6ba8af240706036e7981958db1ff891ada64715b91655ad7c169c880bcb30fbd"
+        },
+        {
+          "phase": "WARNING",
+          "reason": null,
+          "cutoff": "2025-12-31T23:59:59Z",
+          "source_hash": "a44eef57f24050692a13352323afc7cc147fa7ed2172cb0d3dd5c7a8d0f415a8"
+        }
+      ],
+      "current_run_months": 2,
+      "run_is_lower_bound": false
+    },
+    {
+      "id": "E36",
+      "name": "대출기준",
+      "importance": "normal",
+      "history": [
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-01-31T23:59:59Z",
+          "source_hash": "c671b376ce3aab66c4fd7fab750013bffc4c0d07aa35c81d441485b1e7ffa85e"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-02-29T23:59:59Z",
+          "source_hash": "d1a791d8e14226cb10025f63f41424e35d1825a4790e580f7c95f243a63e068b"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-03-31T23:59:59Z",
+          "source_hash": "821a2895f3f297d93da17a7680227cea4a6848fbd5dd0f23a7ce3caaa7c8bf1f"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-04-30T23:59:59Z",
+          "source_hash": "10a38358c46ae94aff924677db79f8e378f836d3adb95f2b9f0f393cc1620332"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-05-31T23:59:59Z",
+          "source_hash": "906dd27f9c9f6a34e13b12f5c0e1bee939ef2c5f86208748dfbb3c1a46809ff6"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-06-30T23:59:59Z",
+          "source_hash": "bef51dca45d0fc5e6f3aff942ded47d887260eda4b7b5f9a9a137b125d3a2142"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-07-31T23:59:59Z",
+          "source_hash": "6e48627843b7920547f546ee27901584023a442fc0dadfe6900c90ac77a6f9ab"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-08-31T23:59:59Z",
+          "source_hash": "06232abf1ab1b000ab14439b96f2db5230b70e0d08612e5dcca78848730e966a"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-09-30T23:59:59Z",
+          "source_hash": "d7076d84b790746a96c4e148f2929fb183bc89e9a644b59f6a949c1402b5853c"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-10-31T23:59:59Z",
+          "source_hash": "ac78890b62d0592e5a881bf0646f1e0673ad29f727e377d3395f054af97553c7"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-11-30T23:59:59Z",
+          "source_hash": "98cb8e764028810e77d80a7decbd2cdcebe08459613a05ff580e372127ce89b1"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2024-12-31T23:59:59Z",
+          "source_hash": "8766062d701e7b1702f8abea90a5748ce9e33fdffe6d13a42edf3e0945d26669"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-01-31T23:59:59Z",
+          "source_hash": "37b84698197ea4f00735b3cf6ef6989ffd216d4df862c979a9f7936039cd37f7"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-02-28T23:59:59Z",
+          "source_hash": "9c86541d621cc5e92b3a4483e196a3c131217cffc5d84e41c9bbf610a63cbb8e"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-03-31T23:59:59Z",
+          "source_hash": "3b4f42ef96129099473bc9ed1d185d5a93950c70b6a608d88771a99a6c2baf0d"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-04-30T23:59:59Z",
+          "source_hash": "d66c3fca4a02b76b2afd03d810847862b04c81cf15587d9afab8d7624a9c7e94"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-05-31T23:59:59Z",
+          "source_hash": "ba358d2cf2dd1b16dc60ee0f3c7701cefd5146bd7f8aeb682782fcfe88717076"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-06-30T23:59:59Z",
+          "source_hash": "c80544c4a21ddbae175c6f69f586307bd9a56fbd2b050eeb7c80f3ccab30d858"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-07-31T23:59:59Z",
+          "source_hash": "0e3fe19539bf27164873b81711edbd73714169b18e941cd3ab71f49aa427a764"
+        },
+        {
+          "phase": "NORMAL",
+          "reason": null,
+          "cutoff": "2025-08-31T23:59:59Z",
+          "source_hash": "67e7f7128c1de84598f321ceb486114fb413a015ecde1c7dd6e3fead46177b16"
+        },
+        {
+          "phase": "CAUTION",
+          "reason": null,
+          "cutoff": "2025-09-30T23:59:59Z",
+          "source_hash": "0dc622e9f0efc69f7b96545d1c1c607a0e70ecc443acf0ab83bbf584f6a35411"
+        },
+        {
+          "phase": null,
+          "reason": "INSUFFICIENT_HISTORY",
+          "cutoff": "2025-10-31T23:59:59Z",
+          "source_hash": "b83070685a81400d0b8620b8bf859ffc4174b42617cb6b117c30be4cdd039107"
+        },
+        {
+          "phase": "GOOD",
+          "reason": null,
+          "cutoff": "2025-11-30T23:59:59Z",
+          "source_hash": "6ba8af240706036e7981958db1ff891ada64715b91655ad7c169c880bcb30fbd"
+        },
+        {
+          "phase": "GOOD",
+          "reason": null,
+          "cutoff": "2025-12-31T23:59:59Z",
+          "source_hash": "a44eef57f24050692a13352323afc7cc147fa7ed2172cb0d3dd5c7a8d0f415a8"
+        }
+      ],
+      "current_run_months": 2,
+      "run_is_lower_bound": true
+    }
+  ]
+}
