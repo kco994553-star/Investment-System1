@@ -1442,6 +1442,13 @@ async function qcWalk(browser, server) {
       ['true', '합성 금융 · 침체 최소 20분기', '미산출', '회복 – · 확장 – · 둔화 – · 침체 – (분기, 중앙값 · 끝난 구간 0 · 0 · 0 · 0개)'], L('a row picks its sector; missing medians are dashes'));
     same(await p.evaluate(() => document.activeElement.dataset.qcSector), 'S20', L('focus stays on the picked row'));
     same(await p.$$eval('[data-k=qc-go]', (l) => l.length), 0, L('no 이동 for a sector the published classification does not have'));
+    if (width === 390) {
+      // A company's 매크로 tab (시안): neither the sector glance nor 내 판단, which belong to 전체 시장.
+      await p.click('[data-k="tab-leaderboard"]'); await p.locator('[data-rank-table] [data-k^=row-]').first().click(); await p.locator('[data-card=company]').waitFor();
+      await p.click('[data-k="tab-macro"]'); await p.waitForTimeout(300);
+      same(await p.$$eval('[data-card=qc],[data-card=judge]', (l) => l.length), 0, L('a company\'s 매크로 tab has no 섹터 사이클 한눈에 and no 내 판단'));
+      await p.goBack().catch(() => {}); await p.goBack().catch(() => {}); await p.goBack().catch(() => {});
+    }
     same(await p.evaluate(() => [window.__storage, window.__csp, document.documentElement.scrollWidth - window.innerWidth]), [0, 0, 0], L('no storage, no CSP violation (sizes are SVG attributes), no overflow'));
     same(w.errors, [], L('no console error'));
     await w.context.close();
@@ -2276,8 +2283,20 @@ const PL = require(path.join(__dirname, '../src/investment_system/product/web_ap
 async function promptWalk(page, context, L, company) {
   const lib = PL.library(), before = (await page.evaluate(() => performance.getEntriesByType('resource').length));
   phase = L('prompts' + (company ? ' company' : ''));
+  if (company) {
+    // 이 기업으로 질문 만들기 (시안 v47): the bundles holding company questions, each opening that bundle in order.
+    const mine = lib.bundles.filter((b) => b.prompt_ids.some((id) => lib.byId.get(id).scopes.includes('COMPANY')));
+    same([await page.$eval('[data-card=ask] h2', (e) => e.textContent), await page.$$eval('[data-ask-set]', (l) => l.map((x) => x.dataset.askSet))],
+      ['이 기업으로 질문 만들기', mine.map((b) => String(b.number))], L('ask card: 시안 title and the company bundles in the library\'s order'));
+    const b = mine[0];
+    await page.click(`[data-k=ask-b-${b.number}]`);
+    await page.locator(`[data-prompt-bundle-on="${b.number}"]`).waitFor();
+    same([await page.evaluate(() => location.hash.includes('prompts')), await page.$$eval('[data-prompt-list] [data-prompt]', (l) => l.map((x) => x.dataset.prompt))], [true, b.prompt_ids], L('ask card: a bundle opens the 프롬프트 tab on exactly that bundle, in order'));
+    await page.click('[data-k="tab-leaderboard"]'); await page.locator('[data-card=ask]').waitFor();
+  }
   if (company) await page.click('[data-k=ask-open]'); else await page.click('[data-k=tab-prompts]');
   await page.locator('[data-card=prompts] [data-prompt-list]').waitFor();
+  if (company) same(await page.$$eval('[data-prompt-bundle-on]', (l) => l.length), 0, L('ask card: 이 기업 질문 전체 opens the full list (no bundle left on)'));
   same(await page.$eval('[data-card=prompts] [data-prompt-chip]', (e) => e.textContent), '고정본 ' + lib.prompts.length + '개', 'prompts: frozen-content chip, not 예시 자료');
   same(await page.$$eval('[data-card=prompts] [data-example-chip]', (l) => l.length), 0, 'prompts: no 예시 자료 chip on real content');
   const scope = company ? 'COMPANY' : '', want = PL.filter(lib, { kw: '', domain: '', role: '', scope, starter: false, bundle: '' });

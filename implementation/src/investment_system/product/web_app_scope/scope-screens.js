@@ -1290,7 +1290,8 @@ function judgeRemove(event,seq){
  render();
 }
 function judgeCard(){
- if(scope().kind!=='market')return null;
+ // 전체 시장 only (시안): not on a company's 매크로 tab.
+ if(scope().kind!=='market'||V.path.company!==null)return null;
  const r=judgeRead(),j=V.judge;
  if(r.state!=='OK')return card('judge',{label:'내 판단',cls:'sc-judge'},judgeHead(),
   h('p',{class:'pending',dataset:{judgeWhy:r.state}},r.state==='INVALID'?'이 기기에 저장된 기록을 읽을 수 없어 덮어쓰지 않습니다':'이 기기 저장소를 쓸 수 없어 기록하지 못합니다'));
@@ -2001,7 +2002,8 @@ function qcBar(sum){
   mark===null?null:h('svg:line',{class:'sc-qc-mark',x1:mark.toFixed(2),x2:mark.toFixed(2),y1:'0',y2:String(H0),dataset:{qcMark:mark.toFixed(2)}}));
 }
 function cycleCard(){
- if(scope().kind!=='market'||QC.state!=='ready')return null;
+ // 전체 시장 only (시안): a company's 매크로 tab gets 「산업 사이클 위의 기업」 instead, once the classification is published.
+ if(scope().kind!=='market'||V.path.company!==null||QC.state!=='ready')return null;
  const list=qcSectors(),pick=list.find(s=>s.id===V.qc.pick)||list[0];
  if(!list.length)return card('qc',{label:'섹터 사이클 한눈에'},qcHead(),h('p',{class:'pending'},'섹터 자료가 없습니다'));
  const rows=list.map(s=>{const ok=s.sum&&s.sum.typical_cycle!==null;
@@ -2219,10 +2221,17 @@ function promptCard(){
   list.length?h('ol',{class:'sc-pr-list',dataset:{promptList:''}},...list.slice(0,V.pr.more).map((p,i)=>item(p,i,false))):h('p',{class:'pending',dataset:{promptEmpty:''}},'이 조건에 맞는 프롬프트가 없습니다'),
   list.length>V.pr.more?btn('pr-more','더 보기 ('+(list.length-V.pr.more)+'개 남음)',()=>{V.pr.more+=PROMPT_PAGE;render();}):null);
 }
+// 이 기업으로 질문 만들기 (시안 v47 askCard): the frozen library's bundles that hold company questions, each opening the 프롬프트
+// tab on that bundle in order; the full list for this company stays one tap away.
 function askCard(company){
  const lib=promptLib(),n=lib?lib.prompts.filter(p=>p.scopes.includes('COMPANY')).length:0;
- return card('ask',{label:'직접 물어보기'},head('직접 물어보기'),reason('이 기업 이름과 코드를 채운 질문을 만들어 쓰는 AI에 붙여 넣습니다 · 앱은 AI를 부르지 않습니다'),
-  btn('ask-open',lib?'→ 이 기업으로 질문 만들기 ('+n+'개)':'→ 프롬프트 탭',()=>{V.pr.scope=null;V.pr.open=null;tab('prompts');},{class:'sc-go'}));
+ const mine=lib&&Array.isArray(lib.bundles)?lib.bundles.filter(b=>b.prompt_ids.some(id=>{const q=lib.byId.get(id);return q&&q.scopes.includes('COMPANY');})):[];
+ const code=(id)=>{const q=lib.byId.get(id);return q?q.prompt_code:id;};
+ return card('ask',{label:'이 기업으로 질문 만들기'},head('이 기업으로 질문 만들기',h('span',{class:'sub'},'기업과 기준일이 채워진 프롬프트')),
+  mine.length?h('ul',{class:'sc-pr-setlist sc-ask-sets',dataset:{askSets:String(mine.length)}},...mine.map(b=>h('li',null,h('button',{type:'button',class:'sc-pr-set',dataset:{k:'ask-b-'+b.number,askSet:String(b.number)},
+   onclick:()=>{V.pr.scope=null;V.pr.open=null;V.pr.bundle=String(b.number);V.pr.more=PROMPT_PAGE;tab('prompts');}},h('b',null,b.name),h('small',null,b.prompt_ids.map(code).join(' → ')))))):null,
+  btn('ask-open',lib?'→ 이 기업 질문 전체 ('+n+'개)':'→ 프롬프트 탭',()=>{V.pr.scope=null;V.pr.open=null;V.pr.bundle='';tab('prompts');},{class:'sc-go'}),
+  reason('묶음은 순서대로 이어 묻는 질문 세트입니다 · 쓰는 AI에 붙여 넣습니다 · 앱은 AI를 부르지 않습니다'));
 }
 function placeholder(tabId){
  const t=ST.TABS.find(x=>x.id===tabId);
