@@ -1254,7 +1254,65 @@ function phaseModel(P){
 const pp=(n,d=1)=>Number.isFinite(n)?(n>0?'+':n<0?'−':'')+fx(Math.abs(n),d)+'%p':'NA';
 // The 매크로 tab: the private card stands on its own input (a sign-in and the hookup's market section); the public cards keep
 // their own condition (the public publication and its macro files), and the tab's placeholder stands in for them otherwise.
-const macroCards=()=>[phaseCard(),...(macroLive()?[MW.state==='ready'?monthlyCard():lightsCard(),macroCard()]:[placeholder(V.tab)])].filter(Boolean);
+/* ---------- 내 판단 (시안 v47 매크로 · 전체 시장; owner approval 12/12 07:26 KST) ----------
+   The user's own reading of the economy, kept on this device only, through the device store's existing macro estimate record
+   (IS2.store.macroEstimates: the old ring's key and schema macro-cycle-user-estimate/2, validated by MacroCycleRing, already in
+   the opt-in device backup /5) — no new storage key. One record per save click: a phase (stored as the old ring's whole-phase
+   interval 초입 → 후반) and the user's reason (200 characters, the schema's limit). No price, no score, no private value; never
+   sent, never mixed with the public lights or any official judgement. Typing stays in this visit's memory until 「이 기기에 저장」. */
+const JUDGE_RING='economy',JUDGE_MAX=200,JUDGE_SHOW=3;
+// Display words of 시안 v47; the record keeps the old ring's vocabulary (침체 is stored as 수축, the same phase).
+const JUDGE_PHASES=[['회복','회복'],['확장','확장'],['둔화','둔화'],['침체','수축']];
+// The card's own chip: its basis is this device's record, not the macro files' generation time.
+const judgeHead=()=>h('div',{class:'sc-card-head'},h('h2',{class:'sc-title'},'내 판단'),h('span',{class:'sc-ex sc-basis',dataset:{basisChip:'',judgeChip:''}},'이 기기 기록'));
+const judgeWord=(stored)=>{const p=JUDGE_PHASES.find(x=>x[1]===stored);return p?p[0]:stored;};
+// A record saved here is one whole phase (초입 → 후반) and reads as one word; an older record from the ring may span phases or
+// parts and is shown with both ends, as stored.
+const judgeSpan=(e)=>e.from.phase===e.to.phase&&e.from.part==='초입'&&e.to.part==='후반'?judgeWord(e.from.phase):judgeWord(e.from.phase)+' '+e.from.part+' → '+judgeWord(e.to.phase)+' '+e.to.part;
+V.judge={phase:null,note:'',msg:null};
+function judgeStore(){const I=globalThis.IS2,s=I&&I.store,m=s&&s.macroEstimates;return m&&typeof m.read==='function'&&typeof m.add==='function'&&typeof m.remove==='function'&&globalThis.MacroCycleRing?m:null;}
+function judgeRead(){
+ const m=judgeStore();if(!m)return{state:'NONE',list:[]};
+ let r=null;try{r=m.read();}catch(_){r=null;}
+ if(!r||r.state==='INVALID')return{state:'INVALID',list:[]};
+ const list=(r.value&&r.value.rings&&r.value.rings[JUDGE_RING])||[];
+ return{state:'OK',list:[...list].reverse()};
+}
+function judgeSave(event){
+ const m=judgeStore(),j=V.judge;if(!m||!j.phase)return;
+ try{m.add(event,JUDGE_RING,{from:{phase:j.phase,part:'초입'},to:{phase:j.phase,part:'후반'},note:j.note.slice(0,JUDGE_MAX)});V.judge={phase:null,note:'',msg:'이 기기에 저장했습니다'};}
+ catch(_){V.judge={...j,msg:'저장하지 못했습니다 · 이 기기 저장 공간을 쓸 수 없거나 가득 찼습니다 · 이미 있던 기록은 그대로입니다'};}
+ render();
+}
+function judgeRemove(event,seq){
+ const m=judgeStore();if(!m)return;
+ try{m.remove(event,JUDGE_RING,seq);V.judge={...V.judge,msg:'기록 하나를 지웠습니다'};}catch(_){V.judge={...V.judge,msg:'지우지 못했습니다 · 기록은 그대로입니다'};}
+ render();
+}
+function judgeCard(){
+ if(scope().kind!=='market')return null;
+ const r=judgeRead(),j=V.judge;
+ if(r.state!=='OK')return card('judge',{label:'내 판단',cls:'sc-judge'},judgeHead(),
+  h('p',{class:'pending',dataset:{judgeWhy:r.state}},r.state==='INVALID'?'이 기기에 저장된 기록을 읽을 수 없어 덮어쓰지 않습니다':'이 기기 저장소를 쓸 수 없어 기록하지 못합니다'));
+ const count=h('span',{class:'sub',dataset:{judgeCount:''}},j.note.length+'/'+JUDGE_MAX);
+ const note=h('textarea',{class:'sc-judge-note',dataset:{k:'judge-note'},maxlength:String(JUDGE_MAX),rows:'3','aria-label':'판단 근거',placeholder:'판단 근거를 적어 두세요',
+  oninput:(e)=>{V.judge.note=e.target.value.slice(0,JUDGE_MAX);count.textContent=V.judge.note.length+'/'+JUDGE_MAX;}});
+ note.value=j.note;
+ const last=r.list.slice(0,JUDGE_SHOW);
+ return card('judge',{label:'내 판단',cls:'sc-judge'},judgeHead(),
+  h('div',{class:'mine sc-judge-box'},
+   h('p',{class:'sc-judge-lead'},'이 기기에만 저장됩니다.'),
+   h('div',{class:'sc-row',role:'group','aria-label':'지금 경기 국면'},JUDGE_PHASES.map(([word,stored])=>chip('judge-'+stored,word,j.phase===stored,()=>{V.judge={...V.judge,phase:V.judge.phase===stored?null:stored,msg:null};render();}))),
+   note,
+   h('div',{class:'sc-row sc-judge-foot'},count,j.phase?btn('judge-save','이 기기에 저장',(e)=>judgeSave(e),{class:'btn solid sc-btn'}):h('span',{class:'sub',dataset:{judgeHint:''}},'국면을 고르면 저장할 수 있습니다'))),
+  j.msg?h('p',{class:'reason',role:'status',dataset:{judgeMsg:''}},j.msg):null,
+  last.length?h('div',{dataset:{judgeList:''}},h('h3',{class:'sc-rel-sec'},'이 기기의 기록 '+r.list.length+'개 · 최근 '+last.length+'개'),
+   h('ul',{class:'sc-judge-list'},last.map((e)=>h('li',null,h('span',{class:'pill'},judgeSpan(e)),
+    h('span',null,String(e.saved_at||'').slice(0,10)+(e.note?' · '+e.note:'')),
+    btn('judge-del-'+e.seq,'지우기',(ev)=>judgeRemove(ev,e.seq),{class:'btn sc-btn sc-judge-del','aria-label':String(e.saved_at||'').slice(0,10)+' 기록 지우기'}))))):null,
+  reason('내 판단은 공식 판정이 아닙니다 · 점수와 순위에 들어가지 않습니다 · 이 기기 밖으로 보내지 않습니다(기기 백업 파일을 직접 만들 때만 함께 담김)'));
+}
+const macroCards=()=>[phaseCard(),...(macroLive()?[MW.state==='ready'?monthlyCard():lightsCard(),macroCard()]:[placeholder(V.tab)]),judgeCard()].filter(Boolean);
 function phaseCard(){
  const P=privSignedIn();if(!P)return null;
  const m=phaseModel(P),o=m.out||null,wait=m.wait||null,mk=o?o.market:null,rot=o?o.rotation:null,cf=o?o.confirmation:null;

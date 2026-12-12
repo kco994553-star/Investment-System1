@@ -83,6 +83,9 @@ REUSED_SCRIPTS = (('core.js', WEB_APP), ('parts.js', WEB_APP), ('qgv-v2.js', WEB
                   ('entity-search.js', WEB_ASSETS), ('sec-disclosures.js', WEB_ASSETS), ('news-signals.js', WEB_ASSETS),
                   ('public-screens.js', WEB_ASSETS), ('macro-lights.js', WEB_ASSETS),
                   ('macro-evidence.js', WEB_ASSETS), ('screen-prompts-live.js', WEB_APP),
+                  # the old ring's user-estimate validator, which IS2.store.macroEstimates needs (내 판단, owner 12/12): loading
+                  # it has no side effect (store.js header); the screen mounts no ring
+                  ('macro-cycle-ring.js', WEB_ASSETS),
                   # the device store over the action gate (recent searches, ★ favourites): action.js, then data.js, then store.js
                   ('action.js', WEB_APP), ('data.js', WEB_APP), ('store.js', WEB_APP),
                   # the SEC factor reader the QGV detail part (scope-part-qgv-detail.js) is given
