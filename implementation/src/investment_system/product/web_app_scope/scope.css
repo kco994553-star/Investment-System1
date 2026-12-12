@@ -454,3 +454,23 @@ td:first-child .sc-na{text-align:left}
 .sc-rel-list{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:6px}
 .sc-rel-list button{width:100%;min-height:44px;text-align:left;border:1.5px solid var(--hair);border-radius:10px;padding:6px 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .sc-rel-list button:hover{border-color:var(--ink)}
+/* 경고등 · 월별 (시안 v47): 경고 dark red, 주의 light red, 정상 outline; glyph + word on every state. */
+.sc-mw-sum{font-size:16px;margin:4px 0}
+.sc-mw-high{font-size:15px;margin:4px 0 10px}
+.sc-mw-bars{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:2px;align-items:end;padding:4px 0}
+.sc-mw-col{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;min-height:96px;min-width:0;padding:4px 0;border:2px solid transparent;border-radius:10px;background:none}
+.sc-mw-col.on{border-color:var(--ink)}
+.sc-mw-stack{display:flex;flex-direction:column-reverse;gap:2px;width:min(22px,80%)}
+.sc-mw-stack i{display:block;height:8px;border-radius:3px}
+.sc-mw-stack i.w{background:var(--prob)}
+.sc-mw-stack i.c{background:var(--prob-bg);outline:1px solid #E9A6A2}
+.sc-mw-m{font-size:11.5px;color:var(--muted);white-space:nowrap}
+.sc-mw-grid{list-style:none;margin:6px 0 10px;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.sc-mw-ind{width:100%;min-height:56px;text-align:left;display:flex;gap:10px;align-items:center;border:1.5px solid var(--hair);border-radius:12px;padding:8px 10px;background:var(--bg)}
+.sc-mw-ind>span:last-child{display:flex;flex-direction:column;min-width:0}
+.sc-mw-g{font-size:16px;width:18px;text-align:center;flex:none}
+.sc-mw-warn .sc-mw-g{color:var(--prob)}
+.sc-mw-caution .sc-mw-g{color:var(--prob)}
+.sc-mw-flow{list-style:none;margin:4px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:4px;grid-column:1/-1}
+.sc-mw-flow li{font-size:12px;border:1px solid var(--hair);border-radius:8px;padding:4px 6px;display:flex;flex-direction:column}
+.sc-mw-grid>li:has(.sc-mw-flow){grid-column:1/-1}

@@ -1254,7 +1254,7 @@ function phaseModel(P){
 const pp=(n,d=1)=>Number.isFinite(n)?(n>0?'+':n<0?'−':'')+fx(Math.abs(n),d)+'%p':'NA';
 // The 매크로 tab: the private card stands on its own input (a sign-in and the hookup's market section); the public cards keep
 // their own condition (the public publication and its macro files), and the tab's placeholder stands in for them otherwise.
-const macroCards=()=>[phaseCard(),...(macroLive()?[lightsCard(),macroCard()]:[placeholder(V.tab)])].filter(Boolean);
+const macroCards=()=>[phaseCard(),...(macroLive()?[MW.state==='ready'?monthlyCard():lightsCard(),macroCard()]:[placeholder(V.tab)])].filter(Boolean);
 function phaseCard(){
  const P=privSignedIn();if(!P)return null;
  const m=phaseModel(P),o=m.out||null,wait=m.wait||null,mk=o?o.market:null,rot=o?o.rotation:null,cf=o?o.confirmation:null;
@@ -1833,6 +1833,69 @@ function askLights(){
  const done=(r)=>{LIGHTS=r&&r.ok?{state:'ready',reason:null,value:r.value}:{state:'failed',reason:r&&r.reason?r.reason:'LIGHTS_UNAVAILABLE',value:null};if(V.tab==='macro'||(V.tab==='leaderboard'&&V.path.company!==null))render();};
  S.live.loadLights({MacroLights:W.MacroLights,fetch:W.fetch.bind(W)}).then(done,()=>done(null));
 }
+/* ---------- 경고등 · 월별 (시안 v47 경고등; Codex contract #780 monthly-warning-card/1) ----------
+   Public macro states only (no device market/credit values, no price, no holdings). Read once per visit through Main's read path
+   IS2Scope.live.loadMonthlyWarnings and Codex's part monthlyWarningCard (which validates the file; this bundle names none). While it
+   is missing, unread or refused, the current three-light card stays; the two are never shown together, and no current snapshot is
+   copied into past months. GOOD and NORMAL share the 정상 look and keep their own word (양호 · 정상); every state is also a glyph
+   and a word, never colour alone. Importance is a display grouping only (not a weight). */
+let MW={state:'idle',reason:null,doc:null};
+V.mw={month:null,ind:null};
+const mwLive=()=>!!(M&&M.live&&S.live&&typeof S.live.loadMonthlyWarnings==='function'&&W.IS2ScopeParts&&W.IS2ScopeParts.monthlyWarningCard);
+function askMonthly(){
+ if(MW.state!=='idle'||!mwLive())return;
+ MW={state:'loading',reason:null,doc:null};
+ const done=(r)=>{MW=r&&r.ok&&r.doc?{state:'ready',reason:null,doc:r.doc}:{state:'failed',reason:r&&r.reason?r.reason:'MONTHLY_UNAVAILABLE',doc:null};if(V.tab==='macro')render();};
+ S.live.loadMonthlyWarnings({Part:W.IS2ScopeParts.monthlyWarningCard,fetch:W.fetch.bind(W)}).then(done,()=>done(null));
+}
+const MW_PHASE={WARNING:['경고','●','warn'],CAUTION:['주의','◐','caution'],NORMAL:['정상','○','ok'],GOOD:['양호','○','ok']};
+const MW_NONE=['판정 없음','–','none'];
+const mwPh=(c)=>c&&MW_PHASE[c.phase]||MW_NONE;
+const MW_IMP=[['high','중요도 높음'],['normal','중요도 보통'],['low','중요도 낮음'],['background','배경 · 계산 제외']];
+const mwMonth=(ym)=>String(Number(String(ym).slice(5,7)))+'월';
+function mwRun(ind,last){
+ const c=ind.history[ind.history.length-1];
+ if(!last||!c||!MW_PHASE[c.phase]||ind.current_run_months===null||ind.current_run_months===undefined)return'';
+ return ' '+(ind.run_is_lower_bound?'최소 '+ind.current_run_months+'개월':ind.current_run_months+'개월째');
+}
+function monthlyCard(){
+ const d=MW.doc,months=d.months,last=months.length-1,mi=V.mw.month!==null&&V.mw.month>=0&&V.mw.month<=last?V.mw.month:last,isLast=mi===last;
+ const judged=d.indicators.filter(x=>x.importance!=='background');
+ const at=(ind)=>ind.history[mi];
+ const count=(k)=>judged.filter(x=>{const c=at(x);return k==='ok'?c&&(c.phase==='NORMAL'||c.phase==='GOOD'):k==='none'?!c||!MW_PHASE[c.phase]:c&&c.phase===k;}).length;
+ const bg=d.indicators.length-judged.length;
+ const sum=h('p',{class:'sc-mw-sum',dataset:{mwSum:''}},'판정하는 지표 '+judged.length+'개 · ',h('b',null,'● 경고 '+count('WARNING')),' · ',h('b',null,'◐ 주의 '+count('CAUTION')),' · ○ 정상 '+count('ok'),
+  count('none')?' · – 판정 없음 '+count('none'):'',bg?h('span',{class:'sub'},' · 배경 '+bg+'개는 판정 없음'):null);
+ const high=judged.filter(x=>x.importance==='high'),lit=high.filter(x=>{const c=at(x);return c&&(c.phase==='WARNING'||c.phase==='CAUTION');});
+ const hi=high.length?h('p',{class:'sc-mw-high',dataset:{mwHigh:''}},'중요도 높은 지표 '+high.length+'개 · 켜진 것 '+lit.length+': ',
+  high.map((x,i)=>[i?' · ':'',x.name+' '+mwPh(at(x))[1]+' '+mwPh(at(x))[0]])):null;
+ // One column per month: dark units for 경고, light units for 주의; the picked month is outlined.
+ // The last 12 months as bars (시안); a tile's own flow shows every month of the file.
+ const first=Math.max(0,months.length-12);
+ const bars=h('div',{class:'sc-mw-bars',role:'group','aria-label':'달별 켜진 지표 수'},months.map((ym,i)=>{if(i<first)return null;
+  const w=judged.filter(x=>x.history[i]&&x.history[i].phase==='WARNING').length,c=judged.filter(x=>x.history[i]&&x.history[i].phase==='CAUTION').length;
+  return h('button',{type:'button',class:'sc-mw-col'+(i===mi?' on':''),dataset:{k:'mw-month-'+i,mwMonth:ym},'aria-pressed':String(i===mi),'aria-label':ym+' · 경고 '+w+' · 주의 '+c,
+   onclick:()=>{V.mw.month=i===last?null:i;V.mw.ind=null;render();}},
+   h('span',{class:'sc-mw-stack','aria-hidden':'true'},...Array.from({length:c},()=>h('i',{class:'c'})),...Array.from({length:w},()=>h('i',{class:'w'}))),
+   h('span',{class:'sc-mw-m'},mwMonth(ym)));}));
+ const tile=(ind)=>{const c=at(ind),p=mwPh(c),open=V.mw.ind===ind.id;
+  return h('li',null,h('button',{type:'button',class:'sc-mw-ind sc-mw-'+p[2],dataset:{k:'mw-ind-'+ind.id,mwInd:ind.id,mwPhase:c&&c.phase?c.phase:'NONE'},'aria-expanded':String(open),
+   onclick:()=>{V.mw.ind=open?null:ind.id;render();}},h('span',{class:'sc-mw-g','aria-hidden':'true'},p[1]),
+   h('span',null,h('b',null,ind.name+(ind.importance==='background'?' · 배경':'')),h('span',{class:'sub'},p[0]+mwRun(ind,isLast)))),
+   open?mwFlow(ind,months):null);};
+ const groups=MW_IMP.map(([k,label])=>{const list=d.indicators.filter(x=>x.importance===k);return list.length?h('div',{dataset:{mwGroup:k}},h('h3',{class:'sc-rel-sec'},label+' '+list.length+'개'),h('ul',{class:'sc-mw-grid'},list.map(tile))):null;});
+ const other=d.indicators.filter(x=>!MW_IMP.some(([k])=>k===x.importance));
+ return card('lights',{label:'매크로 경고등'},h('div',{class:'sc-card-head'},h('h2',{class:'sc-title'},'경고등'),h('span',{class:'sc-ex sc-basis',dataset:{basisChip:'',mwChip:d.as_of_month}},d.as_of_month+' 월말 기준')),
+  sum,hi,bars,
+  reason('막대는 그 달에 켜진 지표 수입니다(진한 칸 경고, 연한 칸 주의). 달을 누르면 아래가 그 달의 상태로 바뀝니다.'+(isLast?'':' · 지금 '+months[mi]+' 월말을 보고 있습니다')),
+  ...groups,other.length?h('div',{dataset:{mwGroup:'other'}},h('h3',{class:'sc-rel-sec'},'중요도 미정 '+other.length+'개'),h('ul',{class:'sc-mw-grid'},other.map(tile))):null,
+  reason('지표를 누르면 '+months.length+'개월 흐름과 판정 사유가 나옵니다 · 중요도는 연구에서 가져온 임시 구분이며 경고 계산의 가중치가 아닙니다 · 공개 통계의 상태만 씁니다'));
+}
+// One indicator's months, oldest first: glyph and word per month, and the reason when a month has no judgement.
+function mwFlow(ind,months){
+ return h('ol',{class:'sc-mw-flow',dataset:{mwFlow:ind.id}},ind.history.map((c,i)=>{const p=mwPh(c);
+  return h('li',{class:'sc-mw-'+p[2]},h('span',{class:'sc-mw-m'},months[i]),h('span',null,p[1]+' '+p[0]+(MW_PHASE[c&&c.phase]?'':c&&c.reason?' · 사유 '+c.reason:'')));}));
+}
 function lightsCard(){
  // Its own basis chip (the lights' file, not the evidence file's time the tab chip shows).
  const basis=LIGHTS.state==='ready'?(LIGHTS.value.as_of?'기준 '+String(LIGHTS.value.as_of).slice(0,10):'기준 없음'):LIGHTS.state==='failed'?'읽지 못함':'읽는 중';
@@ -2241,6 +2304,7 @@ function render(){
  if(macroLive()){askMacro();askLights();}
  // Company home on the real data: the two one-line summaries (each file once per visit).
  if(M&&M.live&&(V.zone==='public'||privSignedIn())&&V.tab==='leaderboard'&&V.path.company!==null&&S.live){if(typeof S.live.loadLights==='function')askLights();askAxes();if(typeof S.live.loadNews==='function')askNews();if(opLive())askOperating();}
+ if(M&&M.live&&V.tab==='macro')askMonthly();
  // 관계망: the company home's small picture and the 뉴스·공시 tab's big one share one read per visit.
  if(M&&M.live&&(V.zone==='public'||privSignedIn())&&V.path.company!==null&&(V.tab==='leaderboard'||V.tab==='news'))askRel();
  if(!M){root.replaceChildren(h('p',{class:'pending',role:'status',dataset:{loading:''}},'공식 게시본을 읽는 중입니다'));return;}
