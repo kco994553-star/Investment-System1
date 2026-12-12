@@ -1297,6 +1297,85 @@ async function judgeWalk(browser, server) {
     ['이 기기에 저장된 기록을 읽을 수 없어 덮어쓰지 않습니다', 0, '{not json', [], []], 'judge: an unreadable record is said and left alone');
   await w.context.close();
 }
+/* 경고등 · 월별 (시안 v47; contract #780 monthly-warning-card/1): Main's read path and Codex's part are stubbed with a synthetic,
+   contract-shaped file (10 judged indicators and one background, 24 months). */
+function mwDoc() {
+  const months = []; for (let i = 0; i < 24; i++) { const d = new Date(Date.UTC(2024, 11 + i, 1)); months.push(d.toISOString().slice(0, 7)); }
+  const cell = (phase, reason = null) => ({ phase, reason, cutoff: '2026-11-30T23:59:59Z', source_hash: phase ? 'a'.repeat(64) : null });
+  const tail = (head, list) => [...Array(24 - list.length).fill(head), ...list];
+  const ind = (id, name, importance, hist, run, lower) => ({ id, name, importance, history: hist.map((p) => (Array.isArray(p) ? cell(p[0], p[1]) : cell(p))), current_run_months: run, run_is_lower_bound: lower });
+  return { schema: 'monthly-warning-card/1', as_of_month: '2026-11', rule_version: 'synthetic', persistence_months: 1, months,
+    indicators: [
+      ind('E09', '장단기 금리차', 'high', tail('NORMAL', ['CAUTION', 'CAUTION', 'CAUTION', 'CAUTION']), 4, false),
+      ind('E13', '실업률 상승 신호', 'high', tail('NORMAL', []), 24, true),
+      ind('E14', '자본재 신규주문', 'normal', tail('NORMAL', ['CAUTION', [null, 'NO_PUBLIC_VINTAGE'], 'WARNING', 'WARNING']), 2, true),
+      ind('E16', '산업생산', 'low', tail('NORMAL', ['WARNING', 'WARNING', 'WARNING']), 3, false),
+      ind('E17', '주택 허가', 'normal', tail('NORMAL', ['CAUTION', [null, 'NEW_CODE_X']]), null, null),
+      ind('E21', '신규 실업수당 청구', 'normal', tail('NORMAL', ['GOOD']), 1, false),
+      ind('E22', '임시직 고용', 'low', tail('NORMAL', []), 24, true),
+      ind('E25', 'GDP', 'low', tail('NORMAL', []), 24, true),
+      ind('E26', '주당 근로시간', 'normal', tail('NORMAL', []), 24, true),
+      ind('E36', '은행 대출기준', 'normal', tail('NORMAL', ['CAUTION']), 1, false),
+      ] };
+}
+async function mwWalk(browser, server) {
+  phase = 'monthly-lights';
+  const doc = mwDoc();
+  const open = async (width, stub) => {
+    const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 1024 }), page = await context.newPage(), errors = [];
+    await page.addInitScript(trap);
+    if (stub) await page.addInitScript(({ body, fail }) => {
+      (window.IS2ScopeParts ||= {}).monthlyWarningCard = Object.freeze({ parse: (d) => (d && d.schema === 'monthly-warning-card/1' ? d : null) });
+      const S = window.IS2Scope = window.IS2Scope || {}; let live; window.__mwReads = 0;
+      Object.defineProperty(S, 'live', { configurable: true, enumerable: true, get() { return live; }, set(api) {
+        live = Object.freeze(Object.assign({}, api, { async loadMonthlyWarnings(g) { window.__mwReads++; if (fail) return { ok: false, reason: 'MONTHLY_UNAVAILABLE' };
+          const d = g.Part.parse(body); return d ? { ok: true, doc: d } : { ok: false, reason: 'MONTHLY_INVALID' }; } })); } });
+    }, stub);
+    await O.routeOfficial(context);
+    page.on('console', (m) => { if (m.type() === 'error' && !notFound(m.text())) errors.push(m.text()); });
+    page.on('pageerror', (x) => errors.push(String(x)));
+    await page.goto(server.base + 'app-scope.html'); await page.locator('[data-band=live]').waitFor();
+    await page.click('[data-k="tab-macro"]'); await page.locator('[data-card=lights]').waitFor();
+    return { context, page, errors };
+  };
+  for (const width of [390, 1440]) {
+    const L = (m) => `${width} monthly lights: ${m}`, w = await open(width, { body: doc, fail: false }), p = w.page;
+    await p.locator('[data-mw-chip]').waitFor();
+    same([await p.$$eval('[data-card=lights]', (l) => l.length), await p.$$eval('[data-lights-chip]', (l) => l.length), await p.$eval('[data-mw-chip]', (x) => x.textContent), await p.evaluate(() => window.__mwReads)],
+      [1, 0, '2026-11 월말 기준', 1], L('the monthly card replaces the three-light card (never both); its chip is the month; one read'));
+    ok((await p.$eval('[data-band]', (b) => b.textContent)).includes('매크로는 월말 경고등 10개(2026-11)와 근거선'), L('the top band says what the tab shows (Codex #781)'));
+    same(await p.$$eval('[data-card]', (l) => l.map((x) => x.dataset.card).slice(-3)), ['lights', 'macro', 'judge'], L('order with 내 판단 (#779): monthly lights, evidence lines, then 내 판단 last'));
+    same(await p.$eval('[data-mw-sum]', (x) => x.textContent), '판정하는 지표 10개 · ● 경고 2 · ◐ 주의 2 · ○ 정상 5 · – 판정 없음 1', L('summary counts the last month (GOOD and NORMAL together as 정상)'));
+    same(await p.$eval('[data-mw-high]', (x) => x.textContent), '중요도 높은 지표 2개 · 켜진 것 1: 장단기 금리차 ◐ 주의 · 실업률 상승 신호 ○ 정상', L('the high-importance line'));
+    same([await p.$$eval('[data-mw-month]', (l) => l.length), await p.$$eval('[data-mw-month][aria-pressed=true]', (l) => l.map((b) => [b.dataset.mwMonth, b.getAttribute('aria-label')])), await p.$eval('[data-mw-month="2026-11"] .sc-mw-stack', (s) => [s.querySelectorAll('i.w').length, s.querySelectorAll('i.c').length])],
+      [12, [['2026-11', '2026-11 · 경고 2 · 주의 2']], [2, 2]], L('the last 12 months as bars (시안), the last picked; units = 경고 2 dark, 주의 2 light'));
+    const tiles = () => p.$$eval('[data-mw-ind]', (l) => l.map((b) => b.textContent.replace(/\s+/g, ' ').trim()));
+    same(await tiles(), ['◐장단기 금리차주의 4개월째', '○실업률 상승 신호정상 최소 24개월', '●자본재 신규주문경고 최소 2개월', '–주택 허가판정 없음 · NEW_CODE_X', '○신규 실업수당 청구양호 1개월째', '○주당 근로시간정상 최소 24개월', '◐은행 대출기준주의 1개월째', '●산업생산경고 3개월째', '○임시직 고용정상 최소 24개월', '○GDP정상 최소 24개월'],
+      L('tiles grouped high → normal → low → background, glyph + word + run (lower bound as 최소)'));
+    same(await p.$$eval('[data-mw-group]', (l) => l.map((g) => g.querySelector('h3').textContent)), ['중요도 높음 2개', '중요도 보통 5개', '중요도 낮음 3개'], L('importance groups as in 시안'));
+    // An earlier month: the tiles show that month's states, no run (runs belong to the last month).
+    await p.click('[data-mw-month="2026-08"]');
+    same([await p.$eval('[data-mw-month="2026-08"]', (b) => b.getAttribute('aria-pressed')), (await tiles()).slice(0, 4), await p.$eval('[data-mw-sum]', (x) => x.textContent)],
+      ['true', ['◐장단기 금리차주의', '○실업률 상승 신호정상', '◐자본재 신규주문주의', '○주택 허가정상'], '판정하는 지표 10개 · ● 경고 0 · ◐ 주의 2 · ○ 정상 8'], L('a picked month: that month\'s states and counts'));
+    await p.click('[data-mw-month="2026-11"]');
+    // A tile opens its 24 months, with the reason where a month has no judgement.
+    await p.click('[data-mw-ind=E14]');
+    same([await p.$$eval('[data-mw-flow=E14] li', (l) => l.length), await p.$$eval('[data-mw-flow=E14] li', (l) => l.slice(-4).map((x) => x.textContent)), await p.$eval('[data-mw-ind=E14]', (b) => b.getAttribute('aria-expanded'))],
+      [24, ['2026-08◐ 주의', '2026-09– 판정 없음 · 그 달 공개판 없음', '2026-10● 경고', '2026-11● 경고'], 'true'], L('a tile opens its months with reasons'));
+    await p.focus('[data-mw-ind=E09]'); await p.keyboard.press('Enter');
+    same(await p.evaluate(() => [document.activeElement.dataset.mwInd, document.querySelectorAll('[data-mw-flow]').length]), ['E09', 1], L('Enter opens a tile and keeps focus; one open at a time'));
+    same(await p.evaluate(() => [window.__storage, window.__csp, document.documentElement.scrollWidth - window.innerWidth]), [0, 0, 0], L('no storage, no CSP violation, no overflow'));
+    same(w.errors, [], L('no console error'));
+    await w.context.close();
+  }
+  for (const [stub, why] of [[null, 'no read path'], [{ body: doc, fail: true }, 'a failed read'], [{ body: { ...doc, schema: 'x' }, fail: false }, 'a refused file']]) {
+    const w = await open(390, stub);
+    await w.page.waitForTimeout(300);
+    same([await w.page.$$eval('[data-mw-chip]', (l) => l.length), await w.page.$$eval('[data-card=lights] [data-lights-chip]', (l) => l.length), w.errors], [0, 1, []], `monthly lights: ${why} keeps the current three-light card`);
+    ok((await w.page.$eval('[data-band]', (b) => b.textContent)).includes('매크로는 공개 경고등 3개와 근거선'), `monthly lights: ${why} keeps the three-light band text`);
+    await w.context.close();
+  }
+}
 async function rosterPin(browser, server) {
   const context = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true }), page = await context.newPage();
   await page.addInitScript(trap);
@@ -2431,6 +2510,7 @@ async function loginWalk(browser, server) {
     await axesWalk(browser, server);
     await relWalk(browser, server);
     await judgeWalk(browser, server);
+    await mwWalk(browser, server);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await liveWalk(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await newsEdges(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await lightsEdges(browser, server, w, h);
