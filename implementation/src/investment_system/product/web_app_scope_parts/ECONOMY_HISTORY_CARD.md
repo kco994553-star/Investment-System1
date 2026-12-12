@@ -30,3 +30,9 @@ Main은 기존 `economy_position.economy_positions`의 해당 월 현재 점에�
 - **합성 기준값**은 480개월을 회복 1개월, 확장 2개월, 둔화 3개월, 확장 4개월, 침체 470개월 순서로 구성한다. 확장은 진입 2회, 종료 표본 2개, 평균·중앙값 각 3개월이다. 침체는 진입 1회, 종료 표본 0개다. 480개월 전부 회복이면 관측 진입 0회, 종료 표본 0개다. 가운데 한 달의 확정값이 비면 40년 통계 전체가 결측이다.
 
 실제 40년치 시점별 보관본 확보 여부와 생산·게시 일정은 Main이 확인한다. 승인 전 운영 표시 상태는 기존 경기 위치 계약을 따른다.
+
+## 판독기와 로더
+
+부품은 `IS2ScopeParts.economyHistoryCard.parse(doc)`로 읽는다. 입력은 표의 네 루트 필드이고, 반환된 동결 사본의 `forty_years`에 `months_present`, `months_valid`, `phases`를 붙인다. phases는 완전한 480개월일 때만 한글 국면별 {entries, samples, mean, median}이고 그 밖에는 null이다. 국면 열거값은 회복·확장·둔화·침체, 단계는 초입·중반·후반이다. 결측 reason은 #703의 NO_PUBLIC_VINTAGE, CONFLICTING_VINTAGES, DIGEST_MISMATCH, PUBLICATION_TIME_INVALID, STALE_SNAPSHOT, INVALID_SNAPSHOT, INSUFFICIENT_COMMON_FAMILIES, AXIS_TIE와 첫 확정 전 AWAITING_CONFIRMATION이다. 새 대문자 결측 코드는 그대로 보여 줄 수 있다. 각 행의 confirmed는 생산자가 당시 이력으로 계산한다. 합성 고정본의 확정값은 기간 통계 기준 사례용이다.
+
+Main 로더 제안은 `IS2Scope.live.loadEconomyHistory({Part,fetch})`이며 성공 시 {ok:true,doc}에 판독 결과, 실패 시 {ok:false,reason}을 전달한다. 빈 파일은 거절하고 자료가 없는 기준월은 결측 행으로 표시한다. 합성 입력은 fixtures/economy_history_synthetic.json이다.
