@@ -54,3 +54,20 @@ def test_duplicate_or_wrong_series():
     sectors[-1]['sector'] = 'other'
     with pytest.raises(ValueError):
         run(macro, sectors)
+
+
+
+def test_completed_quarter_boundary_uses_utc():
+    macro, sectors = inputs()
+    for cutoff, last in [('2026-01-01T08:59:59+09:00', '2025-09-30'),
+                         ('2025-12-31T19:00:00-05:00', '2025-12-31')]:
+        result = sector_sensitivity('synthetic', 'S', macro, sectors, as_of=cutoff)
+        assert result['last'] == last
+
+
+def test_zero_correlation_has_no_direction():
+    macro, sectors = inputs()
+    for i, obs in enumerate(macro):
+        obs['change'] = (1, -1, -1, 1)[i % 4]
+    result = run(macro, sectors)
+    assert (result['coefficient'], result['direction'], result['magnitude']) == (0, 'ZERO', 'LOW')

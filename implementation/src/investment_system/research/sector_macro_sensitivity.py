@@ -1,5 +1,5 @@
 """Draft D contract: retrospective association on pinned public quarterly inputs."""
-from datetime import date
+from datetime import date, timezone
 from statistics import correlation
 import re
 
@@ -9,10 +9,8 @@ from .scope_cycle_history import finite, group_history, instant, period_key
 def sector_sensitivity(indicator, sector, macro_rows, sector_quarters, *, as_of):
     """One indicator and sector per call. Only completed quarter ends enter the window."""
     cutoff = instant(as_of)
-    end = period_key(cutoff.date().isoformat(), 'QUARTER')
+    end = period_key(cutoff.astimezone(timezone.utc).date().isoformat(), 'QUARTER') - 1
     quarter_ends = {3: 31, 6: 30, 9: 30, 12: 31}
-    if cutoff.day != quarter_ends.get(cutoff.month):
-        end -= 1
     start = end - 19
 
     def quarter(day):
