@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const {parse} = require('./monthly-warning-card');
-const sample = require('../../../../tests/fixtures/monthly_warning_card_synthetic.json');
+const sample = require('./fixtures/monthly_warning_card_synthetic.json');
 function change(edit) {
   const input = structuredClone(sample);
   edit(input, input.indicators[0]);
