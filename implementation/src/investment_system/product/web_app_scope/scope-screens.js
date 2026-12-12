@@ -1312,7 +1312,7 @@ function judgeCard(){
     btn('judge-del-'+e.seq,'지우기',(ev)=>judgeRemove(ev,e.seq),{class:'btn sc-btn sc-judge-del','aria-label':String(e.saved_at||'').slice(0,10)+' 기록 지우기'}))))):null,
   reason('내 판단은 공식 판정이 아닙니다 · 점수와 순위에 들어가지 않습니다 · 이 기기 밖으로 보내지 않습니다(기기 백업 파일을 직접 만들 때만 함께 담김)'));
 }
-const macroCards=()=>[cycleCard(),phaseCard(),...(macroLive()?[MW.state==='ready'?monthlyCard():lightsCard(),macroCard()]:[placeholder(V.tab)]),judgeCard()].filter(Boolean);
+const macroCards=()=>[economyCard(),cycleCard(),phaseCard(),...(macroLive()?[MW.state==='ready'?monthlyCard():lightsCard(),macroCard()]:[placeholder(V.tab)]),judgeCard()].filter(Boolean);
 function phaseCard(){
  const P=privSignedIn();if(!P)return null;
  const m=phaseModel(P),o=m.out||null,wait=m.wait||null,mk=o?o.market:null,rot=o?o.rotation:null,cf=o?o.confirmation:null;
@@ -2030,6 +2030,84 @@ function qcDetail(s){
    h('dt',null,'구간별 보통'),h('dd',{dataset:{qcMedians:''}},QC_ORDER.map(p=>QC_WORD[p]+' '+(sum.phases[p].median===null?'–':qcNum(sum.phases[p].median))).join(' · ')+' (분기, 중앙값 · 끝난 구간 '+QC_ORDER.map(p=>sum.phases[p].count).join(' · ')+'개)')):null,
   go2?h('div',{class:'sc-row'},btn('qc-go',s.name+'(으)로 이동',()=>{go({...V.path,sector:s.id,industry:null,company:null});render();},{class:'btn sc-btn'})):null);
 }
+/* ---------- 경기와 주식시장의 위치 · 경기 쪽 (시안 v47 매크로 · 전체 시장; Codex part economyHistoryCard #782) ----------
+   Public government statistics only: the monthly economy position (level line, confirmed-phase bands, 지금 · 3 · 6 · 12개월 전) and
+   40-year phase durations, read once per visit through Main's read path IS2Scope.live.loadEconomyHistory and the part's parse. The
+   stock-market side needs prices and stays in the private zone (not drawn here). A missing month keeps its place: no line, no band,
+   and a chip landing on it says so instead of borrowing a neighbour. The provisional stage is shown only next to the provisional
+   phase, never as the confirmed one. */
+let EC={state:'idle',reason:null,doc:null};
+V.ec={back:0,view:'level',phase:null};
+const EC_PHASES=['회복','확장','둔화','침체'];
+const EC_SAY={회복:'지표가 낮지만 나아지기 시작한 구간',확장:'지표가 높고 계속 좋아지는 구간',둔화:'지표가 아직 높지만 나빠지기 시작한 구간',침체:'지표가 낮고 계속 나빠지는 구간'};
+const EC_WHY={NO_PUBLIC_VINTAGE:'그 달 공개판 없음',CONFLICTING_VINTAGES:'공개판끼리 다름',DIGEST_MISMATCH:'원문 확인값 불일치',PUBLICATION_TIME_INVALID:'공개 시각 오류',
+ STALE_SNAPSHOT:'보관판이 오래됨',INVALID_SNAPSHOT:'보관판 형식 오류',INSUFFICIENT_COMMON_FAMILIES:'함께 볼 지표가 모자람',AXIS_TIE:'축이 0이라 위치를 정할 수 없음',AWAITING_CONFIRMATION:'두 달 확인 전'};
+const ecWhy=(r)=>r&&r.reason?(Object.hasOwn(EC_WHY,r.reason)?EC_WHY[r.reason]:r.reason):'사유 없음';
+const ecLive=()=>!!(M&&M.live&&S.live&&typeof S.live.loadEconomyHistory==='function'&&W.IS2ScopeParts&&W.IS2ScopeParts.economyHistoryCard);
+function askEconomy(){
+ if(EC.state!=='idle'||!ecLive())return;
+ EC={state:'loading',reason:null,doc:null};
+ const done=(r)=>{EC=r&&r.ok&&r.doc?{state:'ready',reason:null,doc:r.doc}:{state:'failed',reason:r&&r.reason?r.reason:'ECONOMY_UNAVAILABLE',doc:null};if(V.tab==='macro')render();};
+ S.live.loadEconomyHistory({Part:W.IS2ScopeParts.economyHistoryCard,fetch:W.fetch.bind(W)}).then(done,()=>done(null));
+}
+const ecNum=(x)=>x===null?'–':Number.isInteger(x)?String(x):x.toFixed(1);
+const ecYm=(m)=>m.slice(2,4)+'.'+String(Number(m.slice(5,7)));
+// How long the confirmed phase of month i has run, counting back; a missing month or the file's start makes it a lower bound.
+function ecRun(rows,i){
+ const p=rows[i].confirmed;if(!p)return null;let n=0,j=i;
+ while(j>=0&&rows[j].confirmed===p){n++;j--;}
+ return{n,lower:j<0||rows[j].confirmed===null};
+}
+function ecChart(rows,pick){
+ const N=Math.min(rows.length,120),from=rows.length-N,show=rows.slice(from),W0=320,H0=150,top=18,bot=22,key=V.ec.view==='level'?'level':'direction';
+ const vals=show.map(r=>r[key]).filter(v=>v!==null),lo=Math.min(0,...vals,-0.2),hi=Math.max(0,...vals,0.2);
+ const x=(i)=>(i+0.5)/N*W0,y=(v)=>top+(hi-v)/(hi-lo)*(H0-top-bot);
+ const bands=[],labels=[];let i=0;
+ while(i<N){const p=show[i].confirmed;let j=i;while(j+1<N&&show[j+1].confirmed===p)j++;
+  if(p){bands.push(h('svg:rect',{class:'sc-ec-band sc-ec-'+EC_PHASES.indexOf(p),x:(i/N*W0).toFixed(1),y:String(top),width:((j-i+1)/N*W0).toFixed(1),height:String(H0-top-bot),dataset:{ecBand:p}}));
+   if((j-i+1)/N*W0>=34)labels.push(h('svg:text',{class:'sc-ec-blab',x:(((i+j+1)/2)/N*W0).toFixed(1),y:'12','text-anchor':'middle'},p));}
+  i=j+1;}
+ const paths=[];let cur=[];
+ show.forEach((r,k)=>{if(r[key]===null){if(cur.length)paths.push(cur);cur=[];}else cur.push(x(k).toFixed(1)+','+y(r[key]).toFixed(1));});
+ if(cur.length)paths.push(cur);
+ const pi=pick-from,pr=rows[pick];
+ const ticks=[0,Math.round(N/4),Math.round(N/2),Math.round(3*N/4),N-1].map((k,t)=>h('svg:text',{class:'sc-ec-tick',x:t===0?'2':t===4?String(W0-2):x(k).toFixed(1),y:String(H0-6),'text-anchor':t===0?'start':t===4?'end':'middle'},ecYm(show[k].month)));
+ const svg=h('svg:svg',{class:'sc-ec-chart',viewBox:'0 0 '+W0+' '+H0,role:'img','aria-label':'경기 '+(key==='level'?'흐름':'파동')+' '+show[0].month+'부터 '+show[N-1].month+'까지',dataset:{ecChart:key},
+   onclick:(ev)=>{const b=ev.currentTarget.getBoundingClientRect();const k=Math.max(0,Math.min(N-1,Math.floor((ev.clientX-b.left)/b.width*N)));V.ec.back=rows.length-1-(from+k);render();}},
+  ...bands,...labels,h('svg:line',{class:'sc-ec-zero',x1:'0',x2:String(W0),y1:y(0).toFixed(1),y2:y(0).toFixed(1)}),h('svg:text',{class:'sc-ec-tick',x:'4',y:(y(0)-4).toFixed(1)},'평소'),
+  ...paths.map(p=>p.length>1?h('svg:polyline',{class:'sc-ec-line',points:p.join(' ')}):h('svg:circle',{class:'sc-ec-dot',cx:p[0].split(',')[0],cy:p[0].split(',')[1],r:'2'})),
+  pi>=0?h('svg:line',{class:'sc-ec-pick',x1:x(pi).toFixed(1),x2:x(pi).toFixed(1),y1:String(top),y2:String(H0-bot),dataset:{ecPick:pr.month}}):null,
+  pi>=0&&pr[key]!==null?h('svg:circle',{class:'sc-ec-pdot',cx:x(pi).toFixed(1),cy:y(pr[key]).toFixed(1),r:'4'}):null,...ticks);
+ return svg;
+}
+function economyCard(){
+ if(scope().kind!=='market'||EC.state!=='ready')return null;
+ const d=EC.doc,rows=d.months,last=rows.length-1,backs=[[0,'지금'],[3,'3개월 전'],[6,'6개월 전'],[12,'12개월 전']].filter(([b])=>b<=last);
+ const pick=last-Math.min(V.ec.back,last),r=rows[pick],F=d.forty_years,P=F.phases,run=ecRun(rows,pick);
+ const ph=r.confirmed,sel=V.ec.phase&&EC_PHASES.includes(V.ec.phase)?V.ec.phase:ph;
+ const seg=(k,label,on,f)=>h('button',{type:'button',dataset:{k},'aria-pressed':String(on),onclick:f},label);
+ const head2=h('h3',{class:'sc-ec-now',dataset:{ecNow:r.month}},'경기 ',r.confirmed?['● ',h('b',null,r.confirmed)]:'– 판정 없음',
+  r.provisional?h('span',{class:'sc-ec-prov'},'◇ 잠정 '+r.provisional+' '+r.stage):null,
+  !r.confirmed?h('span',{class:'sub'},' · '+ecWhy(r)):null,h('span',{class:'sub'},' · '+r.month));
+ const total=P?EC_PHASES.reduce((s,p)=>s+(P[p].median||0),0):0;
+ const cells=P?h('div',{class:'sc-ec-cells',role:'group','aria-label':'구간별 보통 기간'},EC_PHASES.map(p=>h('button',{type:'button',class:'sc-ec-cell sc-ec-'+EC_PHASES.indexOf(p)+(p===sel?' on':''),
+   dataset:{k:'ec-ph-'+EC_PHASES.indexOf(p),ecCell:p,ecGrow:String(P[p].median||1)},'aria-pressed':String(p===sel),onclick:()=>{V.ec.phase=p;render();}},
+   h('b',null,p),h('span',null,'중앙 '+ecNum(P[p].median)),h('span',null,'평균 '+ecNum(P[p].mean))))):null;
+ const cyc=P&&EC_PHASES.every(p=>P[p].median!==null)?total:null,cycMean=P&&EC_PHASES.every(p=>P[p].mean!==null)?EC_PHASES.reduce((s,p)=>s+P[p].mean,0):null;
+ const line=h('p',{class:'sc-ec-line-text',dataset:{ecLine:''}},
+  r.confirmed&&run?[pick===last?'지금 ':'그때 ',h('b',null,r.confirmed+' '+(run.lower?'최소 '+run.n+'개월':run.n+'개월째'))]:'이 달은 확정 국면 없음',
+  P&&r.confirmed?' · 보통 '+ecNum(P[r.confirmed].median)+'개월(중앙값), 평균 '+ecNum(P[r.confirmed].mean)+'개월 · 지난 40년 '+P[r.confirmed].entries+'번'+(cyc?' · 한 바퀴 약 '+ecNum(Math.round(cyc/12*10)/10)+'년'+(cycMean?'(평균 '+ecNum(Math.round(cycMean/12*10)/10)+'년)':''):''):'',
+  P?'':' · 수록 '+F.months_present+'개월 · 유효 '+F.months_valid+'개월이라 40년 통계를 내지 않음');
+ const box=sel&&P?h('div',{class:'sc-ec-box',dataset:{ecBox:sel},'aria-live':'polite'},h('h3',{class:'sc-rel-sec'},'경기 · '+sel,sel===ph?h('span',{class:'pill'},'고른 달 위치'):null),
+  h('p',{class:'sc-ec-say'},EC_SAY[sel]),h('dl',{class:'sc-qc-dl'},h('dt',null,'이어진 기간'),h('dd',null,'중앙값 '+ecNum(P[sel].median)+'개월 · 평균 '+ecNum(P[sel].mean)+'개월 (끝난 구간 '+P[sel].samples+'개)'),
+   h('dt',null,'지난 40년'),h('dd',null,P[sel].entries+'번 들어섬'))):null;
+ return card('econ',{label:'경기와 주식시장의 위치'},h('div',{class:'sc-card-head'},h('h2',{class:'sc-title'},'경기와 주식시장의 위치'),h('span',{class:'sc-ex sc-basis',dataset:{basisChip:'',ecChip:d.as_of_month}},d.as_of_month+' 월말 기준')),
+  h('div',{class:'sc-seg',role:'group','aria-label':'보기'},seg('ec-v-level','흐름',V.ec.view==='level',()=>{V.ec.view='level';render();}),seg('ec-v-direction','파동',V.ec.view==='direction',()=>{V.ec.view='direction';render();})),
+  h('div',{class:'sc-row',role:'group','aria-label':'비교 시점'},backs.map(([b,label])=>chip('ec-back-'+b,label,V.ec.back===b,()=>{V.ec.back=b;V.ec.phase=null;render();}))),
+  head2,ecChart(rows,pick),h('p',{class:'sub'},'짚으면 그 때의 값과 구간이 나옵니다'),cells,line,box,
+  h('p',{class:'sc-ec-stock',dataset:{ecStock:''}},'주식시장 위치는 가격이 필요해 로그인한 비공개 구역에서만 봅니다'),
+  reason('선은 실제 흐름(파동은 방향)이고 바탕 띠가 그때의 확정 구간입니다(짙을수록 나쁜 구간). 경기는 월 1회 판정하고 2개월 연속 바뀌면 확정합니다. ◇ 잠정은 그달 점의 위치와 단계입니다. 구간 칸의 숫자는 그 구간이 보통 이어진 기간이고 단위는 개월입니다. 평균은 유난히 길었던 한 번에 끌려가므로 중앙값을 기준으로 삼습니다. 지나간 기록일 뿐 이번 사이클의 길이를 뜻하지 않습니다 · 정부 통계만 씁니다'));
+}
 function lightsCard(){
  // Its own basis chip (the lights' file, not the evidence file's time the tab chip shows).
  const basis=LIGHTS.state==='ready'?(LIGHTS.value.as_of?'기준 '+String(LIGHTS.value.as_of).slice(0,10):'기준 없음'):LIGHTS.state==='failed'?'읽지 못함':'읽는 중';
@@ -2438,7 +2516,7 @@ function render(){
  if(macroLive()){askMacro();askLights();}
  // Company home on the real data: the two one-line summaries (each file once per visit).
  if(M&&M.live&&(V.zone==='public'||privSignedIn())&&V.tab==='leaderboard'&&V.path.company!==null&&S.live){if(typeof S.live.loadLights==='function')askLights();askAxes();if(typeof S.live.loadNews==='function')askNews();if(opLive())askOperating();}
- if(M&&M.live&&V.tab==='macro'){askMonthly();askCycles();}
+ if(M&&M.live&&V.tab==='macro'){askMonthly();askCycles();askEconomy();}
  // 관계망: the company home's small picture and the 뉴스·공시 tab's big one share one read per visit.
  if(M&&M.live&&(V.zone==='public'||privSignedIn())&&V.path.company!==null&&(V.tab==='leaderboard'||V.tab==='news'))askRel();
  if(!M){root.replaceChildren(h('p',{class:'pending',role:'status',dataset:{loading:''}},'공식 게시본을 읽는 중입니다'));return;}

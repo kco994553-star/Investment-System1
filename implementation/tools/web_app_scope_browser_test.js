@@ -1467,6 +1467,92 @@ async function qcWalk(browser, server) {
     await w.context.close();
   }
 }
+/* 경기와 주식시장의 위치 · 경기 쪽 (시안 v47; Codex part economyHistoryCard #782): Main's read path is stubbed; the stub's parse
+   adds forty_years with the #782 statistics copied for the test until the part is merged into this branch. */
+function ecDoc() {
+  const seq = []; const cycle = [['회복', 6], ['확장', 30], ['둔화', 12], ['침체', 8]];
+  while (seq.length < 480) for (const [p, n] of cycle) for (let i = 0; i < n && seq.length < 480; i++) seq.push([p, i, n]);
+  const sign = { 회복: [-1, 1], 확장: [1, 1], 둔화: [1, -1], 침체: [-1, -1] };
+  const months = seq.map(([p, i, n], k) => {
+    const d = new Date(Date.UTC(1987, k, 1)), [ls, ds] = sign[p], f = (i + 1) / (n + 1);
+    return { month: d.toISOString().slice(0, 7), level: ls * (0.2 + 0.6 * Math.sin(Math.PI * f)), direction: ds * (0.3 + 0.4 * f), provisional: p, stage: ['초입', '중반', '후반'][Math.min(2, Math.floor(i / n * 3))], confirmed: p, reason: null, receipt_sha256: 'a'.repeat(64) };
+  });
+  return { schema: 'economy-history-card/1-draft', rule_version: 'synthetic', as_of_month: months.at(-1).month, months };
+}
+function ecParse(doc) {
+  const phases = ['회복', '확장', '둔화', '침체'];
+  const rows = doc.months, valid = rows.filter((r) => r.confirmed !== null).length;
+  let stats = null;
+  if (valid === 480) {
+    const runs = []; for (const { confirmed } of rows) { if (runs.at(-1)?.phase === confirmed) runs.at(-1).length++; else runs.push({ phase: confirmed, length: 1 }); }
+    stats = {};
+    for (const p of phases) { const L = runs.slice(1, -1).filter((r) => r.phase === p).map((r) => r.length).sort((a, b) => a - b), n = L.length;
+      stats[p] = { entries: runs.slice(1).filter((r) => r.phase === p).length, samples: n, mean: n ? L.reduce((a, b) => a + b, 0) / n : null, median: n ? (L[Math.floor((n - 1) / 2)] + L[Math.floor(n / 2)]) / 2 : null }; }
+  }
+  return { ...doc, forty_years: { months_present: rows.length, months_valid: valid, phases: stats } };
+}
+async function ecWalk(browser, server) {
+  phase = 'economy-position';
+  const doc = ecDoc();
+  const open = async (width, stub) => {
+    const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 1024 }), page = await context.newPage(), errors = [];
+    await page.addInitScript(trap);
+    if (stub) await page.addInitScript(({ body, fail, src }) => {
+      const parse = new Function('return ' + src)();
+      (window.IS2ScopeParts ||= {}).economyHistoryCard = Object.freeze({ parse });
+      const S = window.IS2Scope = window.IS2Scope || {}; let live; window.__ecReads = 0;
+      Object.defineProperty(S, 'live', { configurable: true, enumerable: true, get() { return live; }, set(api) {
+        live = Object.freeze(Object.assign({}, api, { async loadEconomyHistory(g) { window.__ecReads++; return fail ? { ok: false, reason: 'ECONOMY_UNAVAILABLE' } : { ok: true, doc: g.Part.parse(body) }; } })); } });
+    }, { ...stub, src: ecParse.toString() });
+    await O.routeOfficial(context);
+    page.on('console', (m) => { if (m.type() === 'error' && !notFound(m.text())) errors.push(m.text()); });
+    page.on('pageerror', (x) => errors.push(String(x)));
+    await page.goto(server.base + 'app-scope.html'); await page.locator('[data-band=live]').waitFor();
+    await page.click('[data-k="tab-macro"]'); await page.locator('[data-card=judge]').waitFor();
+    return { context, page, errors };
+  };
+  const now = (p) => p.$eval('[data-ec-now]', (x) => x.textContent);
+  const line = (p) => p.$eval('[data-ec-line]', (x) => x.textContent);
+  for (const width of [390, 1440]) {
+    const L = (m) => `${width} economy position: ${m}`, w = await open(width, { body: doc, fail: false }), p = w.page;
+    await p.locator('[data-card=econ]').waitFor();
+    same([(await p.$$eval('[data-card]', (l) => l.map((x) => x.dataset.card))).slice(0, 1), await p.$eval('[data-ec-chip]', (x) => x.textContent), await p.evaluate(() => window.__ecReads)],
+      [['econ'], '2026-12 월말 기준', 1], L('first card of the 매크로 tab (시안 order), its month, one read'));
+    same([await now(p), await line(p)], ['경기 ● 확장◇ 잠정 확장 후반 · 2026-12', '지금 확장 26개월째 · 보통 30개월(중앙값), 평균 30개월 · 지난 40년 9번 · 한 바퀴 약 4.7년(평균 4.7년)'], L('지금: confirmed phase, provisional stage beside it, run and 40-year line'));
+    same(await p.$$eval('[data-ec-cell]', (l) => l.map((b) => b.textContent)), ['회복중앙 6평균 6', '확장중앙 30평균 30', '둔화중앙 12평균 12', '침체중앙 8평균 8'], L('four phase cells with median and mean'));
+    same([await p.$$eval('[data-ec-chart] .sc-ec-line', (l) => l.length), await p.$$eval('[data-ec-chart] [data-ec-band]', (l) => l.length > 3), await p.$eval('[data-ec-pick]', (x) => x.dataset.ecPick)], [1, true, '2026-12'], L('one line, phase bands, the picked month marked'));
+    await p.click('[data-k=ec-back-12]');
+    same([await now(p), (await line(p)).startsWith('그때 확장 14개월째 · ')], ['경기 ● 확장◇ 잠정 확장 중반 · 2025-12', true], L('12개월 전: that exact month, said as 그때'));
+    await p.click('[data-k=ec-ph-2]');
+    same([await p.$eval('[data-ec-box]', (x) => x.dataset.ecBox), await p.$eval('[data-ec-box] .sc-ec-say', (x) => x.textContent), await p.$eval('[data-k=ec-ph-2]', (b) => b.getAttribute('aria-pressed'))],
+      ['둔화', '지표가 아직 높지만 나빠지기 시작한 구간', 'true'], L('a phase cell opens its explanation'));
+    same(await p.evaluate(() => document.activeElement.dataset.k), 'ec-ph-2', L('focus stays on the picked cell'));
+    await p.click('[data-k=ec-v-direction]');
+    same(await p.$eval('[data-ec-chart]', (s) => s.dataset.ecChart), 'direction', L('파동 draws the direction'));
+    same(await p.$eval('[data-ec-stock]', (x) => x.textContent), '주식시장 위치는 가격이 필요해 로그인한 비공개 구역에서만 봅니다', L('the stock-market side is not drawn in the public zone'));
+    same(await p.evaluate(() => [window.__storage, window.__csp, document.documentElement.scrollWidth - window.innerWidth]), [0, 0, 0], L('no storage, no CSP violation, no overflow'));
+    same(w.errors, [], L('no console error'));
+    await w.context.close();
+  }
+  // A missing month keeps its place: no band there, the chip on it says so, 40-year statistics are withheld.
+  {
+    const d = JSON.parse(JSON.stringify(doc)), k = d.months.length - 7;
+    Object.assign(d.months[k], { level: null, direction: null, provisional: null, stage: null, confirmed: null, reason: 'NO_PUBLIC_VINTAGE', receipt_sha256: null });
+    const w = await open(390, { body: d, fail: false }), p = w.page;
+    await p.locator('[data-card=econ]').waitFor();
+    same([(await line(p)).includes('수록 480개월 · 유효 479개월이라 40년 통계를 내지 않음'), await p.$$eval('[data-ec-cell]', (l) => l.length), (await line(p)).startsWith('지금 확장 최소 6개월')], [true, 0, true], 'economy position: a missing month withholds 40-year statistics and makes the run a lower bound');
+    await p.click('[data-k=ec-back-6]');
+    same([await now(p), await p.$$eval('[data-ec-chart] .sc-ec-line', (l) => l.length)], ['경기 – 판정 없음 · 그 달 공개판 없음 · ' + d.months[k].month, 2], 'economy position: 6개월 전 lands on the missing month and says so; the line breaks there');
+    same(w.errors, [], 'economy position: no console error with a missing month');
+    await w.context.close();
+  }
+  for (const [stub, why] of [[null, 'no read path'], [{ body: doc, fail: true }, 'a failed read']]) {
+    const w = await open(390, stub);
+    await w.page.waitForTimeout(300);
+    same([await w.page.$$eval('[data-card=econ]', (l) => l.length), w.errors], [0, []], `economy position: ${why} shows no card`);
+    await w.context.close();
+  }
+}
 async function rosterPin(browser, server) {
   const context = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true }), page = await context.newPage();
   await page.addInitScript(trap);
@@ -2603,6 +2689,7 @@ async function loginWalk(browser, server) {
     await judgeWalk(browser, server);
     await mwWalk(browser, server);
     await qcWalk(browser, server);
+    await ecWalk(browser, server);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await liveWalk(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await newsEdges(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await lightsEdges(browser, server, w, h);
