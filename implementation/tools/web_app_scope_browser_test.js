@@ -23,6 +23,8 @@ const { execFileSync } = require('node:child_process');
 const site = require('./web_app_test_site');
 const OP_FIX = require('./operating_disclosures_fixture');
 const { ROOT } = require('./web_app_reuse');
+// The published-part sources (Codex), injected as the page would load them once Main lists them.
+const PART_SRC = (name) => fs.readFileSync(path.join(ROOT, 'implementation/src/investment_system/product/web_app_scope_parts', name), 'utf8');
 
 const OWN = new Set(['app-scope.html', 'app.css', 'app-scope.css', 'core.js', 'parts.js', 'qgv-v2.js', 'type-config-defaults.js',
   'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js', 'macro-evidence.js', 'screen-prompts-live.js', 'macro-cycle-ring.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js', 'app-config.js', 'kis-private.js', 'chart-bars.js', 'chart-indicators.js', 'pattern-config-defaults.js', 'pattern-engine.js', 'scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js', 'scope-part-private-hookup.js', 'scope-part-stat-radar-values.js', 'scope-part-event-price-response.js', 'scope-part-private-market-phase.js', 'scope-part-technical.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
@@ -1324,13 +1326,14 @@ async function mwWalk(browser, server) {
   const open = async (width, stub) => {
     const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 1024 }), page = await context.newPage(), errors = [];
     await page.addInitScript(trap);
-    if (stub) await page.addInitScript(({ body, fail }) => {
-      (window.IS2ScopeParts ||= {}).monthlyWarningCard = Object.freeze({ parse: (d) => (d && d.schema === 'monthly-warning-card/1' ? d : null) });
+    if (stub) await page.addInitScript(({ body, fail, src }) => {
+      // The real part when given (the Codex fixture), else a pass-through for the screen-shaped synthetic file above.
+      if (src) new Function(src)(); else (window.IS2ScopeParts ||= {}).monthlyWarningCard = Object.freeze({ parse: (d) => (d && d.schema === 'monthly-warning-card/1' ? d : null) });
       const S = window.IS2Scope = window.IS2Scope || {}; let live; window.__mwReads = 0;
       Object.defineProperty(S, 'live', { configurable: true, enumerable: true, get() { return live; }, set(api) {
         live = Object.freeze(Object.assign({}, api, { async loadMonthlyWarnings(g) { window.__mwReads++; if (fail) return { ok: false, reason: 'MONTHLY_UNAVAILABLE' };
           const d = g.Part.parse(body); return d ? { ok: true, doc: d } : { ok: false, reason: 'MONTHLY_INVALID' }; } })); } });
-    }, stub);
+    }, stub && { src: null, ...stub });
     await O.routeOfficial(context);
     page.on('console', (m) => { if (m.type() === 'error' && !notFound(m.text())) errors.push(m.text()); });
     page.on('pageerror', (x) => errors.push(String(x)));
@@ -1368,6 +1371,15 @@ async function mwWalk(browser, server) {
     same(w.errors, [], L('no console error'));
     await w.context.close();
   }
+  // The real part (#780) with its own synthetic fixture draws the card.
+  {
+    const fixture = JSON.parse(fs.readFileSync(path.join(ROOT, 'implementation/src/investment_system/product/web_app_scope_parts/fixtures/monthly_warning_card_synthetic.json'), 'utf8'));
+    const w = await open(390, { body: fixture, fail: false, src: PART_SRC('monthly-warning-card.js') }), p = w.page;
+    await p.locator('[data-mw-chip]').waitFor();
+    same([await p.$eval('[data-mw-chip]', (x) => x.textContent), await p.$$eval('[data-mw-ind]', (l) => l.length), await p.$$eval('[data-mw-month]', (l) => l.length), await p.$$eval('[data-lights-chip]', (l) => l.length), w.errors],
+      [fixture.as_of_month + ' 월말 기준', 10, Math.min(12, fixture.months.length), 0, []], 'monthly lights: the real part (#780) and its fixture draw ten tiles, the month bars, no error');
+    await w.context.close();
+  }
   for (const [stub, why] of [[null, 'no read path'], [{ body: doc, fail: true }, 'a failed read'], [{ body: { ...doc, schema: 'x' }, fail: false }, 'a refused file']]) {
     const w = await open(390, stub);
     await w.page.waitForTimeout(300);
@@ -1386,25 +1398,7 @@ function qcDoc() {
     { kind: 'sector', id: 'S10', name: '합성 정보기술', rows: rows([c, r, r, r, e, e, e, e, e, e, s, s, s, c, c, c, c, r, r, r, e, e, e, e, e, e, s, s, s, c, c, c, c, r, r, r, e, e, e, e, e, e, s, s, s, c, c, c, c, r, r, r, e, e, e, e, e, e, s, s, s].slice(-20)) },
     { kind: 'sector', id: 'S20', name: '합성 금융', rows: rows(Array(20).fill(c)) },
     { kind: 'sector', id: 'S30', name: '합성 에너지', rows: rows([r, e, e, s, c, r, e, e, s, c, r, e, e, s, c, r, e, e, s, null]) },
-    { kind: 'industry', id: 'I11', name: '합성 하위 산업', rows: rows([r, e]) }] };
-}
-function qcSummarize(rows) {
-  const phases = ['RECOVERY', 'EXPANSION', 'SLOWDOWN', 'CONTRACTION'];
-  if (!Array.isArray(rows)) return null;
-  const lengths = new Map(phases.map((p) => [p, []]));
-  let prev = null, cur = null, el = 0, seen = false;
-  for (const row of rows) {
-    if (!row || typeof row.quarter !== 'string' || !/^[1-9]\d{3}-Q[1-4]$/.test(row.quarter) || !(row.phase === null || lengths.has(row.phase))) return null;
-    const qn = Number(row.quarter.slice(0, 4)) * 4 + Number(row.quarter[6]);
-    if (prev !== null && qn <= prev) return null;
-    const cons = prev !== null && qn === prev + 1;
-    if (cons && cur === row.phase && cur !== null) el++;
-    else { const t = cons && cur !== null && row.phase !== null; if (t && seen) lengths.get(cur).push(el); seen = t; el = row.phase === null ? 0 : 1; }
-    cur = row.phase; prev = qn;
-  }
-  const stats = {}; let cycle = 0;
-  for (const [p, xs] of lengths) { xs.sort((a, b) => a - b); const n = xs.length, med = n ? (xs[Math.floor((n - 1) / 2)] + xs[Math.floor(n / 2)]) / 2 : null; stats[p] = { count: n, median: med }; if (cycle !== null) cycle = med === null ? null : cycle + med; }
-  return { phase: cur, observed_current_length: el || null, current_is_lower_bound: cur === null ? null : !seen, phases: stats, typical_cycle: cycle };
+    { kind: 'industry', id: 'I11', name: '합성 하위 산업', rows: rows([...Array(19).fill(r), e]) }] };
 }
 async function qcWalk(browser, server) {
   phase = 'sector-cycles';
@@ -1413,12 +1407,11 @@ async function qcWalk(browser, server) {
     const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 1024 }), page = await context.newPage(), errors = [];
     await page.addInitScript(trap);
     if (stub) await page.addInitScript(({ body, fail, src }) => {
-      const summarize = new Function('return ' + src)();
-      (window.IS2ScopeParts ||= {}).quarterlyCycle = Object.freeze({ summarize });
+      new Function(src)();
       const S = window.IS2Scope = window.IS2Scope || {}; let live; window.__qcReads = 0;
       Object.defineProperty(S, 'live', { configurable: true, enumerable: true, get() { return live; }, set(api) {
-        live = Object.freeze(Object.assign({}, api, { async loadQuarterlyCycles() { window.__qcReads++; return fail ? { ok: false, reason: 'CYCLE_UNAVAILABLE' } : { ok: true, doc: body }; } })); } });
-    }, { ...stub, src: qcSummarize.toString() });
+        live = Object.freeze(Object.assign({}, api, { async loadQuarterlyCycles(g) { window.__qcReads++; if (fail) return { ok: false, reason: 'CYCLE_UNAVAILABLE' }; const d = g.Part.parse(body); return d ? { ok: true, doc: d } : { ok: false, reason: 'CYCLE_INVALID' }; } })); } });
+    }, { ...stub, src: PART_SRC('quarterly-cycle.js') });
     await O.routeOfficial(context);
     page.on('console', (m) => { if (m.type() === 'error' && !notFound(m.text())) errors.push(m.text()); });
     page.on('pageerror', (x) => errors.push(String(x)));
@@ -1464,6 +1457,90 @@ async function qcWalk(browser, server) {
     const w = await open(390, stub);
     await w.page.waitForTimeout(300);
     same([await w.page.$$eval('[data-card=qc]', (l) => l.length), w.errors], [0, []], `sector cycles: ${why} shows no card`);
+    await w.context.close();
+  }
+}
+/* 경기와 주식시장의 위치 · 경기 쪽 (시안 v47; Codex part economyHistoryCard #782): Main's read path is stubbed; the stub's parse
+   adds forty_years with the #782 statistics copied for the test until the part is merged into this branch. */
+function ecDoc() {
+  const seq = []; const cycle = [['회복', 6], ['확장', 30], ['둔화', 12], ['침체', 8]];
+  while (seq.length < 480) for (const [p, n] of cycle) for (let i = 0; i < n && seq.length < 480; i++) seq.push([p, i, n]);
+  const sign = { 회복: [-1, 1], 확장: [1, 1], 둔화: [1, -1], 침체: [-1, -1] };
+  const months = seq.map(([p, i, n], k) => {
+    const d = new Date(Date.UTC(1987, k, 1)), [ls, ds] = sign[p], f = (i + 1) / (n + 1);
+    return { month: d.toISOString().slice(0, 7), level: ls * (0.2 + 0.6 * Math.sin(Math.PI * f)), direction: ds * (0.3 + 0.4 * f), provisional: p, stage: ['초입', '중반', '후반'][Math.min(2, Math.floor(i / n * 3))], confirmed: p, reason: null, receipt_sha256: 'a'.repeat(64) };
+  });
+  return { schema: 'economy-history-card/1-draft', rule_version: 'synthetic', as_of_month: months.at(-1).month, months };
+}
+async function ecWalk(browser, server) {
+  phase = 'economy-position';
+  const doc = ecDoc();
+  const open = async (width, stub) => {
+    const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 1024 }), page = await context.newPage(), errors = [];
+    await page.addInitScript(trap);
+    if (stub) await page.addInitScript(({ body, fail, src }) => {
+      new Function(src)();
+      const S = window.IS2Scope = window.IS2Scope || {}; let live; window.__ecReads = 0;
+      Object.defineProperty(S, 'live', { configurable: true, enumerable: true, get() { return live; }, set(api) {
+        live = Object.freeze(Object.assign({}, api, { async loadEconomyHistory(g) { window.__ecReads++; if (fail) return { ok: false, reason: 'ECONOMY_UNAVAILABLE' }; const d = g.Part.parse(body); return d ? { ok: true, doc: d } : { ok: false, reason: 'ECONOMY_INVALID' }; } })); } });
+    }, { ...stub, src: PART_SRC('economy-history-card.js') });
+    await O.routeOfficial(context);
+    page.on('console', (m) => { if (m.type() === 'error' && !notFound(m.text())) errors.push(m.text()); });
+    page.on('pageerror', (x) => errors.push(String(x)));
+    await page.goto(server.base + 'app-scope.html'); await page.locator('[data-band=live]').waitFor();
+    await page.click('[data-k="tab-macro"]'); await page.locator('[data-card=judge]').waitFor();
+    return { context, page, errors };
+  };
+  const now = (p) => p.$eval('[data-ec-now]', (x) => x.textContent);
+  const line = (p) => p.$eval('[data-ec-line]', (x) => x.textContent);
+  for (const width of [390, 1440]) {
+    const L = (m) => `${width} economy position: ${m}`, w = await open(width, { body: doc, fail: false }), p = w.page;
+    await p.locator('[data-card=econ]').waitFor();
+    same([(await p.$$eval('[data-card]', (l) => l.map((x) => x.dataset.card))).slice(0, 1), await p.$eval('[data-ec-chip]', (x) => x.textContent), await p.evaluate(() => window.__ecReads)],
+      [['econ'], '2026-12 월말 기준', 1], L('first card of the 매크로 tab (시안 order), its month, one read'));
+    same([await now(p), await line(p)], ['경기 ● 확장◇ 잠정 확장 후반 · 2026-12', '지금 확장 26개월째 · 보통 30개월(중앙값), 평균 30개월 · 지난 40년 9번 · 한 바퀴 약 4.7년(평균 4.7년)'], L('지금: confirmed phase, provisional stage beside it, run and 40-year line'));
+    same(await p.$$eval('[data-ec-cell]', (l) => l.map((b) => b.textContent)), ['회복중앙 6평균 6', '확장중앙 30평균 30', '둔화중앙 12평균 12', '침체중앙 8평균 8'], L('four phase cells with median and mean'));
+    const wd = await p.$$eval('[data-ec-cell]', (l) => l.map((b) => b.getBoundingClientRect().width));
+    ok(wd[1] > wd[2] * 1.8 && wd[2] > wd[3] && wd[3] >= wd[0] - 1 && wd[0] > 30, L('cell widths follow the medians (30 > 12 > 8 ≥ 6, short cells floored), set without a style attribute'));
+    same([await p.$$eval('[data-ec-chart] .sc-ec-line', (l) => l.length), await p.$$eval('[data-ec-chart] [data-ec-band]', (l) => l.length > 3), await p.$eval('[data-ec-pick]', (x) => x.dataset.ecPick)], [1, true, '2026-12'], L('one line, phase bands, the picked month marked'));
+    await p.click('[data-k=ec-back-12]');
+    same([await now(p), (await line(p)).startsWith('그때 확장 14개월째 · ')], ['경기 ● 확장◇ 잠정 확장 중반 · 2025-12', true], L('12개월 전: that exact month, said as 그때'));
+    await p.click('[data-k=ec-ph-2]');
+    same([await p.$eval('[data-ec-box]', (x) => x.dataset.ecBox), await p.$eval('[data-ec-box] .sc-ec-say', (x) => x.textContent), await p.$eval('[data-k=ec-ph-2]', (b) => b.getAttribute('aria-pressed'))],
+      ['둔화', '지표가 아직 높지만 나빠지기 시작한 구간', 'true'], L('a phase cell opens its explanation'));
+    same(await p.evaluate(() => document.activeElement.dataset.k), 'ec-ph-2', L('focus stays on the picked cell'));
+    await p.click('[data-k=ec-v-direction]');
+    same(await p.$eval('[data-ec-chart]', (s) => s.dataset.ecChart), 'direction', L('파동 draws the direction'));
+    same(await p.$eval('[data-ec-stock]', (x) => x.textContent), '주식시장 위치는 가격이 필요해 로그인한 비공개 구역에서만 봅니다', L('the stock-market side is not drawn in the public zone'));
+    same(await p.evaluate(() => [window.__storage, window.__csp, document.documentElement.scrollWidth - window.innerWidth]), [0, 0, 0], L('no storage, no CSP violation, no overflow'));
+    same(w.errors, [], L('no console error'));
+    await w.context.close();
+  }
+  // A missing month keeps its place: no band there, the chip on it says so, 40-year statistics are withheld.
+  {
+    const d = JSON.parse(JSON.stringify(doc)), k = d.months.length - 7;
+    Object.assign(d.months[k], { level: null, direction: null, provisional: null, stage: null, confirmed: null, reason: 'NO_PUBLIC_VINTAGE', receipt_sha256: null });
+    const w = await open(390, { body: d, fail: false }), p = w.page;
+    await p.locator('[data-card=econ]').waitFor();
+    same([(await line(p)).includes('수록 480개월 · 유효 479개월이라 40년 통계를 내지 않음'), await p.$$eval('[data-ec-cell]', (l) => l.length), (await line(p)).startsWith('지금 확장 최소 6개월')], [true, 0, true], 'economy position: a missing month withholds 40-year statistics and makes the run a lower bound');
+    await p.click('[data-k=ec-back-6]');
+    same([await now(p), await p.$$eval('[data-ec-chart] .sc-ec-line', (l) => l.length)], ['경기 – 판정 없음 · 그 달 공개판 없음 · ' + d.months[k].month, 2], 'economy position: 6개월 전 lands on the missing month and says so; the line breaks there');
+    same(w.errors, [], 'economy position: no console error with a missing month');
+    await w.context.close();
+  }
+  // Short files the contract allows (1 and 2 months) still draw the card with distinct labels (Codex #785).
+  for (const n of [1, 2, 3]) {
+    const d = { ...doc, months: doc.months.slice(-n) };
+    const w = await open(390, { body: d, fail: false }), p = w.page;
+    await p.locator('[data-card=econ]').waitFor({ timeout: 5000 }).catch(() => {});
+    same([await p.$$eval('[data-card=econ]', (l) => l.length), await p.$$eval('[data-ec-tick]', (l) => l.map((x) => x.dataset.ecTick)), await p.$$eval('[data-k^=ec-back-]', (l) => l.map((b) => b.dataset.k)), w.errors],
+      [1, d.months.map((m) => m.month).filter((m, i, a) => a.length < 5 || true).slice(0, Math.min(n, 5)), n >= 4 ? ['ec-back-0', 'ec-back-3'] : ['ec-back-0'], []], `economy position: a ${n}-month file draws one card, ${Math.min(n, 5)} distinct month labels, no error`);
+    await w.context.close();
+  }
+  for (const [stub, why] of [[null, 'no read path'], [{ body: doc, fail: true }, 'a failed read']]) {
+    const w = await open(390, stub);
+    await w.page.waitForTimeout(300);
+    same([await w.page.$$eval('[data-card=econ]', (l) => l.length), w.errors], [0, []], `economy position: ${why} shows no card`);
     await w.context.close();
   }
 }
@@ -2603,6 +2680,7 @@ async function loginWalk(browser, server) {
     await judgeWalk(browser, server);
     await mwWalk(browser, server);
     await qcWalk(browser, server);
+    await ecWalk(browser, server);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await liveWalk(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await newsEdges(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await lightsEdges(browser, server, w, h);

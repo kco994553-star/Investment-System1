@@ -506,3 +506,27 @@ td:first-child .sc-na{text-align:left}
 .sc-qc-dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:6px 0}
 .sc-qc-dl dt{color:var(--muted)}
 .sc-qc-dl dd{margin:0;text-align:right}
+/* 경기와 주식시장의 위치 · 경기 쪽 (시안 v47): darker band = worse stretch; the line in ink; phases also in words. */
+.sc-ec-now{font-size:17px;margin:10px 0 6px;display:flex;flex-wrap:wrap;gap:6px;align-items:baseline}
+.sc-ec-prov{font-size:13.5px;border:1.5px solid var(--ink);border-radius:999px;padding:1px 8px}
+.sc-ec-chart{display:block;width:100%;height:auto;border:2px solid var(--hair);border-radius:12px;background:var(--bg);cursor:pointer}
+.sc-ec-band.sc-ec-0{fill:#EFEFEF}
+.sc-ec-band.sc-ec-1{fill:var(--bg)}
+.sc-ec-band.sc-ec-2{fill:#DCDCDC}
+.sc-ec-band.sc-ec-3{fill:#BDBDBD}
+.sc-ec-blab,.sc-ec-tick{font-size:9.5px;fill:var(--muted)}
+.sc-ec-zero{stroke:var(--muted);stroke-dasharray:3 3;stroke-width:1}
+.sc-ec-line{fill:none;stroke:var(--ink);stroke-width:2;stroke-linejoin:round}
+.sc-ec-dot{fill:var(--ink)}
+.sc-ec-pick{stroke:var(--ink);stroke-width:1.5}
+.sc-ec-pdot{fill:var(--ink);stroke:var(--bg);stroke-width:1.5}
+.sc-ec-cells{display:flex;gap:4px;margin:8px 0 4px}
+.sc-ec-cell{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;padding:6px 2px;border:1.5px solid var(--hair);border-radius:10px;font-size:12.5px;background:var(--bg);min-height:44px}
+.sc-ec-cell b{font-size:14px}
+.sc-ec-cell.on{border:2.5px solid var(--ink)}
+.sc-ec-cell.sc-ec-2{background:#EFEFEF}
+.sc-ec-cell.sc-ec-3{background:#E2E2E2}
+.sc-ec-line-text{font-size:15px;margin:6px 0}
+.sc-ec-box{border:2px solid var(--ink);border-radius:14px;padding:10px 12px;margin:10px 0}
+.sc-ec-say{font-size:16px;margin:4px 0}
+.sc-ec-stock{border:1.5px dashed var(--hair);border-radius:10px;padding:8px 10px;color:var(--muted)}
