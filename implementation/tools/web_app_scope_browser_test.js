@@ -2297,6 +2297,15 @@ async function promptWalk(page, context, L, company) {
   if (company) await page.click('[data-k=ask-open]'); else await page.click('[data-k=tab-prompts]');
   await page.locator('[data-card=prompts] [data-prompt-list]').waitFor();
   if (company) same(await page.$$eval('[data-prompt-bundle-on]', (l) => l.length), 0, L('ask card: 이 기업 질문 전체 opens the full list (no bundle left on)'));
+  if (company) {
+    // Re-entry after filtering on the 프롬프트 tab starts clean again: the button's count is what opens (Codex #787).
+    const n0 = await page.$eval('[data-prompt-count]', (e) => Number(e.dataset.promptCount));
+    await page.click('[data-k=pr-starter]'); await page.waitForFunction((n) => Number(document.querySelector('[data-prompt-count]').dataset.promptCount) < n, n0);
+    await page.click('[data-k="tab-leaderboard"]'); await page.locator('[data-card=ask]').waitFor();
+    const label = await page.$eval('[data-k=ask-open]', (b) => b.textContent);
+    await page.click('[data-k=ask-open]'); await page.locator('[data-card=prompts] [data-prompt-list]').waitFor();
+    same([await page.$eval('[data-prompt-count]', (e) => Number(e.dataset.promptCount)), label.includes('(' + n0 + '개)'), await page.$eval('[data-k=pr-starter]', (b) => b.getAttribute('aria-pressed'))], [n0, true, 'false'], L('ask card: re-entry after 바로 쓰기 shows all n again, the filter off'));
+  }
   same(await page.$eval('[data-card=prompts] [data-prompt-chip]', (e) => e.textContent), '고정본 ' + lib.prompts.length + '개', 'prompts: frozen-content chip, not 예시 자료');
   same(await page.$$eval('[data-card=prompts] [data-example-chip]', (l) => l.length), 0, 'prompts: no 예시 자료 chip on real content');
   const scope = company ? 'COMPANY' : '', want = PL.filter(lib, { kw: '', domain: '', role: '', scope, starter: false, bundle: '' });
