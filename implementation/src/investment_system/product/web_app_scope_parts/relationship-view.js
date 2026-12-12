@@ -84,5 +84,32 @@
     return {centerId:center.nodeId, collectionState:center.collectionState, evidenceState:center.evidenceState,
       nodes:[...selected].sort(byText).map(id=>data.nodes.get(id)), edges, unresolved:0, truncated};
   }
-  return Object.freeze({load,around});
+  // Count public supplier-to-customer facts across the whole accepted graph.
+  function sectorPairs(doc, sectorByCompany) {
+    const data = accepted.get(doc);
+    if (!data || !(sectorByCompany instanceof Map)) return null;
+    const counts = new Map();
+    let unclassified = 0;
+    for (const edge of data.edges) {
+      if (edge.kind !== 'supplier_customer') continue;
+      const supplier = data.nodes.get(edge.from).companyId;
+      const customer = data.nodes.get(edge.to).companyId;
+      const fromSector = supplier && sectorByCompany.get(supplier);
+      const toSector = customer && sectorByCompany.get(customer);
+      if (!text(fromSector) || !text(toSector)) {
+        unclassified++;
+        continue;
+      }
+      if (!counts.has(fromSector)) counts.set(fromSector, new Map());
+      const destinations = counts.get(fromSector);
+      destinations.set(toSector, (destinations.get(toSector) || 0) + 1);
+    }
+    const pairs = [];
+    for (const [fromSector, destinations] of counts) {
+      for (const [toSector, count] of destinations) pairs.push({fromSector, toSector, count});
+    }
+    pairs.sort((a,b) => byText(a.fromSector,b.fromSector) || byText(a.toSector,b.toSector));
+    return {pairs, unclassified};
+  }
+  return Object.freeze({load,around,sectorPairs});
 });

@@ -238,9 +238,9 @@ APPROVED_SHA256 = {
     "store.js": "3e507e1cb64b27134f8eff1f5698fb3b4608af558191497ba6ca3f9673eca014",
     "tech-screen.js": "663891a183e88355fd7d8a8ac0858aa4ee3fdab2ba4b8282f05c42c6972fce8c",
     # Scope screen preview (PR-C publishes it; owner 12/4: public zone partly real data, see EXAMPLE_PREVIEW_FILES below).
-    "app-scope.css": "e5533c7f8576b546bf77a83331452712a36d1db990705669e59d053c943e3ab3",
+    "app-scope.css": "064ddd18167daa90cc9cca5e28edae13c263d9b4d4df7b601fd18daece75ce3d",
     "app-scope.html": "7ffa9a7336c5fcb26ba4f5fa8744f5fa902f8ff718f44d03c311af29bf60dc9b",
-    "app-scope.js": "04b8bd8a54ad9e8c88303e2b3672b77ae49b254b8de382ada2eda0cc8c02aef7",
+    "app-scope.js": "d44af7c2fc2041b8d2651ef08c9188c3d615a821b7a40dc64df6ea1d96570983",
     # Screen parts published beside the scope preview (DC-118; build_scope_preview.PUBLISHED_PARTS): the exact bytes of the
     # parts-folder source. Not EXAMPLE_PREVIEW_FILES: every general rule runs on them unchanged.
     "scope-part-qgv-detail.js": "f17e228178258e679bfcea6a9e99a27ba13b80e3e4419fc8e8441d3a82316139",
@@ -256,7 +256,7 @@ APPROVED_SHA256 = {
     # 200-entry cap: two single parts, and the chart family joined into one file (build_scope_preview.PUBLISHED_BUNDLED_PARTS).
     "scope-part-stat-radar-values.js": "0ed067a283849edb750d671ef7bbb950148baadb94e91803f2c470b6885bb15d",
     "scope-part-event-price-response.js": "b51d67d212a040bf166097c5e0e652a9f9ea21b525f9ad4ada16978d9d1513ce",
-    "scope-part-technical.js": "f4e253485e3766bba1e102152286cbfe4b678daad0732799afb58314edeed1b2",
+    "scope-part-technical.js": "525246ada06f7504041d436fbbceafb93cbe96532fdcbd51b618449bc2c37850",
     # The market phase part, once #745 gave it a browser wrapper (consultant #745 review af5c20ab, 0 blockers).
     "scope-part-private-market-phase.js": "e88df7dede407cabaf6b374b5a30c39bdeff442d4dbb901df4634d74139738a7",
 }
