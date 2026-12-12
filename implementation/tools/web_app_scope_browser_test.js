@@ -1500,6 +1500,8 @@ async function ecWalk(browser, server) {
       [['econ'], '2026-12 월말 기준', 1], L('first card of the 매크로 tab (시안 order), its month, one read'));
     same([await now(p), await line(p)], ['경기 ● 확장◇ 잠정 확장 후반 · 2026-12', '지금 확장 26개월째 · 보통 30개월(중앙값), 평균 30개월 · 지난 40년 9번 · 한 바퀴 약 4.7년(평균 4.7년)'], L('지금: confirmed phase, provisional stage beside it, run and 40-year line'));
     same(await p.$$eval('[data-ec-cell]', (l) => l.map((b) => b.textContent)), ['회복중앙 6평균 6', '확장중앙 30평균 30', '둔화중앙 12평균 12', '침체중앙 8평균 8'], L('four phase cells with median and mean'));
+    const wd = await p.$$eval('[data-ec-cell]', (l) => l.map((b) => b.getBoundingClientRect().width));
+    ok(wd[1] > wd[2] * 1.8 && wd[2] > wd[3] && wd[3] >= wd[0] - 1 && wd[0] > 30, L('cell widths follow the medians (30 > 12 > 8 ≥ 6, short cells floored), set without a style attribute'));
     same([await p.$$eval('[data-ec-chart] .sc-ec-line', (l) => l.length), await p.$$eval('[data-ec-chart] [data-ec-band]', (l) => l.length > 3), await p.$eval('[data-ec-pick]', (x) => x.dataset.ecPick)], [1, true, '2026-12'], L('one line, phase bands, the picked month marked'));
     await p.click('[data-k=ec-back-12]');
     same([await now(p), (await line(p)).startsWith('그때 확장 14개월째 · ')], ['경기 ● 확장◇ 잠정 확장 중반 · 2025-12', true], L('12개월 전: that exact month, said as 그때'));

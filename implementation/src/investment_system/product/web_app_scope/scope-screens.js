@@ -2093,9 +2093,14 @@ function economyCard(){
   r.provisional?h('span',{class:'sc-ec-prov'},'◇ 잠정 '+r.provisional+' '+r.stage):null,
   !r.confirmed?h('span',{class:'sub'},' · '+ecWhy(r)):null,h('span',{class:'sub'},' · '+r.month));
  const total=P?EC_PHASES.reduce((s,p)=>s+(P[p].median||0),0):0;
- const cells=P?h('div',{class:'sc-ec-cells',role:'group','aria-label':'구간별 보통 기간'},EC_PHASES.map(p=>h('button',{type:'button',class:'sc-ec-cell sc-ec-'+EC_PHASES.indexOf(p)+(p===sel?' on':''),
-   dataset:{k:'ec-ph-'+EC_PHASES.indexOf(p),ecCell:p,ecGrow:String(P[p].median||1)},'aria-pressed':String(p===sel),onclick:()=>{V.ec.phase=p;render();}},
-   h('b',null,p),h('span',null,'중앙 '+ecNum(P[p].median)),h('span',null,'평균 '+ecNum(P[p].mean))))):null;
+ // Cell widths follow the medians (시안), set through the style object (CSSOM — no style attribute, which the CSP refuses), with a
+ // floor of 14% of the cycle so a short phase keeps room for its words.
+ const cells=P?h('div',{class:'sc-ec-cells',role:'group','aria-label':'구간별 보통 기간'},EC_PHASES.map(p=>{
+   const grow=Math.max(P[p].median||0,total*0.14)||1;
+   const b=h('button',{type:'button',class:'sc-ec-cell sc-ec-'+EC_PHASES.indexOf(p)+(p===sel?' on':''),
+   dataset:{k:'ec-ph-'+EC_PHASES.indexOf(p),ecCell:p,ecGrow:grow.toFixed(2)},'aria-pressed':String(p===sel),onclick:()=>{V.ec.phase=p;render();}},
+   h('b',null,p),h('span',null,'중앙 '+ecNum(P[p].median)),h('span',null,'평균 '+ecNum(P[p].mean)));
+   b.style.flexGrow=String(grow);return b;})):null;
  const cyc=P&&EC_PHASES.every(p=>P[p].median!==null)?total:null,cycMean=P&&EC_PHASES.every(p=>P[p].mean!==null)?EC_PHASES.reduce((s,p)=>s+P[p].mean,0):null;
  const line=h('p',{class:'sc-ec-line-text',dataset:{ecLine:''}},
   r.confirmed&&run?[pick===last?'지금 ':'그때 ',h('b',null,r.confirmed+' '+(run.lower?'최소 '+run.n+'개월':run.n+'개월째'))]:'이 달은 확정 국면 없음',
@@ -2109,7 +2114,7 @@ function economyCard(){
   h('div',{class:'sc-row',role:'group','aria-label':'비교 시점'},backs.map(([b,label])=>chip('ec-back-'+b,label,V.ec.back===b,()=>{V.ec.back=b;V.ec.phase=null;render();}))),
   head2,ecChart(rows,pick),h('p',{class:'sub'},'짚으면 그 때의 값과 구간이 나옵니다'),cells,line,box,
   h('p',{class:'sc-ec-stock',dataset:{ecStock:''}},'주식시장 위치는 가격이 필요해 로그인한 비공개 구역에서만 봅니다'),
-  reason('선은 실제 흐름(파동은 방향)이고 바탕 띠가 그때의 확정 구간입니다(짙을수록 나쁜 구간). 경기는 월 1회 판정하고 2개월 연속 바뀌면 확정합니다. ◇ 잠정은 그달 점의 위치와 단계입니다. 구간 칸의 숫자는 그 구간이 보통 이어진 기간이고 단위는 개월입니다. 평균은 유난히 길었던 한 번에 끌려가므로 중앙값을 기준으로 삼습니다. 지나간 기록일 뿐 이번 사이클의 길이를 뜻하지 않습니다 · 정부 통계만 씁니다'));
+  reason('선은 실제 흐름(파동은 방향)이고 바탕 띠가 그때의 확정 구간입니다(짙을수록 나쁜 구간). 경기는 월 1회 판정하고 2개월 연속 바뀌면 확정합니다. ◇ 잠정은 그달 점의 위치와 단계입니다. 구간 칸의 너비와 숫자는 그 구간이 보통 이어진 기간(중앙값, 짧은 칸은 글자가 들어갈 만큼은 넓힘)이고 단위는 개월입니다. 평균은 유난히 길었던 한 번에 끌려가므로 중앙값을 기준으로 삼습니다. 지나간 기록일 뿐 이번 사이클의 길이를 뜻하지 않습니다 · 정부 통계만 씁니다'));
 }
 function lightsCard(){
  // Its own basis chip (the lights' file, not the evidence file's time the tab chip shows).
