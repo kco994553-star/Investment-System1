@@ -1266,6 +1266,9 @@ const JUDGE_PHASES=[['회복','회복'],['확장','확장'],['둔화','둔화'],
 // The card's own chip: its basis is this device's record, not the macro files' generation time.
 const judgeHead=()=>h('div',{class:'sc-card-head'},h('h2',{class:'sc-title'},'내 판단'),h('span',{class:'sc-ex sc-basis',dataset:{basisChip:'',judgeChip:''}},'이 기기 기록'));
 const judgeWord=(stored)=>{const p=JUDGE_PHASES.find(x=>x[1]===stored);return p?p[0]:stored;};
+// A record saved here is one whole phase (초입 → 후반) and reads as one word; an older record from the ring may span phases or
+// parts and is shown with both ends, as stored.
+const judgeSpan=(e)=>e.from.phase===e.to.phase&&e.from.part==='초입'&&e.to.part==='후반'?judgeWord(e.from.phase):judgeWord(e.from.phase)+' '+e.from.part+' → '+judgeWord(e.to.phase)+' '+e.to.part;
 V.judge={phase:null,note:'',msg:null};
 function judgeStore(){const I=globalThis.IS2,s=I&&I.store,m=s&&s.macroEstimates;return m&&typeof m.read==='function'&&typeof m.add==='function'&&typeof m.remove==='function'&&globalThis.MacroCycleRing?m:null;}
 function judgeRead(){
@@ -1304,7 +1307,7 @@ function judgeCard(){
    h('div',{class:'sc-row sc-judge-foot'},count,j.phase?btn('judge-save','이 기기에 저장',(e)=>judgeSave(e),{class:'btn solid sc-btn'}):h('span',{class:'sub',dataset:{judgeHint:''}},'국면을 고르면 저장할 수 있습니다'))),
   j.msg?h('p',{class:'reason',role:'status',dataset:{judgeMsg:''}},j.msg):null,
   last.length?h('div',{dataset:{judgeList:''}},h('h3',{class:'sc-rel-sec'},'이 기기의 기록 '+r.list.length+'개 · 최근 '+last.length+'개'),
-   h('ul',{class:'sc-judge-list'},last.map((e)=>h('li',null,h('span',{class:'pill'},judgeWord(e.from.phase)),
+   h('ul',{class:'sc-judge-list'},last.map((e)=>h('li',null,h('span',{class:'pill'},judgeSpan(e)),
     h('span',null,String(e.saved_at||'').slice(0,10)+(e.note?' · '+e.note:'')),
     btn('judge-del-'+e.seq,'지우기',(ev)=>judgeRemove(ev,e.seq),{class:'btn sc-btn sc-judge-del','aria-label':String(e.saved_at||'').slice(0,10)+' 기록 지우기'}))))):null,
   reason('내 판단은 공식 판정이 아닙니다 · 점수와 순위에 들어가지 않습니다 · 이 기기 밖으로 보내지 않습니다(기기 백업 파일을 직접 만들 때만 함께 담김)'));

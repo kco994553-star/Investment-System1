@@ -1277,6 +1277,20 @@ async function judgeWalk(browser, server) {
     same(w.errors, [], L('no console error'));
     await w.context.close();
   }
+  // A ring record spanning phases (saved by the old ring) keeps both ends, across a reload (Codex #779).
+  {
+    const old = JSON.stringify({ schema: 'macro-cycle-user-estimate/2', next_seq: 2, rings: { economy: [{ seq: 1, saved_at: '2026-11-30T09:00:00Z', from: { phase: '회복', part: '후반' }, to: { phase: '확장', part: '초입' }, note: '옛 기록' }] } });
+    const w = await open(390, old), p = w.page;
+    const read = () => p.$$eval('[data-judge-list] li .pill', (l) => l.map((x) => x.textContent));
+    same(await read(), ['회복 후반 → 확장 초입'], 'judge: an old span record shows both ends');
+    await p.reload(); await p.click('[data-k="tab-macro"]').catch(() => {}); await p.locator('[data-judge-list]').waitFor();
+    same([await read(), await p.evaluate(() => window.__writes)], [['회복 후반 → 확장 초입'], []], 'judge: still both ends after a reload, nothing written');
+    const old2 = JSON.parse(old); old2.rings.economy[0].to = { phase: '수축', part: '후반' }; old2.rings.economy[0].from = { phase: '수축', part: '초입' };
+    const w2 = await open(390, JSON.stringify(old2));
+    same(await w2.page.$$eval('[data-judge-list] li .pill', (l) => l.map((x) => x.textContent)), ['침체'], 'judge: a whole-phase record reads as one word (수축 shown as 침체)');
+    same([w.errors, w2.errors], [[], []], 'judge: no console error with old records');
+    await w.context.close(); await w2.context.close();
+  }
   // An unreadable stored value is never overwritten.
   const w = await open(390, '{not json');
   same([await w.page.$eval('[data-judge-why]', (x) => x.textContent), await w.page.$$eval('[data-k=judge-save],[data-k^="judge-"]', (l) => l.length), await w.page.evaluate((k) => localStorage.getItem(k), KEY), await w.page.evaluate(() => window.__writes), w.errors],
