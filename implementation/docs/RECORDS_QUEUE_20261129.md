@@ -724,3 +724,8 @@
 - 12/11 06:11 점검: 비공개 #63(DC-109 묶음 A, 운영 팩 키 없는 단계) D4 종료 뒤 병합 d5bc38ca → 259509e2. 범위 b730cfcd..259509e2. 키 단계 「KIS daily pages」 바이트 동일(3-way 병합본과 결과 일치), KIS 호출 변화 0. kis-stock-publish ef9c8611cad0→885d33ce4347, tools/ 1370698f20b7→1e9cd7cadf72(check_kis_stock_publish.py·test_kis_screen_pack.py), kis-year-pages 56ad440c4cf6·kis-daily-collect e7c490911389·kis-recent-pages a947168d1e7c·kis-auth-check 3ad3c28d9941·kis_recent_ledger.py bb75a6b2e1e7·kis_backfill.py 918a1282f31a 불변. p3 계획은 D4 종료로 정렬 불필요(만료 10:10:18Z). 일일 예약 trig_01BVLoSNk7zgJjAyxHfHarky 기준 SHA 259509e2로 이동.
 - 12/11 13:11 점검: #778(부품, 자문 0 12:39, CI 성공 7) c72ac3f4→3349e1b0 병합, 게시 없음(부품만). #777 73dc0b73 봇 0·Codex 독립 0(12:53)이나 #778 뒤 묶음 핀 재계산 필요 → 자문 세션 갱신 대기.
 - 12/11 19:11 점검: #777(자문 화면 ⑤ 관계망; 봇 0 18:40, Codex 독립 0 18:54, CI 녹색 19:12) c650b9fa→664ce2e1 병합. 게시 48855794287(#777+#778): 1차 build 실패 READS_NOT_ANSWERED 옛 #/qgv(무관), 1회 재실행 성공 20:20, 실제 사이트 고정값 4개 일치. #777 대기: 차단 해소 3회(포커스·좌표·필터 분리), 자문 수정 시간이 대부분.
+
+### 12/12 01:15Z — #779 병합·게시 (DC-116, 결정 126)
+- 자문 요청 22:37Z(헤드 8ad7d8f4) → Codex 독립 차단 1 (22:53Z) → 수정 f60d4193 (00:41Z) → 봇 0 (00:43Z) · Codex 독립 0 (00:53Z) → CI 7 성공 (01:15Z) → 병합 f60d4193 → 4ccdfb1c (01:15Z).
+- 게시 48911589218 (01:15Z → 01:56Z 성공), #779 하나. 실환경 app-scope.html 7ffa9a73 · .js 53240336 · .css e4e80966 · scope-part-technical.js f4e25348 일치.
+- #781: #779와 화면 파일·가드 고정값 겹침 → 기준 병합·재계산 요청 (PR 댓글 7641020960).
