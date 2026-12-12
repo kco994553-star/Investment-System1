@@ -1376,6 +1376,83 @@ async function mwWalk(browser, server) {
     await w.context.close();
   }
 }
+/* 섹터 사이클 한눈에 (시안 v47; Codex part quarterlyCycle #783, file shape proposed there): Main's read path and the part are
+   stubbed — the stub's summarize is the #783 algorithm copied for the test until the part is merged into this branch. */
+function qcDoc() {
+  const q = (n) => (2020 + Math.floor(n / 4)) + '-Q' + (1 + n % 4);
+  const rows = (list) => list.map((phase, i) => ({ quarter: q(i), phase }));
+  const [r, e, s, c] = ['RECOVERY', 'EXPANSION', 'SLOWDOWN', 'CONTRACTION'];
+  return { schema: 'quarterly-scope-cycle/1-draft', as_of_quarter: '2024-Q4', rule_version: 'synthetic', scopes: [
+    { kind: 'sector', id: 'S10', name: '합성 정보기술', rows: rows([c, r, r, r, e, e, e, e, e, e, s, s, s, c, c, c, c, r, r, r, e, e, e, e, e, e, s, s, s, c, c, c, c, r, r, r, e, e, e, e, e, e, s, s, s, c, c, c, c, r, r, r, e, e, e, e, e, e, s, s, s].slice(-20)) },
+    { kind: 'sector', id: 'S20', name: '합성 금융', rows: rows(Array(20).fill(c)) },
+    { kind: 'sector', id: 'S30', name: '합성 에너지', rows: rows([r, e, e, s, c, r, e, e, s, c, r, e, e, s, c, r, e, e, s, null]) },
+    { kind: 'industry', id: 'I11', name: '합성 하위 산업', rows: rows([r, e]) }] };
+}
+function qcSummarize(rows) {
+  const phases = ['RECOVERY', 'EXPANSION', 'SLOWDOWN', 'CONTRACTION'];
+  if (!Array.isArray(rows)) return null;
+  const lengths = new Map(phases.map((p) => [p, []]));
+  let prev = null, cur = null, el = 0, seen = false;
+  for (const row of rows) {
+    if (!row || typeof row.quarter !== 'string' || !/^[1-9]\d{3}-Q[1-4]$/.test(row.quarter) || !(row.phase === null || lengths.has(row.phase))) return null;
+    const qn = Number(row.quarter.slice(0, 4)) * 4 + Number(row.quarter[6]);
+    if (prev !== null && qn <= prev) return null;
+    const cons = prev !== null && qn === prev + 1;
+    if (cons && cur === row.phase && cur !== null) el++;
+    else { const t = cons && cur !== null && row.phase !== null; if (t && seen) lengths.get(cur).push(el); seen = t; el = row.phase === null ? 0 : 1; }
+    cur = row.phase; prev = qn;
+  }
+  const stats = {}; let cycle = 0;
+  for (const [p, xs] of lengths) { xs.sort((a, b) => a - b); const n = xs.length, med = n ? (xs[Math.floor((n - 1) / 2)] + xs[Math.floor(n / 2)]) / 2 : null; stats[p] = { count: n, median: med }; if (cycle !== null) cycle = med === null ? null : cycle + med; }
+  return { phase: cur, observed_current_length: el || null, current_is_lower_bound: cur === null ? null : !seen, phases: stats, typical_cycle: cycle };
+}
+async function qcWalk(browser, server) {
+  phase = 'sector-cycles';
+  const doc = qcDoc();
+  const open = async (width, stub) => {
+    const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 1024 }), page = await context.newPage(), errors = [];
+    await page.addInitScript(trap);
+    if (stub) await page.addInitScript(({ body, fail, src }) => {
+      const summarize = new Function('return ' + src)();
+      (window.IS2ScopeParts ||= {}).quarterlyCycle = Object.freeze({ summarize });
+      const S = window.IS2Scope = window.IS2Scope || {}; let live; window.__qcReads = 0;
+      Object.defineProperty(S, 'live', { configurable: true, enumerable: true, get() { return live; }, set(api) {
+        live = Object.freeze(Object.assign({}, api, { async loadQuarterlyCycles() { window.__qcReads++; return fail ? { ok: false, reason: 'CYCLE_UNAVAILABLE' } : { ok: true, doc: body }; } })); } });
+    }, { ...stub, src: qcSummarize.toString() });
+    await O.routeOfficial(context);
+    page.on('console', (m) => { if (m.type() === 'error' && !notFound(m.text())) errors.push(m.text()); });
+    page.on('pageerror', (x) => errors.push(String(x)));
+    await page.goto(server.base + 'app-scope.html'); await page.locator('[data-band=live]').waitFor();
+    await page.click('[data-k="tab-macro"]'); await page.locator('[data-card=judge]').waitFor();
+    return { context, page, errors };
+  };
+  for (const width of [390, 1440]) {
+    const L = (m) => `${width} sector cycles: ${m}`, w = await open(width, { body: doc, fail: false }), p = w.page;
+    await p.locator('[data-card=qc]').waitFor();
+    same([(await p.$$eval('[data-card]', (l) => l.map((x) => x.dataset.card)))[0], await p.$eval('[data-qc-chip]', (x) => x.textContent), await p.evaluate(() => window.__qcReads)],
+      ['qc', '2024-Q4 기준', 1], L('first card of the 매크로 tab (시안 order), its quarter, one read'));
+    same(await p.$$eval('[data-qc-sector]', (l) => l.map((b) => [b.dataset.qcSector, b.querySelector('[data-qc-now]').textContent, b.querySelector('[data-qc-cycle]').textContent, !!b.querySelector('svg.sc-qc-bar'), b.querySelector('[data-qc-mark]')?.dataset.qcMark || null])),
+      [['S10', '둔화 3분기째', '한 바퀴 16분기', true, '75.00'], ['S20', '침체 최소 20분기', '한 바퀴 미산출', false, null], ['S30', '이번 분기 미산출', '한 바퀴 5분기', true, null]],
+      L('sectors only (no industry row); words always; a bar only with all four medians; the mark at the run inside the current cell (capped at its end)'));
+    same(await p.$$eval('[data-qc-sector=S10] svg rect', (l) => l.map((r) => r.dataset.qcW)), ['18.75', '37.50', '18.75', '25.00'], L('cell widths are the medians (3 · 6 · 3 · 4 of 16)'));
+    same([await p.$eval('[data-qc-detail] h3', (x) => x.textContent), await p.$$eval('[data-qc-detail] .sc-qc-flow li', (l) => l.length), await p.$eval('[data-qc-typical]', (x) => x.textContent), await p.$eval('[data-qc-medians]', (x) => x.textContent)],
+      ['합성 정보기술 · 둔화 3분기째', 20, '약 16분기(4년)', '회복 3 · 확장 6 · 둔화 3 · 침체 4 (분기, 중앙값 · 끝난 구간 1 · 1 · 1 · 1개)'], L('the first sector is open: 20 quarters of flow, one cycle, medians'));
+    await p.click('[data-qc-sector=S20]');
+    same([await p.$eval('[data-qc-sector=S20]', (b) => b.getAttribute('aria-pressed')), await p.$eval('[data-qc-detail] h3', (x) => x.textContent), await p.$eval('[data-qc-typical]', (x) => x.textContent), await p.$eval('[data-qc-medians]', (x) => x.textContent)],
+      ['true', '합성 금융 · 침체 최소 20분기', '미산출', '회복 – · 확장 – · 둔화 – · 침체 – (분기, 중앙값 · 끝난 구간 0 · 0 · 0 · 0개)'], L('a row picks its sector; missing medians are dashes'));
+    same(await p.evaluate(() => document.activeElement.dataset.qcSector), 'S20', L('focus stays on the picked row'));
+    same(await p.$$eval('[data-k=qc-go]', (l) => l.length), 0, L('no 이동 for a sector the published classification does not have'));
+    same(await p.evaluate(() => [window.__storage, window.__csp, document.documentElement.scrollWidth - window.innerWidth]), [0, 0, 0], L('no storage, no CSP violation (sizes are SVG attributes), no overflow'));
+    same(w.errors, [], L('no console error'));
+    await w.context.close();
+  }
+  for (const [stub, why] of [[null, 'no read path'], [{ body: doc, fail: true }, 'a failed read']]) {
+    const w = await open(390, stub);
+    await w.page.waitForTimeout(300);
+    same([await w.page.$$eval('[data-card=qc]', (l) => l.length), w.errors], [0, []], `sector cycles: ${why} shows no card`);
+    await w.context.close();
+  }
+}
 async function rosterPin(browser, server) {
   const context = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true }), page = await context.newPage();
   await page.addInitScript(trap);
@@ -2511,6 +2588,7 @@ async function loginWalk(browser, server) {
     await relWalk(browser, server);
     await judgeWalk(browser, server);
     await mwWalk(browser, server);
+    await qcWalk(browser, server);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await liveWalk(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await newsEdges(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await lightsEdges(browser, server, w, h);
