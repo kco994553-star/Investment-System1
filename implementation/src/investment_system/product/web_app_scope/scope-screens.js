@@ -2071,7 +2071,10 @@ function ecChart(rows,pick){
  show.forEach((r,k)=>{if(r[key]===null){if(cur.length)paths.push(cur);cur=[];}else cur.push(x(k).toFixed(1)+','+y(r[key]).toFixed(1));});
  if(cur.length)paths.push(cur);
  const pi=pick-from,pr=rows[pick];
- const ticks=[0,Math.round(N/4),Math.round(N/2),Math.round(3*N/4),N-1].map((k,t)=>h('svg:text',{class:'sc-ec-tick',x:t===0?'2':t===4?String(W0-2):x(k).toFixed(1),y:String(H0-6),'text-anchor':t===0?'start':t===4?'end':'middle'},ecYm(show[k].month)));
+ // Up to five month labels at distinct indices inside the drawn months (a 1- or 2-month file has 1 or 2).
+ const tk=[...new Set([0,N/4,N/2,3*N/4,N-1].map(k=>Math.max(0,Math.min(N-1,Math.round(k)))))];
+ const ticks=tk.map((k,t)=>{const edge=tk.length>1&&t===0?'start':tk.length>1&&t===tk.length-1?'end':'middle';
+  return h('svg:text',{class:'sc-ec-tick',x:edge==='start'?'2':edge==='end'?String(W0-2):x(k).toFixed(1),y:String(H0-6),'text-anchor':edge,dataset:{ecTick:show[k].month}},ecYm(show[k].month));});
  const svg=h('svg:svg',{class:'sc-ec-chart',viewBox:'0 0 '+W0+' '+H0,role:'img','aria-label':'경기 '+(key==='level'?'흐름':'파동')+' '+show[0].month+'부터 '+show[N-1].month+'까지',dataset:{ecChart:key},
    onclick:(ev)=>{const b=ev.currentTarget.getBoundingClientRect();const k=Math.max(0,Math.min(N-1,Math.floor((ev.clientX-b.left)/b.width*N)));V.ec.back=rows.length-1-(from+k);render();}},
   ...bands,...labels,h('svg:line',{class:'sc-ec-zero',x1:'0',x2:String(W0),y1:y(0).toFixed(1),y2:y(0).toFixed(1)}),h('svg:text',{class:'sc-ec-tick',x:'4',y:(y(0)-4).toFixed(1)},'평소'),
