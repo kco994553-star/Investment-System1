@@ -483,3 +483,26 @@ td:first-child .sc-na{text-align:left}
 .sc-judge-list li{display:flex;gap:8px;align-items:center;flex-wrap:wrap;border:1.5px solid var(--hair);border-radius:10px;padding:6px 10px}
 .sc-judge-list li>span:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere}
 .sc-judge-del{min-height:44px}
+/* 섹터 사이클 한눈에 (시안 v47): 회복 mid grey, 확장 ink, 둔화 light grey, 침체 empty outline — a cell's fill rises with how good
+   the stretch is, and every row also says its phase in words. */
+.sc-qc-list{list-style:none;margin:8px 0;padding:0;display:grid;gap:8px}
+.sc-qc-row{width:100%;text-align:left;display:grid;gap:6px;padding:10px 12px;border:1.5px solid var(--hair);border-radius:14px;background:var(--bg);min-height:44px}
+.sc-qc-row.on{border:2.5px solid var(--ink)}
+.sc-qc-top,.sc-qc-bot{display:flex;justify-content:space-between;align-items:center;gap:10px;min-width:0}
+.sc-qc-top b{font-size:16px}
+.sc-qc-bar{width:58%;max-width:300px;height:18px;flex:none}
+.sc-qc-bar rect{stroke:var(--ink);stroke-width:.4;vector-effect:non-scaling-stroke}
+.sc-qc-bar .sc-qc-recovery,.sc-qc-cell.sc-qc-recovery{fill:#7A7A7A;background:#7A7A7A}
+.sc-qc-bar .sc-qc-expansion,.sc-qc-cell.sc-qc-expansion{fill:var(--ink);background:var(--ink)}
+.sc-qc-bar .sc-qc-slowdown,.sc-qc-cell.sc-qc-slowdown{fill:#C4C4C4;background:#C4C4C4}
+.sc-qc-bar .sc-qc-contraction,.sc-qc-cell.sc-qc-contraction{fill:var(--bg);background:var(--bg)}
+.sc-qc-mark{stroke:var(--ink);stroke-width:3;vector-effect:non-scaling-stroke}
+.sc-qc-legend{font-size:13.5px;color:var(--muted);display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.sc-qc-legend .sc-qc-cell{display:inline-block;width:14px;height:14px;border:1.5px solid var(--ink);border-radius:3px}
+.sc-qc-detail{border:2px solid var(--ink);border-radius:14px;padding:10px 12px;margin:8px 0}
+.sc-qc-flow{list-style:none;margin:6px 0;padding:0;display:grid;grid-template-columns:repeat(20,minmax(0,1fr));gap:2px}
+.sc-qc-flow li{height:18px;border:1.5px solid var(--ink);border-radius:3px}
+.sc-qc-flow li.sc-qc-none{border-style:dashed;background:var(--bg)}
+.sc-qc-dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:6px 0}
+.sc-qc-dl dt{color:var(--muted)}
+.sc-qc-dl dd{margin:0;text-align:right}

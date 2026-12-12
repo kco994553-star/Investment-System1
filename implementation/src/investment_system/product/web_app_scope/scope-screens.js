@@ -1312,7 +1312,7 @@ function judgeCard(){
     btn('judge-del-'+e.seq,'지우기',(ev)=>judgeRemove(ev,e.seq),{class:'btn sc-btn sc-judge-del','aria-label':String(e.saved_at||'').slice(0,10)+' 기록 지우기'}))))):null,
   reason('내 판단은 공식 판정이 아닙니다 · 점수와 순위에 들어가지 않습니다 · 이 기기 밖으로 보내지 않습니다(기기 백업 파일을 직접 만들 때만 함께 담김)'));
 }
-const macroCards=()=>[phaseCard(),...(macroLive()?[MW.state==='ready'?monthlyCard():lightsCard(),macroCard()]:[placeholder(V.tab)]),judgeCard()].filter(Boolean);
+const macroCards=()=>[cycleCard(),phaseCard(),...(macroLive()?[MW.state==='ready'?monthlyCard():lightsCard(),macroCard()]:[placeholder(V.tab)]),judgeCard()].filter(Boolean);
 function phaseCard(){
  const P=privSignedIn();if(!P)return null;
  const m=phaseModel(P),o=m.out||null,wait=m.wait||null,mk=o?o.market:null,rot=o?o.rotation:null,cf=o?o.confirmation:null;
@@ -1961,6 +1961,75 @@ function mwFlow(ind,months){
  return h('ol',{class:'sc-mw-flow',dataset:{mwFlow:ind.id}},ind.history.map((c,i)=>{const p=mwPh(c);
   return h('li',{class:'sc-mw-'+p[2]},h('span',{class:'sc-mw-m'},months[i]),h('span',null,p[1]+' '+p[0]+(MW_PHASE[c&&c.phase]?'':' · '+mwWhy(c))));}));
 }
+/* ---------- 섹터 사이클 한눈에 (시안 v47 매크로 · 전체 시장; Codex part quarterlyCycle #783) ----------
+   Each sector's own cycle from public SEC results, in quarters: one bar per sector whose four cells are that sector's usual
+   (median) length of 회복 · 확장 · 둔화 · 침체, and a mark where it stands now. Read once per visit through Main's read path
+   IS2Scope.live.loadQuarterlyCycles (file shape proposed on #783; this bundle names no file) and summarized by the part. A
+   sector with a phase that never ended inside the record gets no bar and no mark, only its words. No price, no score. */
+let QC={state:'idle',reason:null,doc:null};
+V.qc={pick:null};
+const QC_ORDER=['RECOVERY','EXPANSION','SLOWDOWN','CONTRACTION'];
+const QC_WORD={RECOVERY:'회복',EXPANSION:'확장',SLOWDOWN:'둔화',CONTRACTION:'침체'};
+const qcLive=()=>!!(M&&M.live&&S.live&&typeof S.live.loadQuarterlyCycles==='function'&&W.IS2ScopeParts&&W.IS2ScopeParts.quarterlyCycle&&typeof W.IS2ScopeParts.quarterlyCycle.summarize==='function');
+function askCycles(){
+ if(QC.state!=='idle'||!qcLive())return;
+ QC={state:'loading',reason:null,doc:null};
+ const done=(r)=>{QC=r&&r.ok&&r.doc?{state:'ready',reason:null,doc:r.doc}:{state:'failed',reason:r&&r.reason?r.reason:'CYCLE_UNAVAILABLE',doc:null};if(V.tab==='macro')render();};
+ S.live.loadQuarterlyCycles({Part:W.IS2ScopeParts.quarterlyCycle,fetch:W.fetch.bind(W)}).then(done,()=>done(null));
+}
+const qcNum=(x)=>Number.isInteger(x)?String(x):x.toFixed(1);
+// The sectors of the file with the part's summary; a sector the part refuses is kept with no summary (said, not hidden).
+function qcSectors(){
+ const P=W.IS2ScopeParts.quarterlyCycle;
+ return QC.doc.scopes.filter(s=>s&&s.kind==='sector').map(s=>{let sum=null;try{sum=P.summarize(s.rows);}catch(_){sum=null;}return{id:s.id,name:s.name||s.id,rows:s.rows,sum};});
+}
+function qcNow(sum){
+ if(!sum)return'자료를 읽지 못함';
+ if(!sum.phase)return'이번 분기 미산출';
+ return QC_WORD[sum.phase]+' '+(sum.current_is_lower_bound?'최소 '+sum.observed_current_length+'분기':sum.observed_current_length+'분기째');
+}
+// The bar (SVG, so sizes need no inline style): four cells sized by the medians; the mark sits inside the current cell at how far
+// the run has gone, capped at the cell's end.
+function qcBar(sum){
+ const meds=QC_ORDER.map(p=>sum.phases[p].median),total=sum.typical_cycle,W0=100,H0=14,gap=1;
+ let at=0,mark=null;const cells=[];
+ QC_ORDER.forEach((p,i)=>{const w=meds[i]/total*W0;
+  cells.push(h('svg:rect',{class:'sc-qc-'+p.toLowerCase(),x:(at+gap/2).toFixed(2),y:'2',width:Math.max(w-gap,0.5).toFixed(2),height:String(H0-4),rx:'1.5',dataset:{qcW:w.toFixed(2)}}));
+  if(p===sum.phase&&sum.observed_current_length)mark=at+Math.min(sum.observed_current_length/meds[i],1)*w;
+  at+=w;});
+ return h('svg:svg',{class:'sc-qc-bar',viewBox:'-1 0 '+(W0+2)+' '+H0,preserveAspectRatio:'none','aria-hidden':'true'},...cells,
+  mark===null?null:h('svg:line',{class:'sc-qc-mark',x1:mark.toFixed(2),x2:mark.toFixed(2),y1:'0',y2:String(H0),dataset:{qcMark:mark.toFixed(2)}}));
+}
+function cycleCard(){
+ if(scope().kind!=='market'||QC.state!=='ready')return null;
+ const list=qcSectors(),pick=list.find(s=>s.id===V.qc.pick)||list[0];
+ if(!list.length)return card('qc',{label:'섹터 사이클 한눈에'},qcHead(),h('p',{class:'pending'},'섹터 자료가 없습니다'));
+ const rows=list.map(s=>{const ok=s.sum&&s.sum.typical_cycle!==null;
+  return h('li',null,h('button',{type:'button',class:'sc-qc-row'+(s===pick?' on':''),dataset:{k:'qc-'+s.id,qcSector:s.id},'aria-pressed':String(s===pick),onclick:()=>{V.qc.pick=s.id;render();}},
+   h('span',{class:'sc-qc-top'},h('b',null,s.name),h('span',{dataset:{qcNow:''}},qcNow(s.sum))),
+   h('span',{class:'sc-qc-bot'},ok?qcBar(s.sum):h('span',{class:'sub',dataset:{qcNoBar:''}},'끝까지 지난 구간이 모자라 막대 없음'),
+    h('span',{class:'sub',dataset:{qcCycle:''}},ok?'한 바퀴 '+qcNum(s.sum.typical_cycle)+'분기':'한 바퀴 미산출'))));});
+ return card('qc',{label:'섹터 사이클 한눈에'},qcHead(),
+  reason('막대 하나가 그 섹터 자신의 한 바퀴입니다. 막대의 길이는 모두 같고, 안의 네 칸 너비만 섹터마다 다릅니다. 칸 너비는 그 섹터에서 각 구간이 보통 이어진 기간(중앙값)입니다.'),
+  h('ul',{class:'sc-qc-list'},rows),
+  h('p',{class:'sc-qc-legend'},h('i',{class:'sc-qc-cell sc-qc-recovery'}),' 회복 ',h('i',{class:'sc-qc-cell sc-qc-expansion'}),' 확장 ',h('i',{class:'sc-qc-cell sc-qc-slowdown'}),' 둔화 ',h('i',{class:'sc-qc-cell sc-qc-contraction'}),' 침체 · 세로 표시가 지금 자리입니다.'),
+  qcDetail(pick),
+  reason('끝까지 지나간 기록이 없는 구간이 있는 섹터는 막대와 자리를 내지 않습니다 · 「최소 n분기」는 앞 기록이 끊겨 그보다 길 수 있다는 뜻입니다 · 공개 SEC 실적에서 만든 국면이며 점수에 들어가지 않습니다'));
+}
+const qcHead=()=>h('div',{class:'sc-card-head'},h('h2',{class:'sc-title'},'섹터 사이클 한눈에'),h('span',{class:'sc-ex sc-basis',dataset:{basisChip:'',qcChip:QC.doc&&QC.doc.as_of_quarter||''}},(QC.doc&&QC.doc.as_of_quarter||'')+' 기준'));
+function qcDetail(s){
+ // The last 20 calendar quarters ending at the file's quarter; a quarter the file leaves out is drawn as 미산출, never closed up.
+ const by=new Map(s.rows.map(r=>[r.quarter,r.phase])),end=QC.doc.as_of_quarter,n0=Number(end.slice(0,4))*4+Number(end[6])-1;
+ const last=Array.from({length:20},(_,i)=>{const n=n0-19+i,q=Math.floor(n/4)+'-Q'+(n%4+1);return{quarter:q,phase:by.has(q)?by.get(q):null};});
+ const sum=s.sum,go2=M.sectors&&M.sectors.has(s.id);
+ return h('div',{class:'sc-qc-detail',dataset:{qcDetail:s.id},'aria-live':'polite'},
+  h('h3',{class:'sc-rel-sec'},s.name+' · '+qcNow(sum)),
+  h('p',{class:'sub'},s.name+'의 최근 20분기 실제 흐름 ('+last[0].quarter+' ~ '+end+')'),
+  h('ol',{class:'sc-qc-flow'},last.map(r=>h('li',{class:'sc-qc-cell sc-qc-'+(r.phase?r.phase.toLowerCase():'none'),dataset:{qcQ:r.quarter},title:r.quarter+' '+(r.phase?QC_WORD[r.phase]:'미산출'),'aria-label':r.quarter+' '+(r.phase?QC_WORD[r.phase]:'미산출')}))),
+  sum?h('dl',{class:'sc-qc-dl'},h('dt',null,'한 바퀴'),h('dd',{dataset:{qcTypical:''}},sum.typical_cycle===null?'미산출':'약 '+qcNum(sum.typical_cycle)+'분기('+qcNum(Math.round(sum.typical_cycle/4*10)/10)+'년)'),
+   h('dt',null,'구간별 보통'),h('dd',{dataset:{qcMedians:''}},QC_ORDER.map(p=>QC_WORD[p]+' '+(sum.phases[p].median===null?'–':qcNum(sum.phases[p].median))).join(' · ')+' (분기, 중앙값 · 끝난 구간 '+QC_ORDER.map(p=>sum.phases[p].count).join(' · ')+'개)')):null,
+  go2?h('div',{class:'sc-row'},btn('qc-go',s.name+'(으)로 이동',()=>{go({...V.path,sector:s.id,industry:null,company:null});render();},{class:'btn sc-btn'})):null);
+}
 function lightsCard(){
  // Its own basis chip (the lights' file, not the evidence file's time the tab chip shows).
  const basis=LIGHTS.state==='ready'?(LIGHTS.value.as_of?'기준 '+String(LIGHTS.value.as_of).slice(0,10):'기준 없음'):LIGHTS.state==='failed'?'읽지 못함':'읽는 중';
@@ -2369,7 +2438,7 @@ function render(){
  if(macroLive()){askMacro();askLights();}
  // Company home on the real data: the two one-line summaries (each file once per visit).
  if(M&&M.live&&(V.zone==='public'||privSignedIn())&&V.tab==='leaderboard'&&V.path.company!==null&&S.live){if(typeof S.live.loadLights==='function')askLights();askAxes();if(typeof S.live.loadNews==='function')askNews();if(opLive())askOperating();}
- if(M&&M.live&&V.tab==='macro')askMonthly();
+ if(M&&M.live&&V.tab==='macro'){askMonthly();askCycles();}
  // 관계망: the company home's small picture and the 뉴스·공시 tab's big one share one read per visit.
  if(M&&M.live&&(V.zone==='public'||privSignedIn())&&V.path.company!==null&&(V.tab==='leaderboard'||V.tab==='news'))askRel();
  if(!M){root.replaceChildren(h('p',{class:'pending',role:'status',dataset:{loading:''}},'공식 게시본을 읽는 중입니다'));return;}
