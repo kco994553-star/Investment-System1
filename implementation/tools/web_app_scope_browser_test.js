@@ -1234,15 +1234,15 @@ function mwDoc() {
     indicators: [
       ind('E09', '장단기 금리차', 'high', tail('NORMAL', ['CAUTION', 'CAUTION', 'CAUTION', 'CAUTION']), 4, false),
       ind('E13', '실업률 상승 신호', 'high', tail('NORMAL', []), 24, true),
-      ind('E14', '자본재 신규주문', 'normal', tail('NORMAL', ['CAUTION', [null, 'SOURCE_MISSING'], 'WARNING', 'WARNING']), 2, true),
+      ind('E14', '자본재 신규주문', 'normal', tail('NORMAL', ['CAUTION', [null, 'NO_PUBLIC_VINTAGE'], 'WARNING', 'WARNING']), 2, true),
       ind('E16', '산업생산', 'low', tail('NORMAL', ['WARNING', 'WARNING', 'WARNING']), 3, false),
-      ind('E17', '주택 허가', 'normal', tail('NORMAL', ['CAUTION', [null, 'SOURCE_STALE']]), null, null),
+      ind('E17', '주택 허가', 'normal', tail('NORMAL', ['CAUTION', [null, 'NEW_CODE_X']]), null, null),
       ind('E21', '신규 실업수당 청구', 'normal', tail('NORMAL', ['GOOD']), 1, false),
       ind('E22', '임시직 고용', 'low', tail('NORMAL', []), 24, true),
       ind('E25', 'GDP', 'low', tail('NORMAL', []), 24, true),
       ind('E26', '주당 근로시간', 'normal', tail('NORMAL', []), 24, true),
       ind('E36', '은행 대출기준', 'normal', tail('NORMAL', ['CAUTION']), 1, false),
-      ind('B01', '근원물가', 'background', Array(24).fill([null, 'BACKGROUND']), null, null)] };
+      ] };
 }
 async function mwWalk(browser, server) {
   phase = 'monthly-lights';
@@ -1269,23 +1269,24 @@ async function mwWalk(browser, server) {
     await p.locator('[data-mw-chip]').waitFor();
     same([await p.$$eval('[data-card=lights]', (l) => l.length), await p.$$eval('[data-lights-chip]', (l) => l.length), await p.$eval('[data-mw-chip]', (x) => x.textContent), await p.evaluate(() => window.__mwReads)],
       [1, 0, '2026-11 월말 기준', 1], L('the monthly card replaces the three-light card (never both); its chip is the month; one read'));
-    same(await p.$eval('[data-mw-sum]', (x) => x.textContent), '판정하는 지표 10개 · ● 경고 2 · ◐ 주의 2 · ○ 정상 5 · – 판정 없음 1 · 배경 1개는 판정 없음', L('summary counts the last month (GOOD and NORMAL together as 정상)'));
+    ok((await p.$eval('[data-band]', (b) => b.textContent)).includes('매크로는 월말 경고등 10개(2026-11)와 근거선'), L('the top band says what the tab shows (Codex #781)'));
+    same(await p.$eval('[data-mw-sum]', (x) => x.textContent), '판정하는 지표 10개 · ● 경고 2 · ◐ 주의 2 · ○ 정상 5 · – 판정 없음 1', L('summary counts the last month (GOOD and NORMAL together as 정상)'));
     same(await p.$eval('[data-mw-high]', (x) => x.textContent), '중요도 높은 지표 2개 · 켜진 것 1: 장단기 금리차 ◐ 주의 · 실업률 상승 신호 ○ 정상', L('the high-importance line'));
     same([await p.$$eval('[data-mw-month]', (l) => l.length), await p.$$eval('[data-mw-month][aria-pressed=true]', (l) => l.map((b) => [b.dataset.mwMonth, b.getAttribute('aria-label')])), await p.$eval('[data-mw-month="2026-11"] .sc-mw-stack', (s) => [s.querySelectorAll('i.w').length, s.querySelectorAll('i.c').length])],
       [12, [['2026-11', '2026-11 · 경고 2 · 주의 2']], [2, 2]], L('the last 12 months as bars (시안), the last picked; units = 경고 2 dark, 주의 2 light'));
     const tiles = () => p.$$eval('[data-mw-ind]', (l) => l.map((b) => b.textContent.replace(/\s+/g, ' ').trim()));
-    same(await tiles(), ['◐장단기 금리차주의 4개월째', '○실업률 상승 신호정상 최소 24개월', '●자본재 신규주문경고 최소 2개월', '–주택 허가판정 없음', '○신규 실업수당 청구양호 1개월째', '○주당 근로시간정상 최소 24개월', '◐은행 대출기준주의 1개월째', '●산업생산경고 3개월째', '○임시직 고용정상 최소 24개월', '○GDP정상 최소 24개월', '–근원물가 · 배경판정 없음'],
+    same(await tiles(), ['◐장단기 금리차주의 4개월째', '○실업률 상승 신호정상 최소 24개월', '●자본재 신규주문경고 최소 2개월', '–주택 허가판정 없음 · NEW_CODE_X', '○신규 실업수당 청구양호 1개월째', '○주당 근로시간정상 최소 24개월', '◐은행 대출기준주의 1개월째', '●산업생산경고 3개월째', '○임시직 고용정상 최소 24개월', '○GDP정상 최소 24개월'],
       L('tiles grouped high → normal → low → background, glyph + word + run (lower bound as 최소)'));
-    same(await p.$$eval('[data-mw-group]', (l) => l.map((g) => g.querySelector('h3').textContent)), ['중요도 높음 2개', '중요도 보통 5개', '중요도 낮음 3개', '배경 · 계산 제외 1개'], L('importance groups as in 시안'));
+    same(await p.$$eval('[data-mw-group]', (l) => l.map((g) => g.querySelector('h3').textContent)), ['중요도 높음 2개', '중요도 보통 5개', '중요도 낮음 3개'], L('importance groups as in 시안'));
     // An earlier month: the tiles show that month's states, no run (runs belong to the last month).
     await p.click('[data-mw-month="2026-08"]');
     same([await p.$eval('[data-mw-month="2026-08"]', (b) => b.getAttribute('aria-pressed')), (await tiles()).slice(0, 4), await p.$eval('[data-mw-sum]', (x) => x.textContent)],
-      ['true', ['◐장단기 금리차주의', '○실업률 상승 신호정상', '◐자본재 신규주문주의', '○주택 허가정상'], '판정하는 지표 10개 · ● 경고 0 · ◐ 주의 2 · ○ 정상 8 · 배경 1개는 판정 없음'], L('a picked month: that month\'s states and counts'));
+      ['true', ['◐장단기 금리차주의', '○실업률 상승 신호정상', '◐자본재 신규주문주의', '○주택 허가정상'], '판정하는 지표 10개 · ● 경고 0 · ◐ 주의 2 · ○ 정상 8'], L('a picked month: that month\'s states and counts'));
     await p.click('[data-mw-month="2026-11"]');
     // A tile opens its 24 months, with the reason where a month has no judgement.
     await p.click('[data-mw-ind=E14]');
     same([await p.$$eval('[data-mw-flow=E14] li', (l) => l.length), await p.$$eval('[data-mw-flow=E14] li', (l) => l.slice(-4).map((x) => x.textContent)), await p.$eval('[data-mw-ind=E14]', (b) => b.getAttribute('aria-expanded'))],
-      [24, ['2026-08◐ 주의', '2026-09– 판정 없음 · 사유 SOURCE_MISSING', '2026-10● 경고', '2026-11● 경고'], 'true'], L('a tile opens its months with reasons'));
+      [24, ['2026-08◐ 주의', '2026-09– 판정 없음 · 그 달 공개판 없음', '2026-10● 경고', '2026-11● 경고'], 'true'], L('a tile opens its months with reasons'));
     await p.focus('[data-mw-ind=E09]'); await p.keyboard.press('Enter');
     same(await p.evaluate(() => [document.activeElement.dataset.mwInd, document.querySelectorAll('[data-mw-flow]').length]), ['E09', 1], L('Enter opens a tile and keeps focus; one open at a time'));
     same(await p.evaluate(() => [window.__storage, window.__csp, document.documentElement.scrollWidth - window.innerWidth]), [0, 0, 0], L('no storage, no CSP violation, no overflow'));
@@ -1296,6 +1297,7 @@ async function mwWalk(browser, server) {
     const w = await open(390, stub);
     await w.page.waitForTimeout(300);
     same([await w.page.$$eval('[data-mw-chip]', (l) => l.length), await w.page.$$eval('[data-card=lights] [data-lights-chip]', (l) => l.length), w.errors], [0, 1, []], `monthly lights: ${why} keeps the current three-light card`);
+    ok((await w.page.$eval('[data-band]', (b) => b.textContent)).includes('매크로는 공개 경고등 3개와 근거선'), `monthly lights: ${why} keeps the three-light band text`);
     await w.context.close();
   }
 }

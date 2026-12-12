@@ -107,7 +107,7 @@ function band(){
   const v=M.data.v_status;
   return h('p',{class:'sc-band sc-band-live',role:'note',dataset:{band:'live'}},h('b',null,'공식 게시본'),' · ',p.name,' · 기준일 ',p.evaluation_day,
    ' · 공개 V ',h('span',{dataset:{vStatus:v.stale?'stale':'fresh'}},v.label),
-   connected()?' · 섹터·하위 산업은 공개 분류 게시 전':newsLive()?' · 뉴스·공시는 수집 범위 기업만':macroLive()?' · 매크로는 공개 경고등 3개와 근거선':promptTab()?' · 프롬프트는 고정본 (기업 자료와 무관)':' · 이 탭은 아직 연결 전 (예시 자료)');
+   connected()?' · 섹터·하위 산업은 공개 분류 게시 전':newsLive()?' · 뉴스·공시는 수집 범위 기업만':macroLive()?(MW.state==='ready'?' · 매크로는 월말 경고등 '+MW.doc.indicators.length+'개('+MW.doc.as_of_month+')와 근거선':' · 매크로는 공개 경고등 3개와 근거선'):promptTab()?' · 프롬프트는 고정본 (기업 자료와 무관)':' · 이 탭은 아직 연결 전 (예시 자료)');
  }
  return h('p',{class:'sc-band',role:'note',dataset:{band:'example'}},h('b',null,'예시 자료'),' · 실제 기업과 숫자가 아님 · ',p.name,' · 예시 기준일 ',p.evaluation_day,
   LOAD.state==='failed'?h('span',{dataset:{liveFailed:LOAD.reason}},' · 공식 게시본을 읽지 못함 ('+LOAD.reason+')'):null);
@@ -1850,6 +1850,13 @@ function askMonthly(){
 }
 const MW_PHASE={WARNING:['경고','●','warn'],CAUTION:['주의','◐','caution'],NORMAL:['정상','○','ok'],GOOD:['양호','○','ok']};
 const MW_NONE=['판정 없음','–','none'];
+// Reasons of #703 · #715 and evidence_sources (contract #780), in plain words; a new code is kept and shown as it is.
+const MW_WHY={NO_PUBLIC_VINTAGE:'그 달 공개판 없음',CONFLICTING_VINTAGES:'공개판끼리 다름',DIGEST_MISMATCH:'원문 확인값 불일치',PUBLICATION_TIME_INVALID:'공개 시각 오류',
+ STALE_SNAPSHOT:'보관판이 오래됨',INVALID_SNAPSHOT:'보관판 형식 오류',RIGHTS_UNVERIFIED:'이용 권리 확인 전',CONTEXT_ONLY:'참고용 지표',NO_OBSERVATIONS:'관측치 없음',
+ ACQUISITION_TIME_INVALID:'받은 시각 오류',STALE:'자료가 오래됨',INSUFFICIENT_HISTORY:'과거 자료 부족',SOURCE_NOT_COLLECTED:'아직 모으지 않음',
+ SOURCE_NOT_AVAILABLE:'원천에서 받을 수 없음',SOURCE_TEMPORARILY_UNAVAILABLE:'원천 일시 장애',SOURCE_KEY_NOT_CONFIGURED:'수집 설정 전',SCHEMA_MISMATCH:'형식 불일치',
+ SERIES_NOT_FOUND:'계열 없음',MISSING_SOURCE:'원천 없음',CONFLICTING_DUPLICATE:'같은 달 값이 서로 다름',PROVIDER_ERROR:'제공처 오류',UNSAFE_XML:'안전하지 않은 형식이라 거절',TERMS_UNVERIFIED:'이용 조건 확인 전'};
+const mwWhy=(c)=>c&&c.reason?(Object.hasOwn(MW_WHY,c.reason)?MW_WHY[c.reason]:c.reason):'사유 없음';
 const mwPh=(c)=>c&&MW_PHASE[c.phase]||MW_NONE;
 const MW_IMP=[['high','중요도 높음'],['normal','중요도 보통'],['low','중요도 낮음'],['background','배경 · 계산 제외']];
 const mwMonth=(ym)=>String(Number(String(ym).slice(5,7)))+'월';
@@ -1881,7 +1888,7 @@ function monthlyCard(){
  const tile=(ind)=>{const c=at(ind),p=mwPh(c),open=V.mw.ind===ind.id;
   return h('li',null,h('button',{type:'button',class:'sc-mw-ind sc-mw-'+p[2],dataset:{k:'mw-ind-'+ind.id,mwInd:ind.id,mwPhase:c&&c.phase?c.phase:'NONE'},'aria-expanded':String(open),
    onclick:()=>{V.mw.ind=open?null:ind.id;render();}},h('span',{class:'sc-mw-g','aria-hidden':'true'},p[1]),
-   h('span',null,h('b',null,ind.name+(ind.importance==='background'?' · 배경':'')),h('span',{class:'sub'},p[0]+mwRun(ind,isLast)))),
+   h('span',null,h('b',null,ind.name+(ind.importance==='background'?' · 배경':'')),h('span',{class:'sub'},p[0]+(MW_PHASE[c&&c.phase]?mwRun(ind,isLast):' · '+mwWhy(c))))),
    open?mwFlow(ind,months):null);};
  const groups=MW_IMP.map(([k,label])=>{const list=d.indicators.filter(x=>x.importance===k);return list.length?h('div',{dataset:{mwGroup:k}},h('h3',{class:'sc-rel-sec'},label+' '+list.length+'개'),h('ul',{class:'sc-mw-grid'},list.map(tile))):null;});
  const other=d.indicators.filter(x=>!MW_IMP.some(([k])=>k===x.importance));
@@ -1894,7 +1901,7 @@ function monthlyCard(){
 // One indicator's months, oldest first: glyph and word per month, and the reason when a month has no judgement.
 function mwFlow(ind,months){
  return h('ol',{class:'sc-mw-flow',dataset:{mwFlow:ind.id}},ind.history.map((c,i)=>{const p=mwPh(c);
-  return h('li',{class:'sc-mw-'+p[2]},h('span',{class:'sc-mw-m'},months[i]),h('span',null,p[1]+' '+p[0]+(MW_PHASE[c&&c.phase]?'':c&&c.reason?' · 사유 '+c.reason:'')));}));
+  return h('li',{class:'sc-mw-'+p[2]},h('span',{class:'sc-mw-m'},months[i]),h('span',null,p[1]+' '+p[0]+(MW_PHASE[c&&c.phase]?'':' · '+mwWhy(c))));}));
 }
 function lightsCard(){
  // Its own basis chip (the lights' file, not the evidence file's time the tab chip shows).
