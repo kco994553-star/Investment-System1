@@ -454,3 +454,12 @@ td:first-child .sc-na{text-align:left}
 .sc-rel-list{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:6px}
 .sc-rel-list button{width:100%;min-height:44px;text-align:left;border:1.5px solid var(--hair);border-radius:10px;padding:6px 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .sc-rel-list button:hover{border-color:var(--ink)}
+/* 내 판단 (시안 v47): the user's own record, in the mine colours (dashed purple), on this device only. */
+.sc-judge-box{display:grid;gap:8px;padding:10px 12px}
+.sc-judge-lead{margin:0;color:var(--muted)}
+.sc-judge-note{width:100%;box-sizing:border-box;min-height:72px;border:2px dashed var(--mine);border-radius:10px;padding:8px 10px;font:inherit;font-size:15px;background:var(--bg);color:var(--ink);resize:vertical}
+.sc-judge-foot{justify-content:space-between;align-items:center}
+.sc-judge-list{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:6px}
+.sc-judge-list li{display:flex;gap:8px;align-items:center;flex-wrap:wrap;border:1.5px solid var(--hair);border-radius:10px;padding:6px 10px}
+.sc-judge-list li>span:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere}
+.sc-judge-del{min-height:44px}
