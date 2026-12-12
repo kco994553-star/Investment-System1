@@ -17,10 +17,18 @@ phase는 #715의 GOOD, NORMAL, CAUTION, WARNING, null을 보존한다. 네 가�
 | 합성 월말 이력 (오래된 순) | 마지막 표시 | 연속 확인 |
 | --- | --- | --- |
 | NORMAL, CAUTION, WARNING, WARNING | 경고 | 2개월 |
-| WARNING, null, WARNING, WARNING | 경고 | 최소 2개월 |
+| CAUTION, null, GOOD, GOOD | 양호(정상 색) | 최소 2개월 |
 | GOOD, NORMAL | 정상 | 1개월 |
 | CAUTION, null | 판정 없음 | null |
 
 월말 보관판 누락, 권리 미확인 또는 오래된 관측치는 #703·#715 판독 사유를 그대로 전달한다. 미래 보관판으로 이전 달 공백을 메우지 않는다. 이 형식은 공개 가능한 부호·상태만 담는다. 기기 전용 시장·신용 값, 가격 및 보유 자료는 입력에 포함하지 않는다. 기존 MacroLights의 현재 공개 3종과는 지표 목록과 판정 주기가 다르므로 화면에서 현재 스냅샷을 과거 월에 복사하지 않는다.
 
 근거: [카드 B 요청](https://github.com/kco994553-star/Investment-System1/pull/437#issuecomment-7636768053), [월말 후보 규칙과 당시 자료 계약](https://github.com/kco994553-star/Investment-System1/pull/715).
+
+## 자문 화면 연결
+
+공개 부품 `IS2ScopeParts.monthlyWarningCard.parse(payload)`는 검사한 입력의 독립된 동결 사본 또는 null을 반환한다. 지표 순서와 중요도 문자열은 위 목록 순으로 high, high, normal, low, normal, normal, low, low, normal, normal이다. background는 배경 역할의 예약값이다. 판정 가능 칸은 reason=null과 64자리 소문자 원문 해시를 가진다.
+
+미판정 사유는 #703·#715의 NO_PUBLIC_VINTAGE, CONFLICTING_VINTAGES, DIGEST_MISMATCH, PUBLICATION_TIME_INVALID, STALE_SNAPSHOT, INVALID_SNAPSHOT, RIGHTS_UNVERIFIED, CONTEXT_ONLY, NO_OBSERVATIONS, ACQUISITION_TIME_INVALID, STALE, INSUFFICIENT_HISTORY와 evidence_sources.REASONS의 SOURCE_NOT_COLLECTED, SOURCE_NOT_AVAILABLE, SOURCE_TEMPORARILY_UNAVAILABLE, SOURCE_KEY_NOT_CONFIGURED, SCHEMA_MISMATCH, SERIES_NOT_FOUND, MISSING_SOURCE, CONFLICTING_DUPLICATE, PROVIDER_ERROR, UNSAFE_XML, TERMS_UNVERIFIED를 사용한다. 새 대문자 코드는 그대로 보존하여 「판정 없음 · 코드」로 표시한다.
+
+Main 읽기 경로 제안은 `IS2Scope.live.loadMonthlyWarnings({Part,fetch})`이다. 성공은 `{ok:true,doc}`, 실패는 `{ok:false,reason}`이다. 실패·미게시 시 기존 공개 3종 카드를 표시한다. 성공 시 월말 카드 하나와 기준월을 표시한다. 저장소의 합성 입력은 `implementation/tests/fixtures/monthly_warning_card_synthetic.json`이며 10개 지표와 연속된 24개월을 담았다.
