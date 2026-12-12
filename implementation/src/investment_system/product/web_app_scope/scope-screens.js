@@ -2018,11 +2018,14 @@ function cycleCard(){
 }
 const qcHead=()=>h('div',{class:'sc-card-head'},h('h2',{class:'sc-title'},'섹터 사이클 한눈에'),h('span',{class:'sc-ex sc-basis',dataset:{basisChip:'',qcChip:QC.doc&&QC.doc.as_of_quarter||''}},(QC.doc&&QC.doc.as_of_quarter||'')+' 기준'));
 function qcDetail(s){
- const last=s.rows.slice(-20),sum=s.sum,go2=M.sectors&&M.sectors.has(s.id);
+ // The last 20 calendar quarters ending at the file's quarter; a quarter the file leaves out is drawn as 미산출, never closed up.
+ const by=new Map(s.rows.map(r=>[r.quarter,r.phase])),end=QC.doc.as_of_quarter,n0=Number(end.slice(0,4))*4+Number(end[6])-1;
+ const last=Array.from({length:20},(_,i)=>{const n=n0-19+i,q=Math.floor(n/4)+'-Q'+(n%4+1);return{quarter:q,phase:by.has(q)?by.get(q):null};});
+ const sum=s.sum,go2=M.sectors&&M.sectors.has(s.id);
  return h('div',{class:'sc-qc-detail',dataset:{qcDetail:s.id},'aria-live':'polite'},
   h('h3',{class:'sc-rel-sec'},s.name+' · '+qcNow(sum)),
-  h('p',{class:'sub'},s.name+'의 최근 '+last.length+'분기 실제 흐름'),
-  h('ol',{class:'sc-qc-flow'},last.map(r=>h('li',{class:'sc-qc-cell sc-qc-'+(r.phase?r.phase.toLowerCase():'none'),title:r.quarter+' '+(r.phase?QC_WORD[r.phase]:'미산출'),'aria-label':r.quarter+' '+(r.phase?QC_WORD[r.phase]:'미산출')}))),
+  h('p',{class:'sub'},s.name+'의 최근 20분기 실제 흐름 ('+last[0].quarter+' ~ '+end+')'),
+  h('ol',{class:'sc-qc-flow'},last.map(r=>h('li',{class:'sc-qc-cell sc-qc-'+(r.phase?r.phase.toLowerCase():'none'),dataset:{qcQ:r.quarter},title:r.quarter+' '+(r.phase?QC_WORD[r.phase]:'미산출'),'aria-label':r.quarter+' '+(r.phase?QC_WORD[r.phase]:'미산출')}))),
   sum?h('dl',{class:'sc-qc-dl'},h('dt',null,'한 바퀴'),h('dd',{dataset:{qcTypical:''}},sum.typical_cycle===null?'미산출':'약 '+qcNum(sum.typical_cycle)+'분기('+qcNum(Math.round(sum.typical_cycle/4*10)/10)+'년)'),
    h('dt',null,'구간별 보통'),h('dd',{dataset:{qcMedians:''}},QC_ORDER.map(p=>QC_WORD[p]+' '+(sum.phases[p].median===null?'–':qcNum(sum.phases[p].median))).join(' · ')+' (분기, 중앙값 · 끝난 구간 '+QC_ORDER.map(p=>sum.phases[p].count).join(' · ')+'개)')):null,
   go2?h('div',{class:'sc-row'},btn('qc-go',s.name+'(으)로 이동',()=>{go({...V.path,sector:s.id,industry:null,company:null});render();},{class:'btn sc-btn'})):null);

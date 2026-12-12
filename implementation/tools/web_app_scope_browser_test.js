@@ -1446,6 +1446,20 @@ async function qcWalk(browser, server) {
     same(w.errors, [], L('no console error'));
     await w.context.close();
   }
+  // A quarter the file leaves out is drawn as 미산출 in its calendar place, the same as an explicit null (Codex #784).
+  {
+    const flow = async (edit) => {
+      const d = JSON.parse(JSON.stringify(doc)); edit(d.scopes[0].rows);
+      const w = await open(390, { body: d, fail: false }); await w.page.locator('[data-qc-detail]').waitFor();
+      const out = [await w.page.$eval('[data-qc-detail] p.sub', (x) => x.textContent), await w.page.$$eval('[data-qc-detail] .sc-qc-flow li', (l) => l.map((x) => x.dataset.qcQ + ' ' + x.className.replace('sc-qc-cell sc-qc-', ''))), w.errors];
+      await w.context.close(); return out;
+    };
+    const gap = await flow((rows) => rows.splice(rows.findIndex((r) => r.quarter === '2024-Q2'), 1));
+    const nul = await flow((rows) => { rows.find((r) => r.quarter === '2024-Q2').phase = null; });
+    same(gap[1].length, 20, 'sector cycles: 20 calendar quarters even with a quarter left out');
+    same([gap[0], gap[1].slice(-4)], ['합성 정보기술의 최근 20분기 실제 흐름 (2020-Q1 ~ 2024-Q4)', ['2024-Q1 expansion', '2024-Q2 none', '2024-Q3 slowdown', '2024-Q4 slowdown']], 'sector cycles: the left-out quarter keeps its place as 미산출');
+    same(gap, nul, 'sector cycles: a left-out quarter draws the same flow as an explicit null');
+  }
   for (const [stub, why] of [[null, 'no read path'], [{ body: doc, fail: true }, 'a failed read']]) {
     const w = await open(390, stub);
     await w.page.waitForTimeout(300);
