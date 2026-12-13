@@ -777,3 +777,4 @@
 - 12/13 00:54Z Codex 독립 검토 #790 `2daafc86` 차단 1(전후 비교 소수 반올림으로 순위 변화 오계산) → 병합 보류, 자문 세션 수정 대기. CI 7/7·충돌 없음.
 - 12/13 02:58Z 자문 세션 #790 수정 `0b69cb4d`(차단 1 반영), 봇 0(02:59Z), 범위 내. CI 진행 중·Codex 독립 재검토 대기. 게시 금지 구간(04:05–05:45Z) 고려해 06시 이후 점검에서 병합·게시 판단.
 - 12/13 04:06Z 일일 kis-stock-publish 49064879730 성공(base 259509e2): no_new_finalized → 봉 0·거절 0·호출 0, pack=skipped reason=no_input, 검증일 8/10.
+- 12/13 03:53Z Codex 독립 재검토 #790 `0b69cb4d` 차단 1(아주 작은 점수에서 같은 반올림 문제) → 병합 보류, 자문 수정 대기. CI build 실패 1: web_app_data_layer_browser_test.js READS_NOT_ANSWERED(qgv-official.json 요청이 30초간 응답 없음) — #790이 건드리지 않은 시험이라 타이밍 문제로 보임, 다음 커밋 CI에서 다시 확인(재실행 안 함).
