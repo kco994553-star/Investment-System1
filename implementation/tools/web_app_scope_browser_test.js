@@ -1479,6 +1479,64 @@ function ecDoc() {
   });
   return { schema: 'economy-history-card/1-draft', rule_version: 'synthetic', as_of_month: months.at(-1).month, months };
 }
+/* 전후 비교 · 점수 분해 (owner 12/13 「둘다해」) on the synthetic central publication: the official settings move no rank, a preset
+   and a role turned off move what scope-aggregate says (official qgv-v2 axisScore), and the company QGV tab splits the official
+   total into axis and role contributions that add up (V out where the published gate is on). */
+async function qgvCmpWalk(browser, server) {
+  phase = 'qgv-compare';
+  const A = require(path.join(ROOT, 'implementation/src/investment_system/product/web_app_scope/scope-aggregate.js'));
+  const QV = require(path.join(ROOT, 'implementation/src/investment_system/product/web_assets/qgv-v2.js'));
+  const LV = require(path.join(ROOT, 'implementation/src/investment_system/product/web_app_scope/scope-public-live.js'));
+  const d = LV.fromOfficial(O.PUB, {}), rows = d.rows.map((r) => Object.fromEntries(d.columns.map((c, i) => [c, r[i]])));
+  const base = { ...QV.PRESETS.balanced.weights }, opt = (inner = null) => ({ base, inner, axisScore: QV.axisScore });
+  const sym = (k) => k.slice(k.indexOf(':') + 1), rk = (x) => (x === null ? '순위 없음' : x + '위');
+  const expect = (w, inner) => { const c = A.compare(rows, w, 'rank_market', opt(inner)); return [c.changed + '개 / ' + c.members + '개', c.movers.slice(0, 3).map((x) => x.id)]; };
+  for (const width of [390, 1440]) {
+    const L = (x) => `${width} qgv-compare ${x}`;
+    const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 1024 }), page = await context.newPage(), errors = [];
+    await page.addInitScript(trap);
+    await O.routeOfficial(context);
+    await context.route('**/' + NAMES_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: NAMES_BODY }));
+    page.on('console', (m) => { if (m.type() === 'error' && !notFound(m.text())) errors.push(m.text()); });
+    page.on('pageerror', (x) => errors.push(String(x)));
+    await page.goto(server.base + 'app-scope.html'); await page.locator('[data-band=live]').waitFor();
+    await page.click('[data-k=tab-qgv]'); await page.locator('[data-card=qgv-compare]').waitFor();
+    ok((await page.$eval('[data-card=qgv-compare]', (c) => c.textContent)).includes('공식 기본값을 보고 있습니다'), L('official: nothing to compare'));
+    await page.click('[data-k=src-mine]'); await page.locator('[data-card=qgv-compare] [data-compare]').waitFor();
+    same(await page.$eval('[data-changed]', (c) => c.textContent), '0개 / ' + rows.length + '개', L('official settings move no rank (the file skips the TARGET ranks)'));
+    same(await page.$$eval('[data-card=qgv-compare] [data-movers="0"]', (l) => l.length), 1, L('no mover'));
+    ok((await page.$eval('[data-card=qgv-compare] h2, [data-card=qgv-compare] h3', (c) => c.textContent)).includes('공식 아님'), L('labelled 공식 아님'));
+    await page.click('[data-k=preset-quality]');
+    const [ch1, mv1] = expect(QV.PRESETS.quality.weights, null);
+    same(await page.$eval('[data-changed]', (c) => c.textContent), ch1, L('quality preset: ranks that move'));
+    same(await page.$$eval('[data-card=qgv-compare] [data-mover]', (l) => l.map((x) => x.dataset.mover)), mv1, L('quality preset: the three biggest movers'));
+    const first = A.compare(rows, QV.PRESETS.quality.weights, 'rank_market', opt()).movers[0];
+    same(await page.$eval('[data-card=qgv-compare] [data-mover] .num', (c) => c.textContent), rk(first.from) + ' → ' + rk(first.to), L('mover ranks inside the scope'));
+    await page.click('[data-roles=Q] summary'); await page.click('[data-k=rw-q_moat_proxy-on]');
+    const [ch2, mv2] = expect(QV.PRESETS.quality.weights, { Q: { ...QV.WEIGHTS.Q, q_moat_proxy: 0 } });
+    same(await page.$eval('[data-changed]', (c) => c.textContent), ch2, L('role off: ranks that move'));
+    same(await page.$$eval('[data-card=qgv-compare] [data-mover]', (l) => l.map((x) => x.dataset.mover)), mv2, L('role off: movers'));
+    await invariants(page, L('settings'));
+    await page.click('[data-k=my-apply]');
+    ok((await page.$eval('[data-my-applied]', (e) => e.textContent)).includes('역할 비중 바꾼 축 1개'), L('applied with the role change'));
+    // 점수 분해 of a ranked company and of one whose V is out by the gate.
+    const pick = (f) => rows.find((r) => r.total !== null && f(r));
+    for (const r of [pick((x) => !x.value_trap_gate && x.v !== null), pick((x) => x.value_trap_gate)]) {
+      await page.fill('[data-k=search]', sym(r.company_id)); await page.locator(`[data-hit="${r.company_id}"]`).click();
+      // Opened from the QGV 설정 tab, the company opens on its own QGV tab.
+      await page.locator(`[data-card=qgv-decomp] [data-dec-company="${r.company_id}"]`).waitFor();
+      const x = A.decompose(r, QV.WEIGHTS), f1 = (n) => n.toFixed(1);
+      same(await page.$$eval('[data-card=qgv-decomp] [data-dec]', (l) => l.map((e) => [e.dataset.dec, e.dataset.decState])), x.axes.map((a) => [a.axis, a.state]), L('decomp: axis states'));
+      ok((await page.$eval('[data-dec-total]', (e) => e.textContent)).startsWith('공식 종합 ' + f1(Number(r.total)) + '점 = '), L('decomp: the official total'));
+      ok(Math.abs(x.sum - Number(r.total)) < 1e-6, L('decomp: contributions add up'));
+      same(await page.$$eval('[data-card=qgv-decomp] .sc-dec-bar rect:not(.sc-dec-track)', (l) => l.length), x.axes.filter((a) => a.state === 'in').length, L('decomp: one bar segment per axis in the total'));
+      ok((await page.$eval('[data-card=qgv] [data-calc]', (e) => e.textContent)).includes('내 설정 미리보기'), L('company line: preview with 내 설정 applied'));
+      await invariants(page, L('decomp ' + (r.value_trap_gate ? 'gate' : 'plain')));
+    }
+    same(errors, [], L('no console errors'));
+    await context.close();
+  }
+}
 async function ecWalk(browser, server) {
   phase = 'economy-position';
   const doc = ecDoc();
@@ -1721,13 +1779,25 @@ async function walk(browser, server, width, height) {
   // 역할 5개 (시안 v47, read-only): every axis folds open to its five official roles; shares follow the axis weight on screen.
   same(await page.$$eval('[data-roles]', (l) => l.map((x) => [x.dataset.roles, x.querySelectorAll('[data-role]').length, x.open])), [['Q', 5, false], ['G', 5, false], ['V', 5, false]], 'roles: three folded lists of five');
   await page.click('[data-roles=G] summary');
-  same(await page.$eval('[data-roles=G] [data-role=g_revenue_growth]', (e) => e.textContent), '매출 성장 축 안 25% · 종합의 12.5%', 'roles: share inside the axis and of the total at G 50%');
+  same(await page.$eval('[data-roles=G] [data-role=g_revenue_growth] [data-role-share]', (e) => e.textContent), '축 안 25% · 종합의 12.5%', 'roles: share inside the axis and of the total at G 50%');
+  // 내 설정 roles (owner 12/13): −/+ by 5 and 사용/끔, the last role of an axis cannot be turned off.
+  await page.click('[data-k=rw-g_revenue_growth-up]');
+  same(await page.$eval('[data-roles=G] [data-role=g_revenue_growth] [data-role-share]', (e) => e.textContent), '축 안 29% · 종합의 14.3%', 'roles: + 5 (30 / 105)');
+  ok((await page.$eval('[data-roles=G] summary', (e) => e.textContent)).endsWith('· 바꿈'), 'roles: changed axis marked');
+  await page.click('[data-k=rw-g_revenue_growth-dn]');
+  for (const f of ['g_revenue_growth', 'g_per_share_growth', 'g_growth_efficiency', 'g_consistency']) await page.click(`[data-k=rw-${f}-on]`);
+  same(await page.$$eval('[data-roles=G] [data-role-off="1"]', (l) => l.length), 4, 'roles: four turned off');
+  same(await page.$eval('[data-k=rw-g_recent_acceleration-on]', (b) => b.disabled), true, 'roles: the last one cannot be turned off');
+  same(await page.$eval('[data-roles=G] [data-role=g_recent_acceleration] [data-role-share]', (e) => e.textContent), '축 안 100% · 종합의 50.0%', 'roles: the last one holds the axis');
+  for (const f of ['g_revenue_growth', 'g_per_share_growth', 'g_growth_efficiency', 'g_consistency']) await page.click(`[data-k=rw-${f}-on]`);
+  ok(!(await page.$eval('[data-roles=G] summary', (e) => e.textContent)).includes('바꿈'), 'roles: back to the official values');
   await page.locator('[data-k=w-Q]').fill('40');
   same(await page.$eval('[data-weight-sum]', (b) => b.textContent), '100%', 'sum stays 100');
   same(await page.$eval('[data-k=w-Q]', (i) => i.value), '40', 'slider moved');
   same(await page.$eval('[data-compare] caption', (c) => c.textContent), '적용 전후 비교 · 이 범위 기업 14개', 'before/after in this scope');
-  same(await page.$eval('[data-changed]', (c) => c.textContent), '9개', 'ranks that move');
-  same(await page.$eval('[data-mover]', (c) => c.textContent), '예시 기업 081 · 1 → 3', 'the one that moves most');
+  same(await page.$eval('[data-changed]', (c) => c.textContent), '9개 / 14개', 'ranks that move');
+  same(await page.$eval('[data-card=qgv-compare] [data-mover]', (c) => c.textContent), '예시 기업 081 1위 → 3위', 'the one that moves most');
+  ok((await page.$$eval('[data-card=qgv-compare] [data-mover]', (l) => l.length)) <= 3, 'at most three movers');
   await invariants(page, L('qgv settings'));
   await page.click('[data-k=my-apply]');
   const mine = await page.$eval('[data-my-applied]', (e) => { const s = getComputedStyle(e); return [s.borderTopStyle, s.borderTopColor]; });
@@ -2709,6 +2779,7 @@ async function loginWalk(browser, server) {
     await mwWalk(browser, server);
     await qcWalk(browser, server);
     await ecWalk(browser, server);
+    await qgvCmpWalk(browser, server);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await liveWalk(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await newsEdges(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await lightsEdges(browser, server, w, h);

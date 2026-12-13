@@ -20,7 +20,10 @@ const FACTORS=Object.freeze(['q_profitability','q_moat_proxy','q_earnings_qualit
  'v_earnings_yield','v_fcf_yield','v_vs_industry','v_vs_own_history','v_expectation_check']);
 const COLUMNS=Object.freeze(['company_id','display_name','sector_id','industry_id','classification_status','country_tags_available',
  'incorporation_code','headquarters_code','reporting_form','total','q','g','v','rank_market','rank_sector','rank_industry',
- 'official_tie_order','qg_reference_order',...FACTORS,'reason_total','reason_q','reason_g','reason_v']);
+ 'official_tie_order','qg_reference_order',...FACTORS,'reason_total','reason_q','reason_g','reason_v',
+ // The axis weights the published total really used (preset × company-type adjustment, summing to 100) and the published
+ // value-trap result: only for the 전후 비교 preview and the 점수 분해 of a company (owner 12/13). Nothing here changes a score.
+ 'w_q','w_g','w_v','value_trap_gate']);
 const CONNECTED=Object.freeze(['leaderboard','qgv']);
 const TARGET='TARGET:';
 const UNPUBLISHED='unpublished';
@@ -58,6 +61,9 @@ function fromOfficial(payload,{names=null,companyTitle=null,sessions=null,freshS
    qg_reference_order:Number.isInteger(r.qg_reference_order)?r.qg_reference_order:null,
    reason_total:r.total_reason||null,reason_q:ax.Q?ax.Q.reason||null:null,reason_g:ax.G?ax.G.reason||null:null,reason_v:ax.V?ax.V.reason||null:null};
   for(const f of FACTORS)out[f]=factor(f);
+  const rw=r.weights&&typeof r.weights==='object'?r.weights:null,wOf=(k)=>rw&&typeof rw[k]==='number'&&Number.isFinite(rw[k])&&rw[k]>=0?decimal(rw[k]):null;
+  const wq=wOf('Q'),wg=wOf('G'),wv=wOf('V'),whole=wq!==null&&wg!==null&&wv!==null&&typeof r.value_trap_gate==='boolean';
+  out.w_q=whole?wq:null;out.w_g=whole?wg:null;out.w_v=whole?wv:null;out.value_trap_gate=whole?r.value_trap_gate:null;
   return COLUMNS.map(c=>out[c]);
  });
  const basis=payload.times.price_basis_date,stale=sessions===null||freshSessions===null||sessions>freshSessions;

@@ -199,11 +199,58 @@ function rebalance(w,axis,value,locked=null){
  if(!validAxisWeights(out))throw Error('WEIGHTS_INVALID');
  return out;
 }
-// Preview total = (wQ×Q + wG×G + wV×V) / 100, exact; null when any axis is NA (never 0 for a missing axis).
-function previewTotal(row,w){
+/* Preview total of one row for the axis weights w (owner 12/13 「둘다해」, 위임 판단 13).
+   A row of the official publication carries the axis weights its total really used (w_q/w_g/w_v: the preset with the company-type
+   adjustment, summing to 100) and the published value-trap result (value_trap_gate). For such a row the preview follows the
+   official total rule (qgv-v2 scoreUniverse): weights' ∝ w_p × rowWeight_p / base_p (the type adjustment kept as published),
+   the axes with a score count, V leaves the total when the gate is on, the rest is renormalized, and the total is NA when the
+   axes with a score hold under half of the weight. With the official axis weights (base) and no role change it returns the
+   published total itself, so the preview ranks equal the published ranks. opt.inner: the axes whose role weights the viewer
+   changed ({Q:{5 roles}, ...}), scored with opt.axisScore (qgv-v2 axisScore, PERSONAL_PREVIEW); the gate is not re-judged.
+   A row without those fields (the example data) keeps the plain formula (wQ×Q + wG×G + wV×V) / 100, exact, NA when an axis is NA. */
+const ROW_W={Q:'w_q',G:'w_g',V:'w_v'},MIN_TOTAL_WEIGHT=0.5;
+const present=x=>x!==null&&x!==undefined;
+function hasRowWeights(row){return AXES.every(a=>present(row[ROW_W[a]]))&&typeof row.value_trap_gate==='boolean';}
+function decOut(x){if(typeof x!=='number'||!Number.isFinite(x))return null;let s=x.toFixed(9).replace(/\.?0+$/,'');if(s==='-0')s='0';return s;}
+function changedAxes(opt){return opt&&opt.inner&&typeof opt.axisScore==='function'?AXES.filter(a=>opt.inner[a]):[];}
+function axisValue(row,a,opt){
+ if(changedAxes(opt).includes(a)){
+  const scores={};for(const f of Object.keys(opt.inner[a]))scores[f]=present(row[f])?Number(row[f]):null;
+  const out=opt.axisScore(scores,a,opt.inner[a]);return out&&typeof out.score==='number'&&Number.isFinite(out.score)?out.score:null;
+ }
+ const x=row[AXIS_FIELD[a]];return present(x)?Number(x):null;
+}
+const sameAxisWeights=(w,b)=>!!b&&AXES.every(a=>w[a]===b[a]);
+function previewTotal(row,w,opt={}){
+ const changed=changedAxes(opt);
+ if(hasRowWeights(row)&&opt&&opt.base&&AXES.every(a=>opt.base[a]>0)){
+  if(!changed.length&&sameAxisWeights(w,opt.base))return present(row.total)?norm(row.total):null;
+  const raw={};let sum=0;for(const a of AXES){raw[a]=w[a]*Number(row[ROW_W[a]])/opt.base[a];sum+=raw[a];}
+  if(!(sum>0))return null;
+  let data=0,acc=0,used=0;
+  for(const a of AXES){const ww=100*raw[a]/sum,x=axisValue(row,a,opt);if(x===null)continue;data+=ww;if(a==='V'&&row.value_trap_gate)continue;acc+=ww*x;used+=ww;}
+  if(data/100<MIN_TOTAL_WEIGHT||!(used>0))return null;
+  return decOut(acc/used);
+ }
+ if(changed.length){let acc=0;for(const a of AXES){const x=axisValue(row,a,opt);if(x===null)return null;acc+=w[a]*x;}return decOut(acc/100);}
  let acc={n:0n,s:0};
  for(const a of AXES){const x=row[AXIS_FIELD[a]];if(x===null||x===undefined)return null;const d=dec(x);acc=add(acc,{n:d.n*BigInt(w[a]),s:d.s});}
  return str({n:acc.n,s:acc.s+2});
+}
+/* decompose(row, roleWeights) -> where the published total of one row comes from, or null for a row without the published axis
+   weights. Axis shares are the row's own weights over the axes that entered the total (V out when the gate is on, an axis with no
+   score out); contribution = share × axis score / 100, so the contributions add up to the total. Inside an axis each role's share
+   is its official weight over the roles with a score (the axis score is their weighted mean), contribution = share × role score. */
+function decompose(row,roleWeights){
+ if(!hasRowWeights(row))return null;
+ const axes=AXES.map(a=>{const x=row[AXIS_FIELD[a]],score=present(x)?Number(x):null,state=score===null?'missing':a==='V'&&row.value_trap_gate?'gate':'in';
+  const rw=roleWeights&&roleWeights[a]||{},have=Object.keys(rw).filter(f=>present(row[f])),tot=have.reduce((t,f)=>t+rw[f],0);
+  const roles=Object.keys(rw).map(f=>{const s=present(row[f])?Number(row[f]):null,share=s===null||!tot?null:100*rw[f]/tot;return{id:f,score:s,share,contribution:share===null?null:share*s/100};});
+  return{axis:a,score,state,weight:Number(row[ROW_W[a]]),share:null,contribution:null,roles};});
+ const used=axes.filter(x=>x.state==='in').reduce((t,x)=>t+x.weight,0);
+ for(const x of axes)if(x.state==='in'&&used>0){x.share=100*x.weight/used;x.contribution=x.share*x.score/100;}
+ const total=present(row.total)?Number(row.total):null;
+ return{total,axes,sum:used>0?axes.reduce((t,x)=>t+(x.contribution||0),0):null,gate:row.value_trap_gate};
 }
 /* rankBy(rows, scoreOf) -> Map company_id -> rank by the official tie rule of the public file (#642 official_tie_order: the
    official symbol and row key order packed into one number): own valid score descending, then official_tie_order ascending.
@@ -215,24 +262,29 @@ function rankBy(rows,scoreOf){
  const out=new Map();list.forEach((x,i)=>out.set(x.r.company_id,i+1));return out;
 }
 // The 내 설정 column: the preview total, ranked by the same official tie rule as the published ranks.
-function previewRanks(scopeRows,w){return rankBy(scopeRows,r=>previewTotal(r,w));}
-/* compare(scopeRows, w, rankColumn) -> the before/after summary for one scope: official and preview medians and valid counts,
-   how many companies change rank (official in-scope rank from the file vs the preview rank), and the one that moves most
-   (ties: the better official rank first). */
-function compare(scopeRows,w,rankColumn='rank_market'){
- const after=previewRanks(scopeRows,w);
- const pre=scopeRows.map(r=>({...r,preview:previewTotal(r,w)}));
+// On the official publication only the rows the file ranks take a preview rank (a rank needs a total and a V score, one place per
+// issuer; the other rows carry a QG reference order instead), so the official settings reproduce the published ranks.
+function previewRanks(scopeRows,w,opt={}){return rankBy(scopeRows,r=>hasRowWeights(r)&&(r.rank_market===null||r.rank_market===undefined)?null:previewTotal(r,w,opt));}
+/* compare(scopeRows, w, rankColumn, opt) -> the before/after summary for one scope: official and preview medians and valid counts,
+   how many companies change rank (the file's rank as an order inside the scope vs the preview rank), every mover ordered by the size of
+   the move (a rank gained or lost counts as the largest; ties: the better official rank first) and the first of them as top. */
+function compare(scopeRows,w,rankColumn='rank_market',opt={}){
+ const after=previewRanks(scopeRows,w,opt);
+ const pre=scopeRows.map(r=>({...r,preview:previewTotal(r,w,opt)}));
  const a=stats(scopeRows,'total'),b=stats(pre,'preview');
- let changed=0,top=null;
+ // The official side as an order inside this scope (1..n by the file's rank): the published market rank also counts rows that are
+ // not shown here (the device's TARGET rows), so its numbers can skip; the preview is ranked the same way, inside the scope.
+ const before=new Map(scopeRows.filter(r=>Number.isInteger(r[rankColumn])).sort((p,q)=>p[rankColumn]-q[rankColumn]).map((r,i)=>[r.company_id,i+1]));
+ const movers=[];
  for(const r of scopeRows){
-  const x=r[rankColumn]===undefined?null:r[rankColumn],y=after.has(r.company_id)?after.get(r.company_id):null;
-  if(x===y)continue;changed++;
-  const move=x!==null&&y!==null?Math.abs(x-y):Infinity;
-  if(!top||move>top.move||(move===top.move&&(x??Infinity)<(top.from??Infinity)))top={id:r.company_id,from:x,to:y,move};
+  const x=before.has(r.company_id)?before.get(r.company_id):null,y=after.has(r.company_id)?after.get(r.company_id):null;
+  if(x===y)continue;
+  movers.push({id:r.company_id,from:x,to:y,move:x!==null&&y!==null?Math.abs(x-y):Infinity});
  }
- return{official:{median:a.median,valid:a.valid},preview:{median:b.median,valid:b.valid},members:scopeRows.length,changed,top,ranks:after};
+ movers.sort((p,q)=>q.move-p.move||(p.from??Infinity)-(q.from??Infinity)||(p.to??Infinity)-(q.to??Infinity));
+ return{official:{median:a.median,valid:a.valid},preview:{median:b.median,valid:b.valid},members:scopeRows.length,changed:movers.length,top:movers[0]||null,movers,ranks:after};
 }
 
 return Object.freeze({isDec,norm,inScope,members,statsAllowed,ordered,stats,bucketSizes,decileIndex,officialRanks,formGroup,GROUPS,usable,applyFilter,
- AXES,validAxisWeights,rebalance,previewTotal,rankBy,previewRanks,compare,countryKey});
+ AXES,validAxisWeights,rebalance,previewTotal,hasRowWeights,decompose,rankBy,previewRanks,compare,countryKey});
 });
