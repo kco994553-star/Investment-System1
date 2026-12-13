@@ -212,9 +212,15 @@ const ROW_W={Q:'w_q',G:'w_g',V:'w_v'},MIN_TOTAL_WEIGHT=0.5;
 const present=x=>x!==null&&x!==undefined;
 function hasRowWeights(row){return AXES.every(a=>present(row[ROW_W[a]]))&&typeof row.value_trap_gate==='boolean';}
 // The float preview as an exact decimal string: no rounding here (Codex #790 — rounding before the rank merged two different totals
-// into a tie); the screen rounds only when it shows the number. String() is the shortest exact form; under 1e-6 it would be
-// exponent notation, so that range is written out in full.
-function decOut(x){if(typeof x!=='number'||!Number.isFinite(x))return null;if(x===0)return '0';let s=Math.abs(x)<1e-6?x.toFixed(20).replace(/\.?0+$/,''):String(x);return s;}
+// into a tie); the screen rounds only when it shows the number. String() is the shortest form that keeps every significant digit;
+// its exponent form (under 1e-6 or from 1e21) is written out by moving the decimal point, so no digit is dropped.
+function decOut(x){
+ if(typeof x!=='number'||!Number.isFinite(x))return null;if(x===0)return '0';
+ const s=String(x),m=/^(-?)(\d+)(?:\.(\d+))?e([+-]\d+)$/.exec(s);if(!m)return s;
+ const digits=m[2]+(m[3]||''),point=m[2].length+Number(m[4]);
+ const body=point<=0?'0.'+'0'.repeat(-point)+digits:point>=digits.length?digits+'0'.repeat(point-digits.length):digits.slice(0,point)+'.'+digits.slice(point);
+ return m[1]+body;
+}
 function changedAxes(opt){return opt&&opt.inner&&typeof opt.axisScore==='function'?AXES.filter(a=>opt.inner[a]):[];}
 function axisValue(row,a,opt){
  if(changedAxes(opt).includes(a)){

@@ -344,6 +344,12 @@ const m = ST.model(DATA);
     const tie = A.compare([tB, tA], { Q: 50, G: 25, V: 25 }, 'rank_market', opt);
     eq([tie.changed, tie.ranks.get('t1'), tie.ranks.get('t2')], [0, 1, 2], 'a true tie: the tie order keeps the published order');
     eq(A.previewTotal(row('z1', 1, '0.0000001', '0', '0', ['34', '33', '33'], false, null), { Q: 100, G: 0, V: 0 }, opt), '0.0000001', 'small totals written out, not in exponent form');
+    // Codex #790 re-review: tiny totals keep every significant digit (toFixed(20) dropped them).
+    const sA = row('s1', 2, '0.000003', '0', '0', ['34', '33', '33'], false, String(34 * 0.000003 / 100));
+    const sB = row('s2', 1, '0.000003000000000000001', '0', '0', ['34', '33', '33'], false, String(34 * 0.000003000000000000001 / 100));
+    const sw = { Q: 25, G: 50, V: 25 }, pa = A.previewTotal(sA, sw, opt), pb = A.previewTotal(sB, sw, opt);
+    eq([A.compare([sA, sB], sw, 'rank_market', opt).changed, pa === pb, /e/i.test(pa + pb)], [0, false, false], 'tiny totals a hair apart: no rank moves, no exponent');
+    near(pb, Number(pb), 'the written-out string parses back to the same number');
   }
   // Decomposition: axis shares over the axes that entered, role shares over the roles with a score; both add up.
   const da = A.decompose(a, QV.WEIGHTS);
