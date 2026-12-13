@@ -333,6 +333,18 @@ const m = ST.model(DATA);
   const moved = A.compare(rows, { Q: 10, G: 10, V: 80 }, 'rank_market', opt);
   eq(moved.movers.map((x) => [x.id, x.from, x.to]), moved.movers.map((x) => [x.id, x.from, x.to]).sort((p, q) => Math.abs(q[1] - q[2]) - Math.abs(p[1] - p[2]) || p[1] - q[1]), 'movers: biggest move first');
   eq(moved.top, moved.movers[0] || null, 'top is the first mover');
+  // Codex #790: a total a hair above another keeps its place (no rounding before the rank), and a true tie follows the tie order.
+  {
+    const hA = row('h1', 2, '50', '50', '50', ['34', '33', '33'], false, '50');
+    const hB = row('h2', 1, '50.0000000004', '50', '50', ['34', '33', '33'], false, String((34 * 50.0000000004 + 33 * 50 + 33 * 50) / 100));
+    const hair = A.compare([hA, hB], { Q: 50, G: 25, V: 25 }, 'rank_market', opt);
+    eq([hair.changed, A.previewTotal(hA, { Q: 50, G: 25, V: 25 }, opt) === A.previewTotal(hB, { Q: 50, G: 25, V: 25 }, opt)], [0, false], 'a hair apart: no rank moves, totals stay apart');
+    const tA = row('t1', 1, '60', '40', '50', ['34', '33', '33'], false, String((34 * 60 + 33 * 40 + 33 * 50) / 100));
+    const tB = row('t2', 2, '60', '40', '50', ['34', '33', '33'], false, tA.total);
+    const tie = A.compare([tB, tA], { Q: 50, G: 25, V: 25 }, 'rank_market', opt);
+    eq([tie.changed, tie.ranks.get('t1'), tie.ranks.get('t2')], [0, 1, 2], 'a true tie: the tie order keeps the published order');
+    eq(A.previewTotal(row('z1', 1, '0.0000001', '0', '0', ['34', '33', '33'], false, null), { Q: 100, G: 0, V: 0 }, opt), '0.0000001', 'small totals written out, not in exponent form');
+  }
   // Decomposition: axis shares over the axes that entered, role shares over the roles with a score; both add up.
   const da = A.decompose(a, QV.WEIGHTS);
   eq(da.axes.map((x) => [x.axis, x.state]), [['Q', 'in'], ['G', 'in'], ['V', 'in']], 'all axes in');

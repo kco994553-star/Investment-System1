@@ -211,7 +211,10 @@ function rebalance(w,axis,value,locked=null){
 const ROW_W={Q:'w_q',G:'w_g',V:'w_v'},MIN_TOTAL_WEIGHT=0.5;
 const present=x=>x!==null&&x!==undefined;
 function hasRowWeights(row){return AXES.every(a=>present(row[ROW_W[a]]))&&typeof row.value_trap_gate==='boolean';}
-function decOut(x){if(typeof x!=='number'||!Number.isFinite(x))return null;let s=x.toFixed(9).replace(/\.?0+$/,'');if(s==='-0')s='0';return s;}
+// The float preview as an exact decimal string: no rounding here (Codex #790 — rounding before the rank merged two different totals
+// into a tie); the screen rounds only when it shows the number. String() is the shortest exact form; under 1e-6 it would be
+// exponent notation, so that range is written out in full.
+function decOut(x){if(typeof x!=='number'||!Number.isFinite(x))return null;if(x===0)return '0';let s=Math.abs(x)<1e-6?x.toFixed(20).replace(/\.?0+$/,''):String(x);return s;}
 function changedAxes(opt){return opt&&opt.inner&&typeof opt.axisScore==='function'?AXES.filter(a=>opt.inner[a]):[];}
 function axisValue(row,a,opt){
  if(changedAxes(opt).includes(a)){
