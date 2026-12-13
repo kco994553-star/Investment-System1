@@ -38,12 +38,18 @@ const METRIC=new Map(METRICS.map(x=>[x.id,x]));
 const AXIS_KO={Q:'Q',G:'G',V:'V'};
 const AXIS_NAME={Q:'Q 품질',G:'G 성장',V:'V 가치'};
 const official=()=>({...QV.PRESETS[QV.DEFAULT_PRESET].weights});
+// Role (inner) weights of 내 설정: the official calc 23.1 QgvV2.WEIGHTS to start with; 0 = the role is left out (PERSONAL_PREVIEW).
+const officialInner=()=>Object.fromEntries(A.AXES.map(a=>[a,{...QV.WEIGHTS[a]}]));
+const innerChanged=(inner)=>inner?A.AXES.filter(a=>Object.keys(QV.WEIGHTS[a]).some(f=>inner[a][f]!==QV.WEIGHTS[a][f])):[];
+// The preview options for scope-aggregate: the official axis weights as the base (the row's published type adjustment is kept)
+// and only the axes whose roles were changed, scored with the official qgv-v2 axisScore.
+const previewOpt=(inner)=>{const ch=innerChanged(inner);return{base:official(),inner:ch.length?Object.fromEntries(ch.map(a=>[a,{...inner[a]}])):null,axisScore:QV.axisScore};};
 const V={zone:'public',tab:'leaderboard',path:ST.EMPTY,conditions:[],
  draft:{metric:'total',mode:'median',side:'ge',deciles:[],min:'',max:'',group:null},basis:'headquarters',
- my:{source:'official',preset:QV.DEFAULT_PRESET,weights:official(),locked:null,applied:null},
+ my:{source:'official',preset:QV.DEFAULT_PRESET,weights:official(),inner:officialInner(),locked:null,applied:null,appliedInner:null},
  myV:'earnings:per',
  techRange:'6m',techLines:new Set(['SMA_20','SMA_60']),techMarks:new Set(['zone','box','dbl']),techSens:{zone:'standard',box:'standard',dbl:'standard'},patF:{kind:'BOX',dir:'ANY',st:'ANY',now:new Set()},
- sort:{key:'rank',dir:1},more:PAGE,page:1,pageSig:null,pageSlots:3,evOpen:null,opMore:30,privBoard:false,newsKind:'all',newsMore:30,metricOpen:false,detailOpen:null,techSub:'ind',favs:new Set(),recent:[],deviceNote:null,macroCycle:'economy',macroMore:10,pr:{scope:null,domain:'',starter:false,bundle:'',more:12,open:null,vals:Object.create(null),checked:false,confirmed:null},q:'',preview:null,expanded:null,sheet:false,notice:null};
+ sort:{key:'rank',dir:1},rolesOpen:{},more:PAGE,page:1,pageSig:null,pageSlots:3,evOpen:null,opMore:30,privBoard:false,newsKind:'all',newsMore:30,metricOpen:false,detailOpen:null,techSub:'ind',favs:new Set(),recent:[],deviceNote:null,macroCycle:'economy',macroMore:10,pr:{scope:null,domain:'',starter:false,bundle:'',more:12,open:null,vals:Object.create(null),checked:false,confirmed:null},q:'',preview:null,expanded:null,sheet:false,notice:null};
 
 /* ---------- small parts ---------- */
 // A connected tab on real data carries the real basis day; every other card keeps 「예시 자료」 (owner 12/4).
@@ -417,7 +423,7 @@ function sheet(){
 }
 
 /* ---------- company table ---------- */
-function myRanks(rows){return V.my.applied?A.previewRanks(rows,V.my.applied):null;}
+function myRanks(rows){return V.my.applied?A.previewRanks(rows,V.my.applied,previewOpt(V.my.appliedInner)):null;}
 // Ranks, 내 설정 and names start ascending; scores start descending (largest first). dir 1 is the first click.
 const ASCENDING_FIRST=new Set(['rank','my','name']);
 function ascending(key,dir){return ASCENDING_FIRST.has(key)?dir===1:dir===-1;}
@@ -437,7 +443,7 @@ function rankTable({rows,sc,focus=null,title=null}){
  const f=focus?null:A.applyFilter(rows,sc,conds(),M.rows),shown=focus||!V.conditions.length?rows:rows.filter(r=>f.verdict.get(r.company_id)===true);
  const sorted=sortRows(shown,col,my);
  // Pages of 20 (decision 103). Another scope, sort, condition or setting starts again at page 1; 「더 보기」 lengthens this page.
- const sig=focus?null:JSON.stringify([V.path,V.zone,V.sort,conds(),V.my.applied]);
+ const sig=focus?null:JSON.stringify([V.path,V.zone,V.sort,conds(),V.my.applied,V.my.appliedInner]);
  if(!focus&&sig!==V.pageSig){V.pageSig=sig;V.page=1;V.more=PAGE;}
  const pages=Math.max(1,Math.ceil(sorted.length/PAGE));if(!focus)V.page=Math.min(Math.max(1,V.page),pages);
  const from=focus?0:(V.page-1)*PAGE,visible=focus?sorted:sorted.slice(from,from+V.more),to=from+visible.length;
@@ -599,45 +605,104 @@ function previewCard(){
 function setWeights(axis,value){
  const w=A.rebalance(V.my.weights,axis,value,V.my.locked);V.my.weights=w;V.my.preset=null;render();
 }
+// One role of 내 설정: −/+ by 5 (5..100) while it is on, 「끔」 leaves it out (0); the last role of an axis cannot be turned off.
+function setRole(a,f,next){
+ const row={...V.my.inner[a],[f]:Math.max(0,Math.min(100,next))};
+ if(!Object.values(row).some(x=>x>0))return;
+ V.my.inner={...V.my.inner,[a]:row};V.my.source='mine';render();
+}
+function roleList(a,w,mine){
+ const inner=mine?V.my.inner:officialInner(),roles=Object.keys(QV.WEIGHTS[a]),sum=roles.reduce((t,f)=>t+inner[a][f],0)||1,on=roles.filter(f=>inner[a][f]>0).length;
+ const changed=innerChanged(inner).includes(a);
+ return h('details',{class:'sc-roles',dataset:{roles:a},open:!!V.rolesOpen&&V.rolesOpen[a],ontoggle:e=>{V.rolesOpen={...(V.rolesOpen||{}),[a]:e.target.open};}},
+  h('summary',null,AXIS_NAME[a]+' · 역할 '+roles.length+'개'+(changed?' · 바꿈':'')),
+  h('ul',{class:'sc-role-list'},...roles.map(f=>{const x=inner[a][f],off=x===0,name=FACTOR_KO[f]||f;
+   return h('li',{dataset:{role:f,roleOff:off?'1':'0'}},h('b',null,name),' ',
+    h('span',{dataset:{roleShare:''}},off?'끔 · 이 축 점수에서 빠짐':'축 안 '+fx(x/sum*100,0)+'% · 종합의 '+fx(w[a]*x/sum,1)+'%'),
+    mine?h('span',{class:'sc-role-step'},
+     h('button',{type:'button',class:'btn sc-step',dataset:{k:'rw-'+f+'-dn'},disabled:off||x<=5,'aria-label':name+' 비중 줄이기',onclick:()=>setRole(a,f,x-5)},'−'),
+     h('button',{type:'button',class:'btn sc-step',dataset:{k:'rw-'+f+'-up'},disabled:off||x>=100,'aria-label':name+' 비중 늘리기',onclick:()=>setRole(a,f,x+5)},'+'),
+     h('button',{type:'button',class:'btn sc-step',dataset:{k:'rw-'+f+'-on'},'aria-pressed':String(!off),disabled:!off&&on<=1,'aria-label':name+(off?' 다시 쓰기':' 빼기'),onclick:()=>setRole(a,f,off?QV.WEIGHTS[a][f]:0)},off?'끔':'사용')):null);})));
+}
 function qgvCard(){
- const sc=scope(),rows=rowsOf(sc),mine=V.my.source==='mine',w=mine?V.my.weights:official();
+ const mine=V.my.source==='mine',w=mine?V.my.weights:official();
  const presets=Object.entries(QV.PRESETS);
  const slider=(a)=>h('div',{class:'sc-slider',dataset:{axis:a}},
   h('label',{class:'sc-field'},h('b',{class:a.toLowerCase()+'-text'},AXIS_KO[a]+' 비중 '),h('output',{dataset:{weight:a}},w[a]+'%'),
    h('input',{type:'range',min:'0',max:'100',step:'1',value:String(w[a]),disabled:!mine||V.my.locked===a,dataset:{k:'w-'+a},'aria-label':AXIS_KO[a]+' 비중',onchange:e=>setWeights(a,e.target.value)})),
   h('label',{class:'sc-check'},h('input',{type:'checkbox',checked:V.my.locked===a,disabled:!mine,dataset:{k:'lock-'+a},onchange:e=>{V.my.locked=e.target.checked?a:null;render();}}),'고정'));
- const cmp=mine?A.compare(rows,w,ST.rankColumn(sc)||'rank_market'):null,topName=cmp&&cmp.top?M.byId.get(cmp.top.id).display_name:null;
+ const ap=V.my.applied,apRoles=innerChanged(V.my.appliedInner).length;
  return card('qgv',{label:'QGV 설정'},head('QGV 설정 · '+ST.title(M,V.path)),
-  V.my.applied?h('p',{class:'mine sc-mine-on',dataset:{myApplied:''}},'내 설정 적용 중 · Q '+V.my.applied.Q+' · G '+V.my.applied.G+' · V '+V.my.applied.V+' · 이 방문에만'):null,
+  ap?h('p',{class:'mine sc-mine-on',dataset:{myApplied:''}},'내 설정 적용 중 · Q '+ap.Q+' · G '+ap.G+' · V '+ap.V+(apRoles?' · 역할 비중 바꾼 축 '+apRoles+'개':'')+' · 이 방문에만'):null,
   seg('설정 출처',null,segBtn('src-official','공식 기본값',!mine,()=>{V.my.source='official';render();}),segBtn('src-mine','내 설정',mine,()=>{V.my.source='mine';render();})),
   h('div',{class:'sc-sub'},h('p',{class:'sc-sub-title'},'묶음 (QGV 가중치 프리셋)'),
    h('div',{class:'sc-row'},...presets.map(([id,p])=>chip('preset-'+id,p.name,mine&&V.my.preset===id,()=>{V.my.source='mine';V.my.preset=id;V.my.weights={...p.weights};V.my.locked=null;render();})))),
   h('div',{class:'sc-sub'},h('p',{class:'sc-sub-title'},'축 비중 · 합계 ',h('b',{dataset:{weightSum:''}},String(A.AXES.reduce((t,a)=>t+w[a],0))+'%')),...A.AXES.map(slider)),
   // 시안 v47 「역할 5개와 지표」: each axis folds open to its five official roles (calc 23.1 QgvV2.WEIGHTS) with the role's share
-  // inside the axis and, with the axis weight now on screen, of the whole total. Read-only at this stage; the metrics behind
-  // a role depend on the company's type and are listed in the company's QGV 상세.
-  ...A.AXES.map(a=>{const roles=Object.entries(QV.WEIGHTS[a]||{}),sum=roles.reduce((s,[,x])=>s+x,0)||1;
-   return h('details',{class:'sc-roles',dataset:{roles:a}},h('summary',null,AXIS_NAME[a]+' · 역할 '+roles.length+'개'),
-    h('ul',{class:'sc-role-list'},...roles.map(([id,x])=>h('li',{dataset:{role:id}},h('b',null,FACTOR_KO[id]||id),' 축 안 '+fx(x/sum*100,0)+'% · 종합의 '+fx(w[a]*x/sum,1)+'%'))));}),
-  h('p',{class:'reason',dataset:{rolesNote:''}},'역할 비중은 공식값 그대로입니다 (지금 단계에서는 축 비중만 바꿈) · 역할마다 쓰는 지표는 기업 유형에 따라 달라 기업의 QGV 상세에서 봅니다'),
-  h('label',{class:'sc-check'},h('input',{type:'checkbox',checked:true,disabled:true,dataset:{k:'gate'}}),M.live?'가치 함정 관문 (기본 켬) · 순위표는 공식 게시본 값 그대로이고, 미리보기 종합은 관문을 다시 계산하지 않습니다':'가치 함정 관문 (기본 켬) · 예시 자료에서는 관문을 계산하지 않습니다'),
-  mine?h('div',{class:'tbl-wrap'},h('table',{class:'tbl sc-compare',dataset:{compare:''}},h('caption',null,'적용 전후 비교 · 이 범위 기업 '+cmp.members+'개'),
+  // inside the axis and of the whole total. In 내 설정 each role steps by 5 or is turned off (owner 12/13 「둘다해」).
+  ...A.AXES.map(a=>roleList(a,w,mine)),
+  h('p',{class:'reason',dataset:{rolesNote:''}},mine?'역할 비중은 −/+로 5씩 바꾸고 「사용」을 누르면 뺍니다 · 역할마다 쓰는 지표는 기업 유형에 따라 달라 기업의 QGV 상세에서 봅니다'
+   :'역할 비중은 공식값입니다 · 내 설정을 고르면 바꿀 수 있습니다 · 역할마다 쓰는 지표는 기업 유형에 따라 달라 기업의 QGV 상세에서 봅니다'),
+  h('label',{class:'sc-check'},h('input',{type:'checkbox',checked:true,disabled:true,dataset:{k:'gate'}}),M.live?'가치 함정 관문 (기본 켬) · 미리보기는 공식 게시본의 관문 결과를 그대로 씁니다 (Q 역할 비중을 바꿔도 다시 판정하지 않음)':'가치 함정 관문 (기본 켬) · 예시 자료에서는 관문을 계산하지 않습니다'),
+  h('div',{class:'sc-row'},btn('my-apply','적용',()=>{V.my.applied={...V.my.weights};V.my.appliedInner=innerChanged(V.my.inner).length?Object.fromEntries(A.AXES.map(a=>[a,{...V.my.inner[a]}])):null;render();},{class:'btn solid sc-btn',disabled:!mine}),
+   btn('my-reset','되돌리기',()=>{V.my={source:'official',preset:QV.DEFAULT_PRESET,weights:official(),inner:officialInner(),locked:null,applied:null,appliedInner:null};render();})),
+  h('p',{class:'reason'},'내 설정은 비공식입니다 · 이 방문의 메모리에만 두고 저장하지 않습니다 · 여기서 바꾸면 모든 범위에 적용됩니다 · 순위표의 순위와 점수는 공식 값 그대로이고 끝 열만 내 설정 순위입니다'));
+}
+/* 전후 비교 (시안 v47; owner 12/13 「둘다해」): 공식 → 내 설정 for the companies of this scope, before 「적용」. On the official
+   publication the preview follows the official total rule, so the official settings move no rank. Never stored. */
+function cmpCard(){
+ const sc=scope(),rows=rowsOf(sc),mine=V.my.source==='mine',title='전후 비교 · 공식 아님';
+ if(!mine)return card('qgv-compare',{label:title},head(title),h('p',{class:'reason'},'공식 기본값을 보고 있습니다 · 내 설정을 고르면 공식과 견줍니다'));
+ const cmp=A.compare(rows,V.my.weights,ST.rankColumn(sc)||'rank_market',previewOpt(V.my.inner));
+ const rk=(x)=>x===null||x===undefined?'순위 없음':x+'위';
+ return card('qgv-compare',{label:title},head(title),
+  h('div',{class:'tbl-wrap'},h('table',{class:'tbl sc-compare',dataset:{compare:''}},h('caption',null,'적용 전후 비교 · 이 범위 기업 '+cmp.members+'개'),
    h('thead',null,h('tr',null,h('th',{scope:'col'},'항목'),h('th',{scope:'col'},'공식'),h('th',{scope:'col',class:'sc-my'},'내 설정'))),
    h('tbody',null,
     h('tr',null,h('th',{scope:'row'},'종합 중앙값'),h('td',null,val(cmp.official.median)),h('td',{class:'sc-my'},val(cmp.preview.median))),
     h('tr',null,h('th',{scope:'row'},'산출 가능 수'),h('td',null,String(cmp.official.valid)),h('td',{class:'sc-my'},String(cmp.preview.valid))),
-    h('tr',null,h('th',{scope:'row'},'순위가 바뀌는 기업'),h('td',{colspan:'2',dataset:{changed:''}},cmp.changed+'개')),
-    h('tr',null,h('th',{scope:'row'},'가장 많이 움직이는 기업'),h('td',{colspan:'2',dataset:{mover:''}},topName?[topName,' · ',cmp.top.from??'NA',' → ',cmp.top.to??'NA']:'없음')))))
-   :h('p',{class:'reason'},'공식 기본값을 보고 있습니다 · 내 설정을 고르면 적용 전후를 비교합니다'),
-  h('div',{class:'sc-row'},btn('my-apply','적용',()=>{V.my.applied={...V.my.weights};render();},{class:'btn solid sc-btn',disabled:!mine}),
-   btn('my-reset','되돌리기',()=>{V.my={source:'official',preset:QV.DEFAULT_PRESET,weights:official(),locked:null,applied:null};render();})),
-  h('p',{class:'reason'},'내 설정은 비공식입니다 · 이 방문의 메모리에만 두고 저장하지 않습니다 · 여기서 바꾸면 모든 범위에 적용됩니다 · 순위표의 순위와 점수는 공식 값 그대로이고 끝 열만 내 설정 순위입니다'));
+    h('tr',null,h('th',{scope:'row'},'순위가 바뀌는 기업'),h('td',{colspan:'2',dataset:{changed:''}},cmp.changed+'개 / '+cmp.members+'개'))))),
+  cmp.movers.length?h('div',{class:'sc-sub'},h('p',{class:'sc-sub-title'},'가장 많이 움직이는 기업 (이 범위 안 순위)'),
+   h('ol',{class:'sc-movers',dataset:{movers:''}},...cmp.movers.slice(0,3).map(x=>h('li',{dataset:{mover:x.id}},h('span',null,M.byId.get(x.id).display_name),' ',h('span',{class:'num'},rk(x.from)+' → ',h('b',null,rk(x.to)))))))
+   :h('p',{class:'reason',dataset:{movers:'0'}},'아직 바뀐 순위가 없습니다 · 막대나 역할 비중을 바꿔 보세요'),
+  h('p',{class:'reason'},M.live?'미리보기는 공식 계산 규칙(기업 유형 가중 · 빠진 축 재배분 · 관문 결과)을 따릅니다 · 공식 설정 그대로면 공식 순위와 같습니다 · 내 설정 순위는 공식 순위가 아닙니다'
+   :'예시 자료는 세 축 점수를 비중대로 더한 값으로 견줍니다 · 내 설정 순위는 공식 순위가 아닙니다'));
 }
 function qgvCompanyLine(r){
- const w=V.my.applied||official(),t=A.previewTotal(r,w);
+ const ap=V.my.applied,live=A.hasRowWeights(r);
+ if(live)return card('qgv',{label:'QGV 설정'},head('QGV 설정 · '+r.display_name),
+  h('p',{dataset:{calc:''}},'공식 종합 ',val(r.total,'공식 종합 없음'),ap?[' · 내 설정 미리보기 ',h('b',{class:'mine'},val(A.previewTotal(r,ap,previewOpt(V.my.appliedInner)),'계산할 수 없음'))]:null),
+  reason('설정은 범위 화면에서 바꿉니다 · 공식 종합이 어디서 나왔는지는 아래 「점수 분해」에 있습니다.'));
+ const w=ap||official(),t=A.previewTotal(r,w,previewOpt(V.my.appliedInner));
  return card('qgv',{label:'QGV 설정'},head('QGV 설정 · '+r.display_name),
   h('p',{dataset:{calc:''}},'종합(미리보기) = Q × '+w.Q+'% + G × '+w.G+'% + V × '+w.V+'% = ',val(t,'축 점수가 비어 계산할 수 없음')),
   reason('설정은 범위 화면에서 바꿉니다.'));
+}
+/* 점수 분해 (owner 12/13 「둘다해」): where this company's official total comes from, from the published row only — each axis's
+   score × its real share (the company-type adjusted weight over the axes that entered the total) and, folded, each role's score ×
+   its share inside the axis. The bar is drawn on the 0~100 scale, so its length is the total. Nothing here changes a score. */
+function decompCard(r){
+ const title='점수 분해 · 공식';
+ if(!M.live)return card('qgv-decomp',{label:title},head(title),reason('예시 자료에는 분해 정보가 없습니다.'));
+ const d=A.decompose(r,QV.WEIGHTS);
+ if(!d)return card('qgv-decomp',{label:title},head(title),h('p',{class:'pending',dataset:{decomp:'none'}},'이 기업은 축 비중 정보가 게시되지 않아 나눌 수 없습니다.'));
+ if(d.total===null)return card('qgv-decomp',{label:title},head(title),h('p',{class:'pending',dataset:{decomp:'na'}},'공식 종합이 없어 나눌 수 없습니다'+(r.reason_total?' ('+r.reason_total+')':'')));
+ const W=300,H=16,inn=d.axes.filter(x=>x.state==='in');let at=0;
+ const bar=h('svg:svg',{class:'sc-dec-bar',viewBox:'0 0 '+W+' '+H,width:'100%',height:String(H),role:'img','aria-label':'종합 '+fx(d.total,1)+'점 중 '+inn.map(x=>x.axis+' '+fx(x.contribution,1)+'점').join(' · ')},
+  h('svg:rect',{class:'sc-dec-track',x:'0',y:'0',width:String(W),height:String(H),rx:'4'}),
+  ...inn.map(x=>{const wd=Math.max(0,x.contribution/100*W),el=h('svg:rect',{class:'sc-dec-'+x.axis.toLowerCase(),x:String(at),y:'0',width:String(Math.max(0,wd-2)),height:String(H),rx:'3'});at+=wd;return el;}));
+ const line=(x)=>h('li',{dataset:{dec:x.axis,decState:x.state}},h('b',{class:x.axis.toLowerCase()+'-text'},AXIS_NAME[x.axis]),' ',
+  x.state==='in'?['점수 '+fx(x.score,1)+' × 비중 '+fx(x.share,1)+'% = ',h('b',null,fx(x.contribution,1)+'점')]
+  :x.state==='gate'?'점수 '+fx(x.score,1)+' · 가치 함정 관문으로 종합에서 빠짐':'점수 없음 · 종합에서 빠짐 (나머지 축으로 비중이 나뉨)');
+ const roles=(x)=>h('details',{class:'sc-roles',dataset:{decRoles:x.axis}},h('summary',null,AXIS_NAME[x.axis]+' 점수 '+(x.score===null?'없음':fx(x.score,1))+' · 역할별'),
+  h('ul',{class:'sc-role-list'},...x.roles.map(o=>h('li',{dataset:{decRole:o.id}},h('b',null,FACTOR_KO[o.id]||o.id),' ',
+   o.score===null?'점수 없음 · 비중은 나머지 역할로 나뉨':'점수 '+fx(o.score,1)+' × 축 안 '+fx(o.share,1)+'% = '+fx(o.contribution,1)+'점'))));
+ return card('qgv-decomp',{label:title},head(title),
+  h('p',{class:'sc-dec-total',dataset:{decTotal:'',decCompany:r.company_id}},'공식 종합 ',h('b',null,fx(d.total,1)+'점'),' = '+inn.map(x=>x.axis+' '+fx(x.contribution,1)).join(' + ')),
+  bar,
+  h('ul',{class:'sc-dec-list'},...d.axes.map(line)),
+  ...d.axes.map(roles),
+  reason('공식 게시본 값으로 나눴습니다 · 축 비중은 기업 유형 가중이 반영된 이 기업의 실제 비중입니다 · 소수 첫째 자리에서 반올림해 합이 조금 다를 수 있습니다 · 내 설정은 여기 반영되지 않습니다'));
 }
 
 /* ---------- 기업 QGV 상세: 원지표 전부 (owner 12/6; Codex part C qgv-detail, read through S.live.loadDetail) ----------
@@ -2490,7 +2555,7 @@ function publicScreen(){
   const peers=company.classification_status==='unpublished'?h('p',{class:'pending',dataset:{noPeers:''}},'공개 분류 게시 전이라 같은 산업 순위표가 없습니다 · 전체 시장 순위는 위에 있습니다')
    :company.classification_status==='outside'?h('p',{class:'pending',dataset:{noPeers:''}},'분류 대상 밖 · 섹터와 하위 산업 비교에서 제외되어 같은 산업 순위표가 없습니다')
    :rankTable({rows,sc,focus,title:'같은 산업 순위표 · '+name});
-  const center=V.tab==='leaderboard'?[companyCard(company),radarCard(company),phaseBrief(),coreCharts(),analysisCards(),relMini(company),moreCard(),askCard(company),peers]:V.tab==='qgv'?[qgvCompanyLine(company),personalCard(company),qgvDetailCard(company)]:V.tab==='technical'&&privSignedIn()?[techCard(company)]:promptTab()?[promptCard()]:newsLive()?[newsCard(),opLive()?operatingCard():null,relCard(company)].filter(Boolean):V.tab==='news'?[placeholder(V.tab),relCard(company)]:V.tab==='macro'?macroCards():[placeholder(V.tab)];
+  const center=V.tab==='leaderboard'?[companyCard(company),radarCard(company),phaseBrief(),coreCharts(),analysisCards(),relMini(company),moreCard(),askCard(company),peers]:V.tab==='qgv'?[qgvCompanyLine(company),decompCard(company),personalCard(company),qgvDetailCard(company)]:V.tab==='technical'&&privSignedIn()?[techCard(company)]:promptTab()?[promptCard()]:newsLive()?[newsCard(),opLive()?operatingCard():null,relCard(company)].filter(Boolean):V.tab==='news'?[placeholder(V.tab),relCard(company)]:V.tab==='macro'?macroCards():[placeholder(V.tab)];
   return layout(center,h('p',{class:'reason sc-left-none'},'기업 화면입니다 · 위 경로로 범위로 돌아갑니다'),[]);
  }
  if(V.tab==='leaderboard'){
@@ -2500,7 +2565,7 @@ function publicScreen(){
  }
  if(V.tab==='qgv'){
   if(sc.kind==='other')return layout([card('qgv',{label:'QGV 설정'},head('QGV 설정 · '+ST.OTHER_NAME),h('p',{class:'pending'},'「그 밖 (분류 전)」 묶음은 따로 설정하지 않습니다'))],smallCards(true),[]);
-  return layout([qgvCard(),personalCard(null)],smallCards(true),[]);
+  return layout([qgvCard(),cmpCard(),personalCard(null)],smallCards(true),[]);
  }
  return layout(V.tab==='technical'&&privSignedIn()?[patFilterCard()]:promptTab()?[promptCard()]:newsLive()?[newsCard(),opLive()?operatingCard():null].filter(Boolean):V.tab==='macro'?macroCards():[placeholder(V.tab)],smallCards(true),[]);
 }

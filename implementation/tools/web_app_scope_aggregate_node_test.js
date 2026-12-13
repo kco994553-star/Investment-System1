@@ -292,6 +292,83 @@ const m = ST.model(DATA);
   eq([...ranks.values()].sort((a, b) => a - b), Array.from({ length: 14 }, (_, i) => i + 1), 'preview ranks 1..n');
 }
 
+// 9b. 전후 비교 · 점수 분해 (owner 12/13 「둘다해」, 위임 판단 13): on rows of the official publication (w_q/w_g/w_v + the
+// published gate) the preview follows the official total rule, the official settings return the published total and move no
+// rank (the in-scope order of the file's rank, which may skip numbers), roles changed through qgv-v2 axisScore, and the
+// decomposition adds up to the total.
+{
+  const QV = require(path.join(ROOT, 'src/investment_system/product/web_assets/qgv-v2.js'));
+  const base = { ...QV.PRESETS.balanced.weights }, near = (a, b, m) => ok(a !== null && Math.abs(Number(a) - b) < 1e-6, m + ' (' + a + ' vs ' + b + ')');
+  const F = Object.fromEntries(QV.FACTORS.map((f) => [f, null]));
+  const row = (id, rank, q, g, v, w, gate, total, f = {}) => ({ company_id: id, rank_market: rank, official_tie_order: Number(id.slice(1)), total, q, g, v, w_q: w[0], w_g: w[1], w_v: w[2], value_trap_gate: gate, ...F, ...f });
+  // Published total = weights over the axes that entered (V out when the gate is on).
+  const a = row('r1', 1, '60', '40', '50', ['40', '30', '30'], false, String((40 * 60 + 30 * 40 + 30 * 50) / 100));
+  const b = row('r2', 5, '70', '20', '90', ['34', '33', '33'], true, String((34 * 70 + 33 * 20) / 67));
+  const c = row('r3', null, '55', '45', null, ['34', '33', '33'], false, String((34 * 55 + 33 * 45) / 67));
+  const d = row('r4', null, null, null, '80', ['34', '33', '33'], false, null);
+  eq(A.hasRowWeights(a), true, 'row weights read'); eq(A.hasRowWeights({ ...a, value_trap_gate: null }), false, 'no gate field -> plain formula');
+  const opt = { base, inner: null, axisScore: QV.axisScore };
+  eq(A.previewTotal(a, base, opt), A.norm(a.total), 'official settings return the published total');
+  eq(A.previewTotal(d, base, opt), null, 'published NA stays NA');
+  // Custom axis weights keep the row's type adjustment: w' ∝ custom × row / base (= qgv-v2 compositeWeights with the row as type).
+  const cw = { Q: 50, G: 25, V: 25 }, tw = QV.compositeWeights(cw, { Q: 40, G: 30, V: 30 }, base);
+  near(A.previewTotal(a, cw, opt), (tw.Q * 60 + tw.G * 40 + tw.V * 50) / 100, 'custom weights × the row type adjustment');
+  const tb = QV.compositeWeights(cw, { Q: 34, G: 33, V: 33 }, base);
+  near(A.previewTotal(b, cw, opt), (tb.Q * 70 + tb.G * 20) / (tb.Q + tb.G), 'gate on: V leaves the total');
+  near(A.previewTotal(c, cw, opt), (tb.Q * 55 + tb.G * 45) / (tb.Q + tb.G), 'an axis with no score: the rest renormalized');
+  eq(A.previewTotal(d, { Q: 0, G: 0, V: 100 }, opt) !== null, true, 'V alone at 100%: enough weight');
+  eq(A.previewTotal(d, { Q: 60, G: 0, V: 40 }, opt), null, 'the axes with a score under half of the weight: NA');
+  // Roles: an axis whose roles changed is scored with axisScore (0 = left out).
+  const roles = { q_profitability: '80', q_moat_proxy: '20', q_earnings_quality: null, q_financial_safety: '60', q_capital_allocation: '40' };
+  const e = row('r5', 2, String((25 * 80 + 20 * 20 + 20 * 60 + 15 * 40) / 80), '50', '50', ['34', '33', '33'], false, null, roles);
+  e.total = String((34 * Number(e.q) + 33 * 50 + 33 * 50) / 100);
+  const inner = { Q: { ...QV.WEIGHTS.Q, q_moat_proxy: 0 } }, qx = (25 * 80 + 20 * 60 + 15 * 40) / 60;
+  near(A.previewTotal(e, base, { base, inner, axisScore: QV.axisScore }), (34 * qx + 33 * 50 + 33 * 50) / 100, 'role turned off: Q from the other roles');
+  eq(A.previewTotal(e, base, opt), A.norm(e.total), 'no role change: published total');
+  // Ranks: only the rows the file ranks; the official order inside the scope (ranks 1, 2, 5 -> 1, 2, 3) is what moves.
+  const rows = [a, b, c, d, e];
+  const same = A.compare(rows, base, 'rank_market', opt);
+  eq([same.changed, same.movers.length, same.top], [0, 0, null], 'official settings: no rank moves although the file skips numbers');
+  eq(A.previewRanks(rows, base, opt).has('r3'), false, 'a row without an official rank takes no preview rank');
+  const moved = A.compare(rows, { Q: 10, G: 10, V: 80 }, 'rank_market', opt);
+  eq(moved.movers.map((x) => [x.id, x.from, x.to]), moved.movers.map((x) => [x.id, x.from, x.to]).sort((p, q) => Math.abs(q[1] - q[2]) - Math.abs(p[1] - p[2]) || p[1] - q[1]), 'movers: biggest move first');
+  eq(moved.top, moved.movers[0] || null, 'top is the first mover');
+  // Codex #790: a total a hair above another keeps its place (no rounding before the rank), and a true tie follows the tie order.
+  {
+    const hA = row('h1', 2, '50', '50', '50', ['34', '33', '33'], false, '50');
+    const hB = row('h2', 1, '50.0000000004', '50', '50', ['34', '33', '33'], false, String((34 * 50.0000000004 + 33 * 50 + 33 * 50) / 100));
+    const hair = A.compare([hA, hB], { Q: 50, G: 25, V: 25 }, 'rank_market', opt);
+    eq([hair.changed, A.previewTotal(hA, { Q: 50, G: 25, V: 25 }, opt) === A.previewTotal(hB, { Q: 50, G: 25, V: 25 }, opt)], [0, false], 'a hair apart: no rank moves, totals stay apart');
+    const tA = row('t1', 1, '60', '40', '50', ['34', '33', '33'], false, String((34 * 60 + 33 * 40 + 33 * 50) / 100));
+    const tB = row('t2', 2, '60', '40', '50', ['34', '33', '33'], false, tA.total);
+    const tie = A.compare([tB, tA], { Q: 50, G: 25, V: 25 }, 'rank_market', opt);
+    eq([tie.changed, tie.ranks.get('t1'), tie.ranks.get('t2')], [0, 1, 2], 'a true tie: the tie order keeps the published order');
+    eq(A.previewTotal(row('z1', 1, '0.0000001', '0', '0', ['34', '33', '33'], false, null), { Q: 100, G: 0, V: 0 }, opt), '0.0000001', 'small totals written out, not in exponent form');
+    // Codex #790 re-review: tiny totals keep every significant digit (toFixed(20) dropped them).
+    const sA = row('s1', 2, '0.000003', '0', '0', ['34', '33', '33'], false, String(34 * 0.000003 / 100));
+    const sB = row('s2', 1, '0.000003000000000000001', '0', '0', ['34', '33', '33'], false, String(34 * 0.000003000000000000001 / 100));
+    const sw = { Q: 25, G: 50, V: 25 }, pa = A.previewTotal(sA, sw, opt), pb = A.previewTotal(sB, sw, opt);
+    eq([A.compare([sA, sB], sw, 'rank_market', opt).changed, pa === pb, /e/i.test(pa + pb)], [0, false, false], 'tiny totals a hair apart: no rank moves, no exponent');
+    near(pb, Number(pb), 'the written-out string parses back to the same number');
+  }
+  // Decomposition: axis shares over the axes that entered, role shares over the roles with a score; both add up.
+  const da = A.decompose(a, QV.WEIGHTS);
+  eq(da.axes.map((x) => [x.axis, x.state]), [['Q', 'in'], ['G', 'in'], ['V', 'in']], 'all axes in');
+  near(da.sum, Number(a.total), 'axis contributions add up to the total');
+  near(da.axes[0].contribution, 0.4 * 60, 'Q contribution = share × score');
+  const db = A.decompose(b, QV.WEIGHTS);
+  eq(db.axes.map((x) => x.state), ['in', 'in', 'gate'], 'gate: V shown, out of the total');
+  near(db.sum, Number(b.total), 'gate: the rest adds up');
+  eq(A.decompose(c, QV.WEIGHTS).axes[2].state, 'missing', 'no V score: missing');
+  const de = A.decompose(e, QV.WEIGHTS), qr = de.axes[0].roles;
+  eq(qr.find((x) => x.id === 'q_earnings_quality').share, null, 'a role with no score has no share');
+  near(qr.reduce((t, x) => t + (x.contribution || 0), 0), Number(e.q), 'role contributions add up to the axis score');
+  eq(A.decompose({ ...a, w_q: null }, QV.WEIGHTS), null, 'no published weights: nothing to decompose');
+  // The live reader carries the weights and the gate only when all four are there.
+  const L = require(path.join(SCOPE, 'scope-public-live.js'));
+  ok(['w_q', 'w_g', 'w_v', 'value_trap_gate'].every((k) => L.COLUMNS.includes(k)), 'live columns');
+}
+
 // 10. 뉴스·공시 reading (scope-public-live.js loadNews): the site's readers name their own files; one source may be missing;
 // a refused name, a throwing reader or no reader never throws out of loadNews.
 (async () => {
