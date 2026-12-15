@@ -70,7 +70,8 @@ function fromOfficial(payload,{names=null,companyTitle=null,sessions=null,freshS
  return{live:true,example:false,
   source:{kind:'OFFICIAL_PUBLICATION',publication_id:payload.publication_id||null,calc_version:payload.calc_version||null,
    price_basis_date:basis,generated_at:payload.times.generated_at||null,verified_at:payload.times.verified_at||null},
-  population:{id:'operating',name:'운영 '+codes.length,evaluation_day:basis,classification_version:null},
+  // The publication's population version (a classification file must match it; Codex #792, README 「공개 분류」).
+  population:{id:'operating',name:'운영 '+codes.length,evaluation_day:basis,version:payload.population&&typeof payload.population.version==='string'?payload.population.version:null,classification_version:null},
   v_status:{stale,sessions,label:stale?'갱신 지연':'최신'},
   names_loaded:!!names,
   // The denominator of the published market rank: the publication's own count of ranked rows (the reader has already checked
@@ -203,6 +204,7 @@ function joinClassification(data,doc,names,opts={}){
  if(!doc||typeof doc!=='object'||doc.schema!==CLASS_SCHEMA)return bad('CLASSIFICATION_SCHEMA');
  if(doc.data_kind!=='OPERATING'&&!(opts.synthetic&&doc.data_kind==='SYNTHETIC'))return bad('CLASSIFICATION_DATA_KIND');
  if(doc.publication_id!==data.source.publication_id||doc.evaluation_day!==data.source.price_basis_date||doc.population_id!==data.population.id)return bad('CLASSIFICATION_PUBLICATION_MISMATCH');
+ if(typeof data.population.version!=='string'||doc.population_version!==data.population.version)return bad('CLASSIFICATION_POPULATION_VERSION');
  const t=doc.companies;
  if(!t||!Array.isArray(t.columns)||!Array.isArray(t.rows)||t.columns.length!==CLASS_COLUMNS.length||CLASS_COLUMNS.some((c,i)=>t.columns[i]!==c))return bad('CLASSIFICATION_COLUMNS');
  if(!names||!Array.isArray(names.sectors)||!Array.isArray(names.industries))return bad('CLASSIFICATION_NAMES');
