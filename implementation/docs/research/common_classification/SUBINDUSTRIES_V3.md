@@ -11,7 +11,7 @@
 
 ## 사전과 경계
 
-사전 버전은 common-subindustry/3이다. 25개 항목에 한국어 이름, 정의, 포함·제외, 부모 섹터, SIC 네 자리와 버전을 명시했다. 운영 배정은 평가일 소속을 유지한 후속 연구안이다. 이름이 있는 기존 사업 묶음과 회사별 사업 심사를 구별해 행별 근거를 보존한다. 기관 분류를 참고한 기존 상위 배치에는 그 원래 근거가 적용된다. 예전 7개 ID는 별도 필드에 남긴다. [사전 정의](../../../src/investment_system/research/common_classification/subindustries_v3.json) · [11/22 증빙과 기준선](../subindustry-filing-review-20261122.md)
+사전 버전은 common-subindustry/3이다. 25개 항목에 한국어 이름, 정의, 포함·제외, 부모 섹터, SIC 네 자리와 버전을 명시했다. 운영 배정은 평가일 소속을 유지한 후속 연구안이다. 이름이 있는 기존 사업 묶음과 회사별 사업 심사를 구별해 행별 근거를 보존한다. 기관 분류를 참고한 기존 상위 배치에는 그 원래 근거가 적용된다. 예전 7개 ID는 별도 필드에 남긴다. [사전 정의](../../../src/investment_system/classification/subindustries_v3.json) · [11/22 증빙과 기준선](../subindustry-filing-review-20261122.md)
 
 10개 섹터 안에서 같은 사업 활동을 넓게 묶었다. REIT는 금융, 통신망 서비스는 통신, 콘텐츠 제작·배급은 경기소비재, 확인된 관리의료는 헬스케어에 둔다. 복합 코드와 둘 이상의 사업에 쓰이는 코드는 sic_requires_activity로 표시한다. 전체 시장에서 SIC만 있는 경우 경계에 걸리면 사업 확인 대상으로 남긴다.
 
@@ -42,7 +42,7 @@ short_name_ko는 11/28 오너가 확정한 카드 이름이며 name_ko는 사업
 
 ## 전체 시장의 나라 필터
 
-`sec-issuer-sic/2`의 설립지와 사업장 주소에는 각각 [EDGAR 코드 사전 v2](../../../src/investment_system/research/common_classification/edgar_countries_v2.csv)을 적용한다. 50개 주와 DC는 미국으로, 캐나다 주·준주는 캐나다로 집계한다. 사전에 독립 ISO 코드가 있는 속령은 해당 지역으로 표시하며 구 네덜란드령 안틸레스는 원래 지역으로 보존한다. XX는 SEC의 미상, null은 원천 누락, 미등재 코드는 미대응이다. 같은 국가 내 주 차이는 설립지 불일치에 포함하지 않는다. 사업장 주소를 본사 필터의 근거로 사용한다. 보고 유형은 최근 제출 서식 계열이고, DR은 증권별 마스터 원문 표시다. 두 항목 모두 국가 판정과 독립이다.
+`sec-issuer-sic/2`의 설립지와 사업장 주소에는 각각 [EDGAR 코드 사전 v2](../../../src/investment_system/classification/edgar_countries_v2.csv)을 적용한다. 50개 주와 DC는 미국으로, 캐나다 주·준주는 캐나다로 집계한다. 사전에 독립 ISO 코드가 있는 속령은 해당 지역으로 표시하며 구 네덜란드령 안틸레스는 원래 지역으로 보존한다. XX는 SEC의 미상, null은 원천 누락, 미등재 코드는 미대응이다. 같은 국가 내 주 차이는 설립지 불일치에 포함하지 않는다. 사업장 주소를 본사 필터의 근거로 사용한다. 보고 유형은 최근 제출 서식 계열이고, DR은 증권별 마스터 원문 표시다. 두 항목 모두 국가 판정과 독립이다.
 
 SEC의 EDGAR State and Country Codes 공식 HTML을 2026-11-28 02:42:48 UTC에 확인했다. 원문 91,004바이트의 SHA-256은 `298f4fb792e9b1a4a98bbf6cac01351175ae8e6d97000c3551b38ea422dbbbba`다. 공식 표 310행에서 캐나다 연방 Z4가 같은 뜻으로 두 번 등장해, 사전에는 고유 EDGAR 코드 309개를 담았다. SEC의 주·국가 이름을 기준으로 프로젝트가 국가·지역 코드 대응과 한국어 표시명을 직접 작성했다. 원천의 미상 코드 XX도 한 행으로 보존한다. [SEC 공식 코드 목록](https://www.sec.gov/submit-filings/filer-support-resources/edgar-state-country-codes)
 

@@ -1,7 +1,7 @@
 """Offline research taxonomy. No scoring or collection dependencies."""
-import json
 from collections import Counter
-from pathlib import Path
+
+from ...classification.dictionary import load_dictionary  # noqa: F401  (operating implementation)
 
 VERSION = "common-subindustry/3"
 
@@ -33,10 +33,6 @@ STUDY_LABELS = {
     "network_access": ["통신서비스"],
     "utility_supply": ["가스 공급·가스 중심 복합", "전력·전력 중심 복합", "수도·환경 공급망"],
 }
-
-
-def load_dictionary():
-    return json.loads(Path(__file__).with_name("subindustries_v3.json").read_bytes())
 
 
 def distribution(rows, groups):

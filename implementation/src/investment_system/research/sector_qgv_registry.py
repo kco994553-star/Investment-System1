@@ -5,6 +5,8 @@ specified in the supplied design. No inferred Q13/G12/V15 numbering.
 """
 from __future__ import annotations
 
+from ..classification.sectors import SECTOR_IDS
+
 MODEL = 'sector-qgv-default/0.1.0'
 ENGINE = 'sector-qgv-engine/0.1.0'
 NORMALIZATION = 'sector-midrank-strict20/1'
@@ -16,6 +18,8 @@ SECTORS = {
     'INDUSTRIALS': (35,20,45), 'INFORMATION_TECHNOLOGY': (30,25,45),
     'MATERIALS': (35,15,50), 'TELECOMMUNICATIONS': (40,15,45), 'UTILITIES': (40,10,50),
 }
+if tuple(SECTORS) != SECTOR_IDS:  # the ids are the operating contract's; only the weights live here
+    raise ValueError('SECTOR_IDS_DIVERGED')
 TEMPLATES = ('GENERAL','BANK','INSURANCE','BROKER','MORTGAGE_REIT','ASSET_MANAGER','EQUITY_REIT')
 FINANCIAL = ('BANK','INSURANCE','BROKER','MORTGAGE_REIT')
 GENERAL = ('GENERAL','ASSET_MANAGER')
