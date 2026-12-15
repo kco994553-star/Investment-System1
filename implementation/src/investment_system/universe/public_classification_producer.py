@@ -6,7 +6,7 @@ decisions, the review triggers and the collected country tags known to the batch
 day and the data as-of time explicitly. The run clock (``now``) only rejects a future as-of time; it
 never changes the output, so a late replay over the same fixed inputs and times is byte-identical.
 
-Only ``OPERATING_CONFIRMATION`` decisions are projected (``common_classification.intervals``, #651 /
+Only ``OPERATING_CONFIRMATION`` decisions are projected (``classification.intervals``, #651 /
 #729) at the evaluation day and the as-of time. Known evaluation-only records are left out and counted
 in the receipt; a missing or unknown ``review_kind`` is an input error.
 
@@ -45,24 +45,24 @@ start needs an explicit ``date_evidence`` (``valid_from``, ``valid_to``, ``sourc
 never implies country validity. Among the records that apply on the evaluation day and were observed by
 the as-of time, the latest start wins; conflicting values with the same start are chosen only when the
 other records are named by ``supersedes_sha256`` (explicit correction), otherwise the row is unresolved
-and no code is published. A record observed after the evaluation day without date evidence is not used
+and no code is published. ``supersedes_sha256`` must name the ``source_sha256`` of an earlier observed
+record of the same issuer in the same input. Identity and linkage are checked first: a record whose
+``cik`` is not a roster issuer is counted (``country_records_outside_roster``) before its codes, times or
+evidence are read; the same identity errors on a roster issuer's record stop the build. A record observed after the evaluation day without date evidence is not used
 for the past row, even in a late replay.
 
 Only result columns are published: no evidence, review reasons, receipts, links, prices or scores.
 The producer builds no file on disk and publishes nothing; real assignment and posting need approval.
 """
 from collections import Counter
-import csv
 import hashlib
-from pathlib import Path
 from datetime import timezone
 
-from ..research._private_artifacts import digest, json_bytes
-from ..research.common_classification import intervals
-from ..research.common_classification._core import day, timestamp
-from ..research.common_classification.subindustry import load_dictionary
-from ..research.common_classification.subindustry_scope import PARENT_SECTOR
-from ..research.sector_qgv_registry import SECTORS
+from ..classification import intervals
+from ..classification._core import day, digest, json_bytes, timestamp
+from ..classification.dictionary import edgar_country_rows, load_dictionary
+from ..classification.sectors import SECTOR_IDS as SECTORS
+from ..classification.subindustry_scope import PARENT_SECTOR
 
 SCHEMA = 'screen-public-classification/1'
 CLASSIFICATION_VERSION = 'common-subindustry/3'
@@ -141,20 +141,14 @@ def dictionary_parents():
     return dict(parents)
 
 
-def _edgar_rows():
-    path = Path(intervals.__file__).with_name('edgar_countries_v2.csv')
-    with path.open(encoding='utf-8', newline='') as stream:
-        return list(csv.DictReader(stream))
-
-
 def country_codes():
     """ISO codes of edgar-countries/2 (the public country dictionary)."""
-    return frozenset(r['country_code'] for r in _edgar_rows() if r['country_code'])
+    return frozenset(r['country_code'] for r in edgar_country_rows() if r['country_code'])
 
 
 def edgar_country_map():
     """Raw EDGAR code -> ISO code (None for a source code without a country) of edgar-countries/2."""
-    return {r['edgar_code']: r['country_code'] or None for r in _edgar_rows()}
+    return {r['edgar_code']: r['country_code'] or None for r in edgar_country_rows()}
 
 
 def roster_digest(roster):
@@ -355,11 +349,17 @@ def _country_tags(tags, roster, evaluation, as_of, now, mapping):
     require(isinstance(tags, list), 'COUNTRY_SHAPE')
     issuers = {row['issuer_id'] for row in roster.values()}
     allowed = set(COUNTRY_FIELDS) | set(COUNTRY_PASSTHROUGH) | set(COUNTRY_OPTIONAL)
-    candidates, seen, known, outside = {}, set(), set(), 0
+    candidates, seen, known, outside, sources = {}, set(), set(), 0, {}
     for row in tags:
+        # Identity and linkage first: the record shape, its issuer key and its source. A record whose
+        # issuer is not a roster issuer is then only counted, before any of its values is read, so an
+        # unmapped or malformed value outside the roster never stops the build.
         require(isinstance(row, dict) and set(COUNTRY_FIELDS) <= set(row) <= allowed, 'COUNTRY_FIELDS')
         cik = row['cik']
         require(_text(cik) and _text(row['source_member']) and _is_hash(row['source_sha256']), 'COUNTRY_SOURCE')
+        if cik not in issuers:
+            outside += 1
+            continue
         supersedes = row.get('supersedes_sha256')
         require(supersedes is None or (_is_hash(supersedes) and supersedes != row['source_sha256']),
                 'COUNTRY_SUPERSEDES')
@@ -372,9 +372,7 @@ def _country_tags(tags, roster, evaluation, as_of, now, mapping):
         dated = _date_evidence(row.get('date_evidence'), now)
         require((cik, at) not in seen, 'COUNTRY_DUPLICATE')
         seen.add((cik, at))
-        if cik not in issuers:
-            outside += 1
-            continue
+        sources.setdefault(cik, []).append((at, row))
         if at > as_of:
             continue
         known.add(cik)
@@ -383,6 +381,12 @@ def _country_tags(tags, roster, evaluation, as_of, now, mapping):
         if start > evaluation or (end is not None and evaluation >= end):
             continue
         candidates.setdefault(cik, []).append((start, at, tuple(codes), row))
+    # A correction names an identifiable earlier source of the same issuer among the records handed in.
+    for cik, records in sources.items():
+        for at, row in records:
+            target = row.get('supersedes_sha256')
+            require(target is None or any(r['source_sha256'] == target and t < at for t, r in records),
+                    'COUNTRY_SUPERSEDES')
     picked = {cik: _pick_country(rows) for cik, rows in candidates.items()}
     return picked, known - picked.keys(), outside
 

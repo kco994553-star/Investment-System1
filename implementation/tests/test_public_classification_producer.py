@@ -638,3 +638,38 @@ def test_byte_identical_rerun_independent_of_input_order():
         assert receipt[key] == receipt_2[key]
     assert receipt["roster_sha256"] != receipt_2["roster_sha256"]  # the pin covers the frozen row order too
     assert pcp.encode(first).endswith(b"\n") and b" " not in pcp.encode(first).replace("합성 운영".encode(), b"")
+
+
+def test_outside_roster_records_are_counted_before_their_values_are_read():
+    # The same issuer outside the roster, once with a mapped code and once with an unmapped one.
+    mapped, mapped_receipt = run(tags=[tag(99, inc="US")])
+    unmapped, unmapped_receipt = run(tags=[tag(99, inc="SYN-UNMAPPED")])
+    assert pcp.encode(mapped) == pcp.encode(unmapped)
+    assert mapped_receipt["country_records_outside_roster"] == unmapped_receipt["country_records_outside_roster"] == 1
+    assert mapped_receipt["document_sha256"] == unmapped_receipt["document_sha256"]
+    # Other values of an outside record are not read either (times, evidence, corrections).
+    odd = dict(tag(98, hq="SYN-UNMAPPED", at="not-a-time"), supersedes_sha256="x",
+               date_evidence={"valid_from": "2026-11-01"})
+    other, receipt = run(tags=[odd, tag(97, at="2026-12-16T02:00:00Z")])
+    assert pcp.encode(other) == pcp.encode(mapped) and receipt["country_records_outside_roster"] == 2
+    # Identity and linkage are still checked first, for every record.
+    for bad, code in ((dict(tag(99), cik=""), "COUNTRY_SOURCE"), (dict(tag(99), source_member=""), "COUNTRY_SOURCE"),
+                      (dict(tag(99), source_sha256="x"), "COUNTRY_SOURCE"), (dict(tag(99), extra="x"), "COUNTRY_FIELDS")):
+        with pytest.raises(ValueError, match=code):
+            run(tags=[bad])
+    # The unmapped value on a roster issuer still stops the build.
+    with pytest.raises(ValueError, match="COUNTRY_CODE"):
+        run(tags=[tag(1, inc="SYN-UNMAPPED")])
+
+
+def test_a_correction_names_an_earlier_source_of_the_same_issuer():
+    first = tag(3, inc="US", at="2026-12-05T01:00:00Z")
+    fix = dict(tag(3, inc="IE", at="2026-12-05T09:00:00Z"), supersedes_sha256=first["source_sha256"])
+    assert by_id(run(tags=[first, fix])[0])["SYN-003"]["incorporation_code"] == "IE"
+    other_issuer = tag(4, inc="US", at="2026-12-05T01:00:00Z")
+    later = tag(3, inc="US", at="2026-12-05T10:00:00Z")
+    for tags in ([dict(fix)],                                                         # source not handed in
+                 [other_issuer, dict(fix, supersedes_sha256=other_issuer["source_sha256"])],  # other issuer
+                 [later, dict(fix, supersedes_sha256=later["source_sha256"])]):           # not earlier
+        with pytest.raises(ValueError, match="COUNTRY_SUPERSEDES"):
+            run(tags=tags)
