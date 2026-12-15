@@ -381,7 +381,7 @@ const m = ST.model(DATA);
     industries: [{ id: 'a1', name: '합성 가-1', parent: 'SA' }, { id: 'a2', name: '합성 가-2', parent: 'SA' }, { id: 'b1', name: '합성 나-1', parent: 'SB' }, { id: 'c1', name: '합성 다-1', parent: 'SC' }] };
   const plan = (i) => [['SA', 'a1', 'assigned'], ['SA', 'a2', 'assigned'], ['SB', 'b1', 'assigned'], ['SB', null, 'sector_only'], [null, null, 'unclassified'], [null, null, 'conflict'], [null, null, 'outside'], [null, null, null]][i % 8];
   const doc = (over = {}, rows = ids.map((id, i) => [id, ...plan(i), null, null, '10-K', true])) => ({ schema: 'screen-public-classification/1', data_kind: 'SYNTHETIC', population_id: data.population.id,
-    evaluation_day: data.source.price_basis_date, classification_version: 'synthetic-dict', country_dictionary_version: 'x', population_name: data.population.name, population_version: 'v',
+    evaluation_day: data.source.price_basis_date, classification_version: 'synthetic-dict', country_dictionary_version: 'edgar-countries/2', population_name: data.population.name, population_version: 'v',
     publication_id: data.source.publication_id, companies: { columns: ['company_id', 'sector_id', 'industry_id', 'classification_status', 'incorporation_code', 'headquarters_code', 'reporting_form', 'country_tags_available'], rows }, ...over });
   const j = L.joinClassification(data, doc(), names, { synthetic: true });
   eq(j.ok, true, 'classification join: accepted');
@@ -416,6 +416,10 @@ const m = ST.model(DATA);
   eq(L.joinClassification(data, doc(), { sectors: [] }, { synthetic: true }), { ok: false, reason: 'CLASSIFICATION_NAMES' }, 'refused: no display names');
   // Codex #792 독립 검토: another dictionary version, and a country code on a row whose countries were not collected.
   no(doc({ classification_version: 'wrong' }), 'CLASSIFICATION_VERSION', 'a file of another dictionary version');
+  // Codex #792 재검토: the country dictionary version is fixed too (wrong or missing refused), and equals the producer's.
+  no(doc({ country_dictionary_version: 'wrong' }), 'CLASSIFICATION_COUNTRY_VERSION', 'another country dictionary');
+  no(doc({ country_dictionary_version: null }), 'CLASSIFICATION_COUNTRY_VERSION', 'no country dictionary version');
+  eq(L.CLASS_COUNTRY_VERSION, /COUNTRY_DICTIONARY_VERSION\s*=\s*'([^']+)'/.exec(fs.readFileSync(path.join(ROOT, 'src/investment_system/providers/sec_issuer_sic.py'), 'utf8'))[1], 'the screen pins the producer\'s country dictionary version');
   eq(L.joinClassification(data, doc(), { ...names, classification_version: 'other' }, { synthetic: true }), { ok: false, reason: 'CLASSIFICATION_VERSION' }, 'refused: names of another version');
   no(doc({}, rows0.map((r, i) => (i ? r : [r[0], ...plan(0), 'US', null, '10-K', false]))), 'CLASSIFICATION_ROW', 'an incorporation code where countries were not collected');
   no(doc({}, rows0.map((r, i) => (i ? r : [r[0], ...plan(0), null, 'US', '10-K', false]))), 'CLASSIFICATION_ROW', 'a headquarters code where countries were not collected');

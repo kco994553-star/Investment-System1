@@ -194,6 +194,9 @@ async function loadOperating(g){
 const CLASS_SCHEMA='screen-public-classification/1';
 const CLASS_COLUMNS=Object.freeze(['company_id','sector_id','industry_id','classification_status','incorporation_code','headquarters_code','reporting_form','country_tags_available']);
 const CLASS_STATUS=new Set(['assigned','sector_only','unclassified','conflict','outside']);
+// The fixed country dictionary the producer tags countries with (investment_system.classification, providers/sec_issuer_sic.py
+// COUNTRY_DICTIONARY_VERSION; the node test checks the two stay equal). Codex #792: a file of another one is refused whole.
+const CLASS_COUNTRY_VERSION='edgar-countries/2';
 function joinClassification(data,doc,names,opts={}){
  const bad=(reason)=>({ok:false,reason});
  if(!data||!Array.isArray(data.columns)||!Array.isArray(data.rows)||!data.source||!data.population)return bad('MODEL_INVALID');
@@ -205,6 +208,7 @@ function joinClassification(data,doc,names,opts={}){
  if(!names||!Array.isArray(names.sectors)||!Array.isArray(names.industries))return bad('CLASSIFICATION_NAMES');
  // The dictionary must be the one the file was classified with (Codex #792 차단 1; IS2Scope.classificationNames carries its version).
  if(typeof doc.classification_version!=='string'||doc.classification_version!==names.classification_version)return bad('CLASSIFICATION_VERSION');
+ if(doc.country_dictionary_version!==CLASS_COUNTRY_VERSION)return bad('CLASSIFICATION_COUNTRY_VERSION');
  const secName=new Map(names.sectors.map(x=>[x.id,x.name])),ind=new Map(names.industries.map(x=>[x.id,x]));
  const col=(c)=>data.columns.indexOf(c),ci=col('company_id'),byId=new Map();
  for(const r of t.rows){
@@ -234,5 +238,5 @@ function joinClassification(data,doc,names,opts={}){
  const sectors=names.sectors.filter(x=>usedS.has(x.id)).map(x=>({id:x.id,name:x.name,industries:names.industries.filter(y=>y.parent===x.id&&usedI.has(y.id)).map(y=>({id:y.id,name:y.name}))}));
  return{ok:true,data:{...data,rows,sectors,population:{...data.population,classification_version:typeof doc.classification_version==='string'?doc.classification_version:null}}};
 }
-return Object.freeze({FACTORS,COLUMNS,CONNECTED,UNPUBLISHED,decimal,fromOfficial,joinClassification,CLASS_SCHEMA,sameOrigin,load,loadNews,newsKey,loadMacro,loadLights,loadDetail,loadOperating});
+return Object.freeze({FACTORS,COLUMNS,CONNECTED,UNPUBLISHED,decimal,fromOfficial,joinClassification,CLASS_SCHEMA,CLASS_COUNTRY_VERSION,sameOrigin,load,loadNews,newsKey,loadMacro,loadLights,loadDetail,loadOperating});
 });
