@@ -1424,7 +1424,7 @@ async function classWalk(browser, server) {
       Object.defineProperty(S, 'live', { configurable: true, enumerable: true, get() { return live; }, set(api) {
         // The stand-in goes through the screen's own join (joinClassification) with a synthetic screen-public-classification/1 file.
         const load = async (g) => { const r = await api.load(g); if (!r || !r.ok) return r; const d = r.data, ci = d.columns.indexOf('company_id');
-          const names = { sectors: secs.map((x) => ({ id: x.id, name: x.name })), industries: secs.map((x) => ({ id: x.id + '_i', name: x.name + ' 전체', parent: x.id })) };
+          const names = { classification_version: 'synthetic', sectors: secs.map((x) => ({ id: x.id, name: x.name })), industries: secs.map((x) => ({ id: x.id + '_i', name: x.name + ' 전체', parent: x.id })) };
           const doc = { schema: 'screen-public-classification/1', data_kind: 'SYNTHETIC', population_id: d.population.id, evaluation_day: d.source.price_basis_date, publication_id: d.source.publication_id,
             classification_version: 'synthetic', companies: { columns: ['company_id', 'sector_id', 'industry_id', 'classification_status', 'incorporation_code', 'headquarters_code', 'reporting_form', 'country_tags_available'],
               rows: d.rows.map((row, n) => { const x = secs[n % secs.length]; return [row[ci], x.id, x.id + '_i', 'assigned', null, null, null, true]; }) } };

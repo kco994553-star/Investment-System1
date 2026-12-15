@@ -186,7 +186,8 @@ async function loadOperating(g){
      no unknown company, status or id.
    - Status: assigned (sector + sub-industry, the sub-industry's parent = the sector), sector_only (sector only), unclassified /
      conflict / outside (neither). null is a review gap (Codex #794 decision 1): neither, shown like unclassified.
-   - names = {sectors:[{id,name}], industries:[{id,name,parent}]} (the display dictionary, common-subindustry/3); a sector or
+   - names = {classification_version, sectors:[{id,name}], industries:[{id,name,parent}]} (IS2Scope.classificationNames, #795),
+     of the same classification_version as the file; country codes are null when country_tags_available is false; a sector or
      sub-industry with no company is left out of the model.
    - Ranks inside a sector or sub-industry are the official market order re-numbered from 1 inside it (README: rows with an
      official market rank only), never a new score. */
@@ -202,6 +203,8 @@ function joinClassification(data,doc,names,opts={}){
  const t=doc.companies;
  if(!t||!Array.isArray(t.columns)||!Array.isArray(t.rows)||t.columns.length!==CLASS_COLUMNS.length||CLASS_COLUMNS.some((c,i)=>t.columns[i]!==c))return bad('CLASSIFICATION_COLUMNS');
  if(!names||!Array.isArray(names.sectors)||!Array.isArray(names.industries))return bad('CLASSIFICATION_NAMES');
+ // The dictionary must be the one the file was classified with (Codex #792 차단 1; IS2Scope.classificationNames carries its version).
+ if(typeof doc.classification_version!=='string'||doc.classification_version!==names.classification_version)return bad('CLASSIFICATION_VERSION');
  const secName=new Map(names.sectors.map(x=>[x.id,x.name])),ind=new Map(names.industries.map(x=>[x.id,x]));
  const col=(c)=>data.columns.indexOf(c),ci=col('company_id'),byId=new Map();
  for(const r of t.rows){
@@ -211,6 +214,8 @@ function joinClassification(data,doc,names,opts={}){
   if(st!==null&&!CLASS_STATUS.has(st))return bad('CLASSIFICATION_STATUS');
   if(typeof tags!=='boolean')return bad('CLASSIFICATION_ROW');
   for(const x of [inc,hq,form])if(x!==null&&typeof x!=='string')return bad('CLASSIFICATION_ROW');
+  // Countries not collected: both country codes null (Codex #792 차단 2); reporting_form comes from the roster and stands alone.
+  if(!tags&&(inc!==null||hq!==null))return bad('CLASSIFICATION_ROW');
   if(st==='assigned'){if(!secName.has(sec)||!ind.has(sub)||ind.get(sub).parent!==sec)return bad('CLASSIFICATION_IDS');}
   else if(st==='sector_only'){if(!secName.has(sec)||sub!==null)return bad('CLASSIFICATION_IDS');}
   else if(sec!==null||sub!==null)return bad('CLASSIFICATION_IDS');

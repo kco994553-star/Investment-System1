@@ -377,7 +377,7 @@ const m = ST.model(DATA);
   const O = require(path.join(ROOT, 'tools/qgv_official_fixture.js'));
   const data = L.fromOfficial(O.PUB, {}), ci = data.columns.indexOf('company_id'), rm = data.columns.indexOf('rank_market');
   const ids = data.rows.map((r) => r[ci]);
-  const names = { sectors: [{ id: 'SA', name: '합성 가' }, { id: 'SB', name: '합성 나' }, { id: 'SC', name: '합성 다(쓰이지 않음)' }],
+  const names = { classification_version: 'synthetic-dict', sectors: [{ id: 'SA', name: '합성 가' }, { id: 'SB', name: '합성 나' }, { id: 'SC', name: '합성 다(쓰이지 않음)' }],
     industries: [{ id: 'a1', name: '합성 가-1', parent: 'SA' }, { id: 'a2', name: '합성 가-2', parent: 'SA' }, { id: 'b1', name: '합성 나-1', parent: 'SB' }, { id: 'c1', name: '합성 다-1', parent: 'SC' }] };
   const plan = (i) => [['SA', 'a1', 'assigned'], ['SA', 'a2', 'assigned'], ['SB', 'b1', 'assigned'], ['SB', null, 'sector_only'], [null, null, 'unclassified'], [null, null, 'conflict'], [null, null, 'outside'], [null, null, null]][i % 8];
   const doc = (over = {}, rows = ids.map((id, i) => [id, ...plan(i), null, null, '10-K', true])) => ({ schema: 'screen-public-classification/1', data_kind: 'SYNTHETIC', population_id: data.population.id,
@@ -414,6 +414,14 @@ const m = ST.model(DATA);
   no(doc({}, rows0.map((r, i) => (i ? r : [r[0], 'SZ', null, 'sector_only', null, null, null, true]))), 'CLASSIFICATION_IDS', 'a sector the dictionary does not know');
   no(doc({}, rows0.map((r, i) => (i ? r : [r[0], null, null, 'outside', null, null, null, 'yes']))), 'CLASSIFICATION_ROW', 'country tags not a boolean');
   eq(L.joinClassification(data, doc(), { sectors: [] }, { synthetic: true }), { ok: false, reason: 'CLASSIFICATION_NAMES' }, 'refused: no display names');
+  // Codex #792 독립 검토: another dictionary version, and a country code on a row whose countries were not collected.
+  no(doc({ classification_version: 'wrong' }), 'CLASSIFICATION_VERSION', 'a file of another dictionary version');
+  eq(L.joinClassification(data, doc(), { ...names, classification_version: 'other' }, { synthetic: true }), { ok: false, reason: 'CLASSIFICATION_VERSION' }, 'refused: names of another version');
+  no(doc({}, rows0.map((r, i) => (i ? r : [r[0], ...plan(0), 'US', null, '10-K', false]))), 'CLASSIFICATION_ROW', 'an incorporation code where countries were not collected');
+  no(doc({}, rows0.map((r, i) => (i ? r : [r[0], ...plan(0), null, 'US', '10-K', false]))), 'CLASSIFICATION_ROW', 'a headquarters code where countries were not collected');
+  eq(L.joinClassification(data, doc({}, rows0.map((r, i) => (i ? r : [r[0], ...plan(0), null, null, '20-F', false]))), names, { synthetic: true }).ok, true, 'reporting_form stands on its own');
+  eq(L.joinClassification(data, doc({}, rows0.map((r, i) => (i ? r : [r[0], ...plan(0), 'US', 'US', '10-K', true]))), names, { synthetic: true }).ok, true, 'country codes where they were collected');
+  // The bundled dictionary (#795) is the shape the join takes.
 }
 
 // 10. 뉴스·공시 reading (scope-public-live.js loadNews): the site's readers name their own files; one source may be missing;
