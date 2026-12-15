@@ -20,21 +20,33 @@ classification columns, the country columns and the reporting form each follow t
   ``UNKNOWN`` / ``PENDING_REVIEW`` without one -> ``unclassified``; ``CONFLICT`` -> ``conflict``;
   an evidenced ``NOT_APPLICABLE`` operating decision (listing ended as of the day) -> ``outside``.
   Absence from a roster is never read as a delisting.
-* country: ``country_tags_available`` is true only when a country tag for the linked issuer applies on
-  the evaluation day and was collected by the as-of time; collected but unknown keeps it true with
-  null codes; otherwise false with null codes. Independent of the sector review.
+* country: ``country_tags_available`` is true only when a country record for the linked issuer applies
+  on the evaluation day and was observed by the as-of time; observed but unknown (source code without
+  a country, or an unresolved same-day conflict) keeps it true with null codes; otherwise false with
+  null codes. Independent of the sector review.
 * reporting form: taken from the frozen roster row (null when the roster does not know it).
 
-Review coverage: a trigger counts as reviewed only when the operating confirmation pins it, either by
-listing its ``trigger_id`` in ``covered_trigger_ids`` or by ``covered_triggers_sha256`` equal to
-``trigger_set_digest`` of every trigger that applies to the row. Timestamps only prove that a trigger
-was available; two triggers at the same instant with only one pinned leave a gap. Which triggers were
-applicable, pinned and uncovered is kept in the private receipt (``review_coverage``).
+Review coverage: the selected operating confirmation must pin the full set of triggers that apply to
+the row (no inheritance from an earlier confirmation in this version), either by listing every
+``trigger_id`` in ``covered_trigger_ids`` or by ``covered_triggers_sha256`` exactly equal to
+``trigger_set_digest`` of that set (the empty set included: it accepts only its own exact hash). Both
+forms are held to the same member checks: a pinned trigger must belong to the confirmation's company and
+must have been available to its evidence (``COVERED_TRIGGER_AFTER_EVIDENCE`` otherwise). A hash that
+does not match leaves the row a gap (``REVIEW_GAP_SET_UNVERIFIED``) and the receipt records the failed
+set verification and the number of unresolved triggers, since a hash cannot name the missing member.
+Timestamps only prove that a trigger was available; two triggers at the same instant with only one
+pinned leave a gap.
 
-Evaluation day and as-of time have different roles: a country tag must apply on the evaluation day
-(its ``valid_from`` / ``valid_to`` days, or, without ``valid_from``, its collection day) and must have
-been collected by the as-of time. A tag collected after the evaluation day without a ``valid_from``
-showing it applied that day is not used for the past row, even in a late replay.
+Country records follow the sec-issuer-sic/2 extraction rows (``cik``, raw ``incorporation_code`` and
+``business_address_code``, ``observed_at``, ``source_member``, ``source_sha256``; no validity days). The
+raw codes are looked up in edgar-countries/2. A record applies from its observation day; an earlier
+start needs an explicit ``date_evidence`` (``valid_from``, ``valid_to``, ``source_sha256``,
+``available_at``), used only when that evidence is known by the as-of time. Classification validity
+never implies country validity. Among the records that apply on the evaluation day and were observed by
+the as-of time, the latest start wins; conflicting values with the same start are chosen only when the
+other records are named by ``supersedes_sha256`` (explicit correction), otherwise the row is unresolved
+and no code is published. A record observed after the evaluation day without date evidence is not used
+for the past row, even in a late replay.
 
 Only result columns are published: no evidence, review reasons, receipts, links, prices or scores.
 The producer builds no file on disk and publishes nothing; real assignment and posting need approval.
@@ -70,8 +82,13 @@ ROSTER_FIELDS = ('company_id', 'issuer_id', 'reporting_form')
 LINK_FIELDS = ('company_id', 'issuer_id', 'linked_at')
 TRIGGER_FIELDS = ('trigger_id', 'company_id', 'kind', 'available_at')
 TRIGGER_KINDS = ('ROSTER_CHANGE', 'ANNUAL_FILING')
-COUNTRY_FIELDS = ('company_id', 'issuer_id', 'collected_at', 'valid_from', 'valid_to', 'incorporation_code',
-                  'headquarters_code')
+# sec-issuer-sic/2 row fields (providers/sec_issuer_sic.py FIELDS): required here, and the rest of that row allowed.
+COUNTRY_FIELDS = ('cik', 'incorporation_code', 'business_address_code', 'observed_at', 'source_member',
+                  'source_sha256')
+COUNTRY_PASSTHROUGH = ('issuer_name', 'sic', 'sic_raw', 'sic_description', 'listings', 'recent_reporting_form',
+                       'source_url')
+COUNTRY_OPTIONAL = ('date_evidence', 'supersedes_sha256')
+DATE_EVIDENCE_FIELDS = ('valid_from', 'valid_to', 'source_sha256', 'available_at')
 COVERAGE_IDS = 'covered_trigger_ids'
 COVERAGE_HASH = 'covered_triggers_sha256'
 _STATUS = {'ASSIGNED': 'assigned', 'CONFLICT': 'conflict', 'NOT_APPLICABLE': 'outside',
@@ -124,11 +141,20 @@ def dictionary_parents():
     return dict(parents)
 
 
-def country_codes():
-    """ISO codes of edgar-countries/2 (the public country dictionary)."""
+def _edgar_rows():
     path = Path(intervals.__file__).with_name('edgar_countries_v2.csv')
     with path.open(encoding='utf-8', newline='') as stream:
-        return frozenset(r['country_code'] for r in csv.DictReader(stream) if r['country_code'])
+        return list(csv.DictReader(stream))
+
+
+def country_codes():
+    """ISO codes of edgar-countries/2 (the public country dictionary)."""
+    return frozenset(r['country_code'] for r in _edgar_rows() if r['country_code'])
+
+
+def edgar_country_map():
+    """Raw EDGAR code -> ISO code (None for a source code without a country) of edgar-countries/2."""
+    return {r['edgar_code']: r['country_code'] or None for r in _edgar_rows()}
 
 
 def roster_digest(roster):
@@ -228,17 +254,37 @@ def _review_triggers(triggers, roster, as_of, now, evaluation):
     return by_id, applicable
 
 
-def _coverage_pins(operating, triggers_by_id):
-    """Each operating confirmation pins the triggers it reviewed: ids, or the hash of the trigger set."""
+def _hashed_sets(triggers_by_id, applicable):
+    """Trigger sets a hash pin can be resolved to: per company, its applicable set and all its triggers.
+
+    The empty set is not listed: it has no member to check, and matching is done on the exact hash."""
+    by_company = {}
+    for _, trigger in triggers_by_id.values():
+        by_company.setdefault(trigger['company_id'], []).append(trigger)
+    sets = {}
+    for group in (applicable, by_company):
+        for rows in group.values():
+            if rows:
+                sets.setdefault(trigger_set_digest(rows), [r['trigger_id'] for r in rows])
+    return sets
+
+
+def _coverage_pins(operating, triggers_by_id, applicable):
+    """Each operating confirmation pins the triggers it reviewed: ids, or the hash of the trigger set.
+
+    Both forms pass the same member checks: once a hash resolves to a known trigger set, every member is
+    checked like a listed id (company key, availability to the evidence)."""
+    sets = _hashed_sets(triggers_by_id, applicable)
     for row in operating:
         has_ids, has_hash = COVERAGE_IDS in row, COVERAGE_HASH in row
         require(has_ids != has_hash, 'COVERED_TRIGGERS')
         if has_hash:
             require(_is_hash(row[COVERAGE_HASH]), 'COVERED_TRIGGERS')
-            continue
-        ids = row[COVERAGE_IDS]
-        require(isinstance(ids, list) and all(_text(i) for i in ids) and len(set(ids)) == len(ids),
-                'COVERED_TRIGGERS')
+            ids = sets.get(row[COVERAGE_HASH], [])
+        else:
+            ids = row[COVERAGE_IDS]
+            require(isinstance(ids, list) and all(_text(i) for i in ids) and len(set(ids)) == len(ids),
+                    'COVERED_TRIGGERS')
         evidence_at = _moment(row.get('evidence_available_at'), 'EVIDENCE_TIME')
         for trigger_id in ids:
             require(trigger_id in triggers_by_id, 'COVERED_TRIGGER_UNKNOWN')
@@ -255,9 +301,14 @@ def _review_coverage(key, confirmation, pending):
     record = {'company_id': key, 'confirmed_at': _iso(_moment(confirmation['confirmed_at'], 'EVIDENCE_TIME')),
               'applicable_trigger_ids': ids, 'applicable_triggers_sha256': trigger_set_digest(applicable)}
     if COVERAGE_HASH in confirmation:
+        # Exact hash or nothing, whatever the size of the set (the empty set included). A mismatch cannot
+        # name the missing member: the receipt keeps the failed verification and the unresolved count.
+        verified = confirmation[COVERAGE_HASH] == record['applicable_triggers_sha256']
         record['coverage_mode'] = 'sha256'
         record[COVERAGE_HASH] = confirmation[COVERAGE_HASH]
-        uncovered = [] if confirmation[COVERAGE_HASH] == record['applicable_triggers_sha256'] else applicable
+        record['set_verified'] = verified
+        record['unresolved_trigger_count'] = 0 if verified else len(applicable)
+        return (None if verified else 'REVIEW_GAP_SET_UNVERIFIED'), record
     else:
         pinned = set(confirmation[COVERAGE_IDS])
         record['coverage_mode'] = 'ids'
@@ -270,47 +321,80 @@ def _review_coverage(key, confirmation, pending):
     return 'REVIEW_GAP_' + latest['kind'], record
 
 
-def _country_tags(tags, roster, evaluation, as_of, now, codes):
-    """Per listing, the latest-collected tag that applies on the evaluation day and is known by the as-of.
+def _date_evidence(value, now):
+    """(start day, end day or None, available time) of an explicit date evidence, or None."""
+    if value is None:
+        return None
+    require(isinstance(value, dict) and set(value) == set(DATE_EVIDENCE_FIELDS), 'COUNTRY_DATE_EVIDENCE')
+    require(_is_hash(value['source_sha256']), 'COUNTRY_DATE_EVIDENCE')
+    start = _day(value['valid_from'], 'COUNTRY_VALIDITY')
+    end = None if value['valid_to'] is None else _day(value['valid_to'], 'COUNTRY_VALIDITY')
+    require(end is None or start < end, 'COUNTRY_VALIDITY')
+    at = _moment(value['available_at'], 'COUNTRY_TIME')
+    require(at <= now, 'FUTURE_COUNTRY')
+    return start, end, at
 
-    A tag applies from ``valid_from`` (or, without it, from its collection day) until ``valid_to``
-    (exclusive). Collected-but-unknown keeps null codes. Returns (selected, listings with known tags
-    none of which applies on the day)."""
+
+def _pick_country(candidates):
+    """The latest-start record; a same-start conflict only through explicit supersede evidence."""
+    start = max(c[0] for c in candidates)
+    tied = [c for c in candidates if c[0] == start]
+    if len({c[2] for c in tied}) > 1:
+        superseded = {c[3]['supersedes_sha256'] for c in tied if c[3].get('supersedes_sha256')}
+        tied = [c for c in tied if c[3]['source_sha256'] not in superseded]
+        if not tied or len({c[2] for c in tied}) > 1:
+            return None
+    return max(tied, key=lambda c: c[1])[2]
+
+
+def _country_tags(tags, roster, evaluation, as_of, now, mapping):
+    """Per issuer, the country codes that apply on the evaluation day and are known by the as-of time.
+
+    Returns ({issuer: (incorporation, headquarters) or None when unresolved}, issuers with known records
+    none of which applies on the day, records for issuers outside the roster)."""
     require(isinstance(tags, list), 'COUNTRY_SHAPE')
-    latest, seen, known = {}, set(), set()
+    issuers = {row['issuer_id'] for row in roster.values()}
+    allowed = set(COUNTRY_FIELDS) | set(COUNTRY_PASSTHROUGH) | set(COUNTRY_OPTIONAL)
+    candidates, seen, known, outside = {}, set(), set(), 0
     for row in tags:
-        require(isinstance(row, dict) and set(row) == set(COUNTRY_FIELDS), 'COUNTRY_FIELDS')
-        key = row['company_id']
-        require(key in roster, 'COUNTRY_ROSTER')
-        require(row['issuer_id'] == roster[key]['issuer_id'], 'COUNTRY_ISSUER')
-        for field in ('incorporation_code', 'headquarters_code'):
-            require(row[field] is None or row[field] in codes, 'COUNTRY_CODE')
-        at = _moment(row['collected_at'], 'COUNTRY_TIME')
+        require(isinstance(row, dict) and set(COUNTRY_FIELDS) <= set(row) <= allowed, 'COUNTRY_FIELDS')
+        cik = row['cik']
+        require(_text(cik) and _text(row['source_member']) and _is_hash(row['source_sha256']), 'COUNTRY_SOURCE')
+        supersedes = row.get('supersedes_sha256')
+        require(supersedes is None or (_is_hash(supersedes) and supersedes != row['source_sha256']),
+                'COUNTRY_SUPERSEDES')
+        codes = []
+        for field in ('incorporation_code', 'business_address_code'):
+            require(row[field] is None or row[field] in mapping, 'COUNTRY_CODE')
+            codes.append(None if row[field] is None else mapping[row[field]])
+        at = _moment(row['observed_at'], 'COUNTRY_TIME')
         require(at <= now, 'FUTURE_COUNTRY')
-        start = None if row['valid_from'] is None else _day(row['valid_from'], 'COUNTRY_VALIDITY')
-        end = None if row['valid_to'] is None else _day(row['valid_to'], 'COUNTRY_VALIDITY')
-        require(start is None or end is None or start < end, 'COUNTRY_VALIDITY')
-        require((key, at) not in seen, 'COUNTRY_DUPLICATE')
-        seen.add((key, at))
+        dated = _date_evidence(row.get('date_evidence'), now)
+        require((cik, at) not in seen, 'COUNTRY_DUPLICATE')
+        seen.add((cik, at))
+        if cik not in issuers:
+            outside += 1
+            continue
         if at > as_of:
             continue
-        known.add(key)
-        if (start or at.date()) > evaluation or (end is not None and evaluation >= end):
+        known.add(cik)
+        # Without date evidence known by the as-of time, a record applies only from its observation day.
+        start, end = (dated[0], dated[1]) if dated is not None and dated[2] <= as_of else (at.date(), None)
+        if start > evaluation or (end is not None and evaluation >= end):
             continue
-        if key not in latest or latest[key][0] < at:
-            latest[key] = (at, row)
-    return {key: row for key, (_, row) in latest.items()}, known - latest.keys()
+        candidates.setdefault(cik, []).append((start, at, tuple(codes), row))
+    picked = {cik: _pick_country(rows) for cik, rows in candidates.items()}
+    return picked, known - picked.keys(), outside
 
 
-def _row(key, entry, roster_row, tag):
+def _row(key, entry, roster_row, tag, has_tag):
     sector = industry = status = None
     if entry is not None:
         sector, industry, status = entry['sector_id'], entry['industry_id'], _STATUS[entry['status']]
         if status == 'unclassified' and sector is not None:
             status = 'sector_only'
-    incorporation = tag['incorporation_code'] if tag else None
-    headquarters = tag['headquarters_code'] if tag else None
-    return [key, sector, industry, status, incorporation, headquarters, roster_row['reporting_form'], tag is not None]
+    incorporation, headquarters = tag or (None, None)
+    return [key, sector, industry, status, incorporation, headquarters, roster_row['reporting_form'], has_tag]
 
 
 def build(roster, *, roster_sha256, expected_rows, linkage, confirmations, review_triggers, country_tags,
@@ -328,10 +412,11 @@ def build(roster, *, roster_sha256, expected_rows, linkage, confirmations, revie
     issuers = _linkage(linkage, members, as_of)
     operating, excluded, evidence = _decisions(confirmations)
     triggers_by_id, triggers = _review_triggers(review_triggers, members, as_of, clock, evaluation)
-    _coverage_pins(operating, triggers_by_id)
+    _coverage_pins(operating, triggers_by_id, triggers)
     history = intervals.public_history(operating, list(parents), now=_iso(clock))
     selected, missing = intervals.resolve(history, issuers, evaluation_day, _iso(as_of), now=_iso(clock))
-    tags, tags_not_on_day = _country_tags(country_tags, members, evaluation, as_of, clock, country_codes())
+    tags, tags_not_on_day, tags_outside = _country_tags(country_tags, members, evaluation, as_of, clock,
+                                                        edgar_country_map())
     reasons = Counter()
     rows, coverage = [], []
     for key in sorted(members):
@@ -345,7 +430,8 @@ def build(roster, *, roster_sha256, expected_rows, linkage, confirmations, revie
                 entry, missing[key] = None, gap
         if entry is None:
             reasons[missing[key]] += 1
-        rows.append(_row(key, entry, members[key], tags.get(key)))
+        issuer = members[key]['issuer_id']
+        rows.append(_row(key, entry, members[key], tags.get(issuer), issuer in tags))
     document = {'schema': SCHEMA, 'data_kind': data_kind, 'population_id': POPULATION_ID,
                 'evaluation_day': evaluation_day, 'classification_version': CLASSIFICATION_VERSION,
                 'country_dictionary_version': COUNTRY_VERSION, 'population_name': population_name,
@@ -366,7 +452,10 @@ def build(roster, *, roster_sha256, expected_rows, linkage, confirmations, revie
                'null_reason_counts': dict(sorted(reasons.items())),
                'review_coverage': coverage,
                'country_tags_collected': sum(1 for r in rows if r[7]),
-               'country_tags_not_on_day': len(tags_not_on_day),
+               'country_tags_not_on_day': sum(1 for r in members.values() if r['issuer_id'] in tags_not_on_day),
+               'country_tags_unresolved': sorted(k for k, r in members.items()
+                                                 if r['issuer_id'] in tags and tags[r['issuer_id']] is None),
+               'country_records_outside_roster': tags_outside,
                'document_sha256': digest(document), 'document_bytes_sha256': hashlib.sha256(encoded).hexdigest()}
     return document, receipt
 

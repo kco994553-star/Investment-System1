@@ -1,5 +1,6 @@
 """Synthetic-only tests for the draft public operating classification producer."""
 from copy import deepcopy
+import hashlib
 import json
 
 import pytest
@@ -38,9 +39,23 @@ def trig(n, kind, at, trigger_id=None):
             "available_at": at}
 
 
-def tag(n, inc="US", hq="US", at="2026-12-01T00:00:00Z", issuer=None, valid_from=None, valid_to=None):
-    return {"company_id": f"SYN-{n:03d}", "issuer_id": issuer or f"SYN-ISSUER-{n:03d}", "collected_at": at,
-            "valid_from": valid_from, "valid_to": valid_to, "incorporation_code": inc, "headquarters_code": hq}
+# Raw EDGAR codes (edgar-countries/2) for the ISO codes the tests read back; anything else is passed raw.
+RAW = {"US": "DE", "KY": "E9", "HK": "K3", "IE": "L2", "BM": "D0"}
+
+
+def tag(n, inc="US", hq="US", at="2026-12-01T00:00:00Z", issuer=None, valid_from=None, valid_to=None,
+        evidence_at=None, supersedes=None, source=None):
+    """A sec-issuer-sic/2 style row: raw codes, observed_at, source member and hash; optional date evidence."""
+    raw_inc, raw_hq = RAW.get(inc, inc), RAW.get(hq, hq)
+    row = {"cik": issuer or f"SYN-ISSUER-{n:03d}", "incorporation_code": raw_inc, "business_address_code": raw_hq,
+           "observed_at": at, "source_member": f"CIK{n:010d}.json",
+           "source_sha256": source or hashlib.sha256(f"{n}|{at}|{raw_inc}|{raw_hq}".encode()).hexdigest()}
+    if valid_from is not None:
+        row["date_evidence"] = {"valid_from": valid_from, "valid_to": valid_to, "source_sha256": "d" * 64,
+                                "available_at": evidence_at or at}
+    if supersedes is not None:
+        row["supersedes_sha256"] = supersedes
+    return row
 
 
 def run(roster=None, decisions=(), triggers=(), tags=(), **overrides):
@@ -91,8 +106,8 @@ def test_full_mapping_of_statuses_and_public_shape():
     assert document["data_kind"] == "SYNTHETIC"
     assert receipt["roster_rows"] == 6 and receipt["null_reason_counts"] == {"NO_RECORD": 1}
     text = pcp.encode(document).decode()
-    for private in ("review_sha256", "evidence", "confirmed_at", "SYN-ISSUER", "valid_from", "collected_at",
-                    "NO_RECORD", "REVIEW_GAP"):
+    for private in ("review_sha256", "evidence", "confirmed_at", "SYN-ISSUER", "valid_from", "observed_at",
+                    "source_member", "CIK", "NO_RECORD", "REVIEW_GAP"):
         assert private not in text
 
 
@@ -129,18 +144,40 @@ def test_country_tags_follow_their_own_collection_evidence():
 
 
 @pytest.mark.parametrize("bad, code", [
-    (tag(1, inc="XX"), "COUNTRY_CODE"),
-    (tag(1, inc="us"), "COUNTRY_CODE"),
-    (tag(1, issuer="SYN-ISSUER-OLD"), "COUNTRY_ISSUER"),
-    (tag(9), "COUNTRY_ROSTER"),
-    (dict(tag(1), source="x"), "COUNTRY_FIELDS"),
+    (tag(1, inc="ZZ9"), "COUNTRY_CODE"),
+    (tag(1, inc="de"), "COUNTRY_CODE"),
+    (tag(1, inc="L2 "), "COUNTRY_CODE"),
+    (dict(tag(1), extra="x"), "COUNTRY_FIELDS"),
+    ({k: v for k, v in tag(1).items() if k != "source_sha256"}, "COUNTRY_FIELDS"),
+    (dict(tag(1), source_sha256="x"), "COUNTRY_SOURCE"),
+    (dict(tag(1), source_member=""), "COUNTRY_SOURCE"),
+    (dict(tag(1), supersedes_sha256="x"), "COUNTRY_SUPERSEDES"),
     (tag(1, at="2026-12-16T02:00:00Z"), "FUTURE_COUNTRY"),
+    (tag(1, valid_from="2026-11-01", evidence_at="2026-12-16T02:00:00Z"), "FUTURE_COUNTRY"),
+    (dict(tag(1), date_evidence={"valid_from": "2026-11-01"}), "COUNTRY_DATE_EVIDENCE"),
 ])
 def test_country_tag_input_errors(bad, code):
     with pytest.raises(ValueError, match=code):
         run(tags=[bad])
     with pytest.raises(ValueError, match="COUNTRY_DUPLICATE"):
         run(tags=[tag(1), tag(1, inc="IE")])
+
+
+def test_country_input_matches_the_real_sec_issuer_sic_row_fields():
+    from investment_system.providers import sec_issuer_sic
+    assert set(pcp.COUNTRY_FIELDS) | set(pcp.COUNTRY_PASSTHROUGH) == set(sec_issuer_sic.FIELDS)
+    assert sec_issuer_sic.COUNTRY_DICTIONARY_VERSION == pcp.COUNTRY_VERSION
+    # A full extraction row (with its other fields) is accepted; raw codes go through edgar-countries/2:
+    # raw KY is Kentucky (US), E9 is the Cayman Islands, XX is a source code without a country.
+    full = dict(tag(1, inc="KY", hq="XX"), issuer_name="Synthetic", sic="6022", sic_raw="6022",
+                sic_description="x", listings=[], recent_reporting_form="10-K", source_url="https://example.invalid")
+    rows = by_id(run(tags=[full])[0])
+    assert [rows["SYN-001"][k] for k in ("incorporation_code", "headquarters_code")] == ["KY", None]
+    kentucky = by_id(run(tags=[dict(tag(3), incorporation_code="KY")])[0])["SYN-003"]
+    assert kentucky["incorporation_code"] == "US"
+    # Records for issuers outside the roster (the extraction covers every listed issuer) are counted only.
+    document, receipt = run(tags=[tag(9), tag(1, issuer="SYN-ISSUER-OLD")])
+    assert receipt["country_records_outside_roster"] == 2 and receipt["country_tags_collected"] == 0
 
 
 def test_country_tags_follow_the_evaluation_day_and_the_as_of_separately():
@@ -151,7 +188,7 @@ def test_country_tags_follow_the_evaluation_day_and_the_as_of_separately():
             tag(2, inc="US", hq="US", at="2026-11-01T00:00:00Z"),
             tag(2, inc="KY", hq="HK", at="2026-12-12T00:00:00Z"),
             tag(3, inc="BM", hq="US", at="2026-12-12T00:00:00Z"),
-            tag(4, inc="US", hq="US", at="2026-11-01T00:00:00Z", valid_to="2026-12-05")]
+            tag(4, inc="US", hq="US", at="2026-11-01T00:00:00Z", valid_from="2026-11-01", valid_to="2026-12-05")]
     codes = lambda doc, n: [by_id(doc)[f"SYN-{n:03d}"][k] for k in ("incorporation_code", "headquarters_code",
                                                                     "country_tags_available")]
     # Day after the change, data as of that day: both new tags apply.
@@ -179,6 +216,38 @@ def test_country_tags_follow_the_evaluation_day_and_the_as_of_separately():
         run(tags=[tag(1, valid_from="2026-12-10", valid_to="2026-12-10")])
     with pytest.raises(ValueError, match="COUNTRY_VALIDITY"):
         run(tags=[tag(1, valid_from="2026-12-1")])
+
+
+def test_country_latest_start_wins_and_same_start_conflicts_need_supersede_evidence():
+    codes = lambda doc, n: [by_id(doc)[f"SYN-{n:03d}"][k] for k in ("incorporation_code", "headquarters_code",
+                                                                    "country_tags_available")]
+    first = tag(1, inc="US", at="2026-12-05T01:00:00Z")
+    rival = tag(1, inc="IE", at="2026-12-05T09:00:00Z")            # same observation day, different value
+    same = tag(2, inc="US", at="2026-12-05T01:00:00Z"), tag(2, inc="US", at="2026-12-05T09:00:00Z")
+    correction = tag(3, inc="IE", at="2026-12-05T09:00:00Z")
+    corrected = [tag(3, inc="US", at="2026-12-05T01:00:00Z"), dict(correction)]
+    corrected[1]["supersedes_sha256"] = corrected[0]["source_sha256"]
+    # 4: a later observation dated back by explicit evidence to an earlier start than another record.
+    dated = [tag(4, inc="BM", at="2026-12-03T00:00:00Z"),
+             tag(4, inc="KY", hq="HK", at="2026-12-12T00:00:00Z", valid_from="2026-12-01")]
+    document, receipt = run(tags=[first, rival, *same, *corrected, *dated])
+    assert codes(document, 1) == [None, None, True]                # unresolved: no code published
+    assert codes(document, 2) == ["US", "US", True]                # same value is not a conflict
+    assert codes(document, 3) == ["IE", "US", True]                # explicit correction chooses
+    assert codes(document, 4) == ["BM", "US", True]                # latest start (12-03) wins over 12-01
+    assert receipt["country_tags_unresolved"] == ["SYN-001"]
+    # Date evidence only counts once it is known by the as-of time.
+    late_evidence = tag(5, inc="KY", at="2026-12-12T00:00:00Z", valid_from="2026-12-01",
+                        evidence_at="2026-12-20T00:00:00Z")
+    early = roster_doc(day="2026-12-08")
+    assert codes(run(early, tags=[late_evidence], data_as_of="2026-12-15T00:00:00Z",
+                     now="2026-12-21T00:00:00Z")[0], 5) == [None, None, False]
+    replay = run(early, tags=[late_evidence], data_as_of="2026-12-20T00:00:00Z", now="2026-12-21T00:00:00Z")[0]
+    assert codes(replay, 5) == ["KY", "US", True]
+    # A classification validity does not date a country record back.
+    old = decision(6, "2026-11-01")
+    assert codes(run(early, decisions=[old], tags=[tag(6, at="2026-12-12T00:00:00Z")],
+                     data_as_of="2026-12-15T00:00:00Z")[0], 6) == [None, None, False]
 
 
 def test_reporting_form_follows_the_roster_not_the_classification():
@@ -376,7 +445,51 @@ def test_two_triggers_at_the_same_instant_only_one_reviewed_is_a_gap():
         full["covered_triggers_sha256"]
     partial = dict(hashed, covered_triggers_sha256=pcp.trigger_set_digest([first]))
     document, receipt = run(decisions=[partial], triggers=[first, second])
-    assert statuses(document, 1) == [None] and receipt["review_coverage"][0]["uncovered_trigger_ids"] == ["T-A", "T-B"]
+    record = receipt["review_coverage"][0]
+    assert statuses(document, 1) == [None] and receipt["null_reason_counts"] == {"REVIEW_GAP_SET_UNVERIFIED": 1,
+                                                                                 "NO_RECORD": 5}
+    # A hash mismatch cannot name the missing trigger: failed set verification and the unresolved count.
+    assert record["set_verified"] is False and record["unresolved_trigger_count"] == 2
+    assert "uncovered_trigger_ids" not in record
+    assert run(decisions=[full], triggers=[first, second])[1]["review_coverage"][0]["set_verified"] is True
+
+
+def test_future_trigger_claimed_by_hash_gives_the_same_error_as_by_id():
+    # Confirmation on 12-10 (evidence as of 12-10), annual filing A available only on 12-11.
+    trigger = trig(1, "ANNUAL_FILING", "2026-12-11T00:00:00Z", "A")
+    base = {k: v for k, v in decision(1, "2026-12-10").items() if k != "covered_trigger_ids"}
+    for pin in ({"covered_trigger_ids": ["A"]}, {"covered_triggers_sha256": pcp.trigger_set_digest([trigger])}):
+        with pytest.raises(ValueError, match="COVERED_TRIGGER_AFTER_EVIDENCE"):
+            run(decisions=[dict(base, **pin)], triggers=[trigger])
+    # The same holds for a non-selected (superseded) confirmation, and for a hash of another company's set.
+    later = dict(base, confirmed_at="2026-12-12T15:00:00Z", evidence_available_at="2026-12-12T00:00:00Z",
+                 covered_trigger_ids=["A"])
+    with pytest.raises(ValueError, match="COVERED_TRIGGER_AFTER_EVIDENCE"):
+        run(decisions=[dict(base, covered_triggers_sha256=pcp.trigger_set_digest([trigger])), later],
+            triggers=[trigger])
+    other = trig(2, "ANNUAL_FILING", "2026-12-09T00:00:00Z", "B")
+    with pytest.raises(ValueError, match="COVERED_TRIGGER_COMPANY"):
+        run(decisions=[dict(base, covered_triggers_sha256=pcp.trigger_set_digest([other]))], triggers=[other])
+    # With evidence that already had A, both forms assign.
+    fresh = dict(base, evidence_available_at="2026-12-11T00:00:00Z", confirmed_at="2026-12-11T15:00:00Z")
+    for pin in ({"covered_trigger_ids": ["A"]}, {"covered_triggers_sha256": pcp.trigger_set_digest([trigger])}):
+        assert statuses(run(decisions=[dict(fresh, **pin)], triggers=[trigger])[0], 1) == ["assigned"]
+
+
+def test_empty_trigger_set_accepts_only_its_exact_hash():
+    base = {k: v for k, v in decision(1, "2026-12-10").items() if k != "covered_trigger_ids"}
+    wrong = dict(base, covered_triggers_sha256="b" * 64)
+    document, receipt = run(decisions=[wrong])
+    assert statuses(document, 1) == [None] and receipt["null_reason_counts"]["REVIEW_GAP_SET_UNVERIFIED"] == 1
+    record = receipt["review_coverage"][0]
+    assert record["applicable_trigger_ids"] == [] and record["set_verified"] is False
+    assert record["unresolved_trigger_count"] == 0
+    exact = dict(base, covered_triggers_sha256=pcp.trigger_set_digest([]))
+    document, receipt = run(decisions=[exact])
+    assert statuses(document, 1) == ["assigned"] and receipt["review_coverage"][0]["set_verified"] is True
+    # A trigger that does not apply yet (after the as-of time) is not part of the pinned set.
+    future = trig(1, "ANNUAL_FILING", "2026-12-15T23:30:00Z")
+    assert statuses(run(decisions=[exact], triggers=[future])[0], 1) == ["assigned"]
 
 
 @pytest.mark.parametrize("change, code", [
