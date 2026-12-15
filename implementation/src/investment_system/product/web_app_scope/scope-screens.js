@@ -1378,7 +1378,7 @@ function judgeCard(){
     btn('judge-del-'+e.seq,'지우기',(ev)=>judgeRemove(ev,e.seq),{class:'btn sc-btn sc-judge-del','aria-label':String(e.saved_at||'').slice(0,10)+' 기록 지우기'}))))):null,
   reason('내 판단은 공식 판정이 아닙니다 · 점수와 순위에 들어가지 않습니다 · 이 기기 밖으로 보내지 않습니다(기기 백업 파일을 직접 만들 때만 함께 담김)'));
 }
-const macroCards=()=>[economyCard(),cycleCard(),phaseCard(),...(macroLive()?[MW.state==='ready'?monthlyCard():lightsCard(),macroCard()]:[placeholder(V.tab)]),judgeCard()].filter(Boolean);
+const macroCards=()=>[economyCard(),cycleCard(),chainCard(),sensCard(),phaseCard(),...(macroLive()?[MW.state==='ready'?monthlyCard():lightsCard(),macroCard()]:[placeholder(V.tab)]),judgeCard()].filter(Boolean);
 function phaseCard(){
  const P=privSignedIn();if(!P)return null;
  const m=phaseModel(P),o=m.out||null,wait=m.wait||null,mk=o?o.market:null,rot=o?o.rotation:null,cf=o?o.confirmation:null;
@@ -2097,6 +2097,80 @@ function qcDetail(s){
    h('dt',null,'구간별 보통'),h('dd',{dataset:{qcMedians:''}},QC_ORDER.map(p=>QC_WORD[p]+' '+(sum.phases[p].median===null?'–':qcNum(sum.phases[p].median))).join(' · ')+' (분기, 중앙값 · 끝난 구간 '+QC_ORDER.map(p=>sum.phases[p].count).join(' · ')+'개)')):null,
   go2?h('div',{class:'sc-row'},btn('qc-go',s.name+'(으)로 이동',()=>{go({...V.path,sector:s.id,industry:null,company:null});render();},{class:'btn sc-btn'})):null);
 }
+/* ---------- 연쇄 효과 · (섹터)와 함께 움직인 변수 (시안 v47 매크로; 연구 D 계약 #789, 위임 판단 12 · 오너 12/15 「멈추지 말고」) ----------
+   One public macro variable against one sector's public SEC earnings growth, quarter by quarter over the last 20 calendar quarters:
+   whether they moved the same way or the opposite way in the same quarter (Pearson sign and size, LOW < 0.30 ≤ MEDIUM < 0.60 ≤ HIGH,
+   at least 12 pairs). 시안's 「유리 · 불리」 is not used: this is co-movement, never a cause, a forecast or a price reaction. Read once
+   per visit through Main's read path IS2Scope.live.loadSectorSensitivity and the part sectorSensitivity.parse (both still to come;
+   publication waits for the public classification), so on the live site the cards stay away until then. File shape proposed on the PR:
+   {schema, as_of_quarter, window_quarters, indicators:[{id,name,unit,change}], sectors:[{id,name}], rows:[contract rows]}. */
+let CH={state:'idle',reason:null,doc:null};
+V.ch={ind:null};
+const CH_DIR={POSITIVE:'같은 방향',NEGATIVE:'반대 방향',ZERO:'선형 동행 방향 없음'};
+const CH_MAG={LOW:'약함',MEDIUM:'보통',HIGH:'강함'};
+const CH_WHY={INSUFFICIENT_PAIRS:'같은 분기 쌍이 12개보다 적어 계산하지 않음',CONSTANT_SERIES:'한쪽 값이 변하지 않아 계산하지 않음'};
+const chLive=()=>!!(M&&M.live&&S.live&&typeof S.live.loadSectorSensitivity==='function'&&W.IS2ScopeParts&&W.IS2ScopeParts.sectorSensitivity&&typeof W.IS2ScopeParts.sectorSensitivity.parse==='function');
+function askChain(){
+ if(CH.state!=='idle'||!chLive())return;
+ CH={state:'loading',reason:null,doc:null};
+ const done=(r)=>{CH=r&&r.ok&&r.doc&&Array.isArray(r.doc.indicators)&&Array.isArray(r.doc.sectors)&&Array.isArray(r.doc.rows)?{state:'ready',reason:null,doc:r.doc}:{state:'failed',reason:r&&r.reason?r.reason:'SENSITIVITY_UNAVAILABLE',doc:null};if(V.tab==='macro')render();};
+ S.live.loadSectorSensitivity({Part:W.IS2ScopeParts.sectorSensitivity,fetch:W.fetch.bind(W)}).then(done,()=>done(null));
+}
+const chRow=(ind,sec)=>CH.doc.rows.find(r=>r&&r.indicator===ind&&r.sector===sec)||null;
+const chNum=(x)=>(x>0?'+':x<0?'−':'')+Math.abs(x).toFixed(2);
+// What one row says, in words: direction · strength (coefficient), or why there is none. Never 유리/불리.
+function chSay(r){
+ if(!r)return'자료 없음';
+ if(r.coefficient===null||r.coefficient===undefined)return CH_WHY[r.reason]||'계산하지 않음';
+ if(r.direction==='ZERO')return CH_DIR.ZERO;
+ return (CH_DIR[r.direction]||'')+' · '+(CH_MAG[r.magnitude]||'')+' ('+chNum(r.coefficient)+')';
+}
+const chPairs=(r)=>r&&Number.isInteger(r.pairs)?'같은 분기 '+r.pairs+'쌍'+(r.first&&r.last?' ('+r.first+' ~ '+r.last+')':''):'';
+// A centred bar from −1 to +1 (SVG, no inline style): right of the middle = same way, left = opposite way. No colour judgement.
+function chBar(r){
+ const W0=100,H0=12,mid=W0/2,c=r&&typeof r.coefficient==='number'?r.coefficient:null;
+ const w=c===null?0:Math.abs(c)*mid;
+ return h('svg:svg',{class:'sc-ch-bar',viewBox:'0 0 '+W0+' '+H0,preserveAspectRatio:'none','aria-hidden':'true'},
+  h('svg:rect',{class:'sc-ch-track',x:'0',y:String(H0/2-1),width:String(W0),height:'2'}),
+  c===null?null:h('svg:rect',{class:'sc-ch-fill',x:(c<0?mid-w:mid).toFixed(2),y:'2',width:Math.max(w,0.5).toFixed(2),height:String(H0-4),rx:'1.5',dataset:{chW:w.toFixed(2)}}),
+  h('svg:line',{class:'sc-ch-mid',x1:String(mid),x2:String(mid),y1:'0',y2:String(H0)}));
+}
+// Strongest first (|coefficient|), the rows with no coefficient last in file order: said, never hidden.
+const chOrder=(list,get)=>list.map((x,i)=>({x,i,r:get(x)})).sort((a,b)=>{const p=a.r&&typeof a.r.coefficient==='number'?Math.abs(a.r.coefficient):-1,q=b.r&&typeof b.r.coefficient==='number'?Math.abs(b.r.coefficient):-1;return q-p||a.i-b.i;});
+const chHead=(title)=>h('div',{class:'sc-card-head'},h('h2',{class:'sc-title'},title),h('span',{class:'sc-ex sc-basis',dataset:{basisChip:'',chChip:CH.doc.as_of_quarter||''}},(CH.doc.as_of_quarter||'')+' 기준 · 최근 '+(CH.doc.window_quarters||20)+'분기'));
+const chNote=()=>reason('같은 분기에 변수의 변화와 섹터의 공개 SEC 실적 성장률이 같은 방향 또는 반대 방향으로 움직였는지입니다 · 원인이나 앞으로의 실적 · 가격을 뜻하지 않습니다 · 강함 0.60 이상 · 보통 0.30 이상 · 약함 그 아래 · 점수에 들어가지 않습니다');
+const chDef=(ind)=>h('p',{class:'sub',dataset:{chDef:ind.id}},ind.name+(ind.unit?' · '+ind.unit:'')+(ind.change?' · '+ind.change:''));
+function chainCard(){
+ // 전체 시장: pick a variable, see every sector's co-movement with it.
+ if(scope().kind!=='market'||V.path.company!==null||CH.state!=='ready')return null;
+ const inds=CH.doc.indicators,ind=inds.find(x=>x.id===V.ch.ind)||inds[0];
+ if(!ind)return card('chain',{label:'연쇄 효과'},chHead('연쇄 효과'),h('p',{class:'pending'},'변수 자료가 없습니다'));
+ const rows=chOrder(CH.doc.sectors,(sec)=>chRow(ind.id,sec.id));
+ return card('chain',{label:'연쇄 효과'},chHead('연쇄 효과'),
+  h('p',{class:'sc-sub-title'},'변수를 고르면 섹터마다 같은 분기에 함께 움직인 방향이 나옵니다'),
+  h('div',{class:'sc-row',role:'group','aria-label':'매크로 변수'},...inds.map(x=>chip('ch-'+x.id,x.name,x===ind,()=>{V.ch.ind=x.id;render();}))),
+  chDef(ind),
+  h('ul',{class:'sc-ch-list',dataset:{chList:ind.id}},...rows.map(({x:sec,r})=>{const go2=M.sectors&&M.sectors.has(sec.id);
+   const inner=[h('span',{class:'sc-ch-top'},h('b',null,sec.name||sec.id),h('span',{dataset:{chSay:''}},chSay(r))),chBar(r),h('span',{class:'sub',dataset:{chPairs:''}},chPairs(r))];
+   return h('li',{dataset:{chSector:sec.id}},go2?h('button',{type:'button',class:'sc-ch-row',dataset:{k:'ch-go-'+sec.id},onclick:()=>{go({...V.path,sector:sec.id,industry:null,company:null});render();}},...inner):h('div',{class:'sc-ch-row'},...inner));})),
+  h('p',{class:'sc-qc-legend'},'가운데 선 오른쪽 = 같은 방향 · 왼쪽 = 반대 방향 · 막대 길이 = 크기(0 ~ 1)'),
+  chNote());
+}
+// 와/과 by the last syllable's final consonant; a name not ending in Hangul keeps both.
+const josaWa=(w)=>{const c=w.charCodeAt(w.length-1);return c>=0xAC00&&c<=0xD7A3?((c-0xAC00)%28?'과':'와'):'와(과)';};
+function sensCard(){
+ // A sector's page: every variable against this sector (시안 「(섹터)를 움직이는 변수」, worded as co-movement).
+ const sc=scope();
+ if(sc.kind!=='sector'||V.path.company!==null||CH.state!=='ready')return null;
+ const sec=CH.doc.sectors.find(x=>x.id===sc.sector);
+ if(!sec)return null;
+ const name=sec.name||(M.sectors.get(sc.sector)||{}).name||sc.sector,title=name+josaWa(name)+' 함께 움직인 변수';
+ const rows=chOrder(CH.doc.indicators,(ind)=>chRow(ind.id,sec.id));
+ return card('chain-sector',{label:title},chHead(title),
+  h('ul',{class:'sc-ch-list',dataset:{chSectorList:sec.id}},...rows.map(({x:ind,r})=>h('li',{dataset:{chInd:ind.id}},h('div',{class:'sc-ch-row'},
+   h('span',{class:'sc-ch-top'},h('b',null,ind.name),h('span',{dataset:{chSay:''}},chSay(r))),chBar(r),h('span',{class:'sub',dataset:{chPairs:''}},chPairs(r)),chDef(ind))))),
+  chNote());
+}
 /* ---------- 경기와 주식시장의 위치 · 경기 쪽 (시안 v47 매크로 · 전체 시장; Codex part economyHistoryCard #782) ----------
    Public government statistics only: the monthly economy position (level line, confirmed-phase bands, 지금 · 3 · 6 · 12개월 전) and
    40-year phase durations, read once per visit through Main's read path IS2Scope.live.loadEconomyHistory and the part's parse. The
@@ -2573,7 +2647,7 @@ function publicScreen(){
 function fab(){
  if(PC.matches||(V.zone!=='public'&&!privSignedIn())||V.tab!=='leaderboard'||V.path.company!==null)return null;
  const{f}=result();
- return h('div',{class:'sc-fabbar',dataset:{fabbar:''}},h('span',{class:'sc-fab-counts'},counts(f)),
+ return h('div',{class:'sc-fabbar',role:'region','aria-label':'순위표 필터',dataset:{fabbar:''}},h('span',{class:'sc-fab-counts'},counts(f)),
   h('button',{type:'button',class:'btn solid sc-fab',dataset:{k:'fab'},'aria-haspopup':'dialog',onclick:()=>{V.sheet=true;render();focusSheet();}},'필터'+(V.conditions.length?' · '+V.conditions.length:'')));
 }
 
@@ -2601,14 +2675,16 @@ function render(){
  if(macroLive()){askMacro();askLights();}
  // Company home on the real data: the two one-line summaries (each file once per visit).
  if(M&&M.live&&(V.zone==='public'||privSignedIn())&&V.tab==='leaderboard'&&V.path.company!==null&&S.live){if(typeof S.live.loadLights==='function')askLights();askAxes();if(typeof S.live.loadNews==='function')askNews();if(opLive())askOperating();}
- if(M&&M.live&&V.tab==='macro'){askMonthly();askCycles();askEconomy();}
+ if(M&&M.live&&V.tab==='macro'){askMonthly();askCycles();askEconomy();askChain();}
  // 관계망: the company home's small picture and the 뉴스·공시 tab's big one share one read per visit.
  if(M&&M.live&&(V.zone==='public'||privSignedIn())&&V.path.company!==null&&(V.tab==='leaderboard'||V.tab==='news'))askRel();
  if(!M){root.replaceChildren(h('p',{class:'pending',role:'status',dataset:{loading:''}},'공식 게시본을 읽는 중입니다'));return;}
  if(V.path.company===null||V.zone!=='private')PRICE_AT=null;   // leaving the company's private screen ends the visit (a failed price read is asked again next time)
  const active=document.activeElement&&root.contains(document.activeElement)&&document.activeElement.dataset?document.activeElement.dataset.k:null;
  const sheetBody=root.querySelector('.sc-sheet-body'),sheetTop=sheetBody?sheetBody.scrollTop:0,y=W.scrollY;
- root.replaceChildren(...[band(),top(),h('main',{class:'sc-main',id:'scope-main',dataset:{zone:V.zone,tab:V.tab,scope:scope().kind}},crumbs(),V.notice?h('p',{class:'reason',role:'status'},V.notice):null,screen()),fab(),V.zone==='public'||privSignedIn()?sheet():null].filter(Boolean));
+ root.replaceChildren(...[h('div',{role:'region','aria-label':'자료 상태',dataset:{bandRegion:''}},band()),top(),h('main',{class:'sc-main',id:'scope-main',dataset:{zone:V.zone,tab:V.tab,scope:scope().kind}},
+  // One page heading for screen readers (axe page-has-heading-one); the cards keep their h2.
+  h('h1',{class:'sr-only',dataset:{pageTitle:''}},'투자 시스템 · '+ST.title(M,V.path)),crumbs(),V.notice?h('p',{class:'reason',role:'status'},V.notice):null,screen()),fab(),V.zone==='public'||privSignedIn()?sheet():null].filter(Boolean));
  const body=root.querySelector('.sc-sheet-body');if(body)body.scrollTop=sheetTop;
  const s=root.querySelector('[data-sheet]');if(s)W.requestAnimationFrame(()=>s.classList.add('sc-sheet-up'));
  // While the sheet is open, everything else in the app is inert (no focus, no click), so the dialog is the only target.

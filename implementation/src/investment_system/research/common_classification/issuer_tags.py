@@ -1,7 +1,7 @@
 """Offline issuer filters for the pinned SEC market snapshot."""
 from collections import Counter
-import csv
-from pathlib import Path
+
+from ...classification.dictionary import edgar_country_rows
 
 COUNTRY_VERSION = "edgar-countries/2"
 TAG_KEYS = ("incorporation_code", "business_address_code", "recent_reporting_form")
@@ -28,9 +28,8 @@ def _place(raw, codes):
 
 
 def _country_codes():
-    with Path(__file__).with_name("edgar_countries_v2.csv").open(encoding="utf-8", newline="") as stream:
-        return {r["edgar_code"]: (r["country_code"] or None, r["country_name_ko"] or None)
-                 for r in csv.DictReader(stream)}
+    return {r["edgar_code"]: (r["country_code"] or None, r["country_name_ko"] or None)
+            for r in edgar_country_rows()}
 
 
 def market_tag_keys(issuers):

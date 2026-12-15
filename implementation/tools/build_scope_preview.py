@@ -16,6 +16,9 @@ Two jobs, both offline and deterministic:
    12/5 decision (DC-106) the page has its own style only (app-scope.css, the 시안 look) and no longer links the old app.css.
    A name the build already holds fails instead of being replaced. app.html and index.html are never touched.
 
+The bundle also embeds the classification name dictionary (IS2Scope.classificationNames, Codex #794 decision 5), generated at
+build time by build_scope_classification_names.py right after the example data; its --check validates the source and the copy.
+
 Published since PR-C: build_pages_cockpit.SCOPE_PREVIEW_PUBLISH is True, so the deploy build calls emit, and the three
 pins are in pages_artifact_guard.py APPROVED_SHA256 (required).
 """
@@ -32,6 +35,9 @@ from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
 IMPL = TOOLS.parent
+if str(TOOLS) not in sys.path:
+    sys.path.insert(0, str(TOOLS))
+import build_scope_classification_names as classification_names  # noqa: E402
 PRODUCT = IMPL / 'src/investment_system/product'
 SCOPE = PRODUCT / 'web_app_scope'
 WEB_APP, WEB_ASSETS = PRODUCT / 'web_app', PRODUCT / 'web_assets'
@@ -75,6 +81,8 @@ DATA_FILE = 'scope-example-data.js'
 # The bundle, in this exact order (one list, like loader.js LOAD_ORDER): data first, then the rules, the state, the screens.
 SOURCES = (DATA_FILE, 'scope-aggregate.js', 'scope-state.js', 'scope-public-live.js', 'scope-screens.js')
 CSS_SOURCE = 'scope.css'
+# The generated classification name dictionary sits in the bundle right after this source (build_scope_classification_names).
+NAMES_AFTER = DATA_FILE
 # Current site files the page loads by name (scripts in this order, then the page's own bundle); never copied again.
 # Owner 12/4 (public zone real data): the central publication and the company names are read by the site's own readers, loaded
 # by name (qgv-official.js with the three files it reads defaults and the NYSE calendar from, entity-search.js).
@@ -342,8 +350,12 @@ def bundle_bytes() -> bytes:
     if (SCOPE / DATA_FILE).read_text(encoding='utf-8') != data_js():
         raise ValueError(f'{DATA_FILE} is stale: run build_scope_preview.py data')
     head = ('/* app-scope.js: stage-0 scope screen preview bundle (예시 자료, SCREEN_SPEC_20261129.md v4). Built by\n'
-            '   implementation/tools/build_scope_preview.py from web_app_scope/: ' + ', '.join(SOURCES) + '. Do not edit. */\n')
+            '   implementation/tools/build_scope_preview.py from web_app_scope/: ' + ', '.join(SOURCES) + ',\n'
+            '   with the generated classification name dictionary after ' + NAMES_AFTER + '. Do not edit. */\n')
     parts = [head] + [(SCOPE / name).read_text(encoding='utf-8').rstrip('\n') + '\n' for name in SOURCES]
+    # The classification name dictionary (Codex #794 decision 5), generated here from the fixed source and embedded right
+    # after the example data (IS2Scope.classificationNames): no file in web_app_scope/ and no new published name.
+    parts.insert(1 + SOURCES.index(NAMES_AFTER) + 1, classification_names.render())
     text = ''.join(parts)
     if re.search(r'\beval\s*\(|new\s+Function\s*\(', text):
         raise ValueError('the bundle must not use eval')
