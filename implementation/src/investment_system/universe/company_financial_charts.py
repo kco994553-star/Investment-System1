@@ -45,6 +45,10 @@ YTD_COMPONENT_MISSING. The current (incomplete) fiscal year contributes its repo
 Open questions (owner/Codex): the FCF/ROIC definitions above; the FQ TTM ROIC averaging rule; share-basis (split)
 adjustment of EPS; whether amended filings (form) belong in row metadata; how many FY/FQ periods fit the 1.8 MB budget
 (the repeated 64-hex sha256 per evidence ref dominates the size); older accessions outside submissions `recent`.
+
+Schema 2 (`company-financial-charts/2`, `to_v2` / `build_document_v2`): the same logical rows with a per-issuer
+`trends.evidence` table and fixed-column row arrays (`trend_columns`, `evidence_columns`); `restore_v1_document` is the
+reference decoder. Schema 1 stays the default output until the reader understands schema 2.
 """
 from __future__ import annotations
 
@@ -58,6 +62,10 @@ from ..qgv import v2_factors as vf
 
 FILENAME = 'company-financial-charts.json'
 SCHEMA = 'company-financial-charts/1'
+SCHEMA_V2 = 'company-financial-charts/2'
+TREND_COLUMNS = ('metric', 'frequency', 'period_basis', 'period_start', 'period_end', 'scope', 'unit', 'currency',
+                 'value', 'reason', 'share_basis', 'evidence')
+EVIDENCE_COLUMNS = ('accession', 'sha256', 'published_at')
 MAX_BYTES = 1_800_000
 POPULATION_ID = 'operating'
 METRICS = ('revenue', 'diluted_eps', 'operating_margin', 'fcf', 'fcf_margin', 'roic')
@@ -462,7 +470,11 @@ def _section_ok(section, check):
 
 
 def require_document(doc):
-    """Producer-side check of what this draft writes (a subset of company-financial-charts.js `parse`): fails closed."""
+    """Producer-side check of what this draft writes (a subset of company-financial-charts.js `parse`): fails closed.
+    Schema 2 is checked by decoding it to schema 1 (indices in range, non-negative, integer) and checking that."""
+    if type(doc) is dict and doc.get('schema') == SCHEMA_V2:
+        require_document(restore_v1_document(doc))
+        return doc
     try:
         _need(type(doc) is dict and doc.get('schema') == SCHEMA and _instant_ok(doc.get('as_of')))
         _need(doc.get('population_id') == POPULATION_ID and _text(doc.get('population_version')))
@@ -501,8 +513,103 @@ def build_document(*, as_of, population_version, roster_day, roster_sha256, issu
     return require_document(doc)
 
 
+# ---------------- schema 2: per-issuer evidence table + fixed-column row arrays ----------------
+def _ref_key(ref):
+    return tuple(ref[c] for c in EVIDENCE_COLUMNS)
+
+
+def to_v2(doc):
+    """The same logical document as schema 2. Per issuer, `trends.evidence` lists each distinct evidence entry once
+    (as a row array in EVIDENCE_COLUMNS order, first-use order); an index is shared only when every evidence field is
+    identical. Each trend row is an array in TREND_COLUMNS order whose `evidence` cell lists 0-based indices into that
+    issuer's table in the v1 `evidence_refs` order (role/order of multi-source evidence kept). `share_basis` null means
+    the v1 row has no such key. guidance/growth sections are unchanged."""
+    require_document(doc)
+    issuers = []
+    for issuer in doc['issuers']:
+        trends = issuer['trends']
+        table, index, rows = [], {}, []
+        for row in trends['rows']:
+            refs = []
+            for ref in row['evidence_refs']:
+                key = _ref_key(ref)
+                if key not in index:
+                    index[key] = len(table)
+                    table.append(list(key))
+                refs.append(index[key])
+            cells = {'period_start': row['fiscal_period']['start'], 'period_end': row['fiscal_period']['end'],
+                     'share_basis': row.get('share_basis'), 'evidence': refs}
+            rows.append([cells[c] if c in cells else row[c] for c in TREND_COLUMNS])
+        issuers.append({'issuer_id': issuer['issuer_id'],
+                        'trends': {'status': trends['status'], 'reason': trends['reason'], 'evidence': table,
+                                   'rows': rows},
+                        'guidance': issuer['guidance'], 'growth': issuer['growth']})
+    out = {k: v for k, v in doc.items() if k != 'issuers'}
+    out.update(schema=SCHEMA_V2, trend_columns=list(TREND_COLUMNS), evidence_columns=list(EVIDENCE_COLUMNS),
+               issuers=issuers)
+    return json.loads(json.dumps(out))
+
+
+def _index_ok(value, size):
+    return type(value) is int and 0 <= value < size
+
+
+def _restore_trends(trends):
+    """v1 trends section from a schema-2 one; bad shape or index -> ValueError(INVALID). No value checks here."""
+    _need(type(trends) is dict and set(trends) == {'status', 'reason', 'evidence', 'rows'})
+    table, rows = trends['evidence'], trends['rows']
+    _need(type(table) is list and type(rows) is list)
+    for entry in table:
+        _need(type(entry) is list and len(entry) == len(EVIDENCE_COLUMNS))
+    _need(len({tuple(map(json.dumps, e)) for e in table}) == len(table))   # one entry per distinct field set
+    used, out = set(), []
+    for cells in rows:
+        _need(type(cells) is list and len(cells) == len(TREND_COLUMNS))
+        row = dict(zip(TREND_COLUMNS, cells))
+        refs = row['evidence']
+        _need(type(refs) is list and all(_index_ok(i, len(table)) for i in refs))
+        used.update(refs)
+        v1 = {'metric': row['metric'], 'frequency': row['frequency'], 'period_basis': row['period_basis'],
+              'fiscal_period': {'start': row['period_start'], 'end': row['period_end']}, 'scope': row['scope'],
+              'unit': row['unit'], 'currency': row['currency'], 'value': row['value'], 'reason': row['reason'],
+              'evidence_refs': [dict(zip(EVIDENCE_COLUMNS, table[i])) for i in refs]}
+        if row['share_basis'] is not None:
+            _need(_code(row['share_basis']))
+            v1['share_basis'] = row['share_basis']
+        out.append(v1)
+    _need(used == set(range(len(table))))   # no unreferenced entries
+    return {'status': trends['status'], 'reason': trends['reason'], 'rows': json.loads(json.dumps(out))}
+
+
+def restore_v1_document(doc):
+    """Reference decoder: the schema-1 document a schema-2 document stands for (structure/indices checked here; the
+    values are checked by require_document on the result)."""
+    try:
+        _need(type(doc) is dict and doc.get('schema') == SCHEMA_V2 and type(doc.get('issuers')) is list)
+        _need(doc.get('trend_columns') == list(TREND_COLUMNS) and doc.get('evidence_columns') == list(EVIDENCE_COLUMNS))
+        out = {k: v for k, v in doc.items() if k not in ('issuers', 'trend_columns', 'evidence_columns')}
+        out['schema'] = SCHEMA
+        out['issuers'] = []
+        for issuer in doc['issuers']:
+            _need(type(issuer) is dict and set(issuer) == {'issuer_id', 'trends', 'guidance', 'growth'})
+            out['issuers'].append(dict(issuer, trends=_restore_trends(issuer['trends'])))
+    except _ERRORS:
+        raise ValueError(INVALID) from None
+    return json.loads(json.dumps(out))
+
+
+def restore_v1_rows(doc):
+    """{issuer_id: v1 trend rows} of a schema-2 document (reference decoder for equivalence tests)."""
+    return {i['issuer_id']: i['trends']['rows'] for i in restore_v1_document(doc)['issuers']}
+
+
+def build_document_v2(**kwargs):
+    """build_document(...) written as schema 2 (same arguments)."""
+    return require_document(to_v2(build_document(**kwargs)))
+
+
 def encode(doc):
-    """UTF-8 bytes of the checked document; over MAX_BYTES (uncompressed) -> ValueError(TOO_LARGE)."""
+    """UTF-8 bytes of the checked document (schema 1 or 2); over MAX_BYTES (uncompressed) -> ValueError(TOO_LARGE)."""
     require_document(doc)
     body = json.dumps(doc, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode('utf-8')
     if len(body) > MAX_BYTES:

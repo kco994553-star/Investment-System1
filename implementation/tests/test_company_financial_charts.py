@@ -265,3 +265,186 @@ def test_built_document_is_accepted_by_the_js_reader(tmp_path):
     got = json.loads(out.stdout)
     assert got == {'status': 'READY', 'trends': 'READY', 'rows': len(doc['issuers'][0]['trends']['rows']),
                    'guidance': 'NOT_COLLECTED', 'growth': 'GROWTH_COMPARISON_PENDING', 'other': 'NOT_COLLECTED'}
+
+
+# ---------------- schema 2 (evidence table + fixed-column row arrays) ----------------
+SHA_A, SHA_B = 'a' * 64, 'b' * 64
+
+
+def _ref(accn, sha=SHA_A, when='2025-02-14T20:05:01Z'):
+    return {'accession': accn, 'sha256': sha, 'published_at': when}
+
+
+def _hand_row(metric, frequency, end, value, refs, reason=None, **extra):
+    row = {'metric': metric, 'frequency': frequency,
+           'period_basis': 'TTM' if frequency == 'FQ' and metric == 'roic' else frequency,
+           'fiscal_period': {'start': end[:4] + '-01-01', 'end': end}, 'scope': 'consolidated',
+           'unit': 'ratio' if metric in ('operating_margin', 'fcf_margin', 'roic') else 'USD', 'currency': 'USD',
+           'value': value, 'reason': reason, 'evidence_refs': refs}
+    row.update(extra)
+    return row
+
+
+def hand_section():
+    """Repeated, unique and near-duplicate evidence; multi-source refs in a non-sorted (role) order; 0 and null."""
+    a, b, c = '0000000043-25-000001', '0000000043-25-000002', '0000000043-25-000003'
+    rows = [
+        _hand_row('revenue', 'FY', '2024-12-31', 900, [_ref(a)]),
+        _hand_row('fcf', 'FQ', '2024-06-30', 0, [_ref(c), _ref(b)]),                 # minuend, subtrahend
+        _hand_row('fcf_margin', 'FQ', '2024-06-30', 0, [_ref(c), _ref(b), _ref(a)]),
+        _hand_row('operating_margin', 'FY', '2024-12-31', None, [], reason='REVENUE_NONPOSITIVE'),
+        _hand_row('revenue', 'FQ', '2024-03-31', 200, [_ref(a, sha=SHA_B)]),          # same accession, other sha
+        _hand_row('revenue', 'FQ', '2024-09-30', 270, [_ref(a, when='2025-02-14T20:05:02Z')]),   # other time
+        _hand_row('diluted_eps', 'FY', '2024-12-31', 1.5, [_ref(a)], share_basis='AS_REPORTED'),
+        _hand_row('roic', 'FQ', '2024-09-30', None, [], reason='ROIC_METHOD_PENDING'),
+    ]
+    return {'status': 'READY', 'reason': None, 'rows': rows}
+
+
+def mixed_kwargs():
+    return dict(as_of=AS_OF, population_version='synthetic-1', roster_day='2026-12-15', roster_sha256='c' * 64,
+                issuer_ids=[CIK, '0000000043', '0000000044'],
+                trends_by_issuer={CIK: trends(fq_quarters=8), '0000000043': hand_section()})
+
+
+def test_v2_restores_the_same_v1_rows():
+    v1 = cfc.build_document(**mixed_kwargs())
+    v2 = cfc.build_document_v2(**mixed_kwargs())
+    assert v2['schema'] == cfc.SCHEMA_V2 and v2['trend_columns'] == list(cfc.TREND_COLUMNS)
+    assert cfc.restore_v1_document(v2) == v1
+    assert cfc.restore_v1_rows(v2) == {i['issuer_id']: i['trends']['rows'] for i in v1['issuers']}
+    hand = v2['issuers'][1]['trends']
+    # identical field sets share an index; a differing sha256 or published_at gets its own entry
+    assert len(hand['evidence']) == 5
+    col = cfc.TREND_COLUMNS.index('evidence')
+    assert [r[col] for r in hand['rows']] == [[0], [1, 2], [1, 2, 0], [], [3], [4], [0], []]
+    restored = cfc.restore_v1_rows(v2)['0000000043']
+    assert [e['accession'] for e in restored[2]['evidence_refs']] == \
+        ['0000000043-25-000003', '0000000043-25-000002', '0000000043-25-000001']
+    assert restored[1]['value'] == 0 and type(restored[1]['value']) is int
+    assert restored[3]['value'] is None and restored[3]['reason'] == 'REVENUE_NONPOSITIVE'
+    assert restored[6]['share_basis'] == 'AS_REPORTED' and 'share_basis' not in restored[0]
+    assert v2['issuers'][2]['trends'] == {'status': 'NOT_COLLECTED', 'reason': 'SEC_FACTS_NOT_COLLECTED',
+                                          'evidence': [], 'rows': []}
+    # the producer's own multi-filing rows keep their order and units
+    assert cfc.restore_v1_rows(v2)[CIK] == trends(fq_quarters=8)['rows']
+
+
+def test_v2_encoding_is_byte_identical_on_rerun():
+    first = cfc.encode(cfc.build_document_v2(**mixed_kwargs()))
+    assert first == cfc.encode(cfc.build_document_v2(**mixed_kwargs()))
+    assert first == cfc.encode(cfc.to_v2(cfc.restore_v1_document(json.loads(first))))
+    assert json.loads(first)['schema'] == 'company-financial-charts/2'
+
+
+@pytest.mark.parametrize('index', [5, 99, -1, -5, 0.0, 1.5, '0', True, None, [0]])
+def test_v2_rejects_bad_evidence_indices(index):
+    doc = cfc.build_document_v2(**mixed_kwargs())
+    doc['issuers'][1]['trends']['rows'][0][cfc.TREND_COLUMNS.index('evidence')] = [index]
+    with pytest.raises(ValueError, match=cfc.INVALID):
+        cfc.require_document(doc)
+    with pytest.raises(ValueError, match=cfc.INVALID):
+        cfc.encode(doc)
+
+
+def test_v2_rejects_bad_tables_and_columns():
+    def broken(change):
+        doc = cfc.build_document_v2(**mixed_kwargs())
+        change(doc)
+        with pytest.raises(ValueError, match=cfc.INVALID):
+            cfc.require_document(doc)
+    hand = lambda d: d['issuers'][1]['trends']
+    broken(lambda d: hand(d)['evidence'].append(list(hand(d)['evidence'][0])))      # duplicate entry
+    broken(lambda d: hand(d)['evidence'].append(['0000000043-25-000009', SHA_A, '2025-02-14T20:05:01Z']))  # unused
+    broken(lambda d: hand(d)['evidence'][0].__setitem__(1, 'x' * 64))                # bad sha256 value
+    broken(lambda d: hand(d)['evidence'][0].pop())
+    broken(lambda d: hand(d)['rows'][0].pop())
+    broken(lambda d: d['trend_columns'].reverse())
+    broken(lambda d: d.__setitem__('evidence_columns', ['accession', 'published_at', 'sha256']))
+    broken(lambda d: d['issuers'][2]['trends'].pop('evidence'))
+    broken(lambda d: hand(d)['rows'][3].__setitem__(cfc.TREND_COLUMNS.index('reason'), None))   # null w/o reason
+    broken(lambda d: hand(d)['rows'][0].__setitem__(cfc.TREND_COLUMNS.index('share_basis'), 'as reported'))
+
+
+# ---------------- size: synthetic 504-issuer universe (no real data) ----------------
+def _h(*parts):
+    return int.from_bytes(hashlib.sha256(':'.join(map(str, parts)).encode()).digest()[:6], 'big')
+
+
+def synthetic_issuer(n):
+    """Deterministic companyfacts/submissions bytes of a fictional issuer: FY 2021-2025, 10-Q YTD through 2026 Q3,
+    issuer-specific 8-12 digit flows, 2-decimal EPS, one accession per filing."""
+    cik = str(n).zfill(10)
+    filings = []
+    for y in range(2021, 2027):
+        filings += [(f'10-Q {y}-{q}', f'{y}-{m}') for q, m in (('03', '05-01'), ('06', '08-01'), ('09', '11-02'))]
+        if y < 2026:
+            filings.append((f'10-K {y}', f'{y + 1}-02-14'))
+    accn = {k: f'{cik}-{filed[2:4]}-{i + 1:06d}' for i, (k, filed) in enumerate(filings)}
+    filed = dict(filings)
+
+    def fact(value, start, end, filing):
+        out = {'end': end, 'val': value, 'accn': accn[filing], 'form': filing.split()[0], 'filed': filed[filing]}
+        if start:
+            out['start'] = start
+        return out
+    scale = 10 ** (7 + _h(n, 's') % 5) + _h(n, 'm') % 9999991
+    shares = {'Revenues': 1.0, 'OperatingIncomeLoss': 0.18,
+              'IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest': 0.16,
+              'IncomeTaxExpenseBenefit': 0.035, 'NetCashProvidedByUsedInOperatingActivities': 0.21,
+              'PaymentsToAcquirePropertyPlantAndEquipment': 0.06}
+    gaap = {}
+    for concept, share in shares.items():
+        rows = []
+        for y in range(2021, 2027):
+            base = scale * (1 + 0.07 * (y - 2021)) * (1 + (_h(n, concept, y) % 200 - 100) / 1000)
+            total = 0
+            for i, (q, end) in enumerate((('03', '-03-31'), ('06', '-06-30'), ('09', '-09-30'))):
+                total += int(base * share * (0.24 + 0.005 * i) + _h(n, concept, y, q) % 1000)
+                rows.append(fact(total, f'{y}-01-01', f'{y}{end}', f'10-Q {y}-{q}'))
+            if y < 2026:
+                rows.append(fact(int(total * 1.33) + _h(n, concept, y) % 997, f'{y}-01-01', f'{y}-12-31', f'10-K {y}'))
+        gaap[concept] = {'units': {'USD': rows}}
+    eps = []
+    for y in range(2021, 2027):
+        for q, start, end in (('03', '01-01', '03-31'), ('06', '04-01', '06-30'), ('09', '07-01', '09-30')):
+            eps.append(fact(round(_h(n, 'eps', y, q) % 400 / 100 + 0.01, 2), f'{y}-{start}', f'{y}-{end}', f'10-Q {y}-{q}'))
+        if y < 2026:
+            eps.append(fact(round(_h(n, 'eps', y) % 1600 / 100 + 0.01, 2), f'{y}-01-01', f'{y}-12-31', f'10-K {y}'))
+    gaap['EarningsPerShareDiluted'] = {'units': {'USD/shares': eps}}
+    for concept, share in (('StockholdersEquity', 0.5), ('LongTermDebt', 0.2), ('CashAndCashEquivalentsAtCarryingValue', 0.1)):
+        gaap[concept] = {'units': {'USD': [fact(int(scale * share * (1 + 0.05 * (y - 2020))) + _h(n, concept, y) % 1000,
+                                                None, f'{y}-12-31', f'10-K {y}') for y in range(2021, 2026)]}}
+    facts = json.dumps({'cik': n, 'entityName': 'Synthetic', 'facts': {'us-gaap': gaap}}).encode()
+    subs = json.dumps({'cik': cik, 'sic': '3571', 'filings': {'recent': {
+        'accessionNumber': [accn[k] for k, _ in filings],
+        'acceptanceDateTime': [filed[k] + 'T20:05:01.000Z' for k, _ in filings]}}}).encode()
+    return cik, facts, subs
+
+
+def synthetic_universe_kwargs(count=504):
+    ids, sections = [], {}
+    for n in range(1, count + 1):
+        cik, facts, subs = synthetic_issuer(n)
+        ids.append(cik)
+        sections[cik] = cfc.build_trends(cik=cik, companyfacts_body=facts, submissions_bodies=[subs], as_of=AS_OF)
+    return dict(as_of=AS_OF, population_version='synthetic-1', roster_day='2026-12-15', roster_sha256='c' * 64,
+                issuer_ids=ids, trends_by_issuer=sections)
+
+
+def serialized_size(doc):
+    return len(json.dumps(doc, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode('utf-8'))
+
+
+def test_synthetic_full_universe_size_and_round_trip():
+    kwargs = synthetic_universe_kwargs()
+    v1 = cfc.build_document(**kwargs)
+    assert all(len(i['trends']['rows']) == len(cfc.METRICS) * 8 for i in v1['issuers'])   # 4 FY + 4 FQ each
+    v2 = cfc.to_v2(v1)
+    assert cfc.restore_v1_document(v2) == v1
+    v1_bytes, v2_bytes = serialized_size(v1), serialized_size(v2)
+    print(f'synthetic 504 issuers: v1 {v1_bytes} B, v2 {v2_bytes} B, cap {cfc.MAX_BYTES} B')
+    assert v2_bytes < v1_bytes * 0.35
+    if v2_bytes > cfc.MAX_BYTES:
+        with pytest.raises(ValueError, match=cfc.TOO_LARGE):
+            cfc.encode(v2)
