@@ -1422,9 +1422,15 @@ async function classWalk(browser, server) {
       new Function(src)();
       const S = window.IS2Scope = window.IS2Scope || {}; let live; window.__qcReads = 0; window.__relReads = 0;
       Object.defineProperty(S, 'live', { configurable: true, enumerable: true, get() { return live; }, set(api) {
-        const load = async (g) => { const r = await api.load(g); if (!r || !r.ok) return r; const d = r.data, si = d.columns.indexOf('sector_id'), ii = d.columns.indexOf('industry_id'), cs = d.columns.indexOf('classification_status');
-          const sectors = secs.map((x) => ({ id: x.id, name: x.name, industries: [{ id: x.id + '_i', name: x.name + ' 전체' }] }));
-          return { ...r, data: { ...d, sectors, rows: d.rows.map((row, n) => { const c = row.slice(), x = sectors[n % sectors.length]; c[si] = x.id; c[ii] = x.id + '_i'; c[cs] = 'assigned'; return c; }) } }; };
+        // The stand-in goes through the screen's own join (joinClassification) with a synthetic screen-public-classification/1 file.
+        const load = async (g) => { const r = await api.load(g); if (!r || !r.ok) return r; const d = r.data, ci = d.columns.indexOf('company_id');
+          const names = { sectors: secs.map((x) => ({ id: x.id, name: x.name })), industries: secs.map((x) => ({ id: x.id + '_i', name: x.name + ' 전체', parent: x.id })) };
+          const doc = { schema: 'screen-public-classification/1', data_kind: 'SYNTHETIC', population_id: d.population.id, evaluation_day: d.source.price_basis_date, publication_id: d.source.publication_id,
+            classification_version: 'synthetic', companies: { columns: ['company_id', 'sector_id', 'industry_id', 'classification_status', 'incorporation_code', 'headquarters_code', 'reporting_form', 'country_tags_available'],
+              rows: d.rows.map((row, n) => { const x = secs[n % secs.length]; return [row[ci], x.id, x.id + '_i', 'assigned', null, null, null, true]; }) } };
+          const j = api.joinClassification(d, doc, names, { synthetic: true });
+          if (!j.ok) throw new Error('stand-in join refused: ' + j.reason);
+          return { ...r, data: j.data }; };
         live = Object.freeze(Object.assign({}, api, { load,
           async loadQuarterlyCycles(g) { window.__qcReads++; const d = g.Part.parse(qc); return d ? { ok: true, doc: d } : { ok: false, reason: 'CYCLE_INVALID' }; },
           async loadRelations(g) { window.__relReads++; const d = await g.Part.load({ readPublicRelationships: () => rel }); return d ? { ok: true, doc: d } : { ok: false, reason: 'RELATION_INVALID' }; } })); } });
