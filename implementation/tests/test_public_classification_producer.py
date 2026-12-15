@@ -29,12 +29,18 @@ def decision(n, when, *, status="ASSIGNED", sector="FINANCIALS", industry="bank_
     return dict(company_id=f"SYN-{n:03d}", issuer_id=issuer or f"SYN-ISSUER-{n:03d}", review_kind=kind,
                 confirmed_at=f"{when}T{hour}:00:00Z", evidence_available_at=f"{when}T00:00:00Z",
                 review_sha256="a" * 64, status=status, sector_id=sector, industry_id=industry,
-                incorporation_country="US", headquarters_country="US", **extra)
+                incorporation_country="US", headquarters_country="US",
+                **({} if {"covered_trigger_ids", "covered_triggers_sha256"} & extra.keys() else {"covered_trigger_ids": []}), **extra)
 
 
-def tag(n, inc="US", hq="US", at="2026-12-01T00:00:00Z", issuer=None):
+def trig(n, kind, at, trigger_id=None):
+    return {"trigger_id": trigger_id or f"T-{n:03d}-{kind}-{at}", "company_id": f"SYN-{n:03d}", "kind": kind,
+            "available_at": at}
+
+
+def tag(n, inc="US", hq="US", at="2026-12-01T00:00:00Z", issuer=None, valid_from=None, valid_to=None):
     return {"company_id": f"SYN-{n:03d}", "issuer_id": issuer or f"SYN-ISSUER-{n:03d}", "collected_at": at,
-            "incorporation_code": inc, "headquarters_code": hq}
+            "valid_from": valid_from, "valid_to": valid_to, "incorporation_code": inc, "headquarters_code": hq}
 
 
 def run(roster=None, decisions=(), triggers=(), tags=(), **overrides):
@@ -115,7 +121,7 @@ def test_country_tags_follow_their_own_collection_evidence():
                                             "rows": [["SYN", None, None, "unclassified", None, None, None, False]]}))
     # Country tags stay on a classification review gap and on an issuer mismatch of the decision.
     gap = run(decisions=[decision(1, "2026-12-01"), decision(2, "2026-12-01", issuer="SYN-ISSUER-OLD")],
-              triggers=[{"company_id": "SYN-001", "kind": "ANNUAL_FILING", "available_at": "2026-12-08T00:00:00Z"}],
+              triggers=[trig(1, "ANNUAL_FILING", "2026-12-08T00:00:00Z")],
               tags=[tag(1, inc="BM", hq="US"), tag(2, inc=None, hq="US")])[0]
     rows = by_id(gap)
     assert rows["SYN-001"]["classification_status"] is None and rows["SYN-001"]["incorporation_code"] == "BM"
@@ -135,6 +141,44 @@ def test_country_tag_input_errors(bad, code):
         run(tags=[bad])
     with pytest.raises(ValueError, match="COUNTRY_DUPLICATE"):
         run(tags=[tag(1), tag(1, inc="IE")])
+
+
+def test_country_tags_follow_the_evaluation_day_and_the_as_of_separately():
+    # 1: country changed on 12-10 with a validity date; 2: changed, collected on 12-12 without one;
+    # 3: only a tag collected after 12-08 without validity; 4: a tag that ended on 12-05.
+    tags = [tag(1, inc="US", hq="US", at="2026-11-01T00:00:00Z"),
+            tag(1, inc="IE", hq="US", at="2026-12-12T00:00:00Z", valid_from="2026-12-10"),
+            tag(2, inc="US", hq="US", at="2026-11-01T00:00:00Z"),
+            tag(2, inc="KY", hq="HK", at="2026-12-12T00:00:00Z"),
+            tag(3, inc="BM", hq="US", at="2026-12-12T00:00:00Z"),
+            tag(4, inc="US", hq="US", at="2026-11-01T00:00:00Z", valid_to="2026-12-05")]
+    codes = lambda doc, n: [by_id(doc)[f"SYN-{n:03d}"][k] for k in ("incorporation_code", "headquarters_code",
+                                                                    "country_tags_available")]
+    # Day after the change, data as of that day: both new tags apply.
+    after, receipt = run(tags=tags)
+    assert codes(after, 1) == ["IE", "US", True] and codes(after, 2) == ["KY", "HK", True]
+    assert codes(after, 3) == ["BM", "US", True] and codes(after, 4) == [None, None, False]
+    assert receipt["country_tags_not_on_day"] == 1
+    # Day before the change (12-08), data as of the same day: the later tags were not known yet.
+    before_roster = roster_doc(day="2026-12-08")
+    before = run(before_roster, tags=tags, data_as_of="2026-12-08T23:00:00Z")[0]
+    assert codes(before, 1) == ["US", "US", True] and codes(before, 2) == ["US", "US", True]
+    assert codes(before, 3) == [None, None, False] and codes(before, 4) == [None, None, False]
+    # Late replay of 12-08 with data as of 12-20: the later tags are known, but only the one with a
+    # validity date covering 12-09..; nothing collected after 12-08 without validity reaches the past row.
+    replay = run(before_roster, tags=tags, data_as_of="2026-12-20T00:00:00Z", now="2027-01-05T00:00:00Z")[0]
+    assert pcp.encode(replay) == pcp.encode(before)
+    day_11 = roster_doc(day="2026-12-11")
+    late = run(day_11, tags=tags, data_as_of="2026-12-20T00:00:00Z", now="2027-01-05T00:00:00Z")
+    assert codes(late[0], 1) == ["IE", "US", True]                 # validity date says it applied on 12-11
+    assert codes(late[0], 2) == ["US", "US", True]                 # no validity date: the older tag stays
+    assert codes(late[0], 3) == [None, None, False] and late[1]["country_tags_not_on_day"] == 2
+    on_time = run(day_11, tags=tags, data_as_of="2026-12-11T23:00:00Z", now="2026-12-12T00:00:00Z")[0]
+    assert codes(on_time, 1) == ["US", "US", True]                 # change not known by that as-of time
+    with pytest.raises(ValueError, match="COUNTRY_VALIDITY"):
+        run(tags=[tag(1, valid_from="2026-12-10", valid_to="2026-12-10")])
+    with pytest.raises(ValueError, match="COUNTRY_VALIDITY"):
+        run(tags=[tag(1, valid_from="2026-12-1")])
 
 
 def test_reporting_form_follows_the_roster_not_the_classification():
@@ -198,7 +242,7 @@ def test_linkage_duplicate_missing_or_mismatch_stops_the_whole_build():
 
 def test_decision_issuer_mismatch_and_review_gap_are_distinct_row_reasons():
     decisions = [decision(1, "2026-12-10", issuer="SYN-ISSUER-OLD"), decision(2, "2026-12-01")]
-    triggers = [{"company_id": "SYN-002", "kind": "ROSTER_CHANGE", "available_at": "2026-12-05T00:00:00Z"}]
+    triggers = [trig(2, "ROSTER_CHANGE", "2026-12-05T00:00:00Z")]
     document, receipt = run(decisions=decisions, triggers=triggers)
     assert statuses(document, 2) == [None, None]
     assert receipt["null_reason_counts"] == {"ISSUER_CHANGED": 1, "NO_RECORD": 4, "REVIEW_GAP_ROSTER_CHANGE": 1}
@@ -228,7 +272,7 @@ def test_explicit_day_and_as_of_late_replay_without_next_day_limit():
     decisions = [decision(1, "2026-12-01", valid_to="2026-12-14", end_known_at="2026-12-14T09:00:00Z"),
                  decision(1, "2026-12-14", industry="risk_insurance"),
                  decision(2, "2026-12-01"), decision(3, "2026-12-09", hour="10")]
-    triggers = [{"company_id": "SYN-002", "kind": "ANNUAL_FILING", "available_at": "2026-12-10T00:00:00Z"}]
+    triggers = [trig(2, "ANNUAL_FILING", "2026-12-10T00:00:00Z")]
     old = roster_doc(day="2026-12-08")
     # Evaluation day 12-08 read with data as of 12-08, and read again much later with the same as-of time.
     fixed = dict(decisions=decisions, triggers=triggers, data_as_of="2026-12-08T23:00:00Z")
@@ -249,50 +293,113 @@ def test_explicit_day_and_as_of_late_replay_without_next_day_limit():
     with pytest.raises(ValueError, match="AS_OF_BEFORE_DAY"):
         run(data_as_of="2026-12-14T23:00:00Z", now="2026-12-14T23:30:00Z")
     with pytest.raises(ValueError, match="FUTURE_TRIGGER"):
-        run(triggers=[{"company_id": "SYN-001", "kind": "ANNUAL_FILING", "available_at": "2026-12-17T00:00:00Z"}])
+        run(triggers=[trig(1, "ANNUAL_FILING", "2026-12-17T00:00:00Z")])
 
 
 def test_review_gap_after_roster_change_or_new_annual_filing_is_null():
-    decisions = [decision(n, "2026-12-01") for n in range(1, 6)]
     triggers = [
-        {"company_id": "SYN-001", "kind": "ANNUAL_FILING", "available_at": "2026-12-08T12:00:00Z"},
-        {"company_id": "SYN-002", "kind": "ROSTER_CHANGE", "available_at": "2026-12-15T09:00:00Z"},
-        {"company_id": "SYN-003", "kind": "ANNUAL_FILING", "available_at": "2026-11-20T00:00:00Z"},  # before review
-        {"company_id": "SYN-004", "kind": "ANNUAL_FILING", "available_at": "2026-12-15T23:30:00Z"},  # after as-of
-        {"company_id": "SYN-005", "kind": "ROSTER_CHANGE", "available_at": "2026-12-01T00:00:00Z"},  # in evidence
+        trig(1, "ANNUAL_FILING", "2026-12-08T12:00:00Z"),
+        trig(2, "ROSTER_CHANGE", "2026-12-15T09:00:00Z"),
+        trig(3, "ANNUAL_FILING", "2026-11-20T00:00:00Z"),  # before review, pinned by the receipt
+        trig(4, "ANNUAL_FILING", "2026-12-15T23:30:00Z"),  # after as-of
+        trig(5, "ROSTER_CHANGE", "2026-12-01T00:00:00Z"),  # inside the evidence, pinned by the receipt
+        trig(6, "ANNUAL_FILING", "2026-11-20T00:00:00Z"),  # available before the review but not pinned
     ]
+    decisions = [decision(n, "2026-12-01") for n in (1, 2, 4, 6)]
+    decisions += [decision(n, "2026-12-01", covered_trigger_ids=[triggers[n - 1]["trigger_id"]]) for n in (3, 5)]
     document, receipt = run(decisions=decisions, triggers=triggers)
-    assert statuses(document, 5) == [None, None, "assigned", "assigned", "assigned"]
-    assert receipt["null_reason_counts"]["REVIEW_GAP_ANNUAL_FILING"] == 1
+    assert statuses(document, 6) == [None, None, "assigned", "assigned", "assigned", None]
+    assert receipt["null_reason_counts"]["REVIEW_GAP_ANNUAL_FILING"] == 2
     assert receipt["null_reason_counts"]["REVIEW_GAP_ROSTER_CHANGE"] == 1
-    # A fresh operating confirmation on the new evidence closes the gap.
-    rows = by_id(run(decisions=decisions + [decision(1, "2026-12-12", industry="risk_insurance")],
-                     triggers=triggers)[0])
+    coverage = {r["company_id"]: r for r in receipt["review_coverage"]}
+    assert sorted(coverage) == ["SYN-001", "SYN-002", "SYN-003", "SYN-005", "SYN-006"]
+    assert coverage["SYN-003"]["uncovered_trigger_ids"] == [] and coverage["SYN-003"]["coverage_mode"] == "ids"
+    assert coverage["SYN-006"]["uncovered_trigger_ids"] == [triggers[5]["trigger_id"]]
+    # A fresh operating confirmation that pins the new filing closes the gap.
+    fresh = decision(1, "2026-12-12", industry="risk_insurance", covered_trigger_ids=[triggers[0]["trigger_id"]])
+    rows = by_id(run(decisions=decisions + [fresh], triggers=triggers)[0])
     assert rows["SYN-001"]["industry_id"] == "risk_insurance"
     with pytest.raises(ValueError, match="TRIGGER_FIELDS"):
-        run(triggers=[{"company_id": "SYN-001", "kind": "PRICE_MOVE", "available_at": AS_OF}])
+        run(triggers=[trig(1, "PRICE_MOVE", AS_OF)])
 
 
 def test_missing_end_record_stays_a_gap_until_reconfirmed_on_the_new_evidence():
-    trigger = {"company_id": "SYN-001", "kind": "ROSTER_CHANGE", "available_at": "2026-12-10T08:00:00Z"}
+    trigger = trig(1, "ROSTER_CHANGE", "2026-12-10T08:00:00Z")
     old = decision(1, "2026-12-01")                                # no valid_to / end record for the change
     assert statuses(run(decisions=[old], triggers=[trigger])[0], 1) == [None]
-    # Reconfirmed after the change but on evidence gathered before it: still a gap.
+    # Reconfirmed after the change but on evidence gathered before it: still a gap, and it cannot pin it.
     stale = decision(1, "2026-12-12", industry="risk_insurance")
     stale["evidence_available_at"] = "2026-12-09T00:00:00Z"
     document, receipt = run(decisions=[old, stale], triggers=[trigger])
     assert statuses(document, 1) == [None] and receipt["null_reason_counts"]["REVIEW_GAP_ROSTER_CHANGE"] == 1
-    fresh = dict(stale, evidence_available_at="2026-12-10T08:00:00Z")
+    with pytest.raises(ValueError, match="COVERED_TRIGGER_AFTER_EVIDENCE"):
+        run(decisions=[old, dict(stale, covered_trigger_ids=[trigger["trigger_id"]])], triggers=[trigger])
+    # Newer evidence alone is not enough: the receipt must pin the trigger.
+    later = dict(stale, evidence_available_at="2026-12-10T08:00:00Z")
+    assert statuses(run(decisions=[old, later], triggers=[trigger])[0], 1) == [None]
+    fresh = dict(later, covered_trigger_ids=[trigger["trigger_id"]])
     assert by_id(run(decisions=[old, fresh], triggers=[trigger])[0])["SYN-001"]["industry_id"] == "risk_insurance"
 
 
 def test_trigger_at_the_same_instant_as_the_confirmation():
     at = "2026-12-10T15:00:00Z"
-    trigger = {"company_id": "SYN-001", "kind": "ANNUAL_FILING", "available_at": at}
+    trigger = trig(1, "ANNUAL_FILING", at)
     excluded = decision(1, "2026-12-10")                           # evidence as of 00:00, confirmed at 15:00
     assert statuses(run(decisions=[excluded], triggers=[trigger])[0], 1) == [None]
-    included = dict(excluded, evidence_available_at=at)            # the filing was part of the evidence
+    available = dict(excluded, evidence_available_at=at)           # available to the evidence, not pinned
+    assert statuses(run(decisions=[available], triggers=[trigger])[0], 1) == [None]
+    included = dict(available, covered_trigger_ids=[trigger["trigger_id"]])
     assert statuses(run(decisions=[included], triggers=[trigger])[0], 1) == ["assigned"]
+
+
+def test_two_triggers_at_the_same_instant_only_one_reviewed_is_a_gap():
+    at = "2026-12-09T12:00:00Z"
+    first, second = trig(1, "ANNUAL_FILING", at, "T-A"), trig(1, "ROSTER_CHANGE", at, "T-B")
+    one = decision(1, "2026-12-10", covered_trigger_ids=["T-A"])
+    one["evidence_available_at"] = at
+    document, receipt = run(decisions=[one], triggers=[first, second])
+    assert statuses(document, 1) == [None]
+    assert receipt["null_reason_counts"]["REVIEW_GAP_ROSTER_CHANGE"] == 1
+    record = receipt["review_coverage"][0]
+    assert record["applicable_trigger_ids"] == ["T-A", "T-B"] and record["covered_trigger_ids"] == ["T-A"]
+    assert record["uncovered_trigger_ids"] == ["T-B"]
+    assert record["applicable_triggers_sha256"] == pcp.trigger_set_digest([first, second])
+    both = dict(one, covered_trigger_ids=["T-B", "T-A"])
+    assert statuses(run(decisions=[both], triggers=[first, second])[0], 1) == ["assigned"]
+    # Hash pin of the normalized trigger set: the full set covers, a one-trigger set leaves the gap.
+    hashed = {k: v for k, v in one.items() if k != "covered_trigger_ids"}
+    full = dict(hashed, covered_triggers_sha256=pcp.trigger_set_digest([second, first]))
+    document, receipt = run(decisions=[full], triggers=[first, second])
+    assert statuses(document, 1) == ["assigned"] and receipt["review_coverage"][0]["coverage_mode"] == "sha256"
+    # Normalization: the same instant written with an offset hashes the same.
+    assert pcp.trigger_set_digest([dict(first, available_at="2026-12-09T21:00:00+09:00"), second]) == \
+        full["covered_triggers_sha256"]
+    partial = dict(hashed, covered_triggers_sha256=pcp.trigger_set_digest([first]))
+    document, receipt = run(decisions=[partial], triggers=[first, second])
+    assert statuses(document, 1) == [None] and receipt["review_coverage"][0]["uncovered_trigger_ids"] == ["T-A", "T-B"]
+
+
+@pytest.mark.parametrize("change, code", [
+    (lambda d: d.pop("covered_trigger_ids"), "COVERED_TRIGGERS"),
+    (lambda d: d.update(covered_triggers_sha256="b" * 64), "COVERED_TRIGGERS"),
+    (lambda d: d.update(covered_trigger_ids="T-A"), "COVERED_TRIGGERS"),
+    (lambda d: d.update(covered_trigger_ids=["T-A", "T-A"]), "COVERED_TRIGGERS"),
+    (lambda d: d.update(covered_trigger_ids=["T-UNKNOWN"]), "COVERED_TRIGGER_UNKNOWN"),
+    (lambda d: d.update(covered_trigger_ids=["T-OTHER"]), "COVERED_TRIGGER_COMPANY"),
+])
+def test_coverage_pin_input_errors(change, code):
+    bad = decision(1, "2026-12-10", covered_trigger_ids=["T-A"])
+    change(bad)
+    triggers = [trig(1, "ANNUAL_FILING", "2026-12-09T00:00:00Z", "T-A"),
+                trig(2, "ANNUAL_FILING", "2026-12-09T00:00:00Z", "T-OTHER")]
+    with pytest.raises(ValueError, match=code):
+        run(decisions=[bad], triggers=triggers)
+    hashed = decision(1, "2026-12-10", covered_triggers_sha256="not-a-hash")
+    with pytest.raises(ValueError, match="COVERED_TRIGGERS"):
+        run(decisions=[hashed], triggers=triggers)
+    with pytest.raises(ValueError, match="TRIGGER_DUPLICATE"):
+        run(triggers=[trig(1, "ANNUAL_FILING", "2026-12-09T00:00:00Z", "T-A"),
+                      trig(2, "ROSTER_CHANGE", "2026-12-09T00:00:00Z", "T-A")])
 
 
 def test_delisting_only_from_an_evidenced_not_applicable_decision():
@@ -300,7 +407,7 @@ def test_delisting_only_from_an_evidenced_not_applicable_decision():
     decisions = [decision(1, "2026-12-15", status="NOT_APPLICABLE", sector=None, industry=None, hour="20"),
                  decision(2, "2026-12-01"),
                  decision(7, "2026-12-01")]                        # not on the roster: no row, no outside
-    triggers = [{"company_id": "SYN-002", "kind": "ROSTER_CHANGE", "available_at": "2026-12-15T09:00:00Z"}]
+    triggers = [trig(2, "ROSTER_CHANGE", "2026-12-15T09:00:00Z")]
     document, receipt = run(roster, decisions=decisions, triggers=triggers)
     assert statuses(document, 3) == ["outside", None, None] and len(document["companies"]["rows"]) == 3
     assert receipt["status_counts"] == {"None": 2, "outside": 1}
@@ -323,7 +430,8 @@ def test_earlier_assignment_is_not_carried_forward_and_review_kind_is_strict():
     missing = dict(legacy)
     del missing["review_kind"]
     for bad in (missing, dict(legacy, review_kind="EVALUATION-ONLY"), dict(legacy, review_kind="operating_confirmation"),
-                dict(legacy, review_kind=None)):
+                dict(legacy, review_kind=None), dict(legacy, review_kind="BACKFILL"),
+                dict(legacy, review_kind="LEGACY_EVALUATION"), dict(legacy, review_kind="OPERATING")):
         with pytest.raises(ValueError, match="REVIEW_KIND"):
             run(decisions=[ended, bad])
 
@@ -394,7 +502,7 @@ def test_receipt_pins_full_roster_hash_and_sorted_company_ids():
                 "review_triggers_sha256", "country_tags_sha256", "classification_sha256", "document_sha256",
                 "document_bytes_sha256"):
         assert len(receipt[key]) == 64
-    triggers = [{"company_id": "SYN-001", "kind": "ANNUAL_FILING", "available_at": "2026-12-08T12:00:00Z"}]
+    triggers = [trig(1, "ANNUAL_FILING", "2026-12-08T12:00:00Z")]
     assert run(roster, triggers=triggers)[1]["review_triggers_sha256"] != receipt["review_triggers_sha256"]
 
 
@@ -402,8 +510,8 @@ def test_byte_identical_rerun_independent_of_input_order():
     decisions = [decision(1, "2026-12-10"), decision(2, "2026-12-10", status="UNKNOWN", sector="ENERGY", industry=None),
                  decision(3, "2026-12-01", valid_to="2026-12-05", end_known_at="2026-12-05T00:00:00Z"),
                  decision(3, "2026-12-05", industry="property_income")]
-    triggers = [{"company_id": "SYN-004", "kind": "ANNUAL_FILING", "available_at": "2026-12-08T12:00:00Z"},
-                {"company_id": "SYN-005", "kind": "ROSTER_CHANGE", "available_at": "2026-12-09T12:00:00Z"}]
+    triggers = [trig(4, "ANNUAL_FILING", "2026-12-08T12:00:00Z"),
+                trig(5, "ROSTER_CHANGE", "2026-12-09T12:00:00Z")]
     tags = [tag(1), tag(2, inc="KY", hq=None)]
     first, receipt = run(decisions=decisions, triggers=triggers, tags=tags)
     roster = roster_doc()
