@@ -954,7 +954,7 @@ function askRel(){
  if(!Part||typeof Part.load!=='function'||typeof Part.around!=='function'){REL={state:'failed',reason:'RELATION_READER_MISSING',doc:null,api:null};return;}
  REL={state:'loading',reason:null,doc:null,api:null};
  const done=(r)=>{REL=r&&r.ok&&r.doc?{state:'ready',reason:null,doc:r.doc,api:Part}:{state:'failed',reason:r&&r.reason?r.reason:'RELATION_UNAVAILABLE',doc:null,api:null};
-  if(V.path.company!==null&&(V.tab==='news'||V.tab==='leaderboard'))render();};
+  if(V.tab==='news'||(V.path.company!==null&&V.tab==='leaderboard'))render();};
  S.live.loadRelations({Part,fetch:W.fetch.bind(W)}).then(done,()=>done(null));
 }
 // The part's picture around this company, or a sentence why there is none.
@@ -1116,6 +1116,38 @@ function relCard(company){
   relEmpty(r.g,view),
   view.edges.length?(V.rel.view==='list'?relList(view):h('div',{class:'sc-rel-grid'},relSvg(company,view,'big'),relInfo(view))):null,
   relCutNote(r.g),reason(REL_NOTE));
+}
+/* ---------- 관계 요약 (시안 v47 뉴스·공시 · 전체 시장; Codex relationshipView.sectorPairs #786) ----------
+   Supplier → customer facts across the whole public relation file, counted by sector pair (published classification: each row's
+   sector_id, names from M.sectors). The public zone shows facts only, so this card never shows inferred or unverified counts
+   (시안's 추론 · 미확인 numbers belong to no public card). No company rows, no price. While the classification is not published
+   the card says it cannot group by sector instead of guessing. */
+function relSectorMap(){
+ const m=new Map();
+ for(const r of M.rows)if(r&&r.company_id&&r.sector_id&&M.sectors&&M.sectors.has(r.sector_id))m.set(r.company_id,r.sector_id);
+ return m;
+}
+function relSummaryCard(){
+ if(scope().kind!=='market'||!M||!M.live)return null;
+ const P=W.IS2ScopeParts&&W.IS2ScopeParts.relationshipView;
+ const head2=h('div',{class:'sc-card-head'},h('h2',{class:'sc-title'},'관계 요약'),h('span',{class:'sc-ex sc-basis',dataset:{basisChip:'',rsChip:''}},'사고파는 관계 · 사실만'));
+ const why=(t)=>card('relsum',{label:'관계 요약'},head2,h('p',{class:'pending',dataset:{rsWhy:''}},t));
+ if(!relLive())return why('준비 중 · 관계 자료 게시 전');
+ if(REL.state==='idle'||REL.state==='loading')return why('읽는 중');
+ if(REL.state!=='ready'||!P)return why('관계 자료를 읽지 못했습니다');
+ if(typeof P.sectorPairs!=='function')return why('준비 중 · 관계 요약 부품 게시 전');
+ const map=relSectorMap();
+ if(!map.size)return why('섹터 분류가 아직 게시되지 않아 섹터끼리 묶을 수 없습니다');
+ let res=null;try{res=P.sectorPairs(REL.doc,map);}catch(_){res=null;}
+ if(!res)return why('관계 자료를 읽지 못했습니다');
+ const name=(id)=>M.sectors.get(id)?M.sectors.get(id).name:id,total=res.pairs.reduce((s,p)=>s+p.count,0);
+ const top=[...res.pairs].sort((a,b)=>b.count-a.count||(a.fromSector<b.fromSector?-1:a.fromSector>b.fromSector?1:a.toSector<b.toSector?-1:1)).slice(0,8);
+ return card('relsum',{label:'관계 요약'},head2,
+  h('p',{class:'sc-rs-total',dataset:{rsTotal:''}},'공급 관계 ',h('b',null,(total+res.unclassified)+'건'),' · 섹터로 묶인 '+total+'건'+(res.unclassified?' · 섹터 미확인 '+res.unclassified+'건':'')),
+  top.length?[h('p',{class:'sub'},'섹터 사이의 흐름 (파는 섹터 → 사 가는 섹터)'),
+   h('ul',{class:'sc-rs-list'},top.map(p=>h('li',{dataset:{rsPair:p.fromSector+'>'+p.toSector}},h('span',null,name(p.fromSector)+' → '+name(p.toSector)+(p.fromSector===p.toSector?' (같은 섹터 안)':'')),h('b',null,p.count+'건'))))]
+   :h('p',{class:'pending',dataset:{rsEmpty:''}},'섹터끼리 묶인 공급 관계가 없습니다'),
+  reason('근거 문서가 확인된 공급 사실만 셉니다(선 하나가 1건) · 이 범위에서는 그물 그림을 그리지 않습니다. 기업을 열면 그 기업을 가운데 둔 관계를 볼 수 있습니다 · 관계는 점수에 들어가지 않습니다'));
 }
 /* ---------- 뉴스·공시 (spec v7 §6, owner 12/5; public zone, real data): one list, newest first, of 공시·확정 (SEC 8-K) and
    뉴스·신호 (GDELT, company IR) for the companies of this scope, read by the site's own readers (IS2Scope.live.loadNews). Title,
@@ -1378,7 +1410,7 @@ function judgeCard(){
     btn('judge-del-'+e.seq,'지우기',(ev)=>judgeRemove(ev,e.seq),{class:'btn sc-btn sc-judge-del','aria-label':String(e.saved_at||'').slice(0,10)+' 기록 지우기'}))))):null,
   reason('내 판단은 공식 판정이 아닙니다 · 점수와 순위에 들어가지 않습니다 · 이 기기 밖으로 보내지 않습니다(기기 백업 파일을 직접 만들 때만 함께 담김)'));
 }
-const macroCards=()=>[economyCard(),cycleCard(),phaseCard(),...(macroLive()?[MW.state==='ready'?monthlyCard():lightsCard(),macroCard()]:[placeholder(V.tab)]),judgeCard()].filter(Boolean);
+const macroCards=()=>[economyCard(),cycleCard(),sectorCycleCard(),phaseCard(),...(macroLive()?[MW.state==='ready'?monthlyCard():lightsCard(),macroCard()]:[placeholder(V.tab)]),judgeCard()].filter(Boolean);
 function phaseCard(){
  const P=privSignedIn();if(!P)return null;
  const m=phaseModel(P),o=m.out||null,wait=m.wait||null,mk=o?o.market:null,rot=o?o.rotation:null,cf=o?o.confirmation:null;
@@ -2083,12 +2115,26 @@ function cycleCard(){
   qcDetail(pick),
   reason('끝까지 지나간 기록이 없는 구간이 있는 섹터는 막대와 자리를 내지 않습니다 · 「최소 n분기」는 앞 기록이 끊겨 그보다 길 수 있다는 뜻입니다 · 공개 SEC 실적에서 만든 국면이며 점수에 들어가지 않습니다'));
 }
+// A sector's own page (시안 v47 cycCard, sector part): the same file's row for this sector — where it stands, its usual cycle and the
+// last 20 quarters — once the public classification puts companies in sectors. No price, no score.
+function sectorCycleCard(){
+ const sc=scope();
+ if(sc.kind!=='sector'||V.path.company!==null||QC.state!=='ready')return null;
+ const s=qcSectors().find(x=>x.id===sc.sector);
+ if(!s)return null;
+ const title=s.name+' 실적 사이클',ok=s.sum&&s.sum.typical_cycle!==null;
+ return card('qc-sector',{label:title},h('div',{class:'sc-card-head'},h('h2',{class:'sc-title'},title),h('span',{class:'sc-ex sc-basis',dataset:{basisChip:''}},(QC.doc.as_of_quarter||'')+' 기준')),
+  h('div',{class:'sc-qc-row on'},h('span',{class:'sc-qc-top'},h('b',null,s.name),h('span',{dataset:{qcNow:''}},qcNow(s.sum))),
+   h('span',{class:'sc-qc-bot'},ok?qcBar(s.sum):h('span',{class:'sub',dataset:{qcNoBar:''}},'끝까지 지난 구간이 모자라 막대 없음'),h('span',{class:'sub',dataset:{qcCycle:''}},ok?'한 바퀴 '+qcNum(s.sum.typical_cycle)+'분기':'한 바퀴 미산출'))),
+  qcDetail(s,{here:true}),
+  reason('공개 SEC 실적에서 만든 이 섹터 자신의 국면이며 점수에 들어가지 않습니다 · 「최소 n분기」는 앞 기록이 끊겨 그보다 길 수 있다는 뜻입니다'));
+}
 const qcHead=()=>h('div',{class:'sc-card-head'},h('h2',{class:'sc-title'},'섹터 사이클 한눈에'),h('span',{class:'sc-ex sc-basis',dataset:{basisChip:'',qcChip:QC.doc&&QC.doc.as_of_quarter||''}},(QC.doc&&QC.doc.as_of_quarter||'')+' 기준'));
-function qcDetail(s){
+function qcDetail(s,{here=false}={}){
  // The last 20 calendar quarters ending at the file's quarter; a quarter the file leaves out is drawn as 미산출, never closed up.
  const by=new Map(s.rows.map(r=>[r.quarter,r.phase])),end=QC.doc.as_of_quarter,n0=Number(end.slice(0,4))*4+Number(end[6])-1;
  const last=Array.from({length:20},(_,i)=>{const n=n0-19+i,q=Math.floor(n/4)+'-Q'+(n%4+1);return{quarter:q,phase:by.has(q)?by.get(q):null};});
- const sum=s.sum,go2=M.sectors&&M.sectors.has(s.id);
+ const sum=s.sum,go2=!here&&M.sectors&&M.sectors.has(s.id);
  return h('div',{class:'sc-qc-detail',dataset:{qcDetail:s.id},'aria-live':'polite'},
   h('h3',{class:'sc-rel-sec'},s.name+' · '+qcNow(sum)),
   h('p',{class:'sub'},s.name+'의 최근 20분기 실제 흐름 ('+last[0].quarter+' ~ '+end+')'),
@@ -2567,7 +2613,7 @@ function publicScreen(){
   if(sc.kind==='other')return layout([card('qgv',{label:'QGV 설정'},head('QGV 설정 · '+ST.OTHER_NAME),h('p',{class:'pending'},'「그 밖 (분류 전)」 묶음은 따로 설정하지 않습니다'))],smallCards(true),[]);
   return layout([qgvCard(),cmpCard(),personalCard(null)],smallCards(true),[]);
  }
- return layout(V.tab==='technical'&&privSignedIn()?[patFilterCard()]:promptTab()?[promptCard()]:newsLive()?[newsCard(),opLive()?operatingCard():null].filter(Boolean):V.tab==='macro'?macroCards():[placeholder(V.tab)],smallCards(true),[]);
+ return layout(V.tab==='technical'&&privSignedIn()?[patFilterCard()]:promptTab()?[promptCard()]:newsLive()?[newsCard(),relSummaryCard(),opLive()?operatingCard():null].filter(Boolean):V.tab==='news'?[placeholder(V.tab),relSummaryCard()].filter(Boolean):V.tab==='macro'?macroCards():[placeholder(V.tab)],smallCards(true),[]);
 }
 // Phone: the 필터 button sits in its own bottom bar (owner 12/5: it must not cover card text); the page ends above the bar.
 function fab(){
@@ -2603,7 +2649,7 @@ function render(){
  if(M&&M.live&&(V.zone==='public'||privSignedIn())&&V.tab==='leaderboard'&&V.path.company!==null&&S.live){if(typeof S.live.loadLights==='function')askLights();askAxes();if(typeof S.live.loadNews==='function')askNews();if(opLive())askOperating();}
  if(M&&M.live&&V.tab==='macro'){askMonthly();askCycles();askEconomy();}
  // 관계망: the company home's small picture and the 뉴스·공시 tab's big one share one read per visit.
- if(M&&M.live&&(V.zone==='public'||privSignedIn())&&V.path.company!==null&&(V.tab==='leaderboard'||V.tab==='news'))askRel();
+ if(M&&M.live&&(V.zone==='public'||privSignedIn())&&((V.path.company!==null&&(V.tab==='leaderboard'||V.tab==='news'))||(V.tab==='news'&&scope().kind==='market')))askRel();
  if(!M){root.replaceChildren(h('p',{class:'pending',role:'status',dataset:{loading:''}},'공식 게시본을 읽는 중입니다'));return;}
  if(V.path.company===null||V.zone!=='private')PRICE_AT=null;   // leaving the company's private screen ends the visit (a failed price read is asked again next time)
  const active=document.activeElement&&root.contains(document.activeElement)&&document.activeElement.dataset?document.activeElement.dataset.k:null;
