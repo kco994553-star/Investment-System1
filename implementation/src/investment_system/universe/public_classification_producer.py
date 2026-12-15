@@ -1,27 +1,38 @@
 """Draft producer for the public operating classification file (screen-public-classification/1).
 
-Pure and offline: the caller hands in the frozen operating roster for one as-of day together with its
-pinned SHA-256 and row count, the confirmed listing-to-issuer linkage, the dated classification
-decisions and the review triggers known to the batch. Only ``OPERATING_CONFIRMATION`` decisions are
-projected (``common_classification.intervals``, #651 / #729); every other review kind, including the
-evaluation-only assignment of an earlier day, is left out and counted in the receipt, so nothing is
-carried forward from it.
+Pure and offline: the caller hands in the frozen operating roster for one evaluation day together with
+its pinned SHA-256 and row count, the confirmed listing-to-issuer linkage, the dated classification
+decisions, the review triggers and the collected country tags known to the batch, plus the evaluation
+day and the data as-of time explicitly. The run clock (``now``) only rejects a future as-of time; it
+never changes the output, so a late replay over the same fixed inputs and times is byte-identical.
 
-Public row semantics (one row per roster company, the official count is never reduced):
+Only ``OPERATING_CONFIRMATION`` decisions are projected (``common_classification.intervals``, #651 /
+#729) at the evaluation day and the as-of time. Known evaluation-only records are left out and counted
+in the receipt; a missing or unknown ``review_kind`` is an input error.
 
-* no operating confirmation valid at the as-of time, or a review gap after a roster change or a new
-  annual filing -> ``classification_status`` null, sector and sub-industry null;
-* confirmed but unresolved (``UNKNOWN`` / ``PENDING_REVIEW``) -> ``unclassified``, or ``sector_only``
-  when only the parent sector was confirmed;
-* delisting confirmed as of the day (``NOT_APPLICABLE``) -> ``outside``;
-* ``CONFLICT`` -> ``conflict``; ``ASSIGNED`` -> ``assigned``.
+Public row semantics (one row per roster company, the official count is never reduced). The
+classification columns, the country columns and the reporting form each follow their own evidence:
+
+* classification: no operating confirmation valid at the time, a different issuer, or a review gap
+  (a roster change or new annual filing not covered by the confirmation's evidence) ->
+  ``classification_status``, sector and sub-industry null, the reason kept in the receipt only;
+  ``ASSIGNED`` -> ``assigned``; ``UNKNOWN`` with a confirmed parent sector -> ``sector_only``;
+  ``UNKNOWN`` / ``PENDING_REVIEW`` without one -> ``unclassified``; ``CONFLICT`` -> ``conflict``;
+  an evidenced ``NOT_APPLICABLE`` operating decision (listing ended as of the day) -> ``outside``.
+  Absence from a roster is never read as a delisting.
+* country: ``country_tags_available`` is true only when country tags were collected for the linked
+  issuer by the as-of time; collected but unknown keeps it true with null codes; not collected keeps
+  it false with null codes. Independent of the sector review.
+* reporting form: taken from the frozen roster row (null when the roster does not know it).
 
 Only result columns are published: no evidence, review reasons, receipts, links, prices or scores.
-The producer builds no file on disk and publishes nothing; guard listing is a separate approval.
+The producer builds no file on disk and publishes nothing; real assignment and posting need approval.
 """
 from collections import Counter
-from datetime import timedelta, timezone
-import re
+import csv
+import hashlib
+from pathlib import Path
+from datetime import timezone
 
 from ..research._private_artifacts import digest, json_bytes
 from ..research.common_classification import intervals
@@ -36,6 +47,7 @@ COUNTRY_VERSION = 'edgar-countries/2'
 POPULATION_ID = 'operating'
 DATA_KINDS = ('SYNTHETIC', 'OPERATING')
 OPERATING_REVIEW = 'OPERATING_CONFIRMATION'
+EVALUATION_ONLY_REVIEWS = ('EVALUATION_ONLY',)
 TOP_LEVEL = ('schema', 'data_kind', 'population_id', 'evaluation_day', 'classification_version',
              'country_dictionary_version', 'companies', 'population_name', 'population_version', 'publication_id')
 COLUMNS = ('company_id', 'sector_id', 'industry_id', 'classification_status', 'incorporation_code',
@@ -47,10 +59,10 @@ ROSTER_FIELDS = ('company_id', 'issuer_id', 'reporting_form')
 LINK_FIELDS = ('company_id', 'issuer_id', 'linked_at')
 TRIGGER_FIELDS = ('company_id', 'kind', 'available_at')
 TRIGGER_KINDS = ('ROSTER_CHANGE', 'ANNUAL_FILING')
+COUNTRY_FIELDS = ('company_id', 'issuer_id', 'collected_at', 'incorporation_code', 'headquarters_code')
 _STATUS = {'ASSIGNED': 'assigned', 'CONFLICT': 'conflict', 'NOT_APPLICABLE': 'outside',
            'UNKNOWN': 'unclassified', 'PENDING_REVIEW': 'unclassified'}
-_COUNTRY = re.compile(r'[A-Z]{2}')
-_HASH = re.compile(r'[0-9a-f]{64}')
+_HASH_CHARS = frozenset('0123456789abcdef')
 
 
 def require(ok, code):
@@ -78,6 +90,15 @@ def _moment(value, code):
         raise ValueError('PUBLIC_CLASSIFICATION_' + code) from None
 
 
+def _iso(moment):
+    return moment.isoformat().replace('+00:00', 'Z')
+
+
+def _set_digest(rows):
+    """Order-independent hash of a list of JSON records."""
+    return digest(sorted(rows, key=json_bytes))
+
+
 def dictionary_parents():
     """The fixed public contract: 10 sectors and the 25 sub-industries of common-subindustry/3."""
     source = load_dictionary()
@@ -89,14 +110,28 @@ def dictionary_parents():
     return dict(parents)
 
 
+def country_codes():
+    """ISO codes of edgar-countries/2 (the public country dictionary)."""
+    path = Path(intervals.__file__).with_name('edgar_countries_v2.csv')
+    with path.open(encoding='utf-8', newline='') as stream:
+        return frozenset(r['country_code'] for r in csv.DictReader(stream) if r['country_code'])
+
+
 def roster_digest(roster):
+    """Full roster document hash: covers ids, issuer linkage, reporting form and row order."""
     return digest(roster)
+
+
+def company_ids_digest(company_ids):
+    """The existing pin convention: SHA-256 of the sorted company id list."""
+    return digest(sorted(company_ids))
 
 
 def _roster(roster, roster_sha256, expected_rows, evaluation_day):
     require(isinstance(roster, dict) and tuple(sorted(roster)) == tuple(sorted(ROSTER_KEYS)), 'ROSTER_SHAPE')
     require(roster['population_id'] == POPULATION_ID and roster['evaluation_day'] == evaluation_day, 'ROSTER_DAY')
-    require(isinstance(roster_sha256, str) and _HASH.fullmatch(roster_sha256) is not None, 'ROSTER_PIN')
+    require(isinstance(roster_sha256, str) and len(roster_sha256) == 64 and set(roster_sha256) <= _HASH_CHARS,
+            'ROSTER_PIN')
     require(roster_digest(roster) == roster_sha256, 'ROSTER_HASH')
     rows = roster['rows']
     require(type(expected_rows) is int and expected_rows > 0, 'ROSTER_COUNT_PIN')
@@ -111,89 +146,149 @@ def _roster(roster, roster_sha256, expected_rows, evaluation_day):
     return out
 
 
-def _linkage(linkage, roster, cutoff):
+def _linkage(linkage, roster, as_of):
+    """Every roster listing linked to exactly its roster issuer by the as-of time, or the build stops."""
     require(isinstance(linkage, list), 'LINKAGE_SHAPE')
     seen = {}
     for row in linkage:
         require(isinstance(row, dict) and set(row) == set(LINK_FIELDS), 'LINKAGE_FIELDS')
+        require(_text(row['company_id']) and _text(row['issuer_id']), 'LINKAGE_IDENTITY')
         require(row['company_id'] not in seen, 'LINKAGE_DUPLICATE')
-        require(_moment(row['linked_at'], 'LINKAGE_TIME') <= cutoff, 'LINKAGE_NOT_YET_CONFIRMED')
+        require(_moment(row['linked_at'], 'LINKAGE_TIME') <= as_of, 'LINKAGE_NOT_YET_CONFIRMED')
         seen[row['company_id']] = row['issuer_id']
     require(seen.keys() == roster.keys(), 'LINKAGE_ROSTER')
     require(all(seen[key] == roster[key]['issuer_id'] for key in roster), 'LINKAGE_ISSUER')
     return seen
 
 
-def _review_gaps(triggers, roster, cutoff, evaluation):
-    """Latest roster change or new annual filing per company, known by the cutoff and on or before the day."""
+def _decisions(confirmations):
+    """Split by review kind: operating records are projected, known evaluation-only ones are counted."""
+    require(isinstance(confirmations, list) and all(isinstance(r, dict) for r in confirmations), 'DECISIONS')
+    operating, excluded = [], Counter()
+    for row in confirmations:
+        kind = row.get('review_kind')
+        require(kind == OPERATING_REVIEW or kind in EVALUATION_ONLY_REVIEWS, 'REVIEW_KIND')
+        if kind == OPERATING_REVIEW:
+            operating.append(row)
+        else:
+            excluded[kind] += 1
+    evidence = {}
+    for row in operating:
+        key = (row.get('company_id'), row.get('issuer_id'), row.get('confirmed_at'))
+        require(key not in evidence, 'DECISION_DUPLICATE')
+        evidence[key] = row.get('evidence_available_at')
+    return operating, excluded, evidence
+
+
+def _review_triggers(triggers, roster, as_of, now, evaluation):
+    """Roster changes and new annual filings per company, available by the as-of time and the day."""
     require(isinstance(triggers, list), 'TRIGGER_SHAPE')
-    latest = {}
+    out = {}
     for row in triggers:
         require(isinstance(row, dict) and set(row) == set(TRIGGER_FIELDS) and row['kind'] in TRIGGER_KINDS,
                 'TRIGGER_FIELDS')
         require(row['company_id'] in roster, 'TRIGGER_ROSTER')
         at = _moment(row['available_at'], 'TRIGGER_TIME')
-        if at <= cutoff and at.date() <= evaluation:
-            latest[row['company_id']] = max(at, latest.get(row['company_id'], at))
-    return latest
+        require(at <= now, 'FUTURE_TRIGGER')
+        if at <= as_of and at.date() <= evaluation:
+            out.setdefault(row['company_id'], []).append((at, row['kind']))
+    return out
 
 
-def _row(key, entry, roster_row):
-    if entry is None:
-        return [key, None, None, None, None, None, None, False]
-    sector, industry = entry['sector_id'], entry['industry_id']
-    status = _STATUS[entry['status']]
-    if status == 'unclassified' and sector is not None:
-        status = 'sector_only'
-    return [key, sector, industry, status, entry['incorporation_country'], entry['headquarters_country'],
-            roster_row['reporting_form'], True]
+def _review_gap(pending, evidence_at):
+    """Kind of the latest trigger the confirmation's evidence did not include, else None."""
+    uncovered = [item for item in pending if item[0] > evidence_at]
+    return max(uncovered)[1] if uncovered else None
 
 
-def build(roster, *, roster_sha256, expected_rows, linkage, confirmations, review_triggers, evaluation_day,
-          knowledge_as_of, now, publication_id, population_name, population_version, data_kind='SYNTHETIC'):
+def _country_tags(tags, roster, as_of, now, codes):
+    """Latest collected tags per listing by the as-of time; collected-but-unknown keeps null codes."""
+    require(isinstance(tags, list), 'COUNTRY_SHAPE')
+    latest, seen = {}, set()
+    for row in tags:
+        require(isinstance(row, dict) and set(row) == set(COUNTRY_FIELDS), 'COUNTRY_FIELDS')
+        key = row['company_id']
+        require(key in roster, 'COUNTRY_ROSTER')
+        require(row['issuer_id'] == roster[key]['issuer_id'], 'COUNTRY_ISSUER')
+        for field in ('incorporation_code', 'headquarters_code'):
+            require(row[field] is None or row[field] in codes, 'COUNTRY_CODE')
+        at = _moment(row['collected_at'], 'COUNTRY_TIME')
+        require(at <= now, 'FUTURE_COUNTRY')
+        require((key, at) not in seen, 'COUNTRY_DUPLICATE')
+        seen.add((key, at))
+        if at <= as_of and (key not in latest or latest[key][0] < at):
+            latest[key] = (at, row)
+    return {key: row for key, (_, row) in latest.items()}
+
+
+def _row(key, entry, roster_row, tag):
+    sector = industry = status = None
+    if entry is not None:
+        sector, industry, status = entry['sector_id'], entry['industry_id'], _STATUS[entry['status']]
+        if status == 'unclassified' and sector is not None:
+            status = 'sector_only'
+    incorporation = tag['incorporation_code'] if tag else None
+    headquarters = tag['headquarters_code'] if tag else None
+    return [key, sector, industry, status, incorporation, headquarters, roster_row['reporting_form'], tag is not None]
+
+
+def build(roster, *, roster_sha256, expected_rows, linkage, confirmations, review_triggers, country_tags,
+          evaluation_day, data_as_of, now, publication_id, population_name, population_version,
+          data_kind='SYNTHETIC'):
     """Return (public document, private receipt). Raises on any input that is not the pinned roster."""
     parents = dictionary_parents()
     require(data_kind in DATA_KINDS, 'DATA_KIND')
     require(all(_text(v) for v in (publication_id, population_name, population_version)), 'PUBLICATION_IDENTITY')
     evaluation = _day(evaluation_day, 'EVALUATION_DAY')
-    cutoff, clock = _moment(knowledge_as_of, 'CUTOFF'), _moment(now, 'NOW')
-    require(cutoff <= clock, 'FUTURE_CUTOFF')
-    require(evaluation <= cutoff.date() < evaluation + timedelta(days=2), 'CUTOFF_DAY')
+    as_of, clock = _moment(data_as_of, 'AS_OF'), _moment(now, 'NOW')
+    require(as_of <= clock, 'FUTURE_AS_OF')
+    require(evaluation <= as_of.date(), 'AS_OF_BEFORE_DAY')
     members = _roster(roster, roster_sha256, expected_rows, evaluation_day)
-    issuers = _linkage(linkage, members, cutoff)
-    require(isinstance(confirmations, list) and all(isinstance(r, dict) for r in confirmations), 'DECISIONS')
-    operating = [r for r in confirmations if r.get('review_kind') == OPERATING_REVIEW]
-    history = intervals.public_history(operating, list(parents), now=clock.isoformat())
-    selected, missing = intervals.resolve(history, issuers, evaluation_day, cutoff.isoformat(), now=clock.isoformat())
-    gaps = _review_gaps(review_triggers, members, cutoff, evaluation)
+    issuers = _linkage(linkage, members, as_of)
+    operating, excluded, evidence = _decisions(confirmations)
+    history = intervals.public_history(operating, list(parents), now=_iso(clock))
+    selected, missing = intervals.resolve(history, issuers, evaluation_day, _iso(as_of), now=_iso(clock))
+    triggers = _review_triggers(review_triggers, members, as_of, clock, evaluation)
+    tags = _country_tags(country_tags, members, as_of, clock, country_codes())
     reasons = Counter()
     rows = []
     for key in sorted(members):
         entry = selected[key]
-        if entry is not None and key in gaps and gaps[key] > _moment(entry['confirmed_at'], 'CONFIRMED_AT'):
-            entry, missing[key] = None, 'REVIEW_GAP'
+        if entry is not None:
+            evidence_at = _moment(evidence[(key, entry['issuer_id'], entry['confirmed_at'])], 'EVIDENCE_TIME')
+            gap = _review_gap(triggers.get(key, ()), evidence_at)
+            if gap is not None:
+                entry, missing[key] = None, 'REVIEW_GAP_' + gap
         if entry is None:
             reasons[missing[key]] += 1
-        rows.append(_row(key, entry, members[key]))
+        rows.append(_row(key, entry, members[key], tags.get(key)))
     document = {'schema': SCHEMA, 'data_kind': data_kind, 'population_id': POPULATION_ID,
                 'evaluation_day': evaluation_day, 'classification_version': CLASSIFICATION_VERSION,
                 'country_dictionary_version': COUNTRY_VERSION, 'population_name': population_name,
                 'population_version': population_version, 'publication_id': publication_id,
                 'companies': {'columns': list(COLUMNS), 'rows': rows}}
-    validate(document)
-    receipt = {'schema': SCHEMA + '#receipt', 'evaluation_day': evaluation_day,
-               'knowledge_as_of': cutoff.isoformat().replace('+00:00', 'Z'),
-               'roster_sha256': roster_sha256, 'roster_rows': len(members), 'linkage_sha256': digest(linkage),
+    encoded = encode(document)
+    receipt = {'schema': SCHEMA + '#receipt', 'data_kind': data_kind, 'evaluation_day': evaluation_day,
+               'data_as_of': _iso(as_of),
+               'roster_sha256': roster_sha256, 'company_ids_sha256': company_ids_digest(members),
+               'roster_rows': len(members),
+               'linkage_sha256': _set_digest(linkage),
+               'confirmations_sha256': _set_digest(confirmations),
+               'review_triggers_sha256': _set_digest(review_triggers),
+               'country_tags_sha256': _set_digest(country_tags),
                'classification_schema': intervals.VERSION, 'classification_sha256': digest(history),
-               'operating_decisions': len(operating), 'excluded_decisions': len(confirmations) - len(operating),
+               'operating_decisions': len(operating), 'excluded_decisions': dict(sorted(excluded.items())),
                'status_counts': dict(sorted(Counter(str(r[3]) for r in rows).items())),
-               'null_reason_counts': dict(sorted(reasons.items())), 'document_sha256': digest(document)}
+               'null_reason_counts': dict(sorted(reasons.items())),
+               'country_tags_collected': sum(1 for r in rows if r[7]),
+               'document_sha256': digest(document), 'document_bytes_sha256': hashlib.sha256(encoded).hexdigest()}
     return document, receipt
 
 
 def validate(document):
     """Strict reader-side check of one public document; returns it unchanged."""
     parents = dictionary_parents()
+    codes = country_codes()
     require(isinstance(document, dict) and set(document) == set(TOP_LEVEL), 'TOP_LEVEL')
     require(document['schema'] == SCHEMA and document['data_kind'] in DATA_KINDS
             and document['population_id'] == POPULATION_ID, 'SCHEMA')
@@ -224,13 +319,10 @@ def validate(document):
             require(sector is None and industry is None, 'SCOPE')
         require(type(row['country_tags_available']) is bool, 'COUNTRY_FLAG')
         for field in ('incorporation_code', 'headquarters_code'):
-            require(row[field] is None or (isinstance(row[field], str) and _COUNTRY.fullmatch(row[field])),
-                    'COUNTRY_CODE')
+            require(row[field] is None or (isinstance(row[field], str) and row[field] in codes), 'COUNTRY_CODE')
+        if not row['country_tags_available']:
+            require(row['incorporation_code'] is None and row['headquarters_code'] is None, 'COUNTRY_NOT_COLLECTED')
         require(row['reporting_form'] is None or row['reporting_form'] in REPORTING_FORMS, 'REPORTING_FORM')
-        if status is None or not row['country_tags_available']:
-            require(row['country_tags_available'] is (status is not None)
-                    and all(row[k] is None for k in ('incorporation_code', 'headquarters_code', 'reporting_form')),
-                    'NULL_ROW')
     return document
 
 
