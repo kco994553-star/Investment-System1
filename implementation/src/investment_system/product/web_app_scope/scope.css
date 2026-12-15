@@ -501,6 +501,12 @@ td:first-child .sc-na{text-align:left}
 .sc-qc-list{list-style:none;margin:8px 0;padding:0;display:grid;gap:8px}
 .sc-qc-row{width:100%;text-align:left;display:grid;gap:6px;padding:10px 12px;border:1.5px solid var(--hair);border-radius:14px;background:var(--bg);min-height:44px}
 .sc-qc-row.on{border:2.5px solid var(--ink)}
+.sc-ch-list{list-style:none;margin:6px 0;padding:0;display:grid;gap:6px}
+.sc-ch-row{width:100%;text-align:left;display:grid;gap:4px;padding:10px 12px;border:1.5px solid var(--hair);border-radius:14px;background:var(--bg);min-height:44px;color:inherit;font:inherit}
+button.sc-ch-row{cursor:pointer}
+.sc-ch-top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px}
+.sc-ch-bar{display:block;width:100%;height:12px}
+.sc-ch-track{fill:var(--hair)}.sc-ch-fill{fill:var(--ink)}.sc-ch-mid{stroke:var(--muted);stroke-width:1}
 .sc-qc-top,.sc-qc-bot{display:flex;justify-content:space-between;align-items:center;gap:10px;min-width:0}
 .sc-qc-top b{font-size:16px}
 .sc-qc-bar{width:58%;max-width:300px;height:18px;flex:none}

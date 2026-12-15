@@ -1457,6 +1457,90 @@ async function classWalk(browser, server) {
     await context.close();
   }
 }
+/* 연쇄 효과 (연구 D 계약 #789; 오너 12/15 「멈추지 말고」): a synthetic file in the proposed shape through a stub read path and a stub
+   part (the real part and read path are still to come). Co-movement words only (no 유리/불리), strongest first, the rows with no
+   coefficient last with their reason, a centred SVG bar, one read per visit, nothing on a company's 매크로 tab, nothing on failure. */
+function chDoc() {
+  const row = (indicator, sector, coefficient, direction, magnitude, pairs, reason = null) => ({ schema: 'sector-macro-sensitivity/0.1-draft', indicator, sector, as_of: '2025-01-01T00:00:00Z', window_quarters: 20, pairs, first: pairs ? '2020-Q1' : null, last: pairs ? '2024-Q4' : null, coefficient, direction, magnitude, reason });
+  return { schema: 'sector-macro-sensitivity-bundle/0.1-draft', as_of_quarter: '2024-Q4', window_quarters: 20,
+    indicators: [{ id: 'RATE', name: '합성 금리', unit: '%', change: '전 분기 대비 차이' }, { id: 'OIL', name: '합성 유가', unit: '달러', change: '전 분기 대비 변화율' }],
+    sectors: [{ id: 'S10', name: '합성 정보기술' }, { id: 'S20', name: '합성 금융' }, { id: 'S30', name: '합성 에너지' }, { id: 'S40', name: '합성 유틸리티' }],
+    rows: [row('RATE', 'S10', -0.42, 'NEGATIVE', 'MEDIUM', 18), row('RATE', 'S20', 0.71, 'POSITIVE', 'HIGH', 20), row('RATE', 'S30', null, null, null, 9, 'INSUFFICIENT_PAIRS'), row('RATE', 'S40', 0, 'ZERO', 'LOW', 16),
+      row('OIL', 'S30', 0.12, 'POSITIVE', 'LOW', 20), row('OIL', 'S10', null, null, null, 20, 'CONSTANT_SERIES')] };
+}
+async function chWalk(browser, server) {
+  phase = 'chain-effect';
+  const open = async (width, stub) => {
+    const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 1024 }), page = await context.newPage(), errors = [];
+    await page.addInitScript(trap);
+    await page.addInitScript(({ body, fail, classify }) => {
+      window.IS2ScopeParts = window.IS2ScopeParts || {}; window.IS2ScopeParts.sectorSensitivity = Object.freeze({ parse: (d) => (d && Array.isArray(d.rows) ? d : null) });
+      const S = window.IS2Scope = window.IS2Scope || {}; let live; window.__chReads = 0;
+      Object.defineProperty(S, 'live', { configurable: true, enumerable: true, get() { return live; }, set(api) {
+        // classify: a stand-in for the public classification (not published yet) — the same live file with every company put
+        // in one of the synthetic sectors, each with one sub-industry, so the sector pages open.
+        const load = classify ? async (g) => { const r = await api.load(g); if (!r || !r.ok) return r; const d = r.data, si = d.columns.indexOf('sector_id'), ii = d.columns.indexOf('industry_id'), ci = d.columns.indexOf('classification_status');
+          const secs = body.sectors.map((x) => ({ id: x.id, name: x.name, industries: [{ id: x.id + '_i', name: x.name + ' 전체' }] }));
+          return { ...r, data: { ...d, sectors: secs, rows: d.rows.map((row, n) => { const c = row.slice(), x = secs[n % secs.length]; c[si] = x.id; c[ii] = x.id + '_i'; c[ci] = 'assigned'; return c; }) } }; } : api.load;
+        live = Object.freeze(Object.assign({}, api, { load, async loadSectorSensitivity(g) { window.__chReads++; if (fail) return { ok: false, reason: 'SENSITIVITY_UNAVAILABLE' }; const d = g.Part.parse(body); return d ? { ok: true, doc: d } : { ok: false, reason: 'SENSITIVITY_INVALID' }; } })); } });
+    }, { classify: false, ...stub });
+    await O.routeOfficial(context);
+    page.on('console', (m) => { if (m.type() === 'error' && !notFound(m.text())) errors.push(m.text()); });
+    page.on('pageerror', (x) => errors.push(String(x)));
+    await page.goto(server.base + 'app-scope.html'); await page.locator('[data-band=live]').waitFor();
+    await page.click('[data-k="tab-macro"]'); await page.locator('[data-card=judge]').waitFor();
+    return { context, page, errors };
+  };
+  for (const width of [390, 1440]) {
+    const L = (m) => `${width} chain effect: ${m}`, w = await open(width, { body: chDoc(), fail: false }), p = w.page;
+    await p.locator('[data-card=chain]').waitFor();
+    same([await p.$eval('[data-ch-chip]', (x) => x.textContent), await p.evaluate(() => window.__chReads), await p.$$eval('[data-card=chain] [data-k^="ch-"].sc-chip', (l) => l.map((b) => [b.textContent, b.getAttribute('aria-pressed')]))],
+      ['2024-Q4 기준 · 최근 20분기', 1, [['합성 금리', 'true'], ['합성 유가', 'false']]], L('quarter and window, one read, the first variable picked'));
+    same(await p.$eval('[data-ch-def]', (x) => x.textContent), '합성 금리 · % · 전 분기 대비 차이', L('the variable, its unit and what change means'));
+    // Landmarks (axe page-has-heading-one · region on the live site, 12/15): one page heading, the data band in a labelled region.
+    same(await p.evaluate(() => [document.querySelectorAll('h1').length, document.querySelector('h1').textContent, !!document.querySelector('.sc-band').closest('[role=region][aria-label]')]),
+      [1, '투자 시스템 · 전체 시장', true], L('one h1 and the band inside a labelled region'));
+    same(await p.$$eval('[data-ch-list=RATE] [data-ch-sector]', (l) => l.map((li) => [li.dataset.chSector, li.querySelector('[data-ch-say]').textContent, li.querySelector('[data-ch-pairs]').textContent])),
+      [['S20', '같은 방향 · 강함 (+0.71)', '같은 분기 20쌍 (2020-Q1 ~ 2024-Q4)'], ['S10', '반대 방향 · 보통 (−0.42)', '같은 분기 18쌍 (2020-Q1 ~ 2024-Q4)'], ['S40', '선형 동행 방향 없음', '같은 분기 16쌍 (2020-Q1 ~ 2024-Q4)'], ['S30', '같은 분기 쌍이 12개보다 적어 계산하지 않음', '같은 분기 9쌍 (2020-Q1 ~ 2024-Q4)']],
+      L('strongest first, zero said in words, a row with no coefficient last with its reason'));
+    same(await p.$$eval('[data-ch-list=RATE] [data-ch-sector]', (l) => l.map((li) => { const f = li.querySelector('.sc-ch-fill'); return f ? [f.getAttribute('x'), f.dataset.chW] : null; })),
+      [['50.00', '35.50'], ['29.00', '21.00'], ['50.00', '0.00'], null], L('the bar: right of the middle = same way, left = opposite, length = size, no bar without a coefficient'));
+    ok(!/유리|불리|원인이 /.test(await p.$eval('[data-card=chain]', (c) => c.textContent)), L('no 유리 · 불리'));
+    ok((await p.$eval('[data-card=chain]', (c) => c.textContent)).includes('원인이나 앞으로의 실적 · 가격을 뜻하지 않습니다'), L('says it is not a cause or a forecast'));
+    await p.click('[data-card=chain] [data-k="ch-OIL"]');
+    same(await p.$$eval('[data-ch-list=OIL] [data-ch-sector]', (l) => l.map((li) => [li.dataset.chSector, li.querySelector('[data-ch-say]').textContent])),
+      [['S30', '같은 방향 · 약함 (+0.12)'], ['S10', '한쪽 값이 변하지 않아 계산하지 않음'], ['S20', '자료 없음'], ['S40', '자료 없음']], L('another variable: a missing row is said, never hidden'));
+    same(await p.$$eval('[data-k^="ch-go-"]', (l) => l.length), 0, L('no 이동 for a sector the published classification does not have'));
+    await p.click('[data-k="tab-leaderboard"]'); await p.click('[data-k="tab-macro"]'); await p.locator('[data-card=chain]').waitFor();
+    same(await p.evaluate(() => window.__chReads), 1, L('read once per visit'));
+    if (width === 390) {
+      await p.click('[data-k="tab-leaderboard"]'); await p.locator('[data-rank-table] [data-k^=row-]').first().click(); await p.locator('[data-card=company]').waitFor();
+      await p.click('[data-k="tab-macro"]'); await p.waitForTimeout(300);
+      same(await p.$$eval('[data-card=chain],[data-card=chain-sector]', (l) => l.length), 0, L('a company\'s 매크로 tab has no 연쇄 효과'));
+    }
+    same(await p.evaluate(() => [window.__storage, window.__csp, document.documentElement.scrollWidth - window.innerWidth]), [0, 0, 0], L('no storage, no CSP violation (SVG attributes), no overflow'));
+    same(w.errors, [], L('no console error'));
+    await w.context.close();
+  }
+  // With a classification (stand-in): a sector row opens that sector, whose page lists every variable against it.
+  for (const width of [390, 1440]) {
+    const L = (m) => `${width} chain effect, classified: ${m}`, w = await open(width, { body: chDoc(), fail: false, classify: true }), p = w.page;
+    await p.locator('[data-card=chain]').waitFor();
+    same(await p.$$eval('[data-k^="ch-go-"]', (l) => l.map((b) => b.dataset.k)), ['ch-go-S20', 'ch-go-S10', 'ch-go-S40', 'ch-go-S30'], L('every published sector row opens its sector'));
+    await p.click('[data-k="ch-go-S20"]'); await p.locator('[data-card="chain-sector"]').waitFor();
+    same([await p.$eval('[data-card="chain-sector"] h2', (x) => x.textContent), await p.$$eval('[data-ch-sector-list=S20] [data-ch-ind]', (l) => l.map((li) => [li.dataset.chInd, li.querySelector('[data-ch-say]').textContent]))],
+      ['합성 금융과 함께 움직인 변수', [['RATE', '같은 방향 · 강함 (+0.71)'], ['OIL', '자료 없음']]], L('the sector page: every variable, strongest first, a missing one said'));
+    same(await p.$$eval('[data-card=chain]', (l) => l.length), 0, L('the market-wide card stays on 전체 시장'));
+    same(await p.evaluate(() => [window.__chReads, window.__storage, window.__csp, document.documentElement.scrollWidth - window.innerWidth]), [1, 0, 0, 0], L('still one read; no storage, CSP violation or overflow'));
+    same(w.errors, [], L('no console error'));
+    await w.context.close();
+  }
+  const f = await open(390, { body: chDoc(), fail: true });
+  await f.page.waitForTimeout(500);
+  same([await f.page.$$eval('[data-card=chain]', (l) => l.length), await f.page.evaluate(() => window.__chReads)], [0, 1], '390 chain effect: a failed read shows no card (and is not retried)');
+  same(f.errors, [], '390 chain effect: failure without console error');
+  await f.context.close();
+}
 async function qcWalk(browser, server) {
   phase = 'sector-cycles';
   const doc = qcDoc();
@@ -2838,6 +2922,7 @@ async function loginWalk(browser, server) {
     await ecWalk(browser, server);
     await qgvCmpWalk(browser, server);
     await classWalk(browser, server);
+    await chWalk(browser, server);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await liveWalk(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await newsEdges(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await lightsEdges(browser, server, w, h);
