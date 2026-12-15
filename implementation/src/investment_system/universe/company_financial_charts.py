@@ -33,7 +33,13 @@ Metric definitions (PROVISIONAL, methodology needs owner approval; see "Open que
   pretax income clamped to [0, 0.5] when pretax > 0, else 21%; invested capital = equity + debt - cash
   (v2_factors._Company.invested_capital, incl. its debt lines and zero-debt rule), > 0 at BOTH the opening (prior FY
   end) and the closing balance sheet, else INVESTED_CAPITAL_UNAVAILABLE (no closing-only fallback). Financial SIC
-  6000-6499: ROIC_NOT_APPLICABLE_FINANCIAL.
+  6000-6499: ROIC_NOT_APPLICABLE_FINANCIAL. Operands: the facts invested_capital actually selected at each balance
+  sheet (own end date and filing; `<item>.closing|opening`), the debt line actually used (total long-term, noncurrent
+  [+ current maturities], noncurrent + DebtCurrent, short-term; a line without an operand was unreported and counted
+  0 by that formula), a NODEBT lease substitute (finance_lease_*), or the NODEBT zero-debt assumption
+  (`debt.closing|opening_zero_rule`, no filing). When the nearest fact alone does not pin an operand (two different
+  ends equally near the balance-sheet date, or the traced facts do not give v2_factors' value) the value is null with
+  ROIC_OPERAND_UNRESOLVED. Formulas unchanged (owner approval pending).
 - roic (FQ) has period_basis TTM over the four quarters ending at the quarter end; the averaging method of invested
   capital over a TTM window is not decided, so every FQ ROIC row is null with ROIC_METHOD_PENDING.
 
@@ -41,6 +47,15 @@ FQ standalone quarters (producer-side differencing): fiscal year (S, E) from the
 e1 < e2 < e3 are the ends of 10-Q YTD facts starting at S. Q1 = YTD(S, e1); Qn = YTD(S, en) - YTD(S, en-1);
 Q4 = FY(S, E) - YTD(S, e3); minuend and subtrahend from the same concept. A missing component ->
 YTD_COMPONENT_MISSING. The current (incomplete) fiscal year contributes its reported quarters.
+
+Restatements: a fact whose period was reported earlier (same concept, unit, period; filed earlier) with another value
+is restated; its operand keeps the superseding filing (the value used, latest filing wins) and `original` = the
+filing that first reported the period. `original` is null (unconfirmed) when that filing cannot be placed in time
+(not in submissions), when its first day holds two different rows, or when the fact comes from an amendment (*/A)
+with no earlier row. A same-value re-report is not a restatement. Replay as of `as_of`: a row accepted after `as_of`
+is dropped when an earlier public row of the same period exists (the earlier value stands); a late row with no
+earlier one still gives NOT_PUBLIC_AS_OF. v1 evidence_refs list only the filings of the values used (not originals).
+Screen display of restatements and the official methodology await owner approval.
 
 Open questions (owner/Codex): the FCF/ROIC definitions above; the FQ TTM ROIC averaging rule; share-basis (split)
 adjustment of EPS; whether amended filings (form) belong in row metadata; how many FY/FQ periods fit the 1.8 MB budget
@@ -56,16 +71,21 @@ Schema 2 format (`company-financial-charts/2`; build_document_v2 / to_v2; refere
 restore_operands). Schema 1 stays the default output until the reader understands schema 2.
 - Document = the v1 header keys (schema "company-financial-charts/2") plus fixed vocabularies that must equal:
   `metrics` = METRICS (grid row order), `cell_columns` = ["value","reason","operands"], `operand_columns` =
-  ["role","span","evidence"], `evidence_columns` = ["accession","published_at","hash"], `roles` = ROLES
-  (<item>.value|minuend|subtrahend for flows, <item>.closing|opening for instants, then "UNKNOWN").
+  ["role","span","evidence","original"], `evidence_columns` = ["accession","published_at","hash"], `roles` = ROLES
+  (<item>.value|minuend|subtrahend for flows, <item>.closing|opening for instants, the
+  assumption roles debt.closing_zero_rule|opening_zero_rule, then "UNKNOWN").
 - issuers[i] = {issuer_id, trends, guidance, growth}; guidance/growth as in v1. trends has exactly the keys
   status, reason, scope, currency, hashes, evidence, spans, periods, operands, grid. All indices are 0-based ints.
   - hashes: [sha256 hex]: distinct companyfacts hashes of the issuer.
   - evidence: [[accession, published_at]] when len(hashes) == 1 (hash = hashes[0]), else
-    [[accession, published_at, hash index]].
+    [[accession, published_at, hash index]]. accession is written without its 10-digit prefix ("YY-NNNNNN") exactly
+    when that prefix equals the issuer_id; any other prefix (filing agent) keeps the full number; a full number with
+    the issuer's prefix is invalid (one encoding). Lossless: decode "YY-NNNNNN" as issuer_id + "-" + it.
   - spans: [[start | null, end]] ISO days; start null = a balance-sheet instant.
   - periods: [[frequency "FY"|"FQ", span index]] = the grid columns; the span start is never null.
-  - operands: [[role index, span index | null (only for UNKNOWN), evidence index]].
+  - operands: [[role index, span index | null (only for UNKNOWN), evidence index | null (only for an assumption
+    role)]] or, for a restated fact, [..., original] with original = evidence index of the original filing (not the
+    operand's own) or null = original unconfirmed. Evidence reached only as an original is valid.
   - grid: len(metrics) rows x len(periods) cells; a cell is null (no such row) or [value, reason, [operand indices]]
     or [value, reason, [operand indices], overrides]. Cells restore metric-major, then column order.
   - scope, currency: issuer-common values (those of the first row).
@@ -77,16 +97,19 @@ restore_operands). Schema 1 stays the default output until the reader understand
   - v1 evidence_refs of a cell = the distinct (accession, sha256, published_at) of its operands, sorted.
   - Not READY (or no rows): scope, currency null and every table/grid [].
   - Invalid: wrong keys/widths, an index out of range / not an int / bool, a duplicate entry in any table, an entry no
-    cell reaches (hash, evidence, span, period column, operand), an operand repeated in one cell. Two roles pointing
+    cell reaches (hash, evidence, span, period column, operand), an operand repeated in one cell, an assumption role
+    with evidence or a fact role without, an original on an assumption/UNKNOWN role or equal to the own evidence. Two roles pointing
     at the same evidence index are valid.
   Tiny example (revenue FY 1000; fcf FY 170 = OCF 210 - capex 40 of one 10-K; other metrics absent):
     "trends": {"status": "READY", "reason": null, "scope": "consolidated", "currency": "USD", "hashes": ["eee...e"],
-      "evidence": [["0000000042-26-000001", "2026-02-13T20:05:01Z"]], "spans": [["2025-01-01", "2025-12-31"]],
+      "evidence": [["26-000001", "2026-02-13T20:05:01Z"]], "spans": [["2025-01-01", "2025-12-31"]],
       "periods": [["FY", 0]], "operands": [[0, 0, 0], [9, 0, 0], [12, 0, 0]],
       "grid": [[[1000, null, [0]]], [null], [null], [[170, null, [1, 2]]], [null], [null]]}
   (roles 0 revenue.value, 9 operating_cash_flow.value, 12 capital_expenditure.value; test vector
-  FORMAT_EXAMPLE_TRENDS.) Size: 504 synthetic issuers x 4 FY + 4 FQ: friendly 1,695,542 B; mixed worst-ish (two
-  hashes, comparatives re-reported, 8% facts missing, 12-13 digit flows) 1,827,639 B > MAX_BYTES -> TOO_LARGE.
+  FORMAT_EXAMPLE_TRENDS; issuer_id 0000000042.) Size (uncompressed UTF-8): 504 synthetic issuers x 4 FY + 4 FQ:
+  friendly 1,645,901 B (was 1,695,542 before accession compression); mixed worst-ish (two hashes, comparatives
+  re-reported and annual ones restated, 8% facts missing, 12-13 digit flows) 1,785,591 B <= MAX_BYTES (was 1,827,639;
+  1,752,500 with compression alone, +33,091 for the original-filing references of restated facts).
 """
 from __future__ import annotations
 
@@ -111,14 +134,18 @@ DEFAULT_FQ_QUARTERS = 4
 QUARTER_TOLERANCE_DAYS = vf.YTD_TOLERANCE_DAYS
 FLOW_ITEMS = ('revenue', 'eps_diluted', 'ebit', 'operating_cash_flow', 'capital_expenditure', 'pretax_income',
               'income_tax')
-INSTANT_ITEMS = ('equity', 'cash_and_equivalents') + vf.DEBT_ITEMS
+INSTANT_ITEMS = ('equity', 'cash_and_equivalents') + vf.DEBT_ITEMS \
+    + ('finance_lease_total', 'finance_lease_noncurrent', 'finance_lease_current')   # NODEBT lease substitute
 UNKNOWN_ROLE = 'UNKNOWN'
 # Operand roles: <v2_factors item>.<part>. A flow is `value` (one fact) or `minuend`/`subtrahend` (YTD differencing,
-# Q4 = FY - 9M); a balance-sheet instant is `closing`/`opening`. UNKNOWN: legacy v1 input (roles not recorded).
+# Q4 = FY - 9M); a balance-sheet instant is `closing`/`opening`. Assumption roles (no filing; evidence null):
+# `debt.<closing|opening>_zero_rule` = no debt line reported, rule NODEBT of v2_factors gave debt 0 (a lease
+# substitute instead appears as finance_lease_* operands). UNKNOWN: legacy v1 input (roles not recorded).
+ASSUMPTION_ROLES = ('debt.closing_zero_rule', 'debt.opening_zero_rule')
 ROLES = tuple(f'{i}.{p}' for i in FLOW_ITEMS for p in ('value', 'minuend', 'subtrahend')) \
-    + tuple(f'{i}.{p}' for i in INSTANT_ITEMS for p in ('closing', 'opening')) + (UNKNOWN_ROLE,)
+    + tuple(f'{i}.{p}' for i in INSTANT_ITEMS for p in ('closing', 'opening')) + ASSUMPTION_ROLES + (UNKNOWN_ROLE,)
 CELL_COLUMNS = ('value', 'reason', 'operands')            # optional 4th element: overrides object
-OPERAND_COLUMNS = ('role', 'span', 'evidence')
+OPERAND_COLUMNS = ('role', 'span', 'evidence', 'original')   # optional 4th element: restated operand only
 EVIDENCE_COLUMNS = ('accession', 'published_at', 'hash')   # `hash` present only when the issuer has >1 hash
 TRENDS_V2_KEYS = ('status', 'reason', 'scope', 'currency', 'hashes', 'evidence', 'spans', 'periods', 'operands', 'grid')
 OVERRIDES = ('period_basis', 'period_start', 'scope', 'currency', 'unit', 'share_basis')
@@ -126,7 +153,8 @@ OVERRIDES = ('period_basis', 'period_start', 'scope', 'currency', 'unit', 'share
 # Row-level reasons (value null).
 REASONS = ('SEC_FACT_MISSING', 'YTD_COMPONENT_MISSING', 'QUARTER_EPS_NOT_REPORTED', 'REVENUE_NONPOSITIVE',
            'INVESTED_CAPITAL_UNAVAILABLE', 'ROIC_METHOD_PENDING', 'ROIC_NOT_APPLICABLE_FINANCIAL',
-           'PUBLICATION_TIME_UNRESOLVED', 'NOT_PUBLIC_AS_OF')
+           'PUBLICATION_TIME_UNRESOLVED', 'NOT_PUBLIC_AS_OF', 'ROIC_OPERAND_UNRESOLVED')
+ASSUMED = 'ASSUMED'   # internal filing marker of an assumption operand
 # Section-level reasons.
 NOT_COLLECTED = 'SEC_FACTS_NOT_COLLECTED'          # status NOT_COLLECTED: no bytes for the issuer in this run
 SECTION_REASONS = ('INVALID_INPUT', 'NO_ANNUAL_SEC_FINANCIALS')   # status UNAVAILABLE
@@ -233,6 +261,8 @@ class _Issuer:
         if not self.ok:
             return
         self.f = vf._Facts(payload, taxonomy, currency, cutoff)
+        group = payload.get('facts', {}).get(taxonomy) if isinstance(payload.get('facts'), dict) else None
+        self.group, self._histories = group if isinstance(group, dict) else {}, {}
         self.currency, self.times, self.sha, self.as_of = currency, times, sha, as_of
         self.financial = vf.profile_for_sic(sic) == 'FINANCIAL'
 
@@ -286,35 +316,105 @@ class _Issuer:
 
     # ---- evidence ----
     def _operands(self, operands):
-        """[(role, start|None, end, filing)] in computation order -> operand dicts (one per operand, duplicates of a
-        filing kept: two roles may share it)."""
+        """[(role, start|None, end, filing, original)] in computation order -> operand dicts (one per operand, duplicates
+        of a filing kept: two roles may share it). An assumption operand (filing ASSUMED) has no filing: accession,
+        sha256 and published_at None. `original` (key present only for a restated fact): the filing that first reported
+        the period, or None when that original cannot be confirmed."""
         out = []
-        for role, start, end, filing in operands:
-            accn = _accession(filing[0]) if filing else None
-            when = self.times.get(accn) if accn else None
-            if when is None:
-                raise _Missing('PUBLICATION_TIME_UNRESOLVED')
-            if when > self.as_of:
-                raise _Missing('NOT_PUBLIC_AS_OF')
-            out.append({'role': role, 'period_start': None if start is None else start.isoformat(),
-                        'period_end': end.isoformat(), 'accession': accn, 'sha256': self.sha, 'published_at': when})
+        for role, start, end, filing, original in operands:
+            entry = {'role': role, 'period_start': None if start is None else start.isoformat(),
+                     'period_end': end.isoformat(), 'accession': None, 'sha256': None, 'published_at': None}
+            if filing != ASSUMED:
+                accn = _accession(filing[0]) if filing else None
+                when = self.times.get(accn) if accn else None
+                if when is None:
+                    raise _Missing('PUBLICATION_TIME_UNRESOLVED')
+                if when > self.as_of:
+                    raise _Missing('NOT_PUBLIC_AS_OF')
+                entry.update(accession=accn, sha256=self.sha, published_at=when)
+            if original is not False:
+                entry['original'] = self._original_ref(original)
+            out.append(entry)
         return out
 
-    @staticmethod
-    def _op(item, part, hit, source):
-        return (f'{item}.{part}', hit[1], hit[2], source.get((hit[1], hit[2])))
+    def _original_ref(self, filing):
+        accn = _accession(filing[0]) if filing else None
+        when = self.times.get(accn) if accn else None
+        if when is None or when > self.as_of:
+            return None   # the original filing cannot be placed in time: original unconfirmed
+        return {'accession': accn, 'sha256': self.sha, 'published_at': when}
+
+    def _history(self, item, n, key):
+        """[(filed, accession, value, form)] of every companyfacts row of concept n of `item` for period `key` that
+        v2_factors._Facts._table would read (same unit, cutoff, form and span rules), before its latest-filing-wins."""
+        concept = self.f.concepts[item][n]
+        cache = self._histories.setdefault((item, n), None)
+        if cache is None:
+            cache = self._histories[(item, n)] = {}
+            node = self.group.get(concept)
+            rows = node.get('units', {}).get(self.f._unit(item)) \
+                if isinstance(node, dict) and isinstance(node.get('units'), dict) else None
+            instant = item in vf.INSTANT_ITEMS
+            for row in rows if isinstance(rows, list) else ():
+                if not isinstance(row, dict):
+                    continue
+                form, filed, value, end = row.get('form'), vf._day(row.get('filed')), row.get('val'), vf._day(row.get('end'))
+                if end is None or filed is None or filed > self.f.cutoff or not vf._finite(value):
+                    continue
+                if instant:
+                    if form not in vf.INSTANT_FORMS or row.get('start') is not None and vf._day(row.get('start')) is not None:
+                        continue
+                    k = (None, end)
+                else:
+                    start = vf._day(row.get('start'))
+                    if start is None:
+                        continue
+                    days = (end - start).days
+                    if not (vf.ANNUAL_DAYS[0] <= days <= vf.ANNUAL_DAYS[1] and form in vf.ANNUAL_FORMS
+                            or vf.YTD_DAYS[0] <= days <= vf.YTD_DAYS[1] and form in vf.QUARTER_FORMS):
+                        continue
+                    k = (start, end)
+                accn = row.get('accn') if isinstance(row.get('accn'), str) else None
+                cache.setdefault(k, []).append((filed, accn, value, form))
+        return cache.get(key, [])
+
+    def _restatement(self, item, n, key, kept):
+        """False: not restated. Else the original filing (accession, filed) of a restated fact, or None (unconfirmed).
+        Restated = an earlier-filed row of the same concept and period has another value (the kept, latest filing
+        supersedes it), or the kept filing is an amendment (form */A) and no earlier row exists. The original is the
+        earliest-filed row; two rows of that day with different values or filings leave it unconfirmed."""
+        if kept is None:
+            return False
+        rows = self._history(item, n, key)
+        value = self.f.items[item][n][key]
+        earlier = [r for r in rows if r[0] < kept[1]]
+        if earlier:
+            if all(r[2] == value for r in earlier):
+                return False
+            first = min(r[0] for r in earlier)
+            day = {(r[1], r[2]) for r in earlier if r[0] == first}
+            if len(day) != 1:
+                return None
+            return (next(iter(day))[0], first)
+        forms = {r[3] for r in rows if r[0] == kept[1] and r[1] == kept[0]}
+        return None if any(isinstance(f, str) and f.endswith('/A') for f in forms) else False
+
+    def _op(self, item, part, hit, n):
+        key = (hit[1], hit[2])
+        filing = self.f.sources[item][n].get(key)
+        return (f'{item}.{part}', hit[1], hit[2], filing, self._restatement(item, n, key, filing))
 
     # ---- one concept per value ----
     def fy_flow(self, item, start, end):
-        for table, source in zip(self.f.items[item], self.f.sources[item]):
+        for n, table in enumerate(self.f.items[item]):
             hit = self.f.annual(item, end, [table])
             if hit is not None and abs((hit[1] - start).days) <= QUARTER_TOLERANCE_DAYS:
-                return hit[0], [self._op(item, 'value', hit, source)]
+                return hit[0], [self._op(item, 'value', hit, n)]
         raise _Missing('SEC_FACT_MISSING')
 
     def fq_flow(self, item, start, previous, end, fy_end):
         partial = False
-        for table, source in zip(self.f.items[item], self.f.sources[item]):
+        for n, table in enumerate(self.f.items[item]):
             one = [table]
             if fy_end is not None:
                 cur = self.f.annual(item, fy_end, one)
@@ -324,13 +424,13 @@ class _Issuer:
             if cur is None:
                 continue
             if previous is None:
-                return cur[0], [self._op(item, 'value', cur, source)]
+                return cur[0], [self._op(item, 'value', cur, n)]
             prev = self.f.ytd(item, start, previous, one)
             if prev is None:
                 partial = True
                 continue
-            return _number(cur[0] - prev[0]), [self._op(item, 'minuend', cur, source),
-                                               self._op(item, 'subtrahend', prev, source)]
+            return _number(cur[0] - prev[0]), [self._op(item, 'minuend', cur, n),
+                                               self._op(item, 'subtrahend', prev, n)]
         raise _Missing('YTD_COMPONENT_MISSING' if partial else 'SEC_FACT_MISSING')
 
     def flow(self, item, period):
@@ -344,10 +444,10 @@ class _Issuer:
         if fy_end is not None:
             raise _Missing('QUARTER_EPS_NOT_REPORTED')
         first = start if previous is None else previous + timedelta(days=1)
-        for table, source in zip(self.f.items['eps_diluted'], self.f.sources['eps_diluted']):
+        for n, table in enumerate(self.f.items['eps_diluted']):
             hit = self.f.ytd('eps_diluted', first, end, [table])
             if hit is not None and (hit[2] - hit[1]).days <= 100:
-                return hit[0], [self._op('eps_diluted', 'value', hit, source)]
+                return hit[0], [self._op('eps_diluted', 'value', hit, n)]
         raise _Missing('QUARTER_EPS_NOT_REPORTED' if previous is not None else 'SEC_FACT_MISSING')
 
     def fcf(self, period):
@@ -362,16 +462,67 @@ class _Issuer:
             raise _Missing('REVENUE_NONPOSITIVE')
         return vf._round(num / revenue), a + b
 
-    def _instant_filings(self, target, part):
-        out = []
-        for item in INSTANT_ITEMS:
-            for table, source in zip(self.f.items[item], self.f.sources[item]):
-                hits = sorted((abs((end - target).days), end) for (_, end) in table
-                              if abs((end - target).days) <= vf.YEAR_TOLERANCE_DAYS)
-                if hits:
-                    out.append(self._op(item, part, (None, None, hits[0][1]), source))
-                    break
-        return out
+    # ---- invested capital: the facts v2_factors._Company.invested_capital actually selected ----
+    def _instant(self, item, target, part):
+        """(value, operand) of v2_factors._Facts.instant(item, target): the first concept with a fact within
+        YEAR_TOLERANCE_DAYS, nearest end. None when not reported. Two different ends equally near -> the nearest fact
+        alone does not pin the operand: ROIC_OPERAND_UNRESOLVED."""
+        for n, table in enumerate(self.f.items[item]):
+            hits = sorted((abs((end - target).days), end) for (_, end) in table
+                          if abs((end - target).days) <= vf.YEAR_TOLERANCE_DAYS)
+            if hits:
+                if len(hits) > 1 and hits[1][0] == hits[0][0]:
+                    raise _Missing('ROIC_OPERAND_UNRESOLVED')
+                end = hits[0][1]
+                return table[(None, end)], self._op(item, part, (None, None, end), n)
+        return None
+
+    def _debt(self, target, part):
+        """(debt, operands) following v2_factors._Company.debt_at, then rule NODEBT (debt_rule); None when neither
+        gives a debt (then invested_capital is None as well). A debt_at line without an operand was not reported and
+        counts as 0 in that formula (which lines that is follows from the operands present: total long-term [+ short];
+        noncurrent [+ current maturities] [+ short]; noncurrent + DebtCurrent; short alone), so it is not written."""
+        inst = lambda item: self._instant(item, target, part)
+        total = inst('debt_total_long_term')
+        if total is not None:
+            long_term, ops = total[0], [total[1]]
+        else:
+            noncurrent, current = inst('debt_noncurrent'), inst('debt_current_maturities')
+            if current is None and noncurrent is not None:
+                combined = inst('debt_current_total')
+                if combined is not None:
+                    return noncurrent[0] + combined[0], [noncurrent[1], combined[1]]
+            if noncurrent is None:
+                long_term, ops = None, []
+            else:
+                long_term = noncurrent[0] + (current[0] if current is not None else 0.0)
+                ops = [noncurrent[1]] + ([current[1]] if current is not None else [])
+        short = inst('debt_short_term')
+        if long_term is not None or short is not None:
+            ops = ops + ([short[1]] if short is not None else [])
+            return (long_term if long_term is not None else 0.0) + (short[0] if short is not None else 0.0), ops
+        debt = vf._Company(self.f, target).debt_rule(target)
+        if debt is None:
+            return None
+        lease_total = inst('finance_lease_total')
+        parts = (inst('finance_lease_noncurrent'), inst('finance_lease_current'))
+        if lease_total is None and all(p is None or p[0] == 0 for p in parts):
+            return 0.0, [(f'debt.{part}_zero_rule', None, target, ASSUMED, False)]
+        if lease_total is not None:
+            return float(lease_total[0]), [lease_total[1]]
+        return float(parts[0][0] + parts[1][0]), [parts[0][1], parts[1][1]]
+
+    def _invested_capital(self, target, part, expected):
+        """Operands of invested capital = equity + debt - cash at one balance sheet. The traced operands must give the
+        value v2_factors computed (`expected`), else the operands are not pinned: ROIC_OPERAND_UNRESOLVED."""
+        equity, debt, cash = (self._instant('equity', target, part), self._debt(target, part),
+                              self._instant('cash_and_equivalents', target, part))
+        if None in (equity, debt, cash):
+            raise _Missing('ROIC_OPERAND_UNRESOLVED')
+        value = equity[0] + debt[0] - cash[0]
+        if not math.isclose(value, expected, rel_tol=1e-12, abs_tol=1e-9):
+            raise _Missing('ROIC_OPERAND_UNRESOLVED')
+        return [equity[1]] + debt[1] + [cash[1]]
 
     def roic_fy(self, start, end):
         if self.financial:
@@ -390,7 +541,8 @@ class _Issuer:
         closing, opening = company.invested_capital(0), company.invested_capital(1)
         if closing is None or opening is None:
             raise _Missing('INVESTED_CAPITAL_UNAVAILABLE')
-        refs = refs + self._instant_filings(end, 'closing') + self._instant_filings(company.end(1), 'opening')
+        refs = refs + self._invested_capital(company.end(0), 'closing', closing) \
+            + self._invested_capital(company.end(1), 'opening', opening)
         return vf._round(ebit * (1.0 - rate) / ((closing + opening) / 2.0)), refs
 
     # ---- rows ----
@@ -441,6 +593,25 @@ class _Issuer:
         return out
 
 
+def _exclude_late_restatements(facts, times, stamp):
+    """Replay as of `stamp`: a companyfacts row whose filing was accepted after `stamp` is dropped when the same
+    concept, unit and period also has a row whose filing was accepted by `stamp` (a later restatement or re-report is
+    not part of that-time data; the earlier value stands). A late row with no earlier public row is kept, so its value
+    stays null with NOT_PUBLIC_AS_OF. Rows of unknown acceptance time are kept. Mutates the parsed payload."""
+    groups = facts.get('facts') if isinstance(facts.get('facts'), dict) else {}
+    for group in groups.values():
+        for node in group.values() if isinstance(group, dict) else ():
+            units = node.get('units') if isinstance(node, dict) else None
+            for unit, rows in units.items() if isinstance(units, dict) else ():
+                if not isinstance(rows, list):
+                    continue
+                when = [times.get(_accession(r.get('accn'))) if isinstance(r, dict) else None for r in rows]
+                public = {(r.get('start'), r.get('end')) for r, w in zip(rows, when) if w is not None and w <= stamp}
+                units[unit] = [r for r, w in zip(rows, when)
+                               if not (w is not None and w > stamp and (r.get('start'), r.get('end')) in public)]
+    return facts
+
+
 def _section(status, reason, rows=()):
     return {'status': status, 'reason': reason, 'rows': list(rows)}
 
@@ -449,8 +620,8 @@ def build_trends(*, cik, companyfacts_body, submissions_bodies, as_of, fy_years=
                  fq_quarters=DEFAULT_FQ_QUARTERS, operands=False):
     """The `trends` section of one issuer from its SEC companyfacts bytes and submissions bytes (main document first,
     then any `filings.files` pages). Never raises for bad content: INVALID_INPUT / NO_ANNUAL_SEC_FINANCIALS.
-    operands=True adds to every row `operands`: [{role, period_start, period_end, accession, sha256, published_at}] in
-    computation order (input of build_document_v2; build_document drops it)."""
+    operands=True adds to every row `operands`: [{role, period_start, period_end, accession, sha256, published_at
+    [, original]}] in computation order (input of build_document_v2; build_document drops it)."""
     _need(_cik_ok(cik) and _aware(as_of) and type(fy_years) is int and type(fq_quarters) is int
           and fy_years >= 0 and fq_quarters >= 0 and type(operands) is bool)
     if type(companyfacts_body) is not bytes or not isinstance(submissions_bodies, (list, tuple)) or not submissions_bodies \
@@ -465,6 +636,7 @@ def build_trends(*, cik, companyfacts_body, submissions_bodies, as_of, fy_years=
         if not isinstance(subs[0], dict) or str(subs[0].get('cik')).zfill(10) != cik:
             return _section('UNAVAILABLE', 'INVALID_INPUT')
         times = acceptance_times(cik, subs)
+        facts = _exclude_late_restatements(facts, times, stamp)
         sic = subs[0].get('sic') if isinstance(subs[0].get('sic'), str) else None
         issuer = _Issuer(facts, as_of.astimezone(timezone.utc).date(), sic, times,
                          hashlib.sha256(companyfacts_body).hexdigest(), stamp, operands)
@@ -586,7 +758,7 @@ def _ev_key(ref):
 def project_evidence(operands):
     """v1 `evidence_refs` of a row: one entry per distinct (accession, sha256, published_at) of its operands, sorted.
     Two operands from one filing (e.g. two roles of the same filing) give ONE entry; roles cannot be read back."""
-    unique = {_ev_key(o): o for o in operands}
+    unique = {_ev_key(o): o for o in operands if o['accession'] is not None}   # assumption operands: no filing
     return [{'accession': k[0], 'sha256': k[1], 'published_at': k[2]} for k in sorted(unique)]
 
 
@@ -635,7 +807,31 @@ def _legacy_operands(row):
     return [dict(ref, role=UNKNOWN_ROLE, period_start=None, period_end=None) for ref in row['evidence_refs']]
 
 
-def _encode_trends(trends, operand_lists):
+_FULL_ACCESSION = re.compile(r'([0-9]{10})-([0-9]{2}-[0-9]{6})')
+_SHORT_ACCESSION = re.compile(r'[0-9]{2}-[0-9]{6}')
+
+
+def _pack_accession(accession, issuer_id):
+    """Lossless: an accession whose 10-digit prefix equals the issuer's CIK exactly is written without it
+    ("YY-NNNNNN"); any other prefix (a filing agent) keeps the full number. A text that already has the short form is
+    not representable (it would decode with the issuer prefix)."""
+    full = _FULL_ACCESSION.fullmatch(accession)
+    if full and full.group(1) == issuer_id:
+        return full.group(2)
+    _need(_SHORT_ACCESSION.fullmatch(accession) is None)
+    return accession
+
+
+def _unpack_accession(text, issuer_id):
+    _need(type(text) is str)
+    if _SHORT_ACCESSION.fullmatch(text):
+        return f'{issuer_id}-{text}'
+    full = _FULL_ACCESSION.fullmatch(text)
+    _need(full is None or full.group(1) != issuer_id)   # one encoding: the issuer prefix is always left out
+    return text
+
+
+def _encode_trends(trends, operand_lists, issuer_id):
     empty = {'status': trends['status'], 'reason': trends['reason'], 'scope': None, 'currency': None, 'hashes': [],
              'evidence': [], 'spans': [], 'periods': [], 'operands': [], 'grid': []}
     rows = trends['rows']
@@ -669,15 +865,22 @@ def _encode_trends(trends, operand_lists):
             row = rows[n]
             ops = operand_lists[n] if operand_lists and operand_lists[n] is not None else _legacy_operands(row)
             idx = []
+
+            def filing(ref):
+                if ref is None:
+                    return None
+                return evidence.add([_pack_accession(ref['accession'], issuer_id), ref['published_at'],
+                                     hashes.add(ref['sha256'])])
             for op in ops:
                 if op['role'] == UNKNOWN_ROLE:
                     span = None
                 else:
                     span = spans.add([op['period_start'], op['period_end']])
-                h = hashes.add(op['sha256'])
-                entry = [op['accession'], op['published_at'], h]
-                e = evidence.add(entry)
-                i = operands.add([ROLES.index(op['role']), span, e])
+                e = None if op['role'] in ASSUMPTION_ROLES else filing(op)
+                entry = [ROLES.index(op['role']), span, e]
+                if 'original' in op:
+                    entry.append(filing(op['original']))
+                i = operands.add(entry)
                 _need(i not in idx)
                 idx.append(i)
             cell = [row['value'], row['reason'], idx]
@@ -706,7 +909,7 @@ def _unique(entries):
     _need(len({json.dumps(e) for e in entries}) == len(entries))   # no duplicate dictionary entries
 
 
-def _decode_trends(trends):
+def _decode_trends(trends, issuer_id):
     """Rows (v1 keys + `operands`) of a schema-2 trends section; bad shape, index, duplicate or unreferenced entry ->
     ValueError(INVALID). Values are checked afterwards on the v1 projection."""
     _need(type(trends) is dict and tuple(sorted(trends)) == tuple(sorted(TRENDS_V2_KEYS)))
@@ -724,6 +927,7 @@ def _decode_trends(trends):
     for e in evidence:
         _need(type(e) is list and len(e) == width and type(e[0]) is str and type(e[1]) is str
               and (width == 2 or _index_ok(e[2], len(hashes))))
+    accessions = [_unpack_accession(e[0], issuer_id) for e in evidence]
     _need(width == 2 or {e[2] for e in evidence} == set(range(len(hashes))))
     for span in spans:
         _need(type(span) is list and len(span) == 2 and (span[0] is None or _day_ok(span[0])) and _day_ok(span[1])
@@ -732,10 +936,16 @@ def _decode_trends(trends):
         _need(type(period) is list and len(period) == 2 and period[0] in ('FY', 'FQ') and _index_ok(period[1], len(spans))
               and spans[period[1]][0] is not None)
     for op in operands:
-        _need(type(op) is list and len(op) == 3 and _index_ok(op[0], len(ROLES)) and _index_ok(op[2], len(evidence)))
-        _need(op[1] is None if ROLES[op[0]] == UNKNOWN_ROLE else _index_ok(op[1], len(spans)))
+        _need(type(op) is list and len(op) in (3, 4) and _index_ok(op[0], len(ROLES)))
+        role = ROLES[op[0]]
+        _need(op[1] is None if role == UNKNOWN_ROLE else _index_ok(op[1], len(spans)))
+        _need(op[2] is None if role in ASSUMPTION_ROLES else _index_ok(op[2], len(evidence)))
+        # original: only on a fact operand; an evidence index of another filing, or null = original unconfirmed
+        _need(len(op) == 3 or role not in ASSUMPTION_ROLES + (UNKNOWN_ROLE,)
+              and (op[3] is None or _index_ok(op[3], len(evidence)) and op[3] != op[2]))
     used_spans = {p[1] for p in periods} | {o[1] for o in operands if o[1] is not None}
-    _need(used_spans == set(range(len(spans))) and {o[2] for o in operands} == set(range(len(evidence))))
+    used_evidence = {o[2] for o in operands if o[2] is not None} | {o[3] for o in operands if len(o) == 4 and o[3] is not None}
+    _need(used_spans == set(range(len(spans))) and used_evidence == set(range(len(evidence))))
     _need(len(grid) == len(METRICS) and all(type(line) is list and len(line) == len(periods) for line in grid))
     rows, used_ops, used_periods = [], set(), set()
     for metric, line in zip(METRICS, grid):
@@ -758,12 +968,18 @@ def _decode_trends(trends):
             _need(all(overrides[k] != default[k] for k in overrides))   # one encoding: no redundant override
             value = dict(default, **overrides)
             ops = []
+
+            def ref(e):
+                return {'accession': None, 'sha256': None, 'published_at': None} if e is None else \
+                    {'accession': accessions[e], 'sha256': hashes[0 if width == 2 else evidence[e][2]],
+                     'published_at': evidence[e][1]}
             for i in idx:
-                role, op_span, e = operands[i]
-                accession, published_at = evidence[e][0], evidence[e][1]
+                role, op_span, e = operands[i][:3]
                 op_start, op_end = (None, None) if op_span is None else spans[op_span]
-                ops.append({'role': ROLES[role], 'period_start': op_start, 'period_end': op_end, 'accession': accession,
-                            'sha256': hashes[0 if width == 2 else evidence[e][2]], 'published_at': published_at})
+                op = dict({'role': ROLES[role], 'period_start': op_start, 'period_end': op_end}, **ref(e))
+                if len(operands[i]) == 4:
+                    op['original'] = None if operands[i][3] is None else ref(operands[i][3])
+                ops.append(op)
             row = {'metric': metric, 'frequency': freq, 'period_basis': value['period_basis'],
                    'fiscal_period': {'start': value['period_start'], 'end': end}, 'scope': value['scope'],
                    'unit': value['unit'], 'currency': value['currency'], 'value': cell[0], 'reason': cell[1],
@@ -790,7 +1006,8 @@ def _decode(doc):
         out = []
         for issuer in doc['issuers']:
             _need(type(issuer) is dict and set(issuer) == {'issuer_id', 'trends', 'guidance', 'growth'})
-            out.append(dict(issuer, trends=_decode_trends(issuer['trends'])))
+            _need(_cik_ok(issuer['issuer_id']))
+            out.append(dict(issuer, trends=_decode_trends(issuer['trends'], issuer['issuer_id'])))
     except _ERRORS:
         raise ValueError(INVALID) from None
     return out
@@ -825,7 +1042,7 @@ def _to_v2(doc, operands_by_issuer):
     for issuer in doc['issuers']:
         trends = issuer['trends']
         issuers.append({'issuer_id': issuer['issuer_id'],
-                        'trends': _encode_trends(trends, operands_by_issuer.get(issuer['issuer_id'])),
+                        'trends': _encode_trends(trends, operands_by_issuer.get(issuer['issuer_id']), issuer['issuer_id']),
                         'guidance': issuer['guidance'], 'growth': issuer['growth']})
     out = {k: v for k, v in doc.items() if k != 'issuers'}
     out.update(schema=SCHEMA_V2, metrics=list(METRICS), cell_columns=list(CELL_COLUMNS),

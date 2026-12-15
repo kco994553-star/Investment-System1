@@ -446,6 +446,11 @@ BAD = {
     'empty override': lambda t: _first_cell(t).append({}),
     'unknown override': lambda t: _first_cell(t).append({'colour': 'red'}),
     'null without reason': lambda t: _first_cell(t).__setitem__(0, None),
+    'issuer prefix not left out': lambda t: t['evidence'][0].__setitem__(0, CIK + '-' + t['evidence'][0][0]),
+    'original index': lambda t: t['operands'][0].append(len(t['evidence'])),
+    'original equals own filing': lambda t: t['operands'][0].append(t['operands'][0][2]),
+    'fact role without evidence': lambda t: t['operands'][0].__setitem__(2, None),
+    'assumption role with evidence': lambda t: t['operands'][0].__setitem__(0, cfc.ROLES.index('debt.closing_zero_rule')),
     'missing key': lambda t: t.pop('spans'),
 }
 
@@ -471,7 +476,7 @@ def test_v2_header_must_match():
 
 FORMAT_EXAMPLE_TRENDS = {   # the module docstring example, as a decoder vector
     'status': 'READY', 'reason': None, 'scope': 'consolidated', 'currency': 'USD', 'hashes': ['e' * 64],
-    'evidence': [['0000000042-26-000001', '2026-02-13T20:05:01Z']],
+    'evidence': [['26-000001', '2026-02-13T20:05:01Z']],   # issuer prefix 0000000042 left out
     'spans': [['2025-01-01', '2025-12-31']], 'periods': [['FY', 0]],
     'operands': [[0, 0, 0], [9, 0, 0], [12, 0, 0]],
     'grid': [[[1000, None, [0]]], [None], [None], [[170, None, [1, 2]]], [None], [None]]}
@@ -488,6 +493,164 @@ def test_format_note_example_decodes():
     assert rows == [dict(base, metric='revenue', value=1000), dict(base, metric='fcf', value=170)]
     roles = [[o['role'] for o in ops] for ops in cfc.restore_operands(doc)[CIK]]
     assert roles == [['revenue.value'], ['operating_cash_flow.value', 'capital_expenditure.value']]
+
+
+# ---------------- accession prefix compression (schema 2) ----------------
+def test_accession_prefix_left_out_only_for_the_issuer_cik():
+    issuer, agent = '0000000043', '0000950123'
+    refs = [_ref(f'{issuer}-05-000007'),              # leading zeros in prefix and suffix
+            _ref(f'{agent}-05-000007'),               # other prefix (filing agent), same suffix
+            _ref('0000000430-05-000007'),             # prefix differs from the CIK only by a shifted zero
+            _ref(f'{issuer}-25-000001', when='2025-03-01T00:00:00Z')]
+    section = {'status': 'READY', 'reason': None,
+               'rows': [_hand_row('revenue', 'FY', '2024-01-01', '2024-12-31', 900, refs)]}
+    kwargs = dict(mixed_kwargs(), trends_by_issuer={issuer: section})
+    v1 = cfc.build_document(**kwargs)
+    v2 = cfc.build_document_v2(**kwargs)
+    packed = sorted(e[0] for e in v2['issuers'][1]['trends']['evidence'])
+    assert packed == sorted(['05-000007', f'{agent}-05-000007', '0000000430-05-000007', '25-000001'])
+    assert cfc.restore_v1_document(v2) == v1                          # exact round trip
+    got = [e['accession'] for e in cfc.restore_v1_rows(v2)[issuer][0]['evidence_refs']]
+    assert got == sorted(r['accession'] for r in refs)
+    assert cfc.encode(cfc.build_document_v2(**kwargs)) == cfc.encode(v2)
+    # a v1 accession text already in the short form would decode with the issuer prefix: not representable
+    short = json.loads(json.dumps(section))
+    short['rows'][0]['evidence_refs'] = [_ref('05-000007')]
+    with pytest.raises(ValueError, match=cfc.INVALID):
+        cfc.build_document_v2(**dict(kwargs, trends_by_issuer={issuer: short}))
+
+
+# ---------------- ROIC: the invested-capital facts actually selected ----------------
+def _facts_with(instants=None, extra=None, drop=()):
+    """companyfacts() with balance-sheet concepts replaced ({concept: {end: (value, filing)}}) and extra rows."""
+    facts = json.loads(companyfacts())
+    gaap = facts['facts']['us-gaap']
+    for concept in drop:
+        gaap.pop(concept, None)
+    for concept, values in (instants or {}).items():
+        gaap[concept] = {'units': {'USD': [_row(v, None, end, filing) for end, (v, filing) in values.items()]}}
+    for concept, rows in (extra or {}).items():
+        gaap.setdefault(concept, {'units': {'USD': []}})['units']['USD'].extend(rows)
+    return json.dumps(facts).encode()
+
+
+def _roic_ops(section, end='2025-12-31'):
+    row = pick(section, 'roic', 'FY', end)
+    return row, [(o['role'], o['period_end'], o['accession']) for o in row['operands'] if '.' in o['role']
+                 and o['role'].split('.')[1] in ('closing', 'opening', 'closing_zero_rule', 'opening_zero_rule')]
+
+
+def test_roic_records_the_selected_opening_and_closing_facts():
+    row, ops = _roic_ops(trends(operands=True))
+    assert row['value'] == pytest.approx(0.25)
+    assert ops == [('equity.closing', '2025-12-31', ACCN['10-K 2025']),
+                   ('debt_total_long_term.closing', '2025-12-31', ACCN['10-K 2025']),
+                   ('cash_and_equivalents.closing', '2025-12-31', ACCN['10-K 2025']),
+                   ('equity.opening', '2024-12-31', ACCN['10-K 2024']),
+                   ('debt_total_long_term.opening', '2024-12-31', ACCN['10-K 2024']),
+                   ('cash_and_equivalents.opening', '2024-12-31', ACCN['10-K 2024'])]
+    # opening balance taken from a fact 3 days off the fiscal year end: its own end is recorded
+    shifted = {'StockholdersEquity': {'2023-12-31': (500, '10-K 2023'), '2024-12-28': (560, '10-K 2024'),
+                                      '2025-12-31': (640, '10-K 2025')}}
+    row, ops = _roic_ops(trends(_facts_with(shifted), operands=True))
+    assert row['value'] == pytest.approx(0.25) and ('equity.opening', '2024-12-28', ACCN['10-K 2024']) in ops
+    # noncurrent debt + DebtCurrent (no current maturities line): the substitute line is the operand
+    split = {'LongTermDebtNoncurrent': {e: (150, f) for e, f in (('2024-12-31', '10-K 2024'), ('2025-12-31', '10-K 2025'))},
+             'DebtCurrent': {e: (50, f) for e, f in (('2024-12-31', '10-K 2024'), ('2025-12-31', '10-K 2025'))}}
+    row, ops = _roic_ops(trends(_facts_with(split, drop=('LongTermDebt',)), operands=True))
+    assert row['value'] == pytest.approx(0.25)
+    assert [r for r, _, _ in ops if r.endswith('.closing')] == [
+        'equity.closing', 'debt_noncurrent.closing', 'debt_current_total.closing', 'cash_and_equivalents.closing']
+
+
+def test_roic_zero_debt_rule_and_lease_substitute_are_recorded():
+    section = trends(_facts_with(drop=('LongTermDebt',)), operands=True)
+    row, ops = _roic_ops(section)
+    assert row['value'] == pytest.approx(150 / 400)      # IC = equity - cash, debt 0 by rule NODEBT
+    zero = [o for o in row['operands'] if o['role'].endswith('_zero_rule')]
+    assert [(o['role'], o['period_end'], o['accession'], o['published_at']) for o in zero] == [
+        ('debt.closing_zero_rule', '2025-12-31', None, None), ('debt.opening_zero_rule', '2024-12-31', None, None)]
+    assert row['evidence_refs'] == cfc.project_evidence(row['operands'])   # the assumption has no filing
+    kwargs = dict(mixed_kwargs(), trends_by_issuer={CIK: section})
+    v2 = cfc.build_document_v2(**kwargs)
+    assert cfc.restore_operands(v2)[CIK] == [r['operands'] for r in section['rows']]
+    assert any(o[2] is None for o in v2['issuers'][0]['trends']['operands'])
+    lease = {'FinanceLeaseLiability': {e: (50, f) for e, f in (('2024-12-31', '10-K 2024'), ('2025-12-31', '10-K 2025'))}}
+    row, ops = _roic_ops(trends(_facts_with(lease, drop=('LongTermDebt',)), operands=True))
+    assert row['value'] == pytest.approx(150 / 450)
+    assert ('finance_lease_total.closing', '2025-12-31', ACCN['10-K 2025']) in ops
+    assert not any(r.endswith('_zero_rule') for r, _, _ in ops)
+
+
+def test_roic_operand_not_pinned_by_the_nearest_fact_is_null():
+    tie = {'StockholdersEquity': {'2024-12-31': (560, '10-K 2024'), '2025-12-28': (640, '10-K 2025'),
+                                  '2026-01-03': (650, '10-K 2025')}}
+    s = trends(_facts_with(tie), operands=True)
+    row = pick(s, 'roic', 'FY', '2025-12-31')
+    assert row['value'] is None and row['reason'] == 'ROIC_OPERAND_UNRESOLVED' and row['operands'] == []
+    assert pick(s, 'revenue', 'FY', '2025-12-31')['value'] == 1000
+
+
+# ---------------- restatements: original and superseding filings ----------------
+def _subs_with(extra):
+    body = json.loads(submissions())
+    for accn, when in extra.items():
+        body['filings']['recent']['accessionNumber'].append(accn)
+        body['filings']['recent']['acceptanceDateTime'].append(when)
+    return json.dumps(body).encode()
+
+
+def test_restated_fact_keeps_original_and_superseding_filings():
+    restated = {'Revenues': [_row(905, '2024-01-01', '2024-12-31', '10-K 2025'),      # 900 -> 905: restated
+                             _row(800, '2023-01-01', '2023-12-31', '10-K 2024')]}     # same value: a re-report
+    s = trends(_facts_with(extra=restated), fq_quarters=8, operands=True)
+    fy24 = pick(s, 'revenue', 'FY', '2024-12-31')
+    sha = hashlib.sha256(_facts_with(extra=restated)).hexdigest()
+    assert fy24['value'] == 905 and [e['accession'] for e in fy24['evidence_refs']] == [ACCN['10-K 2025']]
+    assert fy24['operands'][0]['accession'] == ACCN['10-K 2025']
+    assert fy24['operands'][0]['original'] == {'accession': ACCN['10-K 2024'], 'sha256': sha,
+                                               'published_at': '2025-02-14T20:05:01Z'}
+    assert 'original' not in pick(s, 'revenue', 'FY', '2023-12-31')['operands'][0]
+    assert 'original' not in pick(s, 'revenue', 'FY', '2025-12-31')['operands'][0]
+    kwargs = dict(mixed_kwargs(), trends_by_issuer={CIK: s})
+    v2 = cfc.build_document_v2(**kwargs)
+    assert cfc.restore_operands(v2)[CIK] == [r['operands'] for r in s['rows']]
+    assert cfc.restore_v1_document(v2) == cfc.build_document(**kwargs)
+    # the original filing cannot be placed in time (not in submissions): original unconfirmed (null)
+    s = trends(_facts_with(extra=restated), subs=submissions(skip={'10-K 2024'}), operands=True)
+    assert pick(s, 'revenue', 'FY', '2024-12-31')['operands'][0]['original'] is None
+
+
+def test_amendment_without_an_earlier_row_is_marked_unconfirmed():
+    amended = '0000000042-26-000009'
+    row = {'start': '2025-01-01', 'end': '2025-12-31', 'val': 210, 'accn': amended, 'form': '10-K/A', 'filed': '2026-03-02'}
+    facts = json.loads(_facts_with())
+    usd = facts['facts']['us-gaap']['OperatingIncomeLoss']['units']['USD']
+    usd[:] = [r for r in usd if r['end'] != '2025-12-31' or r.get('start') != '2025-01-01'] + [row]
+    s = trends(json.dumps(facts).encode(), _subs_with({amended: '2026-03-02T20:05:01.000Z'}), operands=True)
+    margin = pick(s, 'operating_margin', 'FY', '2025-12-31')
+    assert margin['value'] == pytest.approx(0.21)
+    ebit = [o for o in margin['operands'] if o['role'] == 'ebit.value'][0]
+    assert ebit['accession'] == amended and ebit['original'] is None
+    v2 = cfc.build_document_v2(**dict(mixed_kwargs(), trends_by_issuer={CIK: s}))
+    assert any(len(o) == 4 and o[3] is None for o in v2['issuers'][0]['trends']['operands'])
+    assert cfc.restore_operands(v2)[CIK] == [r['operands'] for r in s['rows']]
+
+
+def test_restatement_after_as_of_is_excluded_from_that_time_replay():
+    late = '0000000042-26-000010'
+    extra = {'Revenues': [{'start': '2025-01-01', 'end': '2025-12-31', 'val': 1010, 'accn': late, 'form': '10-K/A',
+                           'filed': '2026-12-15'}]}
+    facts, subs = _facts_with(extra=extra), _subs_with({late: '2026-12-15T21:30:00.000Z'})
+    then = trends(facts, subs, operands=True)          # as_of 12:00, accepted 21:30: not known yet
+    fy = pick(then, 'revenue', 'FY', '2025-12-31')
+    assert fy['value'] == 1000 and fy['reason'] is None and 'original' not in fy['operands'][0]
+    assert [e['accession'] for e in fy['evidence_refs']] == [ACCN['10-K 2025']]
+    later = cfc.build_trends(cik=CIK, companyfacts_body=facts, submissions_bodies=[subs], operands=True,
+                             as_of=datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc))
+    fy = pick(later, 'revenue', 'FY', '2025-12-31')
+    assert fy['value'] == 1010 and fy['operands'][0]['accession'] == late
+    assert fy['operands'][0]['original']['accession'] == ACCN['10-K 2025']
 
 
 # ---------------- size: synthetic 504-issuer universe (no real data) ----------------
@@ -580,8 +743,10 @@ def _second_snapshot(section, n):
     other = hashlib.sha256(f'snapshot-2:{n}'.encode()).hexdigest()
     for row in section['rows']:
         for op in row['operands']:
-            if _h(n, op['accession'], op['role'].split('.')[0]) % 2:
+            if op['accession'] is not None and _h(n, op['accession'], op['role'].split('.')[0]) % 2:
                 op['sha256'] = other
+                if op.get('original'):
+                    op['original']['sha256'] = other
         row['evidence_refs'] = cfc.project_evidence(row['operands'])
     return section
 
@@ -615,6 +780,7 @@ def test_synthetic_full_universe_size_and_round_trip(worst):
         assert sum(len(r['evidence_refs']) >= 3 for r in rows) > 1000
         assert all(len(i['trends']['hashes']) == 2 for i in v2['issuers'])
         assert any(len({e[0] for e in i['trends']['evidence']}) < len(i['trends']['evidence']) for i in v2['issuers'])
+        assert sum(len(o) == 4 for i in v2['issuers'] for o in i['trends']['operands']) > 5000   # restated facts
     v1_bytes, v2_bytes = serialized_size(v1), serialized_size(v2)
     legacy_bytes = serialized_size(cfc.to_v2(v1))
     print(f'synthetic 504 issuers ({"mixed-worst" if worst else "friendly"}): v1 {v1_bytes} B, '
