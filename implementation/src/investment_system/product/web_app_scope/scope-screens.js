@@ -2156,13 +2156,15 @@ function chainCard(){
   h('p',{class:'sc-qc-legend'},'가운데 선 오른쪽 = 같은 방향 · 왼쪽 = 반대 방향 · 막대 길이 = 크기(0 ~ 1)'),
   chNote());
 }
+// 와/과 by the last syllable's final consonant; a name not ending in Hangul keeps both.
+const josaWa=(w)=>{const c=w.charCodeAt(w.length-1);return c>=0xAC00&&c<=0xD7A3?((c-0xAC00)%28?'과':'와'):'와(과)';};
 function sensCard(){
  // A sector's page: every variable against this sector (시안 「(섹터)를 움직이는 변수」, worded as co-movement).
  const sc=scope();
  if(sc.kind!=='sector'||V.path.company!==null||CH.state!=='ready')return null;
  const sec=CH.doc.sectors.find(x=>x.id===sc.sector);
  if(!sec)return null;
- const name=sec.name||(M.sectors.get(sc.sector)||{}).name||sc.sector,title=name+'와(과) 함께 움직인 변수';
+ const name=sec.name||(M.sectors.get(sc.sector)||{}).name||sc.sector,title=name+josaWa(name)+' 함께 움직인 변수';
  const rows=chOrder(CH.doc.indicators,(ind)=>chRow(ind.id,sec.id));
  return card('chain-sector',{label:title},chHead(title),
   h('ul',{class:'sc-ch-list',dataset:{chSectorList:sec.id}},...rows.map(({x:ind,r})=>h('li',{dataset:{chInd:ind.id}},h('div',{class:'sc-ch-row'},

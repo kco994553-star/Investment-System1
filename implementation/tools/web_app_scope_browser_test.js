@@ -1416,12 +1416,17 @@ async function chWalk(browser, server) {
   const open = async (width, stub) => {
     const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 1024 }), page = await context.newPage(), errors = [];
     await page.addInitScript(trap);
-    await page.addInitScript(({ body, fail }) => {
+    await page.addInitScript(({ body, fail, classify }) => {
       window.IS2ScopeParts = window.IS2ScopeParts || {}; window.IS2ScopeParts.sectorSensitivity = Object.freeze({ parse: (d) => (d && Array.isArray(d.rows) ? d : null) });
       const S = window.IS2Scope = window.IS2Scope || {}; let live; window.__chReads = 0;
       Object.defineProperty(S, 'live', { configurable: true, enumerable: true, get() { return live; }, set(api) {
-        live = Object.freeze(Object.assign({}, api, { async loadSectorSensitivity(g) { window.__chReads++; if (fail) return { ok: false, reason: 'SENSITIVITY_UNAVAILABLE' }; const d = g.Part.parse(body); return d ? { ok: true, doc: d } : { ok: false, reason: 'SENSITIVITY_INVALID' }; } })); } });
-    }, stub);
+        // classify: a stand-in for the public classification (not published yet) — the same live file with every company put
+        // in one of the synthetic sectors, each with one sub-industry, so the sector pages open.
+        const load = classify ? async (g) => { const r = await api.load(g); if (!r || !r.ok) return r; const d = r.data, si = d.columns.indexOf('sector_id'), ii = d.columns.indexOf('industry_id'), ci = d.columns.indexOf('classification_status');
+          const secs = body.sectors.map((x) => ({ id: x.id, name: x.name, industries: [{ id: x.id + '_i', name: x.name + ' 전체' }] }));
+          return { ...r, data: { ...d, sectors: secs, rows: d.rows.map((row, n) => { const c = row.slice(), x = secs[n % secs.length]; c[si] = x.id; c[ii] = x.id + '_i'; c[ci] = 'assigned'; return c; }) } }; } : api.load;
+        live = Object.freeze(Object.assign({}, api, { load, async loadSectorSensitivity(g) { window.__chReads++; if (fail) return { ok: false, reason: 'SENSITIVITY_UNAVAILABLE' }; const d = g.Part.parse(body); return d ? { ok: true, doc: d } : { ok: false, reason: 'SENSITIVITY_INVALID' }; } })); } });
+    }, { classify: false, ...stub });
     await O.routeOfficial(context);
     page.on('console', (m) => { if (m.type() === 'error' && !notFound(m.text())) errors.push(m.text()); });
     page.on('pageerror', (x) => errors.push(String(x)));
@@ -1457,6 +1462,19 @@ async function chWalk(browser, server) {
       same(await p.$$eval('[data-card=chain],[data-card=chain-sector]', (l) => l.length), 0, L('a company\'s 매크로 tab has no 연쇄 효과'));
     }
     same(await p.evaluate(() => [window.__storage, window.__csp, document.documentElement.scrollWidth - window.innerWidth]), [0, 0, 0], L('no storage, no CSP violation (SVG attributes), no overflow'));
+    same(w.errors, [], L('no console error'));
+    await w.context.close();
+  }
+  // With a classification (stand-in): a sector row opens that sector, whose page lists every variable against it.
+  for (const width of [390, 1440]) {
+    const L = (m) => `${width} chain effect, classified: ${m}`, w = await open(width, { body: chDoc(), fail: false, classify: true }), p = w.page;
+    await p.locator('[data-card=chain]').waitFor();
+    same(await p.$$eval('[data-k^="ch-go-"]', (l) => l.map((b) => b.dataset.k)), ['ch-go-S20', 'ch-go-S10', 'ch-go-S40', 'ch-go-S30'], L('every published sector row opens its sector'));
+    await p.click('[data-k="ch-go-S20"]'); await p.locator('[data-card="chain-sector"]').waitFor();
+    same([await p.$eval('[data-card="chain-sector"] h2', (x) => x.textContent), await p.$$eval('[data-ch-sector-list=S20] [data-ch-ind]', (l) => l.map((li) => [li.dataset.chInd, li.querySelector('[data-ch-say]').textContent]))],
+      ['합성 금융과 함께 움직인 변수', [['RATE', '같은 방향 · 강함 (+0.71)'], ['OIL', '자료 없음']]], L('the sector page: every variable, strongest first, a missing one said'));
+    same(await p.$$eval('[data-card=chain]', (l) => l.length), 0, L('the market-wide card stays on 전체 시장'));
+    same(await p.evaluate(() => [window.__chReads, window.__storage, window.__csp, document.documentElement.scrollWidth - window.innerWidth]), [1, 0, 0, 0], L('still one read; no storage, CSP violation or overflow'));
     same(w.errors, [], L('no console error'));
     await w.context.close();
   }
