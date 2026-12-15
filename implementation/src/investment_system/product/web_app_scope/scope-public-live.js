@@ -70,7 +70,8 @@ function fromOfficial(payload,{names=null,companyTitle=null,sessions=null,freshS
  return{live:true,example:false,
   source:{kind:'OFFICIAL_PUBLICATION',publication_id:payload.publication_id||null,calc_version:payload.calc_version||null,
    price_basis_date:basis,generated_at:payload.times.generated_at||null,verified_at:payload.times.verified_at||null},
-  population:{id:'operating',name:'운영 '+codes.length,evaluation_day:basis,classification_version:null},
+  // The publication's population version (a classification file must match it; Codex #792, README 「공개 분류」).
+  population:{id:'operating',name:'운영 '+codes.length,evaluation_day:basis,version:payload.population&&typeof payload.population.version==='string'?payload.population.version:null,classification_version:null},
   v_status:{stale,sessions,label:stale?'갱신 지연':'최신'},
   names_loaded:!!names,
   // The denominator of the published market rank: the publication's own count of ranked rows (the reader has already checked
@@ -178,5 +179,66 @@ async function loadOperating(g){
  try{const data=await P.load({fetch:sameOrigin(g.fetch)},g.pin||null);return data?{ok:true,data,api:P}:{ok:false,reason:'OPERATING_UNAVAILABLE'};}
  catch(_){return{ok:false,reason:'OPERATING_UNAVAILABLE'};}
 }
-return Object.freeze({FACTORS,COLUMNS,CONNECTED,UNPUBLISHED,decimal,fromOfficial,sameOrigin,load,loadNews,newsKey,loadMacro,loadLights,loadDetail,loadOperating});
+/* joinClassification(data, doc, names, opts) -> {ok:true,data}|{ok:false,reason}: puts the public classification
+   (screen-public-classification/1, docs/research/screen_phase0/README.md 「공개 분류」; Codex 12/15 decisions on #794) on the rows of
+   fromOfficial's model. Pure: Main's read path fetches the file and the display names, this only checks and joins.
+   - The file must be OPERATING (synthetic only with opts.synthetic, for tests), of the same publication, evaluation day and
+     population as the official publication, with exactly the columns of the contract, one row per company of the model, and
+     no unknown company, status or id.
+   - Status: assigned (sector + sub-industry, the sub-industry's parent = the sector), sector_only (sector only), unclassified /
+     conflict / outside (neither). null is a review gap (Codex #794 decision 1): neither, shown like unclassified.
+   - names = {classification_version, sectors:[{id,name}], industries:[{id,name,parent}]} (IS2Scope.classificationNames, #795),
+     of the same classification_version as the file; country codes are null when country_tags_available is false; a sector or
+     sub-industry with no company is left out of the model.
+   - Ranks inside a sector or sub-industry are the official market order re-numbered from 1 inside it (README: rows with an
+     official market rank only), never a new score. */
+const CLASS_SCHEMA='screen-public-classification/1';
+const CLASS_COLUMNS=Object.freeze(['company_id','sector_id','industry_id','classification_status','incorporation_code','headquarters_code','reporting_form','country_tags_available']);
+const CLASS_STATUS=new Set(['assigned','sector_only','unclassified','conflict','outside']);
+// The fixed country dictionary the producer tags countries with (investment_system.classification, providers/sec_issuer_sic.py
+// COUNTRY_DICTIONARY_VERSION; the node test checks the two stay equal). Codex #792: a file of another one is refused whole.
+const CLASS_COUNTRY_VERSION='edgar-countries/2';
+function joinClassification(data,doc,names,opts={}){
+ const bad=(reason)=>({ok:false,reason});
+ if(!data||!Array.isArray(data.columns)||!Array.isArray(data.rows)||!data.source||!data.population)return bad('MODEL_INVALID');
+ if(!doc||typeof doc!=='object'||doc.schema!==CLASS_SCHEMA)return bad('CLASSIFICATION_SCHEMA');
+ if(doc.data_kind!=='OPERATING'&&!(opts.synthetic&&doc.data_kind==='SYNTHETIC'))return bad('CLASSIFICATION_DATA_KIND');
+ if(doc.publication_id!==data.source.publication_id||doc.evaluation_day!==data.source.price_basis_date||doc.population_id!==data.population.id)return bad('CLASSIFICATION_PUBLICATION_MISMATCH');
+ if(typeof data.population.version!=='string'||doc.population_version!==data.population.version)return bad('CLASSIFICATION_POPULATION_VERSION');
+ const t=doc.companies;
+ if(!t||!Array.isArray(t.columns)||!Array.isArray(t.rows)||t.columns.length!==CLASS_COLUMNS.length||CLASS_COLUMNS.some((c,i)=>t.columns[i]!==c))return bad('CLASSIFICATION_COLUMNS');
+ if(!names||!Array.isArray(names.sectors)||!Array.isArray(names.industries))return bad('CLASSIFICATION_NAMES');
+ // The dictionary must be the one the file was classified with (Codex #792 차단 1; IS2Scope.classificationNames carries its version).
+ if(typeof doc.classification_version!=='string'||doc.classification_version!==names.classification_version)return bad('CLASSIFICATION_VERSION');
+ if(doc.country_dictionary_version!==CLASS_COUNTRY_VERSION)return bad('CLASSIFICATION_COUNTRY_VERSION');
+ const secName=new Map(names.sectors.map(x=>[x.id,x.name])),ind=new Map(names.industries.map(x=>[x.id,x]));
+ const col=(c)=>data.columns.indexOf(c),ci=col('company_id'),byId=new Map();
+ for(const r of t.rows){
+  if(!Array.isArray(r)||r.length!==CLASS_COLUMNS.length)return bad('CLASSIFICATION_ROW');
+  const [id,sec,sub,st,inc,hq,form,tags]=r;
+  if(typeof id!=='string'||byId.has(id))return bad('CLASSIFICATION_ROW');
+  if(st!==null&&!CLASS_STATUS.has(st))return bad('CLASSIFICATION_STATUS');
+  if(typeof tags!=='boolean')return bad('CLASSIFICATION_ROW');
+  for(const x of [inc,hq,form])if(x!==null&&typeof x!=='string')return bad('CLASSIFICATION_ROW');
+  // Countries not collected: both country codes null (Codex #792 차단 2); reporting_form comes from the roster and stands alone.
+  if(!tags&&(inc!==null||hq!==null))return bad('CLASSIFICATION_ROW');
+  if(st==='assigned'){if(!secName.has(sec)||!ind.has(sub)||ind.get(sub).parent!==sec)return bad('CLASSIFICATION_IDS');}
+  else if(st==='sector_only'){if(!secName.has(sec)||sub!==null)return bad('CLASSIFICATION_IDS');}
+  else if(sec!==null||sub!==null)return bad('CLASSIFICATION_IDS');
+  byId.set(id,{sec,sub,st:st===null?'unclassified':st,inc,hq,form,tags});
+ }
+ if(byId.size!==data.rows.length||data.rows.some(r=>!byId.has(r[ci])))return bad('CLASSIFICATION_POPULATION_MISMATCH');
+ const [si,ii,cs,ti,ic,hc,fc,rm,rs,ri]=['sector_id','industry_id','classification_status','country_tags_available','incorporation_code','headquarters_code','reporting_form','rank_market','rank_sector','rank_industry'].map(col);
+ const rows=data.rows.map(r=>{const c=r.slice(),x=byId.get(r[ci]);c[si]=x.sec;c[ii]=x.sub;c[cs]=x.st;c[ti]=x.tags;c[ic]=x.inc;c[hc]=x.hq;c[fc]=x.form;c[rs]=null;c[ri]=null;return c;});
+ // In-scope ranks: the official market order inside each sector (assigned + sector_only) and each sub-industry (assigned).
+ const ranked=rows.filter(r=>Number.isInteger(r[rm])).sort((a,b)=>a[rm]-b[rm]),ns=new Map(),ni=new Map();
+ for(const r of ranked){
+  if(r[si]!==null){ns.set(r[si],(ns.get(r[si])||0)+1);r[rs]=ns.get(r[si]);}
+  if(r[cs]==='assigned'){ni.set(r[ii],(ni.get(r[ii])||0)+1);r[ri]=ni.get(r[ii]);}
+ }
+ const usedS=new Set(rows.map(r=>r[si]).filter(Boolean)),usedI=new Set(rows.filter(r=>r[cs]==='assigned').map(r=>r[ii]));
+ const sectors=names.sectors.filter(x=>usedS.has(x.id)).map(x=>({id:x.id,name:x.name,industries:names.industries.filter(y=>y.parent===x.id&&usedI.has(y.id)).map(y=>({id:y.id,name:y.name}))}));
+ return{ok:true,data:{...data,rows,sectors,population:{...data.population,classification_version:typeof doc.classification_version==='string'?doc.classification_version:null}}};
+}
+return Object.freeze({FACTORS,COLUMNS,CONNECTED,UNPUBLISHED,decimal,fromOfficial,joinClassification,CLASS_SCHEMA,CLASS_COUNTRY_VERSION,sameOrigin,load,loadNews,newsKey,loadMacro,loadLights,loadDetail,loadOperating});
 });

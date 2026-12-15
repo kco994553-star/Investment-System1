@@ -369,6 +369,71 @@ const m = ST.model(DATA);
   ok(['w_q', 'w_g', 'w_v', 'value_trap_gate'].every((k) => L.COLUMNS.includes(k)), 'live columns');
 }
 
+// 9c. Public classification join (screen-public-classification/1; Codex 12/15 decisions on #794): the file's rows go onto the
+// official model, the sector / sub-industry ranks are the official market order re-numbered inside each, and every mismatch is
+// refused (no partial join).
+{
+  const L = require(path.join(SCOPE, 'scope-public-live.js'));
+  const O = require(path.join(ROOT, 'tools/qgv_official_fixture.js'));
+  const data = L.fromOfficial(O.PUB, {}), ci = data.columns.indexOf('company_id'), rm = data.columns.indexOf('rank_market');
+  const ids = data.rows.map((r) => r[ci]);
+  const names = { classification_version: 'synthetic-dict', sectors: [{ id: 'SA', name: '합성 가' }, { id: 'SB', name: '합성 나' }, { id: 'SC', name: '합성 다(쓰이지 않음)' }],
+    industries: [{ id: 'a1', name: '합성 가-1', parent: 'SA' }, { id: 'a2', name: '합성 가-2', parent: 'SA' }, { id: 'b1', name: '합성 나-1', parent: 'SB' }, { id: 'c1', name: '합성 다-1', parent: 'SC' }] };
+  const plan = (i) => [['SA', 'a1', 'assigned'], ['SA', 'a2', 'assigned'], ['SB', 'b1', 'assigned'], ['SB', null, 'sector_only'], [null, null, 'unclassified'], [null, null, 'conflict'], [null, null, 'outside'], [null, null, null]][i % 8];
+  const doc = (over = {}, rows = ids.map((id, i) => [id, ...plan(i), null, null, '10-K', true])) => ({ schema: 'screen-public-classification/1', data_kind: 'SYNTHETIC', population_id: data.population.id,
+    evaluation_day: data.source.price_basis_date, classification_version: 'synthetic-dict', country_dictionary_version: 'edgar-countries/2', population_name: data.population.name, population_version: data.population.version,
+    publication_id: data.source.publication_id, companies: { columns: ['company_id', 'sector_id', 'industry_id', 'classification_status', 'incorporation_code', 'headquarters_code', 'reporting_form', 'country_tags_available'], rows }, ...over });
+  const j = L.joinClassification(data, doc(), names, { synthetic: true });
+  eq(j.ok, true, 'classification join: accepted');
+  const col = (c) => j.data.columns.indexOf(c), row = (id) => j.data.rows.find((r) => r[ci] === id);
+  eq(ids.map((id, i) => [row(id)[col('sector_id')], row(id)[col('industry_id')], row(id)[col('classification_status')]]), ids.map((_, i) => { const [a, b, c] = plan(i); return [a, b, c === null ? 'unclassified' : c]; }), 'every row takes its sector, sub-industry and status (a review gap reads as unclassified)');
+  eq(j.data.sectors.map((x) => [x.id, x.industries.map((y) => y.id)]), [['SA', ['a1', 'a2']], ['SB', ['b1']]], 'only sectors and sub-industries with a company, in dictionary order');
+  const order = (pick) => j.data.rows.filter((r) => Number.isInteger(r[rm]) && pick(r)).sort((a, b) => a[rm] - b[rm]).map((r) => r[ci]);
+  for (const s of ['SA', 'SB']) eq(order((r) => r[col('sector_id')] === s).map((id) => row(id)[col('rank_sector')]), order((r) => r[col('sector_id')] === s).map((_, k) => k + 1), 'sector ' + s + ': market order re-numbered from 1');
+  eq(order((r) => r[col('industry_id')] === 'a1' && r[col('classification_status')] === 'assigned').map((id) => row(id)[col('rank_industry')]), order((r) => r[col('industry_id')] === 'a1' && r[col('classification_status')] === 'assigned').map((_, k) => k + 1), 'sub-industry: market order re-numbered from 1');
+  eq(j.data.rows.filter((r) => r[col('classification_status')] === 'sector_only').every((r) => r[col('rank_industry')] === null), true, 'sector_only has no sub-industry rank');
+  eq(j.data.rows.filter((r) => !Number.isInteger(r[rm])).every((r) => r[col('rank_sector')] === null), true, 'no official market rank, no in-scope rank');
+  eq(j.data.population.classification_version, 'synthetic-dict', 'the dictionary version is carried');
+  const m = ST.model(j.data);
+  ok(m.sectors.has('SA') && m.sectors.has('SB') && !m.sectors.has('SC'), 'the state model opens the two sectors');
+  eq(data.rows.every((r) => r[data.columns.indexOf('classification_status')] === 'unpublished'), true, 'the official model itself is untouched');
+  const no = (d, why, msg, o = { synthetic: true }) => eq(L.joinClassification(data, d, names, o), { ok: false, reason: why }, 'refused: ' + msg);
+  no(doc({ schema: 'screen-public-classification/2' }), 'CLASSIFICATION_SCHEMA', 'another schema');
+  no(doc(), 'CLASSIFICATION_DATA_KIND', 'a synthetic file on the real publication', {});
+  no(doc({ publication_id: 'other' }), 'CLASSIFICATION_PUBLICATION_MISMATCH', 'another publication');
+  no(doc({ evaluation_day: '2099-01-01' }), 'CLASSIFICATION_PUBLICATION_MISMATCH', 'another day');
+  const swap = doc(); swap.companies.columns = [...swap.companies.columns]; [swap.companies.columns[1], swap.companies.columns[2]] = [swap.companies.columns[2], swap.companies.columns[1]]; no(swap, 'CLASSIFICATION_COLUMNS', 'columns out of order');
+  const rows0 = ids.map((id, i) => [id, ...plan(i), null, null, '10-K', true]);
+  no(doc({}, [...rows0, rows0[0]]), 'CLASSIFICATION_ROW', 'a company twice');
+  no(doc({}, rows0.slice(1)), 'CLASSIFICATION_POPULATION_MISMATCH', 'a company missing');
+  no(doc({}, [...rows0.slice(1), ['NYSE:NOPE', null, null, 'unclassified', null, null, null, true]]), 'CLASSIFICATION_POPULATION_MISMATCH', 'an unknown company');
+  no(doc({}, rows0.map((r, i) => (i ? r : [r[0], 'SA', 'a1', 'maybe', null, null, null, true]))), 'CLASSIFICATION_STATUS', 'an unknown status');
+  no(doc({}, rows0.map((r, i) => (i ? r : [r[0], 'SB', 'a1', 'assigned', null, null, null, true]))), 'CLASSIFICATION_IDS', 'a sub-industry under another sector');
+  no(doc({}, rows0.map((r, i) => (i ? r : [r[0], 'SA', 'a1', 'sector_only', null, null, null, true]))), 'CLASSIFICATION_IDS', 'sector_only with a sub-industry');
+  no(doc({}, rows0.map((r, i) => (i ? r : [r[0], 'SA', null, 'unclassified', null, null, null, true]))), 'CLASSIFICATION_IDS', 'unclassified with a sector');
+  no(doc({}, rows0.map((r, i) => (i ? r : [r[0], 'SZ', null, 'sector_only', null, null, null, true]))), 'CLASSIFICATION_IDS', 'a sector the dictionary does not know');
+  no(doc({}, rows0.map((r, i) => (i ? r : [r[0], null, null, 'outside', null, null, null, 'yes']))), 'CLASSIFICATION_ROW', 'country tags not a boolean');
+  eq(L.joinClassification(data, doc(), { sectors: [] }, { synthetic: true }), { ok: false, reason: 'CLASSIFICATION_NAMES' }, 'refused: no display names');
+  // Codex #792 독립 검토: another dictionary version, and a country code on a row whose countries were not collected.
+  no(doc({ classification_version: 'wrong' }), 'CLASSIFICATION_VERSION', 'a file of another dictionary version');
+  // Codex #792 재검토: the country dictionary version is fixed too (wrong or missing refused), and equals the producer's.
+  // Codex · Main #792: the population version is the publication's own (kept by fromOfficial); another, null or missing refused.
+  eq(data.population.version, O.PUB.population.version, 'fromOfficial keeps the population version');
+  no(doc({ population_version: 'other' }), 'CLASSIFICATION_POPULATION_VERSION', 'another population version');
+  no(doc({ population_version: null }), 'CLASSIFICATION_POPULATION_VERSION', 'a null population version');
+  { const d = doc(); delete d.population_version; no(d, 'CLASSIFICATION_POPULATION_VERSION', 'no population version'); }
+  eq(L.joinClassification({ ...data, population: { ...data.population, version: null } }, doc({ population_version: null }), names, { synthetic: true }), { ok: false, reason: 'CLASSIFICATION_POPULATION_VERSION' }, 'refused: a publication without a population version');
+  no(doc({ country_dictionary_version: 'wrong' }), 'CLASSIFICATION_COUNTRY_VERSION', 'another country dictionary');
+  no(doc({ country_dictionary_version: null }), 'CLASSIFICATION_COUNTRY_VERSION', 'no country dictionary version');
+  eq(L.CLASS_COUNTRY_VERSION, /COUNTRY_DICTIONARY_VERSION\s*=\s*'([^']+)'/.exec(fs.readFileSync(path.join(ROOT, 'src/investment_system/providers/sec_issuer_sic.py'), 'utf8'))[1], 'the screen pins the producer\'s country dictionary version');
+  eq(L.joinClassification(data, doc(), { ...names, classification_version: 'other' }, { synthetic: true }), { ok: false, reason: 'CLASSIFICATION_VERSION' }, 'refused: names of another version');
+  no(doc({}, rows0.map((r, i) => (i ? r : [r[0], ...plan(0), 'US', null, '10-K', false]))), 'CLASSIFICATION_ROW', 'an incorporation code where countries were not collected');
+  no(doc({}, rows0.map((r, i) => (i ? r : [r[0], ...plan(0), null, 'US', '10-K', false]))), 'CLASSIFICATION_ROW', 'a headquarters code where countries were not collected');
+  eq(L.joinClassification(data, doc({}, rows0.map((r, i) => (i ? r : [r[0], ...plan(0), null, null, '20-F', false]))), names, { synthetic: true }).ok, true, 'reporting_form stands on its own');
+  eq(L.joinClassification(data, doc({}, rows0.map((r, i) => (i ? r : [r[0], ...plan(0), 'US', 'US', '10-K', true]))), names, { synthetic: true }).ok, true, 'country codes where they were collected');
+  // The bundled dictionary (#795) is the shape the join takes.
+}
+
 // 10. 뉴스·공시 reading (scope-public-live.js loadNews): the site's readers name their own files; one source may be missing;
 // a refused name, a throwing reader or no reader never throws out of loadNews.
 (async () => {

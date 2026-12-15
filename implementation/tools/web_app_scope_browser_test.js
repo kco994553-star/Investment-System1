@@ -1400,6 +1400,63 @@ function qcDoc() {
     { kind: 'sector', id: 'S30', name: '합성 에너지', rows: rows([r, e, e, s, c, r, e, e, s, c, r, e, e, s, c, r, e, e, s, null]) },
     { kind: 'industry', id: 'I11', name: '합성 하위 산업', rows: rows([...Array(19).fill(r), e]) }] };
 }
+/* Cards that wait for the public classification (위임 판단 11; 오너 12/15 「멈추지 말고」), tried on a stand-in: the same live
+   file with every company put round-robin in the synthetic sectors of qcDoc (one sub-industry each). 관계 요약 counts supplier
+   facts by sector pair through Codex's sectorPairs (expected value from the part itself), the 전체 시장 cycle rows open their
+   sector, and a sector's 매크로 tab shows that sector's own cycle. Never published with the stand-in. */
+async function classWalk(browser, server) {
+  phase = 'classified-stand-in';
+  const LV = require(path.join(ROOT, 'implementation/src/investment_system/product/web_app_scope/scope-public-live.js'));
+  const RV = require(path.join(ROOT, 'implementation/src/investment_system/product/web_app_scope_parts/relationship-view.js'));
+  const secs = qcDoc().scopes.filter((x) => x.kind === 'sector').map((x) => ({ id: x.id, name: x.name }));
+  const ranked = Object.keys(O.PUB.rows).filter((k) => !k.startsWith('TARGET:') && Number.isInteger(O.PUB.rows[k].rank)).sort((x, y) => O.PUB.rows[x].rank - O.PUB.rows[y].rank);
+  const rel = relDoc(ranked), d0 = LV.fromOfficial(O.PUB, {}), ci = d0.columns.indexOf('company_id');
+  const map = new Map(d0.rows.map((r, n) => [r[ci], secs[n % secs.length].id]));
+  const want = RV.sectorPairs(await RV.load({ readPublicRelationships: () => rel }), map);
+  ok(want && want.pairs.length > 0, 'classified stand-in: the fixture gives at least one sector pair');
+  for (const width of [390, 1440]) {
+    const L = (m) => `${width} classified stand-in: ${m}`;
+    const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 1024 }), p = await context.newPage(), errors = [];
+    await p.addInitScript(trap);
+    await p.addInitScript(({ secs, qc, rel, src }) => {
+      new Function(src)();
+      const S = window.IS2Scope = window.IS2Scope || {}; let live; window.__qcReads = 0; window.__relReads = 0;
+      Object.defineProperty(S, 'live', { configurable: true, enumerable: true, get() { return live; }, set(api) {
+        // The stand-in goes through the screen's own join (joinClassification) with a synthetic screen-public-classification/1 file.
+        const load = async (g) => { const r = await api.load(g); if (!r || !r.ok) return r; const d = r.data, ci = d.columns.indexOf('company_id');
+          const names = { classification_version: 'synthetic', sectors: secs.map((x) => ({ id: x.id, name: x.name })), industries: secs.map((x) => ({ id: x.id + '_i', name: x.name + ' 전체', parent: x.id })) };
+          const doc = { schema: 'screen-public-classification/1', data_kind: 'SYNTHETIC', population_id: d.population.id, evaluation_day: d.source.price_basis_date, publication_id: d.source.publication_id, population_version: d.population.version,
+            classification_version: 'synthetic', country_dictionary_version: 'edgar-countries/2', companies: { columns: ['company_id', 'sector_id', 'industry_id', 'classification_status', 'incorporation_code', 'headquarters_code', 'reporting_form', 'country_tags_available'],
+              rows: d.rows.map((row, n) => { const x = secs[n % secs.length]; return [row[ci], x.id, x.id + '_i', 'assigned', null, null, null, true]; }) } };
+          const j = api.joinClassification(d, doc, names, { synthetic: true });
+          if (!j.ok) throw new Error('stand-in join refused: ' + j.reason);
+          return { ...r, data: j.data }; };
+        live = Object.freeze(Object.assign({}, api, { load,
+          async loadQuarterlyCycles(g) { window.__qcReads++; const d = g.Part.parse(qc); return d ? { ok: true, doc: d } : { ok: false, reason: 'CYCLE_INVALID' }; },
+          async loadRelations(g) { window.__relReads++; const d = await g.Part.load({ readPublicRelationships: () => rel }); return d ? { ok: true, doc: d } : { ok: false, reason: 'RELATION_INVALID' }; } })); } });
+    }, { secs, qc: qcDoc(), rel, src: PART_SRC('quarterly-cycle.js') });
+    await O.routeOfficial(context);
+    p.on('console', (m) => { if (m.type() === 'error' && !notFound(m.text())) errors.push(m.text()); });
+    p.on('pageerror', (x) => errors.push(String(x)));
+    await p.goto(server.base + 'app-scope.html'); await p.locator('[data-band=live]').waitFor();
+    // 관계 요약 on 전체 시장's 뉴스·공시 tab.
+    await p.click('[data-k="tab-news"]'); await p.locator('[data-card=relsum] [data-rs-total]').waitFor();
+    const total = want.pairs.reduce((t, x) => t + x.count, 0), name = (id) => secs.find((x) => x.id === id).name;
+    same(await p.$eval('[data-rs-total]', (x) => x.textContent), '공급 관계 ' + (total + want.unclassified) + '건 · 섹터로 묶인 ' + total + '건' + (want.unclassified ? ' · 섹터 미확인 ' + want.unclassified + '건' : ''), L('관계 요약: the totals of sectorPairs'));
+    same(await p.$$eval('[data-rs-pair]', (l) => l.map((x) => x.dataset.rsPair)), [...want.pairs].sort((a, b) => b.count - a.count || (a.fromSector < b.fromSector ? -1 : a.fromSector > b.fromSector ? 1 : a.toSector < b.toSector ? -1 : 1)).slice(0, 8).map((x) => x.fromSector + '>' + x.toSector), L('관계 요약: one row per sector pair, most first'));
+    ok((await p.$eval('[data-rs-pair]', (x) => x.textContent)).startsWith(name(want.pairs.slice().sort((a, b) => b.count - a.count)[0].fromSector)), L('관계 요약: sector names from the classification'));
+    ok(!/추론|미검증|검토 중/.test(await p.$eval('[data-card=relsum]', (x) => x.textContent)), L('관계 요약: facts only, no inferred or unverified count'));
+    // The 전체 시장 cycle rows now open their sector; the sector's 매크로 tab shows its own cycle.
+    await p.click('[data-k="tab-macro"]'); await p.locator('[data-card=qc]').waitFor();
+    same(await p.$$eval('[data-k=qc-go]', (l) => l.length), 1, L('the open cycle row offers 이동 to its published sector'));
+    await p.click('[data-k=qc-go]'); await p.locator('[data-card=qc-sector]').waitFor();
+    same([await p.$eval('[data-card=qc-sector] h2', (x) => x.textContent), await p.$eval('[data-card=qc-sector] [data-qc-now]', (x) => x.textContent), await p.$$eval('[data-card=qc-sector] [data-qc-q]', (l) => l.length), await p.$$eval('[data-card=qc-sector] [data-k=qc-go]', (l) => l.length), await p.$$eval('[data-card=qc]', (l) => l.length)],
+      ['합성 정보기술 실적 사이클', '둔화 3분기째', 20, 0, 0], L('a sector page: its own cycle, 20 quarters, no 이동 to itself, no market-wide card'));
+    same(await p.evaluate(() => [window.__qcReads, window.__relReads, window.__storage, window.__csp, document.documentElement.scrollWidth - window.innerWidth]), [1, 1, 0, 0, 0], L('one read each; no storage, CSP violation or overflow'));
+    same(errors, [], L('no console error'));
+    await context.close();
+  }
+}
 /* 연쇄 효과 (연구 D 계약 #789; 오너 12/15 「멈추지 말고」): a synthetic file in the proposed shape through a stub read path and a stub
    part (the real part and read path are still to come). Co-movement words only (no 유리/불리), strongest first, the rows with no
    coefficient last with their reason, a centred SVG bar, one read per visit, nothing on a company's 매크로 tab, nothing on failure. */
@@ -2864,6 +2921,7 @@ async function loginWalk(browser, server) {
     await qcWalk(browser, server);
     await ecWalk(browser, server);
     await qgvCmpWalk(browser, server);
+    await classWalk(browser, server);
     await chWalk(browser, server);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await liveWalk(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await newsEdges(browser, server, w, h);
