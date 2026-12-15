@@ -621,6 +621,60 @@ def test_restated_fact_keeps_original_and_superseding_filings():
     assert pick(s, 'revenue', 'FY', '2024-12-31')['operands'][0]['original'] is None
 
 
+
+def _restated_v2_with_original_only_row(published_at, hash_value=None):
+    """Synthetic FY 2024 revenue restated 900 -> 905 as v2; the original evidence row is copied to a new index (with
+    `published_at`, and optionally its own second hash) that only the restated operand's `original` refers to."""
+    restated = {'Revenues': [_row(905, '2024-01-01', '2024-12-31', '10-K 2025')]}
+    s = trends(_facts_with(extra=restated), fq_quarters=8, operands=True)
+    doc = cfc.build_document_v2(**dict(mixed_kwargs(), trends_by_issuer={CIK: s}))
+    t = doc['issuers'][0]['trends']
+    op = next(o for o in t['operands'] if len(o) == 4 and o[3] is not None)
+    row = list(t['evidence'][op[3]][:2]) + ([] if hash_value is None else [1])
+    row[1] = published_at
+    if hash_value is not None:   # two hashes: 3-column evidence, the new hash used only by the original-only row
+        assert len(t['hashes']) == 1
+        t['hashes'].append(hash_value)
+        t['evidence'] = [e + [0] for e in t['evidence']]
+    t['evidence'].append(row)
+    op[3] = len(t['evidence']) - 1
+    return doc, t['evidence'][op[2]][1]
+
+
+def test_original_only_evidence_row_passes_when_well_formed():
+    doc, _ = _restated_v2_with_original_only_row('2025-02-14T20:05:02Z')
+    assert cfc.encode(doc)
+    assert cfc.restore_operands(doc)[CIK]   # decodes
+    doc, _ = _restated_v2_with_original_only_row('2025-02-14T20:05:02Z', hash_value='e' * 64)
+    assert cfc.encode(doc)
+
+
+@pytest.mark.parametrize('published_at', ['2099-01-01T00:00:00Z', '2026-12-15T12:00:01Z', 'x', '2025-02-14',
+                                          '2025-02-14T20:05:01+00:00', None, 0])
+def test_original_only_evidence_row_published_at_is_checked(published_at):
+    doc, _ = _restated_v2_with_original_only_row(published_at)
+    with pytest.raises(ValueError, match=cfc.INVALID):
+        cfc.require_document(doc)
+    with pytest.raises(ValueError, match=cfc.INVALID):
+        cfc.encode(doc)
+
+
+def test_original_must_precede_the_superseding_filing():
+    doc, superseding = _restated_v2_with_original_only_row('2025-02-14T20:05:02Z')
+    for when in (superseding, '2026-06-01T00:00:00Z'):   # same instant as, and after, the superseding filing
+        assert when >= superseding
+        doc, _ = _restated_v2_with_original_only_row(when)
+        with pytest.raises(ValueError, match=cfc.INVALID):
+            cfc.encode(doc)
+
+
+@pytest.mark.parametrize('hash_value', ['x' * 64, 'E' * 64, 'e' * 63, 7])
+def test_original_only_hash_format_is_checked(hash_value):
+    doc, _ = _restated_v2_with_original_only_row('2025-02-14T20:05:02Z', hash_value=hash_value)
+    with pytest.raises(ValueError, match=cfc.INVALID):
+        cfc.encode(doc)
+
+
 def test_amendment_without_an_earlier_row_is_marked_unconfirmed():
     amended = '0000000042-26-000009'
     row = {'start': '2025-01-01', 'end': '2025-12-31', 'val': 210, 'accn': amended, 'form': '10-K/A', 'filed': '2026-03-02'}

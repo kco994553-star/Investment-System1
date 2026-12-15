@@ -98,8 +98,10 @@ restore_operands). Schema 1 stays the default output until the reader understand
   - Not READY (or no rows): scope, currency null and every table/grid [].
   - Invalid: wrong keys/widths, an index out of range / not an int / bool, a duplicate entry in any table, an entry no
     cell reaches (hash, evidence, span, period column, operand), an operand repeated in one cell, an assumption role
-    with evidence or a fact role without, an original on an assumption/UNKNOWN role or equal to the own evidence. Two roles pointing
-    at the same evidence index are valid.
+    with evidence or a fact role without, an original on an assumption/UNKNOWN role or equal to the own evidence, an
+    original not published strictly before the operand's own (superseding) filing, and in ANY evidence row (also one
+    reached only as an original) a published_at that is not a UTC instant or is after as_of, or a hash that is not 64
+    lowercase hex. Two roles pointing at the same evidence index are valid.
   Tiny example (revenue FY 1000; fcf FY 170 = OCF 210 - capex 40 of one 10-K; other metrics absent):
     "trends": {"status": "READY", "reason": null, "scope": "consolidated", "currency": "USD", "hashes": ["eee...e"],
       "evidence": [["26-000001", "2026-02-13T20:05:01Z"]], "spans": [["2025-01-01", "2025-12-31"]],
@@ -909,9 +911,11 @@ def _unique(entries):
     _need(len({json.dumps(e) for e in entries}) == len(entries))   # no duplicate dictionary entries
 
 
-def _decode_trends(trends, issuer_id):
+def _decode_trends(trends, issuer_id, as_of):
     """Rows (v1 keys + `operands`) of a schema-2 trends section; bad shape, index, duplicate or unreferenced entry ->
-    ValueError(INVALID). Values are checked afterwards on the v1 projection."""
+    ValueError(INVALID). Every evidence row (also one reached only as an `original`, which the v1 projection drops) must
+    have a well-formed published_at <= as_of and a well-formed hash, and an original must precede the filing that
+    supersedes it. Values are checked afterwards on the v1 projection."""
     _need(type(trends) is dict and tuple(sorted(trends)) == tuple(sorted(TRENDS_V2_KEYS)))
     hashes, evidence, spans, periods, operands, grid = (trends[k] for k in TRENDS_V2_KEYS[4:])
     _need(all(type(t) is list for t in (hashes, evidence, spans, periods, operands, grid)))
@@ -922,10 +926,11 @@ def _decode_trends(trends, issuer_id):
         return dict(base, rows=[])
     for table in (hashes, evidence, spans, periods, operands):
         _unique(table)
-    _need(all(type(h) is str for h in hashes) and (len(hashes) == 0) == (len(evidence) == 0))
+    _need(all(type(h) is str and re.fullmatch(r'[a-f0-9]{64}', h) is not None for h in hashes)
+          and (len(hashes) == 0) == (len(evidence) == 0))
     width = 2 if len(hashes) == 1 else 3
     for e in evidence:
-        _need(type(e) is list and len(e) == width and type(e[0]) is str and type(e[1]) is str
+        _need(type(e) is list and len(e) == width and type(e[0]) is str and _instant_ok(e[1]) and e[1] <= as_of
               and (width == 2 or _index_ok(e[2], len(hashes))))
     accessions = [_unpack_accession(e[0], issuer_id) for e in evidence]
     _need(width == 2 or {e[2] for e in evidence} == set(range(len(hashes))))
@@ -942,7 +947,8 @@ def _decode_trends(trends, issuer_id):
         _need(op[2] is None if role in ASSUMPTION_ROLES else _index_ok(op[2], len(evidence)))
         # original: only on a fact operand; an evidence index of another filing, or null = original unconfirmed
         _need(len(op) == 3 or role not in ASSUMPTION_ROLES + (UNKNOWN_ROLE,)
-              and (op[3] is None or _index_ok(op[3], len(evidence)) and op[3] != op[2]))
+              and (op[3] is None or _index_ok(op[3], len(evidence)) and op[3] != op[2]
+                   and evidence[op[3]][1] < evidence[op[2]][1]))   # the original precedes the superseding filing
     used_spans = {p[1] for p in periods} | {o[1] for o in operands if o[1] is not None}
     used_evidence = {o[2] for o in operands if o[2] is not None} | {o[3] for o in operands if len(o) == 4 and o[3] is not None}
     _need(used_spans == set(range(len(spans))) and used_evidence == set(range(len(evidence))))
@@ -993,7 +999,8 @@ def _decode_trends(trends, issuer_id):
 
 
 def _header_ok(doc):
-    _need(type(doc) is dict and doc.get('schema') == SCHEMA_V2 and type(doc.get('issuers')) is list)
+    _need(type(doc) is dict and doc.get('schema') == SCHEMA_V2 and type(doc.get('issuers')) is list
+          and _instant_ok(doc.get('as_of')))
     _need(doc.get('metrics') == list(METRICS) and doc.get('cell_columns') == list(CELL_COLUMNS)
           and doc.get('operand_columns') == list(OPERAND_COLUMNS) and doc.get('evidence_columns') == list(EVIDENCE_COLUMNS)
           and doc.get('roles') == list(ROLES))
@@ -1007,7 +1014,7 @@ def _decode(doc):
         for issuer in doc['issuers']:
             _need(type(issuer) is dict and set(issuer) == {'issuer_id', 'trends', 'guidance', 'growth'})
             _need(_cik_ok(issuer['issuer_id']))
-            out.append(dict(issuer, trends=_decode_trends(issuer['trends'], issuer['issuer_id'])))
+            out.append(dict(issuer, trends=_decode_trends(issuer['trends'], issuer['issuer_id'], doc['as_of'])))
     except _ERRORS:
         raise ValueError(INVALID) from None
     return out
