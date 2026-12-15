@@ -267,103 +267,227 @@ def test_built_document_is_accepted_by_the_js_reader(tmp_path):
                    'guidance': 'NOT_COLLECTED', 'growth': 'GROWTH_COMPARISON_PENDING', 'other': 'NOT_COLLECTED'}
 
 
-# ---------------- schema 2 (evidence table + fixed-column row arrays) ----------------
+
+
+# ---------------- schema 2 (tables + metric x period grid, operand roles) ----------------
 SHA_A, SHA_B = 'a' * 64, 'b' * 64
+T = cfc.TRENDS_V2_KEYS
 
 
 def _ref(accn, sha=SHA_A, when='2025-02-14T20:05:01Z'):
     return {'accession': accn, 'sha256': sha, 'published_at': when}
 
 
-def _hand_row(metric, frequency, end, value, refs, reason=None, **extra):
+def _hand_row(metric, frequency, start, end, value, refs, reason=None, **extra):
     row = {'metric': metric, 'frequency': frequency,
            'period_basis': 'TTM' if frequency == 'FQ' and metric == 'roic' else frequency,
-           'fiscal_period': {'start': end[:4] + '-01-01', 'end': end}, 'scope': 'consolidated',
+           'fiscal_period': {'start': start, 'end': end}, 'scope': 'consolidated',
            'unit': 'ratio' if metric in ('operating_margin', 'fcf_margin', 'roic') else 'USD', 'currency': 'USD',
-           'value': value, 'reason': reason, 'evidence_refs': refs}
+           'value': value, 'reason': reason, 'evidence_refs': sorted(refs, key=lambda r: tuple(r.values()))}
     row.update(extra)
     return row
 
 
 def hand_section():
-    """Repeated, unique and near-duplicate evidence; multi-source refs in a non-sorted (role) order; 0 and null."""
+    """Legacy v1 rows in grid order: repeated/unique/near-duplicate evidence (other sha256, other time), overrides
+    (currency, scope, TTM start), 0 and null."""
     a, b, c = '0000000043-25-000001', '0000000043-25-000002', '0000000043-25-000003'
     rows = [
-        _hand_row('revenue', 'FY', '2024-12-31', 900, [_ref(a)]),
-        _hand_row('fcf', 'FQ', '2024-06-30', 0, [_ref(c), _ref(b)]),                 # minuend, subtrahend
-        _hand_row('fcf_margin', 'FQ', '2024-06-30', 0, [_ref(c), _ref(b), _ref(a)]),
-        _hand_row('operating_margin', 'FY', '2024-12-31', None, [], reason='REVENUE_NONPOSITIVE'),
-        _hand_row('revenue', 'FQ', '2024-03-31', 200, [_ref(a, sha=SHA_B)]),          # same accession, other sha
-        _hand_row('revenue', 'FQ', '2024-09-30', 270, [_ref(a, when='2025-02-14T20:05:02Z')]),   # other time
-        _hand_row('diluted_eps', 'FY', '2024-12-31', 1.5, [_ref(a)], share_basis='AS_REPORTED'),
-        _hand_row('roic', 'FQ', '2024-09-30', None, [], reason='ROIC_METHOD_PENDING'),
+        _hand_row('revenue', 'FY', '2024-01-01', '2024-12-31', 900, [_ref(a)]),
+        _hand_row('revenue', 'FQ', '2024-01-01', '2024-03-31', 200, [_ref(a, sha=SHA_B)], currency='EUR', unit='EUR'),
+        _hand_row('revenue', 'FQ', '2024-07-01', '2024-09-30', 270, [_ref(a, when='2025-02-14T20:05:02Z')]),
+        _hand_row('diluted_eps', 'FY', '2024-01-01', '2024-12-31', 1.5, [_ref(a)], unit='USD/shares',
+                  share_basis='AS_REPORTED'),
+        _hand_row('operating_margin', 'FY', '2024-01-01', '2024-12-31', None, [], reason='REVENUE_NONPOSITIVE',
+                  scope='parent_only'),
+        _hand_row('fcf', 'FQ', '2024-07-01', '2024-09-30', 0, [_ref(c), _ref(b)]),
+        _hand_row('fcf_margin', 'FQ', '2024-07-01', '2024-09-30', 0, [_ref(c), _ref(b), _ref(a)]),
+        _hand_row('roic', 'FQ', '2024-01-01', '2024-09-30', None, [], reason='ROIC_METHOD_PENDING'),
     ]
     return {'status': 'READY', 'reason': None, 'rows': rows}
 
 
-def mixed_kwargs():
+def mixed_kwargs(operands=True):
     return dict(as_of=AS_OF, population_version='synthetic-1', roster_day='2026-12-15', roster_sha256='c' * 64,
                 issuer_ids=[CIK, '0000000043', '0000000044'],
-                trends_by_issuer={CIK: trends(fq_quarters=8), '0000000043': hand_section()})
+                trends_by_issuer={CIK: trends(fq_quarters=8, operands=operands), '0000000043': hand_section()})
 
 
-def test_v2_restores_the_same_v1_rows():
+def test_operands_do_not_change_the_v1_output():
+    plain, rich = trends(fq_quarters=8), trends(fq_quarters=8, operands=True)
+    assert [{k: v for k, v in r.items() if k != 'operands'} for r in rich['rows']] == plain['rows']
+    assert all(r['evidence_refs'] == cfc.project_evidence(r['operands']) for r in rich['rows'])
+    assert cfc.build_document(**mixed_kwargs()) == cfc.build_document(**mixed_kwargs(operands=False))
+    q2 = pick(rich, 'revenue', 'FQ', '2025-06-30')['operands']
+    assert [(o['role'], o['period_start'], o['period_end'], o['accession']) for o in q2] == [
+        ('revenue.minuend', '2025-01-01', '2025-06-30', ACCN['10-Q 2025-06']),
+        ('revenue.subtrahend', '2025-01-01', '2025-03-31', ACCN['10-Q 2025-03'])]
+    roic = [(o['role'], o['period_start'], o['period_end']) for o in pick(rich, 'roic', 'FY', '2025-12-31')['operands']]
+    assert roic[:3] == [('ebit.value', '2025-01-01', '2025-12-31'), ('pretax_income.value', '2025-01-01', '2025-12-31'),
+                        ('income_tax.value', '2025-01-01', '2025-12-31')]
+    assert ('equity.closing', None, '2025-12-31') in roic and ('equity.opening', None, '2024-12-31') in roic
+
+
+def test_v2_restores_v1_and_recorded_operands():
     v1 = cfc.build_document(**mixed_kwargs())
     v2 = cfc.build_document_v2(**mixed_kwargs())
-    assert v2['schema'] == cfc.SCHEMA_V2 and v2['trend_columns'] == list(cfc.TREND_COLUMNS)
+    assert v2['schema'] == cfc.SCHEMA_V2 and v2['roles'] == list(cfc.ROLES) and v2['metrics'] == list(cfc.METRICS)
     assert cfc.restore_v1_document(v2) == v1
-    assert cfc.restore_v1_rows(v2) == {i['issuer_id']: i['trends']['rows'] for i in v1['issuers']}
+    rich = trends(fq_quarters=8, operands=True)
+    assert cfc.restore_operands(v2)[CIK] == [r['operands'] for r in rich['rows']]
+    own = v2['issuers'][0]['trends']
+    assert own['scope'] == 'consolidated' and own['currency'] == 'USD' and len(own['hashes']) == 1
+    assert all(len(e) == 2 for e in own['evidence']) and len(own['grid']) == 6
+    assert all(len(line) == len(own['periods']) == 10 for line in own['grid'])   # 3 FY + 7 FQ on file
+    # legacy issuer: roles UNKNOWN with null span; two hashes -> a hash column; overrides only where values differ
     hand = v2['issuers'][1]['trends']
-    # identical field sets share an index; a differing sha256 or published_at gets its own entry
-    assert len(hand['evidence']) == 5
-    col = cfc.TREND_COLUMNS.index('evidence')
-    assert [r[col] for r in hand['rows']] == [[0], [1, 2], [1, 2, 0], [], [3], [4], [0], []]
-    restored = cfc.restore_v1_rows(v2)['0000000043']
-    assert [e['accession'] for e in restored[2]['evidence_refs']] == \
-        ['0000000043-25-000003', '0000000043-25-000002', '0000000043-25-000001']
-    assert restored[1]['value'] == 0 and type(restored[1]['value']) is int
-    assert restored[3]['value'] is None and restored[3]['reason'] == 'REVENUE_NONPOSITIVE'
-    assert restored[6]['share_basis'] == 'AS_REPORTED' and 'share_basis' not in restored[0]
+    assert len(hand['hashes']) == 2 and all(len(e) == 3 for e in hand['evidence']) and len(hand['evidence']) == 5
+    assert {cfc.ROLES[o[0]] for o in hand['operands']} == {'UNKNOWN'} and {o[1] for o in hand['operands']} == {None}
+    overrides = [c[3] for line in hand['grid'] for c in line if c is not None and len(c) == 4]
+    assert overrides == [{'currency': 'EUR'}, {'scope': 'parent_only'}, {'period_start': '2024-01-01'}]
     assert v2['issuers'][2]['trends'] == {'status': 'NOT_COLLECTED', 'reason': 'SEC_FACTS_NOT_COLLECTED',
-                                          'evidence': [], 'rows': []}
-    # the producer's own multi-filing rows keep their order and units
-    assert cfc.restore_v1_rows(v2)[CIK] == trends(fq_quarters=8)['rows']
+                                          'scope': None, 'currency': None, 'hashes': [], 'evidence': [], 'spans': [],
+                                          'periods': [], 'operands': [], 'grid': []}
+
+
+def _same_filing_facts():
+    """Synthetic: the 10-Q of 2025-06 also re-reports Q1 2025 revenue (a later filing wins), so Q2 = H1 - Q1 subtracts
+    two values of ONE filing."""
+    facts = json.loads(companyfacts())
+    facts['facts']['us-gaap']['Revenues']['units']['USD'].append(
+        {'start': '2025-01-01', 'end': '2025-03-31', 'val': 200, 'accn': ACCN['10-Q 2025-06'], 'form': '10-Q',
+         'filed': FILED['10-Q 2025-06']})
+    return json.dumps(facts).encode()
+
+
+def test_two_roles_of_one_filing_keep_both_roles_and_one_v1_filing():
+    section = trends(_same_filing_facts(), fq_quarters=8, operands=True)
+    kwargs = dict(mixed_kwargs(), trends_by_issuer={CIK: section})
+    v2 = cfc.build_document_v2(**kwargs)
+    table = v2['issuers'][0]['trends']
+    periods = [table['spans'][p[1]] + [p[0]] for p in table['periods']]
+    for metric, period, roles in (('revenue', ['2025-04-01', '2025-06-30', 'FQ'], ['revenue.minuend', 'revenue.subtrahend']),
+                                  ('fcf', ['2025-01-01', '2025-12-31', 'FY'],
+                                   ['operating_cash_flow.value', 'capital_expenditure.value'])):
+        cell = table['grid'][cfc.METRICS.index(metric)][periods.index(period)]
+        ops = [table['operands'][i] for i in cell[2]]
+        assert [cfc.ROLES[o[0]] for o in ops] == roles
+        assert len({o[2] for o in ops}) == 1                      # the same evidence index under two roles
+        assert len({o[1] for o in ops}) == (2 if metric == 'revenue' else 1)   # own operand periods
+    v1 = cfc.restore_v1_rows(v2)[CIK]
+    q2 = next(r for r in v1 if r['metric'] == 'revenue' and r['fiscal_period']['end'] == '2025-06-30')
+    assert q2['value'] == 250 and [e['accession'] for e in q2['evidence_refs']] == [ACCN['10-Q 2025-06']]
+    fcf = next(r for r in v1 if r['metric'] == 'fcf' and r['frequency'] == 'FY'
+               and r['fiscal_period']['end'] == '2025-12-31')
+    assert [e['accession'] for e in fcf['evidence_refs']] == [ACCN['10-K 2025']]
+
+
+def test_legacy_v1_input_has_unknown_roles():
+    v1 = cfc.build_document(**mixed_kwargs())
+    v2 = cfc.to_v2(v1)
+    assert cfc.restore_v1_document(v2) == v1
+    for ops in cfc.restore_operands(v2)[CIK]:
+        assert all(o['role'] == 'UNKNOWN' and o['period_start'] is None and o['period_end'] is None for o in ops)
+    shuffled = json.loads(json.dumps(v1))
+    shuffled['issuers'][0]['trends']['rows'].reverse()      # not in grid order: not representable
+    with pytest.raises(ValueError, match=cfc.INVALID):
+        cfc.to_v2(shuffled)
+    twice = json.loads(json.dumps(v1))
+    rows = twice['issuers'][1]['trends']['rows']
+    rows.insert(1, dict(rows[0], value=901))                 # two rows in one metric x period cell
+    with pytest.raises(ValueError, match=cfc.INVALID):
+        cfc.to_v2(twice)
+    unsorted = json.loads(json.dumps(v1))
+    unsorted['issuers'][1]['trends']['rows'][6]['evidence_refs'].reverse()   # v1 refs are the sorted unique filings
+    with pytest.raises(ValueError, match=cfc.INVALID):
+        cfc.require_document(unsorted)
 
 
 def test_v2_encoding_is_byte_identical_on_rerun():
     first = cfc.encode(cfc.build_document_v2(**mixed_kwargs()))
     assert first == cfc.encode(cfc.build_document_v2(**mixed_kwargs()))
-    assert first == cfc.encode(cfc.to_v2(cfc.restore_v1_document(json.loads(first))))
     assert json.loads(first)['schema'] == 'company-financial-charts/2'
+    legacy = cfc.encode(cfc.to_v2(cfc.build_document(**mixed_kwargs())))
+    assert legacy == cfc.encode(cfc.to_v2(cfc.restore_v1_document(json.loads(legacy))))
 
 
-@pytest.mark.parametrize('index', [5, 99, -1, -5, 0.0, 1.5, '0', True, None, [0]])
-def test_v2_rejects_bad_evidence_indices(index):
+def _first_cell(t):
+    return next(c for line in t['grid'] for c in line if c is not None and c[2])
+
+
+BAD = {
+    'cell operand index': lambda t: _first_cell(t)[2].__setitem__(0, len(t['operands'])),
+    'negative operand index': lambda t: _first_cell(t)[2].__setitem__(0, -1),
+    'bool operand index': lambda t: _first_cell(t)[2].__setitem__(0, True),
+    'float operand index': lambda t: _first_cell(t)[2].__setitem__(0, 0.0),
+    'string operand index': lambda t: _first_cell(t)[2].__setitem__(0, '0'),
+    'repeated operand in a cell': lambda t: _first_cell(t)[2].append(_first_cell(t)[2][0]),
+    'role index': lambda t: t['operands'][0].__setitem__(0, len(cfc.ROLES)),
+    'span index': lambda t: t['operands'][0].__setitem__(1, len(t['spans'])),
+    'known role without span': lambda t: t['operands'][0].__setitem__(1, None),
+    'evidence index': lambda t: t['operands'][0].__setitem__(2, len(t['evidence'])),
+    'period span index': lambda t: t['periods'][0].__setitem__(1, len(t['spans'])),
+    'period frequency': lambda t: t['periods'][0].__setitem__(0, 'FH'),
+    'duplicate hash': lambda t: t['hashes'].append(t['hashes'][0]),
+    'duplicate evidence': lambda t: t['evidence'].append(list(t['evidence'][0])),
+    'duplicate span': lambda t: t['spans'].append(list(t['spans'][0])),
+    'duplicate period': lambda t: t['periods'].append(list(t['periods'][0])),
+    'duplicate operand': lambda t: t['operands'].append(list(t['operands'][0])),
+    'unreferenced evidence': lambda t: t['evidence'].append(['0000000042-26-000099', '2026-02-13T20:05:01Z']),
+    'unreferenced span': lambda t: t['spans'].append(['2019-01-01', '2019-12-31']),
+    'unreferenced operand': lambda t: t['operands'].append([0, 0, 0] if [0, 0, 0] not in t['operands'] else [1, 0, 0]),
+    'unreferenced period': lambda t: (t['periods'].append(['FY', 0]), [line.append(None) for line in t['grid']]),
+    'unreferenced hash (2nd)': lambda t: t['hashes'].append('d' * 64),
+    'evidence width': lambda t: t['evidence'][0].append(0),
+    'bad sha256 value': lambda t: t['hashes'].__setitem__(0, 'x' * 64),
+    'grid width': lambda t: t['grid'][0].append(None),
+    'grid height': lambda t: t['grid'].pop(),
+    'redundant override': lambda t: _first_cell(t).append({'scope': t['scope']}),
+    'empty override': lambda t: _first_cell(t).append({}),
+    'unknown override': lambda t: _first_cell(t).append({'colour': 'red'}),
+    'null without reason': lambda t: _first_cell(t).__setitem__(0, None),
+    'missing key': lambda t: t.pop('spans'),
+}
+
+
+@pytest.mark.parametrize('name', sorted(BAD))
+def test_v2_validator_rejects(name):
     doc = cfc.build_document_v2(**mixed_kwargs())
-    doc['issuers'][1]['trends']['rows'][0][cfc.TREND_COLUMNS.index('evidence')] = [index]
+    BAD[name](doc['issuers'][0]['trends'])
     with pytest.raises(ValueError, match=cfc.INVALID):
         cfc.require_document(doc)
     with pytest.raises(ValueError, match=cfc.INVALID):
         cfc.encode(doc)
 
 
-def test_v2_rejects_bad_tables_and_columns():
-    def broken(change):
+def test_v2_header_must_match():
+    for key, value in (('roles', list(cfc.ROLES)[::-1]), ('metrics', list(cfc.METRICS)[:5]),
+                       ('evidence_columns', ['accession', 'sha256', 'published_at']), ('cell_columns', None)):
         doc = cfc.build_document_v2(**mixed_kwargs())
-        change(doc)
+        doc[key] = value
         with pytest.raises(ValueError, match=cfc.INVALID):
             cfc.require_document(doc)
-    hand = lambda d: d['issuers'][1]['trends']
-    broken(lambda d: hand(d)['evidence'].append(list(hand(d)['evidence'][0])))      # duplicate entry
-    broken(lambda d: hand(d)['evidence'].append(['0000000043-25-000009', SHA_A, '2025-02-14T20:05:01Z']))  # unused
-    broken(lambda d: hand(d)['evidence'][0].__setitem__(1, 'x' * 64))                # bad sha256 value
-    broken(lambda d: hand(d)['evidence'][0].pop())
-    broken(lambda d: hand(d)['rows'][0].pop())
-    broken(lambda d: d['trend_columns'].reverse())
-    broken(lambda d: d.__setitem__('evidence_columns', ['accession', 'published_at', 'sha256']))
-    broken(lambda d: d['issuers'][2]['trends'].pop('evidence'))
-    broken(lambda d: hand(d)['rows'][3].__setitem__(cfc.TREND_COLUMNS.index('reason'), None))   # null w/o reason
-    broken(lambda d: hand(d)['rows'][0].__setitem__(cfc.TREND_COLUMNS.index('share_basis'), 'as reported'))
+
+
+FORMAT_EXAMPLE_TRENDS = {   # the module docstring example, as a decoder vector
+    'status': 'READY', 'reason': None, 'scope': 'consolidated', 'currency': 'USD', 'hashes': ['e' * 64],
+    'evidence': [['0000000042-26-000001', '2026-02-13T20:05:01Z']],
+    'spans': [['2025-01-01', '2025-12-31']], 'periods': [['FY', 0]],
+    'operands': [[0, 0, 0], [9, 0, 0], [12, 0, 0]],
+    'grid': [[[1000, None, [0]]], [None], [None], [[170, None, [1, 2]]], [None], [None]]}
+
+
+def test_format_note_example_decodes():
+    doc = cfc.to_v2(document(trends_by_issuer={}))
+    doc['issuers'][0]['trends'] = FORMAT_EXAMPLE_TRENDS
+    cfc.require_document(doc)
+    rows = cfc.restore_v1_rows(doc)[CIK]
+    ref = {'accession': '0000000042-26-000001', 'sha256': 'e' * 64, 'published_at': '2026-02-13T20:05:01Z'}
+    base = {'frequency': 'FY', 'period_basis': 'FY', 'fiscal_period': {'start': '2025-01-01', 'end': '2025-12-31'},
+            'scope': 'consolidated', 'unit': 'USD', 'currency': 'USD', 'reason': None, 'evidence_refs': [ref]}
+    assert rows == [dict(base, metric='revenue', value=1000), dict(base, metric='fcf', value=170)]
+    roles = [[o['role'] for o in ops] for ops in cfc.restore_operands(doc)[CIK]]
+    assert roles == [['revenue.value'], ['operating_cash_flow.value', 'capital_expenditure.value']]
 
 
 # ---------------- size: synthetic 504-issuer universe (no real data) ----------------
@@ -371,9 +495,12 @@ def _h(*parts):
     return int.from_bytes(hashlib.sha256(':'.join(map(str, parts)).encode()).digest()[:6], 'big')
 
 
-def synthetic_issuer(n):
+def synthetic_issuer(n, worst=False):
     """Deterministic companyfacts/submissions bytes of a fictional issuer: FY 2021-2025, 10-Q YTD through 2026 Q3,
-    issuer-specific 8-12 digit flows, 2-decimal EPS, one accession per filing."""
+    2-decimal EPS, one accession per filing. friendly: 8-12 digit flows, every fact filed once. worst: 12-13 digit
+    flows (some negative), every filing re-reports the prior year's comparatives (so values of one row come from
+    several filings), Q1 re-reported in the next 10-Q for some issuers (two roles of one filing), ~8% of facts
+    missing, varied acceptance seconds."""
     cik = str(n).zfill(10)
     filings = []
     for y in range(2021, 2027):
@@ -388,8 +515,11 @@ def synthetic_issuer(n):
         if start:
             out['start'] = start
         return out
-    scale = 10 ** (7 + _h(n, 's') % 5) + _h(n, 'm') % 9999991
-    shares = {'Revenues': 1.0, 'OperatingIncomeLoss': 0.18,
+
+    def keep(*key):
+        return not worst or _h(n, 'drop', *key) % 100 >= 8
+    scale = (10 ** (11 + _h(n, 's') % 2) if worst else 10 ** (7 + _h(n, 's') % 5)) + _h(n, 'm') % 9999991
+    shares = {'Revenues': 1.0, 'OperatingIncomeLoss': -0.05 if worst and n % 5 == 0 else 0.18,
               'IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest': 0.16,
               'IncomeTaxExpenseBenefit': 0.035, 'NetCashProvidedByUsedInOperatingActivities': 0.21,
               'PaymentsToAcquirePropertyPlantAndEquipment': 0.06}
@@ -401,33 +531,69 @@ def synthetic_issuer(n):
             total = 0
             for i, (q, end) in enumerate((('03', '-03-31'), ('06', '-06-30'), ('09', '-09-30'))):
                 total += int(base * share * (0.24 + 0.005 * i) + _h(n, concept, y, q) % 1000)
-                rows.append(fact(total, f'{y}-01-01', f'{y}{end}', f'10-Q {y}-{q}'))
-            if y < 2026:
+                if keep(concept, y, q):
+                    rows.append(fact(total, f'{y}-01-01', f'{y}{end}', f'10-Q {y}-{q}'))
+                    if worst and y > 2021:   # the prior-year comparative in this 10-Q (latest filing wins)
+                        prior = [r for r in rows if r['end'] == f'{y - 1}{end}' and r['start'] == f'{y - 1}-01-01']
+                        if prior:
+                            rows.append(fact(prior[0]['val'], f'{y - 1}-01-01', f'{y - 1}{end}', f'10-Q {y}-{q}'))
+                if worst and q == '06' and n % 3 == 0 and concept == 'Revenues':   # Q1 again in the next 10-Q
+                    q1 = [r for r in rows if r['end'] == f'{y}-03-31' and r['start'] == f'{y}-01-01']
+                    if q1:
+                        rows.append(fact(q1[0]['val'], f'{y}-01-01', f'{y}-03-31', f'10-Q {y}-06'))
+            if y < 2026 and keep(concept, y):
                 rows.append(fact(int(total * 1.33) + _h(n, concept, y) % 997, f'{y}-01-01', f'{y}-12-31', f'10-K {y}'))
+                if worst and y > 2021:
+                    prior = [r for r in rows if r['end'] == f'{y - 1}-12-31' and r['start'] == f'{y - 1}-01-01']
+                    if prior:
+                        rows.append(fact(prior[0]['val'] + _h(n, concept, y, 'r') % 3, f'{y - 1}-01-01',
+                                         f'{y - 1}-12-31', f'10-K {y}'))
         gaap[concept] = {'units': {'USD': rows}}
     eps = []
     for y in range(2021, 2027):
         for q, start, end in (('03', '01-01', '03-31'), ('06', '04-01', '06-30'), ('09', '07-01', '09-30')):
-            eps.append(fact(round(_h(n, 'eps', y, q) % 400 / 100 + 0.01, 2), f'{y}-{start}', f'{y}-{end}', f'10-Q {y}-{q}'))
-        if y < 2026:
+            if keep('eps', y, q):
+                eps.append(fact(round(_h(n, 'eps', y, q) % 400 / 100 + 0.01, 2), f'{y}-{start}', f'{y}-{end}',
+                                f'10-Q {y}-{q}'))
+        if y < 2026 and keep('eps', y):
             eps.append(fact(round(_h(n, 'eps', y) % 1600 / 100 + 0.01, 2), f'{y}-01-01', f'{y}-12-31', f'10-K {y}'))
     gaap['EarningsPerShareDiluted'] = {'units': {'USD/shares': eps}}
     for concept, share in (('StockholdersEquity', 0.5), ('LongTermDebt', 0.2), ('CashAndCashEquivalentsAtCarryingValue', 0.1)):
-        gaap[concept] = {'units': {'USD': [fact(int(scale * share * (1 + 0.05 * (y - 2020))) + _h(n, concept, y) % 1000,
-                                                None, f'{y}-12-31', f'10-K {y}') for y in range(2021, 2026)]}}
+        rows = []
+        for y in range(2021, 2026):
+            rows.append(fact(int(scale * share * (1 + 0.05 * (y - 2020))) + _h(n, concept, y) % 1000, None,
+                             f'{y}-12-31', f'10-K {y}'))
+            if worst and y > 2021:
+                rows.append(fact(rows[-2]['val'], None, f'{y - 1}-12-31', f'10-K {y}'))
+        gaap[concept] = {'units': {'USD': rows}}
     facts = json.dumps({'cik': n, 'entityName': 'Synthetic', 'facts': {'us-gaap': gaap}}).encode()
+    seconds = (lambda k: f'{_h(n, k) % 60:02d}') if worst else (lambda k: '01')
     subs = json.dumps({'cik': cik, 'sic': '3571', 'filings': {'recent': {
         'accessionNumber': [accn[k] for k, _ in filings],
-        'acceptanceDateTime': [filed[k] + 'T20:05:01.000Z' for k, _ in filings]}}}).encode()
+        'acceptanceDateTime': [f'{filed[k]}T20:05:{seconds(k)}.000Z' for k, _ in filings]}}}).encode()
     return cik, facts, subs
 
 
-def synthetic_universe_kwargs(count=504):
+def _second_snapshot(section, n):
+    """worst: about half of the (filing, line item) pairs were read from a second companyfacts snapshot (other sha256),
+    so an issuer has 2 hashes and one accession can appear under both."""
+    other = hashlib.sha256(f'snapshot-2:{n}'.encode()).hexdigest()
+    for row in section['rows']:
+        for op in row['operands']:
+            if _h(n, op['accession'], op['role'].split('.')[0]) % 2:
+                op['sha256'] = other
+        row['evidence_refs'] = cfc.project_evidence(row['operands'])
+    return section
+
+
+def synthetic_universe_kwargs(count=504, worst=False):
     ids, sections = [], {}
     for n in range(1, count + 1):
-        cik, facts, subs = synthetic_issuer(n)
+        cik, facts, subs = synthetic_issuer(n, worst)
         ids.append(cik)
-        sections[cik] = cfc.build_trends(cik=cik, companyfacts_body=facts, submissions_bodies=[subs], as_of=AS_OF)
+        section = cfc.build_trends(cik=cik, companyfacts_body=facts, submissions_bodies=[subs], as_of=AS_OF,
+                                   operands=True)
+        sections[cik] = _second_snapshot(section, n) if worst else section
     return dict(as_of=AS_OF, population_version='synthetic-1', roster_day='2026-12-15', roster_sha256='c' * 64,
                 issuer_ids=ids, trends_by_issuer=sections)
 
@@ -436,15 +602,25 @@ def serialized_size(doc):
     return len(json.dumps(doc, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode('utf-8'))
 
 
-def test_synthetic_full_universe_size_and_round_trip():
-    kwargs = synthetic_universe_kwargs()
+@pytest.mark.parametrize('worst', [False, True], ids=['friendly', 'mixed-worst'])
+def test_synthetic_full_universe_size_and_round_trip(worst):
+    kwargs = synthetic_universe_kwargs(worst=worst)
     v1 = cfc.build_document(**kwargs)
     assert all(len(i['trends']['rows']) == len(cfc.METRICS) * 8 for i in v1['issuers'])   # 4 FY + 4 FQ each
-    v2 = cfc.to_v2(v1)
+    v2 = cfc.build_document_v2(**kwargs)
     assert cfc.restore_v1_document(v2) == v1
+    rows = [r for i in v1['issuers'] for r in i['trends']['rows']]
+    if worst:   # the worst-ish file really has the mix it claims
+        assert sum(r['value'] is None for r in rows) > len(rows) * 0.25
+        assert sum(len(r['evidence_refs']) >= 3 for r in rows) > 1000
+        assert all(len(i['trends']['hashes']) == 2 for i in v2['issuers'])
+        assert any(len({e[0] for e in i['trends']['evidence']}) < len(i['trends']['evidence']) for i in v2['issuers'])
     v1_bytes, v2_bytes = serialized_size(v1), serialized_size(v2)
-    print(f'synthetic 504 issuers: v1 {v1_bytes} B, v2 {v2_bytes} B, cap {cfc.MAX_BYTES} B')
-    assert v2_bytes < v1_bytes * 0.35
+    legacy_bytes = serialized_size(cfc.to_v2(v1))
+    print(f'synthetic 504 issuers ({"mixed-worst" if worst else "friendly"}): v1 {v1_bytes} B, '
+          f'v2 {v2_bytes} B (legacy UNKNOWN roles {legacy_bytes} B), cap {cfc.MAX_BYTES} B')
     if v2_bytes > cfc.MAX_BYTES:
         with pytest.raises(ValueError, match=cfc.TOO_LARGE):
             cfc.encode(v2)
+    else:
+        assert len(cfc.encode(v2)) == v2_bytes

@@ -44,11 +44,49 @@ YTD_COMPONENT_MISSING. The current (incomplete) fiscal year contributes its repo
 
 Open questions (owner/Codex): the FCF/ROIC definitions above; the FQ TTM ROIC averaging rule; share-basis (split)
 adjustment of EPS; whether amended filings (form) belong in row metadata; how many FY/FQ periods fit the 1.8 MB budget
-(the repeated 64-hex sha256 per evidence ref dominates the size); older accessions outside submissions `recent`.
+(see the size line of the schema 2 format); older accessions outside submissions `recent`.
 
-Schema 2 (`company-financial-charts/2`, `to_v2` / `build_document_v2`): the same logical rows with a per-issuer
-`trends.evidence` table and fixed-column row arrays (`trend_columns`, `evidence_columns`); `restore_v1_document` is the
-reference decoder. Schema 1 stays the default output until the reader understands schema 2.
+Evidence meaning: v1 `evidence_refs` is the list of UNIQUE filings of a row (sorted by accession, sha256,
+published_at); operand roles cannot be read from it. Schema 2 records, at computation time, every operand of a value
+with its role, its own period and its evidence index; a filing used under two roles (e.g. OCF - capex of one 10-K, or
+H1 - Q1 both reported in one 10-Q) is two operands pointing at the same evidence index, and its v1 projection is ONE
+filing. A schema-2 file made from v1 input only (`to_v2`) has role UNKNOWN with a null span on every operand.
+
+Schema 2 format (`company-financial-charts/2`; build_document_v2 / to_v2; reference decoder restore_v1_document,
+restore_operands). Schema 1 stays the default output until the reader understands schema 2.
+- Document = the v1 header keys (schema "company-financial-charts/2") plus fixed vocabularies that must equal:
+  `metrics` = METRICS (grid row order), `cell_columns` = ["value","reason","operands"], `operand_columns` =
+  ["role","span","evidence"], `evidence_columns` = ["accession","published_at","hash"], `roles` = ROLES
+  (<item>.value|minuend|subtrahend for flows, <item>.closing|opening for instants, then "UNKNOWN").
+- issuers[i] = {issuer_id, trends, guidance, growth}; guidance/growth as in v1. trends has exactly the keys
+  status, reason, scope, currency, hashes, evidence, spans, periods, operands, grid. All indices are 0-based ints.
+  - hashes: [sha256 hex]: distinct companyfacts hashes of the issuer.
+  - evidence: [[accession, published_at]] when len(hashes) == 1 (hash = hashes[0]), else
+    [[accession, published_at, hash index]].
+  - spans: [[start | null, end]] ISO days; start null = a balance-sheet instant.
+  - periods: [[frequency "FY"|"FQ", span index]] = the grid columns; the span start is never null.
+  - operands: [[role index, span index | null (only for UNKNOWN), evidence index]].
+  - grid: len(metrics) rows x len(periods) cells; a cell is null (no such row) or [value, reason, [operand indices]]
+    or [value, reason, [operand indices], overrides]. Cells restore metric-major, then column order.
+  - scope, currency: issuer-common values (those of the first row).
+  - Left-out values of a cell (overrides object only when a value differs; a redundant or empty one is invalid):
+    period_basis = "TTM" if metric roic and frequency FQ else frequency; period_start = span start, or for TTM
+    (end - 1 year) + 1 day; period_end = span end (no override); scope/currency = the section's; unit = currency for
+    revenue/fcf, currency + "/shares" for diluted_eps, "ratio" otherwise (from the cell's own currency); share_basis =
+    "AS_REPORTED" for diluted_eps else absent (override null = absent).
+  - v1 evidence_refs of a cell = the distinct (accession, sha256, published_at) of its operands, sorted.
+  - Not READY (or no rows): scope, currency null and every table/grid [].
+  - Invalid: wrong keys/widths, an index out of range / not an int / bool, a duplicate entry in any table, an entry no
+    cell reaches (hash, evidence, span, period column, operand), an operand repeated in one cell. Two roles pointing
+    at the same evidence index are valid.
+  Tiny example (revenue FY 1000; fcf FY 170 = OCF 210 - capex 40 of one 10-K; other metrics absent):
+    "trends": {"status": "READY", "reason": null, "scope": "consolidated", "currency": "USD", "hashes": ["eee...e"],
+      "evidence": [["0000000042-26-000001", "2026-02-13T20:05:01Z"]], "spans": [["2025-01-01", "2025-12-31"]],
+      "periods": [["FY", 0]], "operands": [[0, 0, 0], [9, 0, 0], [12, 0, 0]],
+      "grid": [[[1000, null, [0]]], [null], [null], [[170, null, [1, 2]]], [null], [null]]}
+  (roles 0 revenue.value, 9 operating_cash_flow.value, 12 capital_expenditure.value; test vector
+  FORMAT_EXAMPLE_TRENDS.) Size: 504 synthetic issuers x 4 FY + 4 FQ: friendly 1,695,542 B; mixed worst-ish (two
+  hashes, comparatives re-reported, 8% facts missing, 12-13 digit flows) 1,827,639 B > MAX_BYTES -> TOO_LARGE.
 """
 from __future__ import annotations
 
@@ -63,9 +101,6 @@ from ..qgv import v2_factors as vf
 FILENAME = 'company-financial-charts.json'
 SCHEMA = 'company-financial-charts/1'
 SCHEMA_V2 = 'company-financial-charts/2'
-TREND_COLUMNS = ('metric', 'frequency', 'period_basis', 'period_start', 'period_end', 'scope', 'unit', 'currency',
-                 'value', 'reason', 'share_basis', 'evidence')
-EVIDENCE_COLUMNS = ('accession', 'sha256', 'published_at')
 MAX_BYTES = 1_800_000
 POPULATION_ID = 'operating'
 METRICS = ('revenue', 'diluted_eps', 'operating_margin', 'fcf', 'fcf_margin', 'roic')
@@ -74,6 +109,19 @@ RATIO_UNIT = 'ratio'
 DEFAULT_FY_YEARS = 4
 DEFAULT_FQ_QUARTERS = 4
 QUARTER_TOLERANCE_DAYS = vf.YTD_TOLERANCE_DAYS
+FLOW_ITEMS = ('revenue', 'eps_diluted', 'ebit', 'operating_cash_flow', 'capital_expenditure', 'pretax_income',
+              'income_tax')
+INSTANT_ITEMS = ('equity', 'cash_and_equivalents') + vf.DEBT_ITEMS
+UNKNOWN_ROLE = 'UNKNOWN'
+# Operand roles: <v2_factors item>.<part>. A flow is `value` (one fact) or `minuend`/`subtrahend` (YTD differencing,
+# Q4 = FY - 9M); a balance-sheet instant is `closing`/`opening`. UNKNOWN: legacy v1 input (roles not recorded).
+ROLES = tuple(f'{i}.{p}' for i in FLOW_ITEMS for p in ('value', 'minuend', 'subtrahend')) \
+    + tuple(f'{i}.{p}' for i in INSTANT_ITEMS for p in ('closing', 'opening')) + (UNKNOWN_ROLE,)
+CELL_COLUMNS = ('value', 'reason', 'operands')            # optional 4th element: overrides object
+OPERAND_COLUMNS = ('role', 'span', 'evidence')
+EVIDENCE_COLUMNS = ('accession', 'published_at', 'hash')   # `hash` present only when the issuer has >1 hash
+TRENDS_V2_KEYS = ('status', 'reason', 'scope', 'currency', 'hashes', 'evidence', 'spans', 'periods', 'operands', 'grid')
+OVERRIDES = ('period_basis', 'period_start', 'scope', 'currency', 'unit', 'share_basis')
 
 # Row-level reasons (value null).
 REASONS = ('SEC_FACT_MISSING', 'YTD_COMPONENT_MISSING', 'QUARTER_EPS_NOT_REPORTED', 'REVENUE_NONPOSITIVE',
@@ -178,7 +226,8 @@ def _number(value):
 
 
 class _Issuer:
-    def __init__(self, payload, cutoff, sic, times, sha, as_of):
+    def __init__(self, payload, cutoff, sic, times, sha, as_of, with_operands=False):
+        self.with_operands = with_operands
         taxonomy, currency = vf._taxonomy_and_currency(payload, cutoff)
         self.ok = taxonomy is not None
         if not self.ok:
@@ -236,24 +285,31 @@ class _Issuer:
         return out
 
     # ---- evidence ----
-    def _refs(self, filings):
-        refs = {}
-        for filing in filings:
+    def _operands(self, operands):
+        """[(role, start|None, end, filing)] in computation order -> operand dicts (one per operand, duplicates of a
+        filing kept: two roles may share it)."""
+        out = []
+        for role, start, end, filing in operands:
             accn = _accession(filing[0]) if filing else None
             when = self.times.get(accn) if accn else None
             if when is None:
                 raise _Missing('PUBLICATION_TIME_UNRESOLVED')
             if when > self.as_of:
                 raise _Missing('NOT_PUBLIC_AS_OF')
-            refs[accn] = {'accession': accn, 'sha256': self.sha, 'published_at': when}
-        return [refs[k] for k in sorted(refs)]
+            out.append({'role': role, 'period_start': None if start is None else start.isoformat(),
+                        'period_end': end.isoformat(), 'accession': accn, 'sha256': self.sha, 'published_at': when})
+        return out
+
+    @staticmethod
+    def _op(item, part, hit, source):
+        return (f'{item}.{part}', hit[1], hit[2], source.get((hit[1], hit[2])))
 
     # ---- one concept per value ----
     def fy_flow(self, item, start, end):
         for table, source in zip(self.f.items[item], self.f.sources[item]):
             hit = self.f.annual(item, end, [table])
             if hit is not None and abs((hit[1] - start).days) <= QUARTER_TOLERANCE_DAYS:
-                return hit[0], [source.get((hit[1], hit[2]))]
+                return hit[0], [self._op(item, 'value', hit, source)]
         raise _Missing('SEC_FACT_MISSING')
 
     def fq_flow(self, item, start, previous, end, fy_end):
@@ -268,12 +324,13 @@ class _Issuer:
             if cur is None:
                 continue
             if previous is None:
-                return cur[0], [source.get((cur[1], cur[2]))]
+                return cur[0], [self._op(item, 'value', cur, source)]
             prev = self.f.ytd(item, start, previous, one)
             if prev is None:
                 partial = True
                 continue
-            return _number(cur[0] - prev[0]), [source.get((cur[1], cur[2])), source.get((prev[1], prev[2]))]
+            return _number(cur[0] - prev[0]), [self._op(item, 'minuend', cur, source),
+                                               self._op(item, 'subtrahend', prev, source)]
         raise _Missing('YTD_COMPONENT_MISSING' if partial else 'SEC_FACT_MISSING')
 
     def flow(self, item, period):
@@ -290,7 +347,7 @@ class _Issuer:
         for table, source in zip(self.f.items['eps_diluted'], self.f.sources['eps_diluted']):
             hit = self.f.ytd('eps_diluted', first, end, [table])
             if hit is not None and (hit[2] - hit[1]).days <= 100:
-                return hit[0], [source.get((hit[1], hit[2]))]
+                return hit[0], [self._op('eps_diluted', 'value', hit, source)]
         raise _Missing('QUARTER_EPS_NOT_REPORTED' if previous is not None else 'SEC_FACT_MISSING')
 
     def fcf(self, period):
@@ -305,14 +362,14 @@ class _Issuer:
             raise _Missing('REVENUE_NONPOSITIVE')
         return vf._round(num / revenue), a + b
 
-    def _instant_filings(self, target):
+    def _instant_filings(self, target, part):
         out = []
-        for item in ('equity', 'cash_and_equivalents') + vf.DEBT_ITEMS:
+        for item in INSTANT_ITEMS:
             for table, source in zip(self.f.items[item], self.f.sources[item]):
                 hits = sorted((abs((end - target).days), end) for (_, end) in table
                               if abs((end - target).days) <= vf.YEAR_TOLERANCE_DAYS)
                 if hits:
-                    out.append(source.get((None, hits[0][1])))
+                    out.append(self._op(item, part, (None, None, hits[0][1]), source))
                     break
         return out
 
@@ -333,7 +390,7 @@ class _Issuer:
         closing, opening = company.invested_capital(0), company.invested_capital(1)
         if closing is None or opening is None:
             raise _Missing('INVESTED_CAPITAL_UNAVAILABLE')
-        refs = refs + self._instant_filings(end) + self._instant_filings(company.end(1))
+        refs = refs + self._instant_filings(end, 'closing') + self._instant_filings(company.end(1), 'opening')
         return vf._round(ebit * (1.0 - rate) / ((closing + opening) / 2.0)), refs
 
     # ---- rows ----
@@ -372,11 +429,15 @@ class _Issuer:
                 raise _Missing('ROIC_NOT_APPLICABLE_FINANCIAL' if self.financial else 'ROIC_METHOD_PENDING')
             if value is None or not vf._finite(value):
                 raise _Missing('SEC_FACT_MISSING')
-            refs = self._refs(filings)
+            operands = self._operands(filings)
         except _Missing as missing:
             out['reason'] = missing.reason
+            if self.with_operands:
+                out['operands'] = []
             return out
-        out['value'], out['evidence_refs'] = value, refs
+        out['value'], out['evidence_refs'] = value, project_evidence(operands)
+        if self.with_operands:
+            out['operands'] = operands
         return out
 
 
@@ -385,11 +446,13 @@ def _section(status, reason, rows=()):
 
 
 def build_trends(*, cik, companyfacts_body, submissions_bodies, as_of, fy_years=DEFAULT_FY_YEARS,
-                 fq_quarters=DEFAULT_FQ_QUARTERS):
+                 fq_quarters=DEFAULT_FQ_QUARTERS, operands=False):
     """The `trends` section of one issuer from its SEC companyfacts bytes and submissions bytes (main document first,
-    then any `filings.files` pages). Never raises for bad content: INVALID_INPUT / NO_ANNUAL_SEC_FINANCIALS."""
+    then any `filings.files` pages). Never raises for bad content: INVALID_INPUT / NO_ANNUAL_SEC_FINANCIALS.
+    operands=True adds to every row `operands`: [{role, period_start, period_end, accession, sha256, published_at}] in
+    computation order (input of build_document_v2; build_document drops it)."""
     _need(_cik_ok(cik) and _aware(as_of) and type(fy_years) is int and type(fq_quarters) is int
-          and fy_years >= 0 and fq_quarters >= 0)
+          and fy_years >= 0 and fq_quarters >= 0 and type(operands) is bool)
     if type(companyfacts_body) is not bytes or not isinstance(submissions_bodies, (list, tuple)) or not submissions_bodies \
             or any(type(b) is not bytes for b in submissions_bodies):
         return _section('UNAVAILABLE', 'INVALID_INPUT')
@@ -404,7 +467,7 @@ def build_trends(*, cik, companyfacts_body, submissions_bodies, as_of, fy_years=
         times = acceptance_times(cik, subs)
         sic = subs[0].get('sic') if isinstance(subs[0].get('sic'), str) else None
         issuer = _Issuer(facts, as_of.astimezone(timezone.utc).date(), sic, times,
-                         hashlib.sha256(companyfacts_body).hexdigest(), stamp)
+                         hashlib.sha256(companyfacts_body).hexdigest(), stamp, operands)
         if not issuer.ok:
             return _section('UNAVAILABLE', 'NO_ANNUAL_SEC_FINANCIALS')
         years = issuer.fiscal_years()
@@ -453,10 +516,12 @@ def _trend_ok(row, as_of):
     else:
         _need(type(value) in (int, float) and math.isfinite(value) and row.get('reason') is None)
     _need(type(refs) is list and (value is None or refs))
+    _need('share_basis' not in row or _code(row['share_basis']))
     for ref in refs:
         _need(type(ref) is dict and _text(ref.get('accession')) and type(ref.get('sha256')) is str
               and re.fullmatch(r'[a-f0-9]{64}', ref['sha256']) is not None and _instant_ok(ref.get('published_at'))
               and ref['published_at'] <= as_of)
+    _need(refs == project_evidence(refs))   # v1 evidence_refs = the unique filings, sorted (operand roles not kept)
 
 
 def _section_ok(section, check):
@@ -504,7 +569,7 @@ def build_document(*, as_of, population_version, roster_day, roster_sha256, issu
     _need(len(set(issuer_ids)) == len(issuer_ids) and all(_cik_ok(i) for i in issuer_ids))
     _need(set(trends_by_issuer) <= set(issuer_ids) and _code(guidance_reason))
     issuers = [{'issuer_id': issuer_id,
-                'trends': json.loads(json.dumps(trends_by_issuer.get(issuer_id) or _section('NOT_COLLECTED', NOT_COLLECTED))),
+                'trends': _v1_section(trends_by_issuer.get(issuer_id) or _section('NOT_COLLECTED', NOT_COLLECTED)),
                 'guidance': _section('NOT_COLLECTED', guidance_reason),
                 'growth': _section('NOT_COLLECTED', GROWTH_REASON)} for issuer_id in issuer_ids]
     doc = {'schema': SCHEMA, 'as_of': _iso(as_of), 'population_id': POPULATION_ID,
@@ -513,99 +578,289 @@ def build_document(*, as_of, population_version, roster_day, roster_sha256, issu
     return require_document(doc)
 
 
-# ---------------- schema 2: per-issuer evidence table + fixed-column row arrays ----------------
-def _ref_key(ref):
-    return tuple(ref[c] for c in EVIDENCE_COLUMNS)
+# ---------------- evidence projection (v1) ----------------
+def _ev_key(ref):
+    return (ref['accession'], ref['sha256'], ref['published_at'])
 
 
-def to_v2(doc):
-    """The same logical document as schema 2. Per issuer, `trends.evidence` lists each distinct evidence entry once
-    (as a row array in EVIDENCE_COLUMNS order, first-use order); an index is shared only when every evidence field is
-    identical. Each trend row is an array in TREND_COLUMNS order whose `evidence` cell lists 0-based indices into that
-    issuer's table in the v1 `evidence_refs` order (role/order of multi-source evidence kept). `share_basis` null means
-    the v1 row has no such key. guidance/growth sections are unchanged."""
-    require_document(doc)
-    issuers = []
-    for issuer in doc['issuers']:
-        trends = issuer['trends']
-        table, index, rows = [], {}, []
-        for row in trends['rows']:
-            refs = []
-            for ref in row['evidence_refs']:
-                key = _ref_key(ref)
-                if key not in index:
-                    index[key] = len(table)
-                    table.append(list(key))
-                refs.append(index[key])
-            cells = {'period_start': row['fiscal_period']['start'], 'period_end': row['fiscal_period']['end'],
-                     'share_basis': row.get('share_basis'), 'evidence': refs}
-            rows.append([cells[c] if c in cells else row[c] for c in TREND_COLUMNS])
-        issuers.append({'issuer_id': issuer['issuer_id'],
-                        'trends': {'status': trends['status'], 'reason': trends['reason'], 'evidence': table,
-                                   'rows': rows},
-                        'guidance': issuer['guidance'], 'growth': issuer['growth']})
-    out = {k: v for k, v in doc.items() if k != 'issuers'}
-    out.update(schema=SCHEMA_V2, trend_columns=list(TREND_COLUMNS), evidence_columns=list(EVIDENCE_COLUMNS),
-               issuers=issuers)
-    return json.loads(json.dumps(out))
+def project_evidence(operands):
+    """v1 `evidence_refs` of a row: one entry per distinct (accession, sha256, published_at) of its operands, sorted.
+    Two operands from one filing (e.g. two roles of the same filing) give ONE entry; roles cannot be read back."""
+    unique = {_ev_key(o): o for o in operands}
+    return [{'accession': k[0], 'sha256': k[1], 'published_at': k[2]} for k in sorted(unique)]
+
+
+def _v1_section(section):
+    """A trends section without the producer-only `operands` row key (a deep copy)."""
+    out = json.loads(json.dumps(section))
+    for row in out.get('rows', []) if type(out) is dict and type(out.get('rows')) is list else ():
+        if type(row) is dict:
+            row.pop('operands', None)
+    return out
+
+
+# ---------------- schema 2: per-issuer tables + metric x period grid ----------------
+def _ttm_start(end):
+    return (vf._shift_years(date.fromisoformat(end), 1) + timedelta(days=1)).isoformat()
+
+
+def _defaults(metric, frequency, start, end, scope, currency):
+    """Values a v2 cell leaves out (see the format note). `share_basis` None = no such v1 key."""
+    basis = 'TTM' if frequency == 'FQ' and metric == 'roic' else frequency
+    if metric in ('revenue', 'fcf'):
+        unit = currency
+    elif metric == 'diluted_eps':
+        unit = f'{currency}/shares'
+    else:
+        unit = RATIO_UNIT
+    return {'period_basis': basis, 'period_start': _ttm_start(end) if basis == 'TTM' else start, 'scope': scope,
+            'currency': currency, 'unit': unit, 'share_basis': 'AS_REPORTED' if metric == 'diluted_eps' else None}
+
+
+class _Table:
+    """First-use ordered dictionary of distinct entries."""
+
+    def __init__(self):
+        self.rows, self.index = [], {}
+
+    def add(self, entry):
+        key = json.dumps(entry)
+        if key not in self.index:
+            self.index[key] = len(self.rows)
+            self.rows.append(entry)
+        return self.index[key]
+
+
+def _legacy_operands(row):
+    return [dict(ref, role=UNKNOWN_ROLE, period_start=None, period_end=None) for ref in row['evidence_refs']]
+
+
+def _encode_trends(trends, operand_lists):
+    empty = {'status': trends['status'], 'reason': trends['reason'], 'scope': None, 'currency': None, 'hashes': [],
+             'evidence': [], 'spans': [], 'periods': [], 'operands': [], 'grid': []}
+    rows = trends['rows']
+    if not rows:
+        return empty
+    scope, currency = rows[0]['scope'], rows[0]['currency']
+    hashes, evidence, spans, periods, operands = _Table(), _Table(), _Table(), _Table(), _Table()
+    # periods: (frequency, own start, end) of the non-TTM rows first; a TTM row sits in the FQ column of its end.
+    where = [None] * len(rows)
+    for n, row in enumerate(rows):
+        if _defaults(row['metric'], row['frequency'], None, row['fiscal_period']['end'], scope, currency)['period_basis'] != 'TTM':
+            span = spans.add([row['fiscal_period']['start'], row['fiscal_period']['end']])
+            where[n] = periods.add([row['frequency'], span])
+    for n, row in enumerate(rows):
+        if where[n] is None:
+            end = row['fiscal_period']['end']
+            hits = [p for p, (freq, span) in enumerate(periods.rows) if freq == 'FQ' and spans.rows[span][1] == end]
+            where[n] = hits[0] if hits else periods.add(['FQ', spans.add([row['fiscal_period']['start'], end])])
+    grid = [None] * len(METRICS)
+    cells = {}
+    for n, row in enumerate(rows):
+        _need((row['metric'], where[n]) not in cells)   # one row per metric x period
+        cells[(row['metric'], where[n])] = n
+    for m, metric in enumerate(METRICS):
+        line = []
+        for p in range(len(periods.rows)):
+            n = cells.get((metric, p))
+            if n is None:
+                line.append(None)
+                continue
+            row = rows[n]
+            ops = operand_lists[n] if operand_lists and operand_lists[n] is not None else _legacy_operands(row)
+            idx = []
+            for op in ops:
+                if op['role'] == UNKNOWN_ROLE:
+                    span = None
+                else:
+                    span = spans.add([op['period_start'], op['period_end']])
+                h = hashes.add(op['sha256'])
+                entry = [op['accession'], op['published_at'], h]
+                e = evidence.add(entry)
+                i = operands.add([ROLES.index(op['role']), span, e])
+                _need(i not in idx)
+                idx.append(i)
+            cell = [row['value'], row['reason'], idx]
+            freq, span = periods.rows[p]
+            default = _defaults(metric, freq, spans.rows[span][0], spans.rows[span][1], scope, currency)
+            default['unit'] = _defaults(metric, freq, None, spans.rows[span][1], scope, row['currency'])['unit']
+            actual = {'period_basis': row['period_basis'], 'period_start': row['fiscal_period']['start'],
+                      'scope': row['scope'], 'currency': row['currency'], 'unit': row['unit'],
+                      'share_basis': row.get('share_basis')}
+            overrides = {k: actual[k] for k in OVERRIDES if actual[k] != default[k]}
+            if overrides:
+                cell.append(overrides)
+            line.append(cell)
+        grid[m] = line
+    entries = [e[:2] for e in evidence.rows] if len(hashes.rows) == 1 else evidence.rows
+    return {'status': trends['status'], 'reason': trends['reason'], 'scope': scope, 'currency': currency,
+            'hashes': hashes.rows, 'evidence': entries, 'spans': spans.rows, 'periods': periods.rows,
+            'operands': operands.rows, 'grid': grid}
 
 
 def _index_ok(value, size):
     return type(value) is int and 0 <= value < size
 
 
-def _restore_trends(trends):
-    """v1 trends section from a schema-2 one; bad shape or index -> ValueError(INVALID). No value checks here."""
-    _need(type(trends) is dict and set(trends) == {'status', 'reason', 'evidence', 'rows'})
-    table, rows = trends['evidence'], trends['rows']
-    _need(type(table) is list and type(rows) is list)
-    for entry in table:
-        _need(type(entry) is list and len(entry) == len(EVIDENCE_COLUMNS))
-    _need(len({tuple(map(json.dumps, e)) for e in table}) == len(table))   # one entry per distinct field set
-    used, out = set(), []
-    for cells in rows:
-        _need(type(cells) is list and len(cells) == len(TREND_COLUMNS))
-        row = dict(zip(TREND_COLUMNS, cells))
-        refs = row['evidence']
-        _need(type(refs) is list and all(_index_ok(i, len(table)) for i in refs))
-        used.update(refs)
-        v1 = {'metric': row['metric'], 'frequency': row['frequency'], 'period_basis': row['period_basis'],
-              'fiscal_period': {'start': row['period_start'], 'end': row['period_end']}, 'scope': row['scope'],
-              'unit': row['unit'], 'currency': row['currency'], 'value': row['value'], 'reason': row['reason'],
-              'evidence_refs': [dict(zip(EVIDENCE_COLUMNS, table[i])) for i in refs]}
-        if row['share_basis'] is not None:
-            _need(_code(row['share_basis']))
-            v1['share_basis'] = row['share_basis']
-        out.append(v1)
-    _need(used == set(range(len(table))))   # no unreferenced entries
-    return {'status': trends['status'], 'reason': trends['reason'], 'rows': json.loads(json.dumps(out))}
+def _unique(entries):
+    _need(len({json.dumps(e) for e in entries}) == len(entries))   # no duplicate dictionary entries
+
+
+def _decode_trends(trends):
+    """Rows (v1 keys + `operands`) of a schema-2 trends section; bad shape, index, duplicate or unreferenced entry ->
+    ValueError(INVALID). Values are checked afterwards on the v1 projection."""
+    _need(type(trends) is dict and tuple(sorted(trends)) == tuple(sorted(TRENDS_V2_KEYS)))
+    hashes, evidence, spans, periods, operands, grid = (trends[k] for k in TRENDS_V2_KEYS[4:])
+    _need(all(type(t) is list for t in (hashes, evidence, spans, periods, operands, grid)))
+    base = {'status': trends['status'], 'reason': trends['reason']}
+    if not periods:
+        _need(trends['scope'] is None and trends['currency'] is None
+              and not (hashes or evidence or spans or operands or grid))
+        return dict(base, rows=[])
+    for table in (hashes, evidence, spans, periods, operands):
+        _unique(table)
+    _need(all(type(h) is str for h in hashes) and (len(hashes) == 0) == (len(evidence) == 0))
+    width = 2 if len(hashes) == 1 else 3
+    for e in evidence:
+        _need(type(e) is list and len(e) == width and type(e[0]) is str and type(e[1]) is str
+              and (width == 2 or _index_ok(e[2], len(hashes))))
+    _need(width == 2 or {e[2] for e in evidence} == set(range(len(hashes))))
+    for span in spans:
+        _need(type(span) is list and len(span) == 2 and (span[0] is None or _day_ok(span[0])) and _day_ok(span[1])
+              and (span[0] is None or span[0] <= span[1]))
+    for period in periods:
+        _need(type(period) is list and len(period) == 2 and period[0] in ('FY', 'FQ') and _index_ok(period[1], len(spans))
+              and spans[period[1]][0] is not None)
+    for op in operands:
+        _need(type(op) is list and len(op) == 3 and _index_ok(op[0], len(ROLES)) and _index_ok(op[2], len(evidence)))
+        _need(op[1] is None if ROLES[op[0]] == UNKNOWN_ROLE else _index_ok(op[1], len(spans)))
+    used_spans = {p[1] for p in periods} | {o[1] for o in operands if o[1] is not None}
+    _need(used_spans == set(range(len(spans))) and {o[2] for o in operands} == set(range(len(evidence))))
+    _need(len(grid) == len(METRICS) and all(type(line) is list and len(line) == len(periods) for line in grid))
+    rows, used_ops, used_periods = [], set(), set()
+    for metric, line in zip(METRICS, grid):
+        for p, cell in enumerate(line):
+            if cell is None:
+                continue
+            _need(type(cell) is list and len(cell) in (3, 4) and type(cell[2]) is list)
+            idx = cell[2]
+            _need(all(_index_ok(i, len(operands)) for i in idx) and len(set(idx)) == len(idx))
+            overrides = cell[3] if len(cell) == 4 else {}
+            _need(type(overrides) is dict and set(overrides) <= set(OVERRIDES) and (len(cell) == 3 or overrides))
+            used_ops.update(idx)
+            used_periods.add(p)
+            freq, span = periods[p]
+            start, end = spans[span]
+            scope = overrides.get('scope', trends['scope'])
+            currency = overrides.get('currency', trends['currency'])
+            default = _defaults(metric, freq, start, end, trends['scope'], trends['currency'])
+            default['unit'] = _defaults(metric, freq, start, end, scope, currency)['unit']
+            _need(all(overrides[k] != default[k] for k in overrides))   # one encoding: no redundant override
+            value = dict(default, **overrides)
+            ops = []
+            for i in idx:
+                role, op_span, e = operands[i]
+                accession, published_at = evidence[e][0], evidence[e][1]
+                op_start, op_end = (None, None) if op_span is None else spans[op_span]
+                ops.append({'role': ROLES[role], 'period_start': op_start, 'period_end': op_end, 'accession': accession,
+                            'sha256': hashes[0 if width == 2 else evidence[e][2]], 'published_at': published_at})
+            row = {'metric': metric, 'frequency': freq, 'period_basis': value['period_basis'],
+                   'fiscal_period': {'start': value['period_start'], 'end': end}, 'scope': value['scope'],
+                   'unit': value['unit'], 'currency': value['currency'], 'value': cell[0], 'reason': cell[1],
+                   'evidence_refs': project_evidence(ops)}
+            if value['share_basis'] is not None:
+                row['share_basis'] = value['share_basis']
+            row['operands'] = ops
+            rows.append(row)
+    _need(used_ops == set(range(len(operands))) and used_periods == set(range(len(periods))))
+    return dict(base, rows=rows)
+
+
+def _header_ok(doc):
+    _need(type(doc) is dict and doc.get('schema') == SCHEMA_V2 and type(doc.get('issuers')) is list)
+    _need(doc.get('metrics') == list(METRICS) and doc.get('cell_columns') == list(CELL_COLUMNS)
+          and doc.get('operand_columns') == list(OPERAND_COLUMNS) and doc.get('evidence_columns') == list(EVIDENCE_COLUMNS)
+          and doc.get('roles') == list(ROLES))
+
+
+def _decode(doc):
+    """[(issuer dict with decoded trends incl. operands)] of a schema-2 document."""
+    try:
+        _header_ok(doc)
+        out = []
+        for issuer in doc['issuers']:
+            _need(type(issuer) is dict and set(issuer) == {'issuer_id', 'trends', 'guidance', 'growth'})
+            out.append(dict(issuer, trends=_decode_trends(issuer['trends'])))
+    except _ERRORS:
+        raise ValueError(INVALID) from None
+    return out
+
+
+_V2_HEADER = ('metrics', 'cell_columns', 'operand_columns', 'evidence_columns', 'roles')
 
 
 def restore_v1_document(doc):
-    """Reference decoder: the schema-1 document a schema-2 document stands for (structure/indices checked here; the
-    values are checked by require_document on the result)."""
-    try:
-        _need(type(doc) is dict and doc.get('schema') == SCHEMA_V2 and type(doc.get('issuers')) is list)
-        _need(doc.get('trend_columns') == list(TREND_COLUMNS) and doc.get('evidence_columns') == list(EVIDENCE_COLUMNS))
-        out = {k: v for k, v in doc.items() if k not in ('issuers', 'trend_columns', 'evidence_columns')}
-        out['schema'] = SCHEMA
-        out['issuers'] = []
-        for issuer in doc['issuers']:
-            _need(type(issuer) is dict and set(issuer) == {'issuer_id', 'trends', 'guidance', 'growth'})
-            out['issuers'].append(dict(issuer, trends=_restore_trends(issuer['trends'])))
-    except _ERRORS:
-        raise ValueError(INVALID) from None
+    """Reference decoder: the schema-1 document a schema-2 document stands for (its v1 projection: operand roles and
+    periods dropped, evidence_refs = unique filings). Values are checked by require_document on the result."""
+    issuers = _decode(doc)
+    out = {k: v for k, v in doc.items() if k not in ('issuers',) + _V2_HEADER}
+    out['schema'] = SCHEMA
+    out['issuers'] = [dict(i, trends=_v1_section(i['trends'])) for i in issuers]
     return json.loads(json.dumps(out))
 
 
 def restore_v1_rows(doc):
-    """{issuer_id: v1 trend rows} of a schema-2 document (reference decoder for equivalence tests)."""
+    """{issuer_id: v1 trend rows} of a schema-2 document."""
     return {i['issuer_id']: i['trends']['rows'] for i in restore_v1_document(doc)['issuers']}
 
 
+def restore_operands(doc):
+    """{issuer_id: [operands of each row]} of a schema-2 document (row order = restore_v1_rows order)."""
+    return {i['issuer_id']: [r['operands'] for r in i['trends']['rows']] for i in _decode(doc)}
+
+
+def _to_v2(doc, operands_by_issuer):
+    require_document(doc)
+    issuers = []
+    for issuer in doc['issuers']:
+        trends = issuer['trends']
+        issuers.append({'issuer_id': issuer['issuer_id'],
+                        'trends': _encode_trends(trends, operands_by_issuer.get(issuer['issuer_id'])),
+                        'guidance': issuer['guidance'], 'growth': issuer['growth']})
+    out = {k: v for k, v in doc.items() if k != 'issuers'}
+    out.update(schema=SCHEMA_V2, metrics=list(METRICS), cell_columns=list(CELL_COLUMNS),
+               operand_columns=list(OPERAND_COLUMNS), evidence_columns=list(EVIDENCE_COLUMNS), roles=list(ROLES),
+               issuers=issuers)
+    out = json.loads(json.dumps(out))
+    # Self-check: the encoding must stand for exactly this document (row order, evidence, recorded operands).
+    _need(restore_v1_document(out) == doc)
+    for issuer_id, ops in restore_operands(out).items():
+        given = operands_by_issuer.get(issuer_id)
+        if given is not None:
+            _need(ops == given)
+    return out
+
+
+def to_v2(doc):
+    """A schema-1 document as schema 2. v1 carries no operand roles, so every operand is UNKNOWN (one per v1 evidence
+    ref, span null). Raises INVALID when the v1 rows are not in grid order (metric order, then period column order) or
+    two rows share a metric x period cell."""
+    return _to_v2(doc, {})
+
+
 def build_document_v2(**kwargs):
-    """build_document(...) written as schema 2 (same arguments)."""
-    return require_document(to_v2(build_document(**kwargs)))
+    """build_document(...) written as schema 2 (same arguments). Rows built with build_trends(operands=True) keep their
+    operand roles/periods; sections without `operands` are legacy (UNKNOWN roles)."""
+    doc = build_document(**kwargs)
+    given = {}
+    for issuer_id, section in kwargs['trends_by_issuer'].items():
+        rows = section.get('rows') if type(section) is dict else None
+        if rows and all(type(r) is dict and 'operands' in r for r in rows):
+            given[issuer_id] = json.loads(json.dumps([r['operands'] for r in rows]))
+    try:
+        return require_document(_to_v2(doc, given))
+    except _ERRORS:
+        raise ValueError(INVALID) from None
 
 
 def encode(doc):
