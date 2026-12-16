@@ -857,3 +857,11 @@ def test_previous_copy_under_the_earlier_e14_text_is_carried_not_reset():
     tampered = copy.deepcopy(old)
     tampered['series']['BTS:TSI:FREIGHT']['obs'].append(['bad', 1.0])
     assert tool.load_previous(lambda request, timeout: Response(json.dumps(tampered).encode())) == (None, 'NO_LIVE')
+
+
+def test_screen_reader_requires_the_same_attributions_as_the_producer():
+    """macro-evidence.js accepts a v2 file only with exactly el.ATTRIBUTIONS (#800 Codex blocker): the two copies agree."""
+    js = (ROOT / 'src/investment_system/product/web_assets/macro-evidence.js').read_text(encoding='utf-8')
+    for a in el.ATTRIBUTIONS:
+        assert f"id:'{a['id']}',agency:'{a['agency']}'" in js and f"text:'{a['text']}'" in js
+        assert "series:Object.freeze([" + ",".join(f"'{s}'" for s in a['series']) + "])" in js

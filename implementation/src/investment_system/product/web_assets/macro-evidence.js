@@ -15,6 +15,10 @@
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.MacroEvidence=api;})(typeof globalThis==='object'?globalThis:this,function(){
 'use strict';
 const FILENAME='macro-evidence.json',SCHEMA='macro-evidence/2',SCHEMAS=['macro-evidence/1',SCHEMA],MAX=2*1024*1024;
+// The source-term notices macro-evidence/2 must carry (evidence_lines.ATTRIBUTIONS; Census Bureau Data API terms, verbatim).
+const REQUIRED_ATTRIBUTIONS=Object.freeze([Object.freeze({id:'CENSUS_DATA_API',agency:'CENSUS',
+ text:'This product uses the Census Bureau Data API but is not endorsed or certified by the Census Bureau.',
+ series:Object.freeze(['CENSUS:M3:NXA:NO:SA','CENSUS:RESCONST:APERMITS:TOTAL:SA'])})]);
 const TABS=Object.freeze([['economy','경기'],['market','주식시장'],['industry','산업']]);
 const FAMILY=Object.freeze({C:'금리곡선',LU:'실업·청구',LD:'노동 수요 선행',MO:'제조 주문',PO:'생산·산출',HO:'주택',BK:'은행 대출',IN:'물가',PL:'정책금리',T:'운송'});
 const RULE_SOURCE=Object.freeze({LITERATURE:'[문헌]',PROPOSAL:'[제안]',LITERATURE_UP_PROPOSAL_DOWN:'[문헌] 상향 · [제안] 하향',AGENCY_EVENT:'[기관 사건]'});
@@ -31,7 +35,9 @@ function validate(p){
  try{
   if(!obj(p)||!SCHEMAS.includes(p.schema)||p.kind!=='MACRO_EVIDENCE_LINES')return null;
   // macro-evidence/2: source-term notices kept verbatim (#437 7776903542); a v1 copy has none and still reads.
-  if(p.schema===SCHEMA&&!(Array.isArray(p.attributions)&&p.attributions.every(a=>obj(a)&&typeof a.id==='string'&&typeof a.text==='string'&&a.text&&strings(a.series))))return null;
+  // v2 must carry exactly the required notice: id, agency, the terms sentence verbatim and both Census series (no more, no less).
+  if(p.schema===SCHEMA&&!(Array.isArray(p.attributions)&&p.attributions.length===REQUIRED_ATTRIBUTIONS.length&&REQUIRED_ATTRIBUTIONS.every((r,k)=>{const a=p.attributions[k];
+   return obj(a)&&Object.keys(a).length===4&&a.id===r.id&&a.agency===r.agency&&a.text===r.text&&strings(a.series)&&a.series.length===r.series.length&&r.series.every((s,j)=>a.series[j]===s);})))return null;
   const sc=p.scope;if(!obj(sc)||sc.screen!=='EXPLORATION_ONLY'||sc.official_judgement!==false||sc.probability!==false||sc.macro_gate!==false)return null;
   if(!Array.isArray(p.indicators)||p.indicators.length!==13||!obj(p.series)||!Array.isArray(p.events)||!Array.isArray(p.releases)||!Array.isArray(p.replay_events)||!obj(p.summary))return null;
   if(!['LIVE','PARTIAL','NOT_AVAILABLE'].includes(p.state)||(p.generated_at!==null&&!time(p.generated_at)))return null;

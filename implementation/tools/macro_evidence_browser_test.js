@@ -144,8 +144,15 @@ function catalogContract(rows,payload){
     const invalidSummary=JSON.parse(PAYLOAD);invalidSummary.summary.economy.warning_families=null;
     const invalidObservation=JSON.parse(PAYLOAD);Object.values(invalidObservation.series).find(s=>s.obs.length).obs[0]=null;
     const invalidAttributions=JSON.parse(PAYLOAD);delete invalidAttributions.attributions;
+    const emptyAttributions={...JSON.parse(PAYLOAD),attributions:[]};
+    const changedText=JSON.parse(PAYLOAD);changedText.attributions[0].text='placeholder';
+    const noSeries=JSON.parse(PAYLOAD);noSeries.attributions[0].series=[];
+    const oneSeries=JSON.parse(PAYLOAD);oneSeries.attributions[0].series.pop();
+    const otherAgency=JSON.parse(PAYLOAD);otherAgency.attributions[0].agency='BLS';
     for(const [failure,status,payload] of [['HTTP',503,'{}'],['REMOVED',404,'{}'],['INVALID',200,'{}'],
-     ['LABELS',200,JSON.stringify(invalidLabels)],['ATTRIBUTIONS',200,JSON.stringify(invalidAttributions)],['SUMMARY',200,JSON.stringify(invalidSummary)],['OBSERVATION',200,JSON.stringify(invalidObservation)]]){http=status;body=payload;await refresh();
+     ['LABELS',200,JSON.stringify(invalidLabels)],['ATTRIBUTIONS',200,JSON.stringify(invalidAttributions)],['ATTRIBUTIONS_EMPTY',200,JSON.stringify(emptyAttributions)],
+     ['ATTRIBUTION_TEXT',200,JSON.stringify(changedText)],['ATTRIBUTION_SERIES',200,JSON.stringify(noSeries)],
+     ['ATTRIBUTION_ONE_SERIES',200,JSON.stringify(oneSeries)],['ATTRIBUTION_AGENCY',200,JSON.stringify(otherAgency)],['SUMMARY',200,JSON.stringify(invalidSummary)],['OBSERVATION',200,JSON.stringify(invalidObservation)]]){http=status;body=payload;await refresh();
      assert.equal(await page.locator('#data-refresh').getAttribute('data-refresh-state'),'FAILED',failure);
      assert.deepEqual(await page.evaluate(()=>({macro:MacroEvidence.current(),generation:DataRefresh.publication().generation})),previous,failure+' keeps previous values');}
     // Successful macro data is staged, never installed before all other public readers succeed.
