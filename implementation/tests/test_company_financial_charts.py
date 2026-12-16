@@ -164,10 +164,10 @@ def test_eps_quarters_use_discrete_facts_never_differenced():
     q4 = pick(s, 'diluted_eps', 'FQ', '2025-12-31')
     assert q4['value'] is None and q4['reason'] == 'QUARTER_EPS_NOT_REPORTED'
     fy = pick(s, 'diluted_eps', 'FY', '2025-12-31')
-    assert fy['value'] == 1.5 and fy['unit'] == 'USD/shares' and fy['share_basis'] == 'AS_REPORTED'
+    assert fy['value'] == 1.5 and fy['unit'] == 'USD/shares' and fy['share_basis'] == cfc.SHARE_BASIS
 
 
-def test_roic_fy_definition_and_pending_quarterly_ttm():
+def test_roic_fy_definition_and_quarterly_ttm():
     s = trends()
     # 2025: NOPAT 200 * (1 - 50/200) = 150; IC 2024 = 560+200-160 = 600, 2025 = 640+200-240 = 600 -> 0.25
     roic = pick(s, 'roic', 'FY', '2025-12-31')
@@ -175,9 +175,17 @@ def test_roic_fy_definition_and_pending_quarterly_ttm():
     assert {e['accession'] for e in roic['evidence_refs']} == {ACCN['10-K 2024'], ACCN['10-K 2025']}
     first = pick(s, 'roic', 'FY', '2023-12-31')
     assert first['value'] is None and first['reason'] == 'INVESTED_CAPITAL_UNAVAILABLE'
-    fq = pick(s, 'roic', 'FQ', '2026-09-30')
-    assert fq['period_basis'] == 'TTM' and fq['value'] is None and fq['reason'] == 'ROIC_METHOD_PENDING'
+    fq = pick(s, 'roic', 'FQ', '2026-09-30')   # no balance sheet at 2026-09-30 on file
+    assert fq['period_basis'] == 'TTM' and fq['value'] is None and fq['reason'] == 'INVESTED_CAPITAL_UNAVAILABLE'
     assert fq['fiscal_period'] == {'start': '2025-10-01', 'end': '2026-09-30'}
+    # TTM 2025: standalone EBIT 40/50/54/56; no quarterly pretax/tax -> 21% each: NOPAT 200 * 0.79 = 158;
+    # IC one year before (2024-12-31) 600 and at the quarter end 600 -> 158 / 600
+    q4 = pick(s, 'roic', 'FQ', '2025-12-31')
+    assert q4['value'] == pytest.approx(158 / 600, rel=1e-5) and q4['reason'] is None
+    assert ACCN['10-Q 2025-09'] in {e['accession'] for e in q4['evidence_refs']}
+    assert pick(trends(fq_quarters=8), 'roic', 'FQ', '2025-09-30')['reason'] == 'ROIC_TTM_INCOMPLETE'   # no 2024 quarters
+    assert pick(trends(facts=companyfacts(drop={('OperatingIncomeLoss', '2025-06')})), 'roic', 'FQ',
+                '2025-12-31')['reason'] == 'ROIC_TTM_INCOMPLETE'
     bank = trends(subs=submissions(sic='6021'))
     assert pick(bank, 'roic', 'FY', '2025-12-31')['reason'] == 'ROIC_NOT_APPLICABLE_FINANCIAL'
 
@@ -297,7 +305,7 @@ def hand_section():
         _hand_row('revenue', 'FQ', '2024-01-01', '2024-03-31', 200, [_ref(a, sha=SHA_B)], currency='EUR', unit='EUR'),
         _hand_row('revenue', 'FQ', '2024-07-01', '2024-09-30', 270, [_ref(a, when='2025-02-14T20:05:02Z')]),
         _hand_row('diluted_eps', 'FY', '2024-01-01', '2024-12-31', 1.5, [_ref(a)], unit='USD/shares',
-                  share_basis='AS_REPORTED'),
+                  share_basis=cfc.SHARE_BASIS),
         _hand_row('operating_margin', 'FY', '2024-01-01', '2024-12-31', None, [], reason='REVENUE_NONPOSITIVE',
                   scope='parent_only'),
         _hand_row('fcf', 'FQ', '2024-07-01', '2024-09-30', 0, [_ref(c), _ref(b)]),
@@ -830,7 +838,7 @@ def test_synthetic_full_universe_size_and_round_trip(worst):
     assert cfc.restore_v1_document(v2) == v1
     rows = [r for i in v1['issuers'] for r in i['trends']['rows']]
     if worst:   # the worst-ish file really has the mix it claims
-        assert sum(r['value'] is None for r in rows) > len(rows) * 0.25
+        assert sum(r['value'] is None for r in rows) > len(rows) * 0.2
         assert sum(len(r['evidence_refs']) >= 3 for r in rows) > 1000
         assert all(len(i['trends']['hashes']) == 2 for i in v2['issuers'])
         assert any(len({e[0] for e in i['trends']['evidence']}) < len(i['trends']['evidence']) for i in v2['issuers'])
@@ -844,3 +852,52 @@ def test_synthetic_full_universe_size_and_round_trip(worst):
             cfc.encode(v2)
     else:
         assert len(cfc.encode(v2)) == v2_bytes
+
+
+def test_roic_ttm_needs_positive_capital_at_both_ends():
+    import json as _json
+    doc = _json.loads(companyfacts())
+    doc['facts']['us-gaap']['StockholdersEquity']['units']['USD'][1]['val'] = -100   # 2024: IC -60 at the opening
+    s = trends(facts=_json.dumps(doc).encode())
+    assert pick(s, 'roic', 'FQ', '2025-12-31')['reason'] == 'INVESTED_CAPITAL_UNAVAILABLE'
+    assert pick(s, 'roic', 'FY', '2025-12-31')['reason'] == 'INVESTED_CAPITAL_UNAVAILABLE'
+
+
+def _split_facts(restated_fy2024_eps=True):
+    """2:1 split in 2025: the 10-K 2025 restates FY2024 diluted shares 100 -> 200 and a split-ratio fact of 2 is filed
+    with the 10-Q 2025-09. FY2023 EPS exists only on the pre-split basis."""
+    import json as _json
+    doc = _json.loads(companyfacts())
+    gaap = doc['facts']['us-gaap']
+    gaap['WeightedAverageNumberOfDilutedSharesOutstanding'] = {'units': {'shares': [
+        _row(100, '2023-01-01', '2023-12-31', '10-K 2023'), _row(100, '2023-01-01', '2023-12-31', '10-K 2024'),
+        _row(100, '2024-01-01', '2024-12-31', '10-K 2024'), _row(200, '2024-01-01', '2024-12-31', '10-K 2025'),
+        _row(200, '2025-01-01', '2025-12-31', '10-K 2025')]}}
+    gaap['StockholdersEquityNoteStockSplitConversionRatio1'] = {'units': {'pure': [
+        _row(2, '2025-07-01', '2025-09-30', '10-Q 2025-09')]}}
+    if restated_fy2024_eps:
+        gaap['EarningsPerShareDiluted']['units']['USD/shares'].append(_row(0.675, '2024-01-01', '2024-12-31', '10-K 2025'))
+    return _json.dumps(doc).encode()
+
+
+def test_eps_split_adjusted_once():
+    s = trends(facts=_split_facts())
+    fy23 = pick(s, 'diluted_eps', 'FY', '2023-12-31')
+    assert fy23['value'] == pytest.approx(0.6) and fy23['share_basis'] == cfc.SHARE_BASIS   # 1.2 / 2
+    assert ACCN['10-K 2025'] in {e['accession'] for e in fy23['evidence_refs']}   # the basis filing
+    fy24 = pick(s, 'diluted_eps', 'FY', '2024-12-31')
+    assert fy24['value'] == pytest.approx(0.675)   # the filer already restated it: not divided again
+    assert pick(s, 'diluted_eps', 'FY', '2025-12-31')['value'] == pytest.approx(1.5)
+    rich = trends(facts=_split_facts(), operands=True)
+    roles = [o['role'] for o in pick(rich, 'diluted_eps', 'FY', '2023-12-31')['operands']]
+    assert roles == ['eps_diluted.value', 'diluted_shares.basis']
+
+
+def test_eps_split_basis_unresolved_without_link():
+    import json as _json
+    doc = _json.loads(_split_facts())
+    shares = doc['facts']['us-gaap']['WeightedAverageNumberOfDilutedSharesOutstanding']['units']['shares']
+    shares[:] = [r for r in shares if r['accn'] != ACCN['10-K 2024']]   # no filing links 10-K 2023 to 10-K 2025
+    s = trends(facts=_json.dumps(doc).encode())
+    row = pick(s, 'diluted_eps', 'FY', '2023-12-31')
+    assert row['value'] is None and row['reason'] == 'EPS_SPLIT_BASIS_UNRESOLVED'

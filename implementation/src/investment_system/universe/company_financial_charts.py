@@ -19,10 +19,13 @@ EDGAR acceptanceDateTime from the submissions bytes. A filing not found in the g
 (PUBLICATION_TIME_UNRESOLVED) or accepted after `as_of` (NOT_PUBLIC_AS_OF) gives a null value: `filed` dates are never
 turned into invented times.
 
-Metric definitions (PROVISIONAL, methodology needs owner approval; see "Open questions"):
+Metric definitions (owner decision 2026-12-16, contract FINANCIAL_CHART_METHODS.md #796):
 - revenue: v2_factors CONCEPTS['revenue'] (incl. ISSUER_CONCEPT_EXCEPTIONS), as reported, currency unit.
-- diluted_eps: EarningsPerShareDiluted (…BasicAndDiluted) as reported, `<CUR>/shares`; never split-adjusted here
-  (row metadata `share_basis: AS_REPORTED`). FQ uses the discrete three-month fact of the quarter (EPS is not
+- diluted_eps: EarningsPerShareDiluted (…BasicAndDiluted), `<CUR>/shares`, restated to the share basis of the latest
+  fiscal year (row metadata `share_basis: SPLIT_ADJUSTED`) by v2_factors rule SPLIT (`_Company.share_factor`): the
+  reported value is divided by the factor linking its filing to the basis filing through periods both report; a value
+  the filer already restated links with factor 1 (a split is never applied twice). No confirmed link ->
+  EPS_SPLIT_BASIS_UNRESOLVED. A factor other than 1 adds operand `diluted_shares.basis` (the basis filing). FQ uses the discrete three-month fact of the quarter (EPS is not
   additive, so YTD EPS is never differenced); Q4 has no discrete 10-Q fact -> QUARTER_EPS_NOT_REPORTED.
 - operating_margin = OperatingIncomeLoss / revenue of the same period (ratio, 6 significant digits); revenue <= 0 ->
   REVENUE_NONPOSITIVE. No EBIT substitute (pretax + interest) in this file.
@@ -39,9 +42,12 @@ Metric definitions (PROVISIONAL, methodology needs owner approval; see "Open que
   0 by that formula), a NODEBT lease substitute (finance_lease_*), or the NODEBT zero-debt assumption
   (`debt.closing|opening_zero_rule`, no filing). When the nearest fact alone does not pin an operand (two different
   ends equally near the balance-sheet date, or the traced facts do not give v2_factors' value) the value is null with
-  ROIC_OPERAND_UNRESOLVED. Formulas unchanged (owner approval pending).
-- roic (FQ) has period_basis TTM over the four quarters ending at the quarter end; the averaging method of invested
-  capital over a TTM window is not decided, so every FQ ROIC row is null with ROIC_METHOD_PENDING.
+  ROIC_OPERAND_UNRESOLVED.
+- roic (FQ) has period_basis TTM over the four quarters ending at the quarter end: the sum of the four consecutive
+  standalone quarters' NOPAT (each EBIT * (1 - t), t from that quarter's tax / pretax by the FY rule, else 21%) over the
+  average of invested capital one year before the quarter end and at the quarter end, each > 0, else
+  INVESTED_CAPITAL_UNAVAILABLE. Fewer than four consecutive quarters on file, a window not starting one year before
+  the end, or a quarter without EBIT -> ROIC_TTM_INCOMPLETE. Operands: every quarter's flows, then both balance sheets.
 
 FQ standalone quarters (producer-side differencing): fiscal year (S, E) from the annual anchor facts; quarter ends
 e1 < e2 < e3 are the ends of 10-Q YTD facts starting at S. Q1 = YTD(S, e1); Qn = YTD(S, en) - YTD(S, en-1);
@@ -55,10 +61,9 @@ filing that first reported the period. `original` is null (unconfirmed) when tha
 with no earlier row. A same-value re-report is not a restatement. Replay as of `as_of`: a row accepted after `as_of`
 is dropped when an earlier public row of the same period exists (the earlier value stands); a late row with no
 earlier one still gives NOT_PUBLIC_AS_OF. v1 evidence_refs list only the filings of the values used (not originals).
-Screen display of restatements and the official methodology await owner approval.
+Screen display: the latest public value with a "restated" mark from `original` (owner 12/16); operating wiring and publication need a separate report.
 
-Open questions (owner/Codex): the FCF/ROIC definitions above; the FQ TTM ROIC averaging rule; share-basis (split)
-adjustment of EPS; whether amended filings (form) belong in row metadata; how many FY/FQ periods fit the 1.8 MB budget
+Open questions (owner/Codex): whether amended filings (form) belong in row metadata; how many FY/FQ periods fit the 1.8 MB budget
 (see the size line of the schema 2 format); older accessions outside submissions `recent`.
 
 Evidence meaning: v1 `evidence_refs` is the list of UNIQUE filings of a row (sorted by accession, sha256,
@@ -93,7 +98,7 @@ restore_operands). Schema 1 stays the default output until the reader understand
     period_basis = "TTM" if metric roic and frequency FQ else frequency; period_start = span start, or for TTM
     (end - 1 year) + 1 day; period_end = span end (no override); scope/currency = the section's; unit = currency for
     revenue/fcf, currency + "/shares" for diluted_eps, "ratio" otherwise (from the cell's own currency); share_basis =
-    "AS_REPORTED" for diluted_eps else absent (override null = absent).
+    "SPLIT_ADJUSTED" for diluted_eps else absent (override null = absent).
   - v1 evidence_refs of a cell = the distinct (accession, sha256, published_at) of its operands, sorted.
   - Not READY (or no rows): scope, currency null and every table/grid [].
   - Invalid: wrong keys/widths, an index out of range / not an int / bool, a duplicate entry in any table, an entry no
@@ -144,8 +149,9 @@ UNKNOWN_ROLE = 'UNKNOWN'
 # `debt.<closing|opening>_zero_rule` = no debt line reported, rule NODEBT of v2_factors gave debt 0 (a lease
 # substitute instead appears as finance_lease_* operands). UNKNOWN: legacy v1 input (roles not recorded).
 ASSUMPTION_ROLES = ('debt.closing_zero_rule', 'debt.opening_zero_rule')
+BASIS_ROLES = ('diluted_shares.basis',)   # the filing whose share basis split-adjusted EPS is restated to
 ROLES = tuple(f'{i}.{p}' for i in FLOW_ITEMS for p in ('value', 'minuend', 'subtrahend')) \
-    + tuple(f'{i}.{p}' for i in INSTANT_ITEMS for p in ('closing', 'opening')) + ASSUMPTION_ROLES + (UNKNOWN_ROLE,)
+    + tuple(f'{i}.{p}' for i in INSTANT_ITEMS for p in ('closing', 'opening')) + ASSUMPTION_ROLES + BASIS_ROLES + (UNKNOWN_ROLE,)
 CELL_COLUMNS = ('value', 'reason', 'operands')            # optional 4th element: overrides object
 OPERAND_COLUMNS = ('role', 'span', 'evidence', 'original')   # optional 4th element: restated operand only
 EVIDENCE_COLUMNS = ('accession', 'published_at', 'hash')   # `hash` present only when the issuer has >1 hash
@@ -154,8 +160,10 @@ OVERRIDES = ('period_basis', 'period_start', 'scope', 'currency', 'unit', 'share
 
 # Row-level reasons (value null).
 REASONS = ('SEC_FACT_MISSING', 'YTD_COMPONENT_MISSING', 'QUARTER_EPS_NOT_REPORTED', 'REVENUE_NONPOSITIVE',
-           'INVESTED_CAPITAL_UNAVAILABLE', 'ROIC_METHOD_PENDING', 'ROIC_NOT_APPLICABLE_FINANCIAL',
-           'PUBLICATION_TIME_UNRESOLVED', 'NOT_PUBLIC_AS_OF', 'ROIC_OPERAND_UNRESOLVED')
+           'INVESTED_CAPITAL_UNAVAILABLE', 'ROIC_NOT_APPLICABLE_FINANCIAL',
+           'PUBLICATION_TIME_UNRESOLVED', 'NOT_PUBLIC_AS_OF', 'ROIC_OPERAND_UNRESOLVED', 'ROIC_TTM_INCOMPLETE',
+           'EPS_SPLIT_BASIS_UNRESOLVED')
+SHARE_BASIS = 'SPLIT_ADJUSTED'   # every diluted_eps row: restated to the latest fiscal year's share basis (rule SPLIT)
 ASSUMED = 'ASSUMED'   # internal filing marker of an assumption operand
 # Section-level reasons.
 NOT_COLLECTED = 'SEC_FACTS_NOT_COLLECTED'          # status NOT_COLLECTED: no bytes for the issuer in this run
@@ -267,6 +275,7 @@ class _Issuer:
         self.group, self._histories = group if isinstance(group, dict) else {}, {}
         self.currency, self.times, self.sha, self.as_of = currency, times, sha, as_of
         self.financial = vf.profile_for_sic(sic) == 'FINANCIAL'
+        self.basis_end, self.all_quarters = None, []
 
     # ---- periods ----
     def fiscal_years(self):
@@ -440,6 +449,27 @@ class _Issuer:
         return self.fy_flow(item, start, end) if kind == 'FY' else self.fq_flow(item, start, previous, end, fy_end)
 
     def eps(self, period):
+        value, refs = self._eps_reported(period)
+        return self._split_adjust(value, refs)
+
+    def _split_adjust(self, value, refs):
+        """Restate a reported diluted EPS to the share basis of the latest fiscal year (v2_factors rule SPLIT,
+        `_Company.share_factor`): divide by the factor linking the EPS filing to the basis filing. A filing already on
+        that basis (the split restated by the filer) gives 1, so a split is never applied twice. No confirmed link ->
+        EPS_SPLIT_BASIS_UNRESOLVED. A factor other than 1 adds the basis filing as operand `diluted_shares.basis`."""
+        company = vf._Company(self.f, self.basis_end)
+        basis = company._basis()
+        factor = company.share_factor(refs[0][3], basis)
+        if factor is None or not vf._finite(factor) or factor <= 0:
+            raise _Missing('EPS_SPLIT_BASIS_UNRESOLVED')
+        if factor == 1.0:
+            return value, refs
+        hit = self.f.annual('diluted_shares', self.basis_end) or self.f.annual('eps_diluted', self.basis_end)
+        if hit is None or basis is None:
+            raise _Missing('EPS_SPLIT_BASIS_UNRESOLVED')
+        return vf._round(value / factor), refs + [('diluted_shares.basis', hit[1], hit[2], basis, False)]
+
+    def _eps_reported(self, period):
         kind, start, previous, end, fy_end = period
         if kind == 'FY':
             return self.fy_flow('eps_diluted', start, end)
@@ -547,6 +577,52 @@ class _Issuer:
             + self._invested_capital(company.end(1), 'opening', opening)
         return vf._round(ebit * (1.0 - rate) / ((closing + opening) / 2.0)), refs
 
+    def _nopat_quarter(self, quarter):
+        """NOPAT of one standalone quarter: EBIT * (1 - t), t = income tax / pretax income of the same quarter clamped
+        to TAX_RATE_BOUNDS when pretax > 0, else DEFAULT_TAX_RATE (the FY rule applied to the quarter)."""
+        period = ('FQ',) + quarter
+        ebit, refs = self.flow('ebit', period)
+        rate = vf.DEFAULT_TAX_RATE
+        try:
+            pretax, a = self.flow('pretax_income', period)
+            tax, b = self.flow('income_tax', period)
+            if pretax > 0:
+                rate = min(vf.TAX_RATE_BOUNDS[1], max(vf.TAX_RATE_BOUNDS[0], tax / pretax))
+                refs = refs + a + b
+        except _Missing:
+            pass
+        return ebit * (1.0 - rate), refs
+
+    def roic_fq(self, period):
+        """TTM ROIC at a quarter end (owner 12/16, #796): the sum of the NOPAT of the four consecutive standalone
+        quarters ending at it, over the average of invested capital one year before the quarter end (the TTM window's
+        opening) and at the quarter end, each > 0. Fewer than four consecutive quarters, or a quarter without EBIT ->
+        ROIC_TTM_INCOMPLETE."""
+        if self.financial:
+            raise _Missing('ROIC_NOT_APPLICABLE_FINANCIAL')
+        end = period[3]
+        index = [q[2] for q in self.all_quarters].index(end)
+        window = self.all_quarters[index - 3:index + 1] if index >= 3 else []
+        if len(window) != 4 or any((b[2] - a[2]).days > 120 for a, b in zip(window, window[1:])):
+            raise _Missing('ROIC_TTM_INCOMPLETE')
+        first = window[0][1] + timedelta(days=1) if window[0][1] is not None else window[0][0]
+        if abs((first - (vf._shift_years(end, 1) + timedelta(days=1))).days) > QUARTER_TOLERANCE_DAYS:
+            raise _Missing('ROIC_TTM_INCOMPLETE')
+        total, refs = 0.0, []
+        for quarter in window:
+            try:
+                nopat, more = self._nopat_quarter(quarter)
+            except _Missing:
+                raise _Missing('ROIC_TTM_INCOMPLETE') from None
+            total, refs = total + nopat, refs + more
+        company = vf._Company(self.f, end)
+        closing, opening = company.invested_capital(0), company.invested_capital(1)
+        if closing is None or opening is None:
+            raise _Missing('INVESTED_CAPITAL_UNAVAILABLE')
+        refs = refs + self._invested_capital(company.end(0), 'closing', closing) \
+            + self._invested_capital(company.end(1), 'opening', opening)
+        return vf._round(total / ((closing + opening) / 2.0)), refs
+
     # ---- rows ----
     def row(self, metric, period):
         kind, start, previous, end, fy_end = period
@@ -565,7 +641,7 @@ class _Issuer:
                'fiscal_period': {'start': start.isoformat(), 'end': end.isoformat()}, 'scope': SCOPE, 'unit': unit,
                'currency': self.currency, 'value': None, 'reason': None, 'evidence_refs': []}
         if metric == 'diluted_eps':
-            out['share_basis'] = 'AS_REPORTED'
+            out['share_basis'] = SHARE_BASIS
         try:
             if metric == 'revenue':
                 value, filings = self.flow('revenue', period)
@@ -580,7 +656,7 @@ class _Issuer:
             elif kind == 'FY':
                 value, filings = self.roic_fy(period[1], end)
             else:
-                raise _Missing('ROIC_NOT_APPLICABLE_FINANCIAL' if self.financial else 'ROIC_METHOD_PENDING')
+                value, filings = self.roic_fq(period)
             if value is None or not vf._finite(value):
                 raise _Missing('SEC_FACT_MISSING')
             operands = self._operands(filings)
@@ -649,6 +725,7 @@ def build_trends(*, cik, companyfacts_body, submissions_bodies, as_of, fy_years=
             return _section('UNAVAILABLE', 'NO_ANNUAL_SEC_FINANCIALS')
         periods = [('FY', s, None, e, None) for s, e in years[-fy_years:]] if fy_years else []
         quarters = issuer.quarters(years)
+        issuer.basis_end, issuer.all_quarters = years[-1][1], quarters
         periods += [('FQ',) + q for q in quarters[-fq_quarters:]] if fq_quarters else []
         rows = [issuer.row(metric, period) for metric in METRICS for period in periods]
     except _ERRORS:
@@ -788,7 +865,7 @@ def _defaults(metric, frequency, start, end, scope, currency):
     else:
         unit = RATIO_UNIT
     return {'period_basis': basis, 'period_start': _ttm_start(end) if basis == 'TTM' else start, 'scope': scope,
-            'currency': currency, 'unit': unit, 'share_basis': 'AS_REPORTED' if metric == 'diluted_eps' else None}
+            'currency': currency, 'unit': unit, 'share_basis': SHARE_BASIS if metric == 'diluted_eps' else None}
 
 
 class _Table:
