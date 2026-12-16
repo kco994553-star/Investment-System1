@@ -969,3 +969,28 @@ def test_cell_indices_bounds_checked_before_expansion():
     assert cfc._cell_indices([[0, 0, 0, 2], 2], {(0, 0): [0, 1, 2]}, 3) == [0, 1, 2]
     with pytest.raises(ValueError, match=cfc.INVALID):
         cfc._cell_indices([[0, 0, 0, 3], 0], {(0, 0): [0, 1, 2]}, 3)
+
+
+def test_missing_q1_never_publishes_a_ytd_total_as_a_quarter():
+    drop = {(c, '2026-03') for c in FLOWS}
+    s = trends(facts=companyfacts(drop=drop), fq_quarters=8)
+    fq = {r['fiscal_period']['end'] for r in s['rows'] if r['metric'] == 'revenue' and r['frequency'] == 'FQ'}
+    assert '2026-06-30' not in fq and '2026-03-31' not in fq   # no Jan-Jun total as a quarter
+    q3 = pick(s, 'revenue', 'FQ', '2026-09-30')
+    assert q3['fiscal_period']['start'] == '2026-07-01' and q3['value'] == 760 - 480   # 9M - H1 still valid
+
+
+def test_split_ratio_accepted_after_as_of_is_not_used():
+    import json as _json
+    doc = _json.loads(_split_facts())
+    late_accn = '0000000042-26-000099'
+    ratio = doc['facts']['us-gaap']['StockholdersEquityNoteStockSplitConversionRatio1']['units']['pure']
+    ratio[:] = [dict(ratio[0], accn=late_accn, filed='2026-12-15')]   # filed on the cutoff day
+    subs = _json.loads(submissions())
+    subs['filings']['recent']['accessionNumber'].append(late_accn)
+    subs['filings']['recent']['acceptanceDateTime'].append('2026-12-15T21:30:00.000Z')   # after the noon as_of
+    row = pick(trends(facts=_json.dumps(doc).encode(), subs=_json.dumps(subs).encode()), 'diluted_eps', 'FY', '2023-12-31')
+    assert row['value'] is None and row['reason'] == 'EPS_SPLIT_BASIS_UNRESOLVED'
+    subs['filings']['recent']['acceptanceDateTime'][-1] = '2026-12-15T09:00:00.000Z'   # public before as_of: used
+    row = pick(trends(facts=_json.dumps(doc).encode(), subs=_json.dumps(subs).encode()), 'diluted_eps', 'FY', '2023-12-31')
+    assert row['value'] == pytest.approx(0.6)
