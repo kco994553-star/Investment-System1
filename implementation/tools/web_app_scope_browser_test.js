@@ -244,7 +244,7 @@ function hookupCopy({ signedIn = true, lateDays = 0, drop = null, empty = false,
     // __endSession is the test's own handle on the supplier (outside the screen): a session that ends without the screen's button.
     // __swapSession replaces the session at once (signed out and in again between two looks of the screen); __fetches lists
     // what the supplier was asked, in order.
-    + `let SUP=null;globalThis.__endSession=()=>SUP.disconnect();globalThis.__swapSession=()=>{SUP.disconnect();SUP.connect();};globalThis.__fetches=[];`
+    + `let SUP=null;globalThis.__endSession=()=>SUP.disconnect();globalThis.__swapSession=()=>{SUP.disconnect();SUP.connect();};globalThis.__fetches=[];globalThis.__session=()=>SUP?SUP.session():null;`
     + `globalThis.IS2ScopeParts.privateHookup=Object.freeze({...api,kisSupplier:()=>{SUP=api.syntheticSupplier(PACK,{signedIn:${signedIn}});return Object.freeze({...SUP,fetch:(s,p,g)=>{globalThis.__fetches.push(s);return SUP.fetch(s,p,g);}});},createHookup:(o)=>api.createHookup({...o,now:()=>NOW})});})();` };
 }
 async function privateZone(browser, server) {
@@ -1404,6 +1404,131 @@ function qcDoc() {
    file with every company put round-robin in the synthetic sectors of qcDoc (one sub-industry each). 관계 요약 counts supplier
    facts by sector pair through Codex's sectorPairs (expected value from the part itself), the 전체 시장 cycle rows open their
    sector, and a sector's 매크로 tab shows that sector's own cycle. Never published with the stand-in. */
+/* 비공개 전용 (P2, D-1216-6; the reader's interface as Main fixed it on #437): a stand-in reader with signal() and loadCompany()
+   over the synthetic hookup session. Before a sign-in nothing is read and the first screen is the sign-in card; 예시 화면 보기
+   shows the bundled example only; after the sign-in the edition is read once, the zone switch is gone, the band names V's
+   price source (Codex: before the switch, the first private edition, a later one: only the basis day moves); a company's three
+   files are read when it is opened, once per session, with the fixed failure words; values only under [data-ram-price] keep the
+   same elements; signing out (here or elsewhere) empties the page and it starts again at the sign-in card. */
+async function privOnlyWalk(browser, server) {
+  phase = 'private-only';
+  const KEY = 'NASDAQ:ABNB', DAY = require(path.join(ROOT, 'implementation/src/investment_system/product/web_app_scope/scope-public-live.js')).fromOfficial(O.PUB, {}).population.evaluation_day;
+  const withPrices = (scale) => (pack) => { const one = Object.values(pack.sections.company_prices)[0];
+    pack.sections.company_prices = { ABNB: { ...one, symbol: 'ABNB', bars: one.bars.map((b) => Object.fromEntries(Object.entries(b).map(([k, v]) => [k, ['open', 'high', 'low', 'close'].includes(k) ? String(Math.round(Number(v) * scale)) : v]))) } }; };
+  const open = async (width, { signedIn = false, src = { price_source: 'BASELINE_20261111', price_source_since: null }, day = null, ans = {}, scale = 1 } = {}) => {
+    const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 1024 }), page = await context.newPage(), seen = [], errors = [];
+    await page.addInitScript(trap);
+    await page.addInitScript(({ src, day, ans }) => {
+      const S = window.IS2Scope = window.IS2Scope || {}; let live; window.__loads = 0; window.__co = []; window.__coAns = ans;
+      const sig = () => (typeof window.__session === 'function' ? window.__session() : null);
+      Object.defineProperty(S, 'live', { configurable: true, enumerable: true, get() { return live; }, set(api) {
+        const load = async (g) => { window.__loads++; if (sig() === null) return { ok: false, reason: 'AUTH_REQUIRED' };
+          const r = await api.load(g); if (!r || !r.ok) return r;
+          const d = r.data; return { ...r, data: { ...d, population: day ? { ...d.population, evaluation_day: day } : d.population, source: { ...d.source, edition_day: day || d.population.evaluation_day, ...src } } }; };
+        live = Object.freeze(Object.assign({}, api, { load, signal: sig,
+          async loadCompany(kind, key) { window.__co.push(kind + ' ' + key); const a = window.__coAns[kind]; return a ? { ok: false, reason: a } : { ok: true, doc: { synthetic: true } }; } })); } });
+    }, { src, day, ans });
+    // A page loaded again (after a sign-out) starts signed out, as a real reload does.
+    const copy = hookupCopy({ signedIn, edit: withPrices(scale) }), later = hookupCopy({ signedIn: false, edit: withPrices(scale) });
+    let served = 0;
+    await context.route('**/scope-part-private-hookup.js*', (r) => r.fulfill({ status: 200, contentType: 'text/javascript; charset=utf-8', body: (served++ ? later : copy).body }));
+    await O.routeOfficial(context);
+    page.on('request', (r) => seen.push(r.url()));
+    page.on('console', (m) => { if (m.type() === 'error' && !notFound(m.text())) errors.push(m.text()); });
+    page.on('pageerror', (x) => errors.push(String(x)));
+    await page.goto(server.base + 'app-scope.html');
+    return { context, page, seen, errors };
+  };
+  const data = (seen) => seen.filter((u) => DATA.has(new URL(u).pathname.split('/').pop())).length;
+  const bandText = (page) => page.$eval('[data-band]', (e) => e.textContent);
+  for (const width of [390, 1440]) {
+    const L = (m) => `${width} private-only: ${m}`;
+    // 1. Not signed in: the sign-in card only, nothing read.
+    const a = await open(width);
+    await a.page.locator('[data-gate]').waitFor();
+    same(await a.page.evaluate(() => [document.querySelector('[data-gate] b').textContent, document.querySelectorAll('[data-band], [role=tablist], [data-rank-table], .sc-zone, [data-ram-price]').length,
+      [...document.querySelectorAll('[data-gate] button')].map((b) => b.dataset.k), document.querySelectorAll('h1').length, window.__loads]),
+      ['로그인 필요', 0, ['gate-login', 'gate-example'], 1, 1], L('the first screen is the sign-in card: no band, tabs, table or zone switch; one h1; the reader asked once'));
+    same(data(a.seen), 0, L('nothing read before the sign-in'));
+    // 2. 예시 화면 보기: the bundled example only, with the way back; still nothing read.
+    await a.page.click('[data-k=gate-example]');
+    await a.page.locator('[data-band=example] [data-k=gate-back]').waitFor();
+    same([await a.page.$$eval('.sc-zone', (l) => l.length), await a.page.$$eval('[data-rank-table]', (l) => l.length), data(a.seen), await a.page.evaluate(() => window.__loads)], [0, 1, 0, 1], L('예시: the example table, no zone switch, nothing read'));
+    ok((await bandText(a.page)).includes('실제 기업과 숫자가 아님'), L('예시: the band says it is not real'));
+    await invariants(a.page, L('example'));
+    await a.page.click('[data-k=gate-back]');
+    await a.page.locator('[data-gate]').waitFor();
+    same(await a.page.$$eval('[data-rank-table], [data-band]', (l) => l.length), 0, L('back to the sign-in card'));
+    // 3. Sign in: the edition is read once; no zone switch; the official table with its filter.
+    await a.page.click('[data-k=gate-login]');
+    await a.page.locator('[data-band=private]').waitFor();
+    await a.page.locator('[data-rank-table]').waitFor();
+    const t0 = await bandText(a.page);
+    ok(t0.startsWith('비공개 공식 판') && t0.includes('기준일 ' + DAY) && t0.includes('11/11 기준본 · KIS 종가 판 준비 중'), L('band before the first private edition — ' + t0));
+    same([await a.page.$$eval('.sc-zone', (l) => l.length), await a.page.$$eval('[data-prt]', (l) => l.length), await a.page.evaluate(() => window.__loads), data(a.seen) >= 1],
+      [0, 0, 2, true], L('signed in: no zone switch, the edition table (not the operating-pack one), the reader asked once more'));
+    await invariants(a.page, L('signed in'));
+    // 4. A company: its three files once per session, the fixed words, 다시 읽기 on a press only.
+    await a.page.evaluate(() => { window.__coAns = { relations: 'PRIVATE_NOT_READY', disclosures: 'PRIVATE_COMPANY_NOT_FOUND' }; });
+    await a.page.fill('[data-k=search]', 'ABNB'); await a.page.locator(`[data-hit="${KEY}"]`).click();
+    await a.page.waitForFunction(() => { const e = document.querySelector('[data-co-routes]'); return !!e && !e.textContent.includes('읽는 중'); });
+    const words = () => a.page.$$eval('[data-co-route]', (l) => l.map((x) => x.dataset.coRoute + ' ' + x.textContent));
+    same(await words(), ['charts 읽음', 'relations 준비 중', 'disclosures 이 기업은 자료 범위 밖'], L('company files: 읽음 · 준비 중 · 범위 밖'));
+    same(await a.page.evaluate(() => window.__co), ['charts ABNB', 'relations ABNB', 'disclosures ABNB'], L('each file asked once with the company key'));
+    ok((await a.page.$eval('[data-card=company] [data-v-source]', (e) => e.textContent)).startsWith('V 출처: 비공개 공식 판 · 11/11 기준본'), L('the company V line names the source'));
+    await a.page.click('[data-k=tab-qgv]'); await a.page.click('[data-k=tab-leaderboard]'); await a.page.locator('[data-co-routes]').waitFor();
+    same((await a.page.evaluate(() => window.__co)).length, 3, L('opened again: nothing asked again'));
+    await a.page.evaluate(() => { window.__coAns = { relations: 'PRIVATE_ASSET_INVALID', disclosures: 'PRIVATE_COMPANY_NOT_FOUND' }; });
+    await a.page.click('[data-k=co-reload]');
+    await a.page.waitForFunction(() => !document.querySelector('[data-co-routes]').textContent.includes('읽는 중'));
+    same([await words(), (await a.page.evaluate(() => window.__co)).slice(3), await a.page.$$eval('[data-k=co-reload]', (l) => l.length)],
+      [['charts 읽음', 'relations 읽지 못함', 'disclosures 이 기업은 자료 범위 밖'], ['relations ABNB'], 1], L('다시 읽기: only the failed file that may change, asked once'));
+    await invariants(a.page, L('company'));
+    // 5. Sign-out from the strip: the page empties and starts at the sign-in card.
+    await a.page.click('[data-k=priv-logout]');
+    await a.page.locator('[data-gate]').waitFor();
+    same(await a.page.evaluate(() => [document.querySelectorAll('[data-ram-price], [data-rank-table], [data-band], [data-co-routes]').length, window.__co.length, window.__loads]), [0, 0, 1], L('연결 끊기: a new page at the sign-in card, nothing of the session'));
+    same(a.errors, [], L('no console error'));
+    same(a.seen.filter((u) => !u.startsWith(server.origin)), [], L('no request leaves the origin'));
+    await a.context.close();
+    // 6. A session that ends elsewhere: the watch empties the page without a press.
+    const b = await open(width, { signedIn: true });
+    await b.page.locator('[data-band=private]').waitFor();
+    await b.page.evaluate(() => window.__endSession());
+    await b.page.locator('[data-gate]').waitFor({ timeout: 5000 });
+    same(await b.page.$$eval('[data-ram-price], [data-rank-table], [data-band]', (l) => l.length), 0, L('a session ended elsewhere: back to the sign-in card'));
+    await b.context.close();
+    // 7. V's price source over three editions (Codex): before the switch, the first private edition, a later one.
+    const D1 = '2026-12-18', D2 = '2026-12-21', bands = [];
+    for (const [src, day] of [[{ price_source: 'BASELINE_20261111', price_source_since: null }, null], [{ price_source: 'KIS_CLOSE', price_source_since: D1 }, D1], [{ price_source: 'KIS_CLOSE', price_source_since: D1 }, D2]]) {
+      const c = await open(width, { signedIn: true, src, day });
+      await c.page.locator('[data-band=private]').waitFor();
+      bands.push(await bandText(c.page));
+      await c.context.close();
+    }
+    ok(bands[0].includes('11/11 기준본 · KIS 종가 판 준비 중') && !bands[0].includes('KIS 정규장'), L('before: the baseline'));
+    ok(bands[1].includes('기준일 ' + D1) && bands[1].includes('V 가격 KIS 정규장 종가 (' + D1 + '부터)'), L('first private edition: KIS close from its day — ' + bands[1]));
+    same(bands[2].replace('기준일 ' + D2, '기준일 ' + D1), bands[1], L('a later edition: only the basis day moves, the switch day stays'));
+    // 8. Values under [data-ram-price] only: two price series for the same company give the same elements and attributes.
+    const shapes = [];
+    for (const scale of [1, 1.37]) {
+      const c = await open(width, { signedIn: true, scale });
+      await c.page.locator('[data-band=private]').waitFor();
+      await c.page.waitForFunction(() => { const e = document.querySelector('[data-priv-strip]'); return !!e && !e.textContent.includes('읽는 중'); });
+      await c.page.fill('[data-k=search]', 'ABNB'); await c.page.locator(`[data-hit="${KEY}"]`).click();
+      await c.page.waitForFunction(() => { const e = document.querySelector('[data-priv-price] [data-ram-price]'); return !!e && e.textContent.startsWith('일봉 ') && !document.querySelector('[data-co-routes]').textContent.includes('읽는 중'); });
+      // Every other read of the company home settles first (the same shape twice, half a second apart).
+      const look = () => c.page.evaluate(() => ({ shape: [...document.querySelectorAll('#scope-app *')].map((x) => x.tagName + ' ' + [...x.attributes].map((y) => y.name + '=' + y.value).sort().join(' ')),
+        text: document.querySelector('[data-priv-price] [data-ram-price]').textContent }));
+      let x = await look();
+      for (let i = 0; i < 20; i++) { await c.page.waitForTimeout(500); const y = await look(); if (JSON.stringify(y) === JSON.stringify(x)) break; x = y; }
+      shapes.push(x);
+      await c.context.close();
+    }
+    ok(shapes[0].text !== shapes[1].text, L('the two series differ in the sentence'));
+    same(shapes[1].shape, shapes[0].shape, L('and in nothing else: the same elements and attributes'));
+  }
+}
 async function classWalk(browser, server) {
   phase = 'classified-stand-in';
   const LV = require(path.join(ROOT, 'implementation/src/investment_system/product/web_app_scope/scope-public-live.js'));
@@ -2922,6 +3047,7 @@ async function loginWalk(browser, server) {
     await ecWalk(browser, server);
     await qgvCmpWalk(browser, server);
     await classWalk(browser, server);
+    await privOnlyWalk(browser, server);
     await chWalk(browser, server);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await liveWalk(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await newsEdges(browser, server, w, h);

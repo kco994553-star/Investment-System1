@@ -27,6 +27,18 @@ let AX={state:'idle',api:null};
 let MACRO={state:'idle',reason:null,payload:null};
 let LIGHTS={state:'idle',reason:null,value:null};
 let DETAIL={state:'idle',reason:null,api:null};
+/* 비공개 전용 (P2, D-1216-6; #437 7772041553, the reader's interface as Main fixed it): the screen runs private-only when the
+   site's reader says so (IS2Scope.live has signal() and loadCompany()). Before a sign-in nothing is read (load answers
+   AUTH_REQUIRED without a request) and the first screen is the sign-in card; the example data shows only after 「예시 화면
+   보기」. Signed in, load reads the official edition and the classification once; the zone switch is gone (all data is
+   private). When the session number changes (sign-out, expiry) the page empties itself and loads again, so nothing read
+   under the old session stays in memory. Route names stay in the reader; this bundle names none. */
+const privOnly=()=>!!(S.live&&typeof S.live.signal==='function'&&typeof S.live.loadCompany==='function');
+const sigNow=()=>{try{const s=S.live.signal();return s===undefined?null:s;}catch(_){return null;}};
+let AUTH={mode:'wait',sig:null,asked:undefined,busy:false,reason:null};
+// One company's private files (charts · relations · disclosures), read when the company is opened, once per session.
+let CO=Object.create(null);
+const CO_KINDS=[['charts','재무 차트'],['relations','관계'],['disclosures','공시']];
 // Filter metrics: the four axis scores, then the 15 detail factors (calc 23.1 ids from the file; Korean names as the current
 // company screen shows them, web_assets/company-screen.js V2_LABEL).
 const FACTOR_KO={q_profitability:'수익성',q_moat_proxy:'해자 대리',q_earnings_quality:'이익의 질',q_financial_safety:'재무 안전',q_capital_allocation:'자본 배분(경영진 대리)',
@@ -107,16 +119,27 @@ function zone(z){
 function openCompany(id){go(ST.companyPath(M,M.byId.get(id)));}
 
 /* ---------- top: band, zone, tabs, path ---------- */
+// V's price source (D-1216-6-5): the band and the company's V line say it; the switch day stays the same in later editions.
+function vSource(){
+ const s=M&&M.data&&M.data.source?M.data.source:{},since=s.price_source_since;
+ if(s.price_source==='KIS_CLOSE')return typeof since==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(since)?'V 가격 KIS 정규장 종가 ('+since+'부터)':'V 가격 출처 정보 없음';
+ return s.price_source==='BASELINE_20261111'?'11/11 기준본 · KIS 종가 판 준비 중':'V 가격 출처 정보 없음';
+}
+const classified=()=>!!(M&&M.rows.some(r=>r.classification_status!=='unpublished'));
 function band(){
  const p=M.population;
+ if(M.live&&privOnly())return h('p',{class:'sc-band sc-band-live',role:'note',dataset:{band:'private'}},h('b',null,'비공개 공식 판'),' · ',p.name,' · 기준일 ',p.evaluation_day,
+  ' · ',h('span',{dataset:{bandSource:''}},vSource()),
+  connected()?(classified()?'':' · 섹터·하위 산업은 분류 게시 전'):newsLive()?' · 뉴스·공시는 수집 범위 기업만':macroLive()?(MW.state==='ready'?' · 매크로는 월말 경고등 '+MW.doc.indicators.length+'개('+MW.doc.as_of_month+')와 근거선':' · 매크로는 경고등 3개와 근거선'):promptTab()?' · 프롬프트는 고정본 (기업 자료와 무관)':' · 이 탭은 아직 연결 전 (예시 자료)');
  if(M.live){
   const v=M.data.v_status;
   return h('p',{class:'sc-band sc-band-live',role:'note',dataset:{band:'live'}},h('b',null,'공식 게시본'),' · ',p.name,' · 기준일 ',p.evaluation_day,
    ' · 공개 V ',h('span',{dataset:{vStatus:v.stale?'stale':'fresh'}},v.label),
-   connected()?' · 섹터·하위 산업은 공개 분류 게시 전':newsLive()?' · 뉴스·공시는 수집 범위 기업만':macroLive()?(MW.state==='ready'?' · 매크로는 월말 경고등 '+MW.doc.indicators.length+'개('+MW.doc.as_of_month+')와 근거선':' · 매크로는 공개 경고등 3개와 근거선'):promptTab()?' · 프롬프트는 고정본 (기업 자료와 무관)':' · 이 탭은 아직 연결 전 (예시 자료)');
+   connected()?(classified()?'':' · 섹터·하위 산업은 공개 분류 게시 전'):newsLive()?' · 뉴스·공시는 수집 범위 기업만':macroLive()?(MW.state==='ready'?' · 매크로는 월말 경고등 '+MW.doc.indicators.length+'개('+MW.doc.as_of_month+')와 근거선':' · 매크로는 공개 경고등 3개와 근거선'):promptTab()?' · 프롬프트는 고정본 (기업 자료와 무관)':' · 이 탭은 아직 연결 전 (예시 자료)');
  }
  return h('p',{class:'sc-band',role:'note',dataset:{band:'example'}},h('b',null,'예시 자료'),' · 실제 기업과 숫자가 아님 · ',p.name,' · 예시 기준일 ',p.evaluation_day,
-  LOAD.state==='failed'?h('span',{dataset:{liveFailed:LOAD.reason}},' · 공식 게시본을 읽지 못함 ('+LOAD.reason+')'):null);
+  privOnly()?[' · ',btn('gate-back','로그인 화면으로',()=>{M=null;AUTH.mode='gate';V.preview=null;V.sheet=false;render();focusKey('gate-login');})]
+   :LOAD.state==='failed'?h('span',{dataset:{liveFailed:LOAD.reason}},' · 공식 게시본을 읽지 못함 ('+LOAD.reason+')'):null);
 }
 function seg(label,cls,...buttons){return h('div',{class:'sc-seg'+(cls?' '+cls:''),role:'group','aria-label':label},...buttons);}
 function segBtn(k,label,on,onclick,attrs={}){return h('button',{type:'button','aria-pressed':String(!!on),dataset:{k},onclick,...attrs},label);}
@@ -183,7 +206,7 @@ function search(){
 }
 function top(){
  return h('header',{class:'sc-top'},
-  seg('구역','sc-zone',segBtn('zone-public','공개',V.zone==='public',()=>zone('public')),segBtn('zone-private','비공개',V.zone==='private',()=>zone('private'))),
+  privOnly()?null:seg('구역','sc-zone',segBtn('zone-public','공개',V.zone==='public',()=>zone('public')),segBtn('zone-private','비공개',V.zone==='private',()=>zone('private'))),
   search(),
   h('nav',{class:'sc-tabs','aria-label':'탭'},h('div',{class:'sc-tabs-row',role:'tablist'},
    ...ST.TABS.map(t=>h('button',{type:'button',role:'tab',class:'sc-tab'+(t.id===V.tab?' sc-tab-on':''),'aria-selected':String(t.id===V.tab),
@@ -546,7 +569,7 @@ function summary(r){
 function companyCard(r){
  return card('company',{label:r.display_name},h('div',{class:'sc-card-head sc-co-head'},h('h2',{class:'sc-title'},r.display_name),ex(),favButton(r)),...(s=>[s[0],...axesBlock(r),slot('one-line','한 줄 사업 설명'),...s.slice(1)])(summary(r)),
   privSignedIn()?opCompanyBlock(r):reason('가격, 등락과 차트는 비공개 구역에만 있습니다.'),
-  h('p',{class:'reason',dataset:{vSource:''}},M.live?'V 출처: 공식 게시본 · '+M.data.v_status.label+' · 가격 기준일 '+M.population.evaluation_day:'V 출처: 예시 자료'));
+  h('p',{class:'reason',dataset:{vSource:''}},M.live&&privOnly()?'V 출처: 비공개 공식 판 · '+vSource()+' · 가격 기준일 '+M.population.evaluation_day:M.live?'V 출처: 공식 게시본 · '+M.data.v_status.label+' · 가격 기준일 '+M.population.evaluation_day:'V 출처: 예시 자료'));
 }
 /* 기업 성격 두 축 · 꼬리표 (owner decisions 107 · 112–115 · 119; 위임 판단 4 · 7). The published part IS2ScopeParts.displayAxes reads
    the public classification file once (the part names the file; this bundle names no data file) and refuses it whole unless
@@ -2559,7 +2582,9 @@ function askPrivate(){
 const privReset=(login=null)=>{PV={asked:false,results:Object.create(null),login,gate:null};PRICES=Object.create(null);RADAR=Object.create(null);};
 const PRIV_WHY={PUBLIC_AUDIENCE:'공개 화면',SUPPLIER_NOT_CONFIGURED:'로그인 연결 전 · 비공개 서버 설정을 읽지 못했습니다',READER_PENDING:'판독기 준비 전',PUBLIC_SUPPLIER_NOT_APPROVED:'공개 가격 공급처 승인 전',
  AUTH_REQUIRED:'로그인이 필요합니다',AUTH_FORBIDDEN:'이 계정은 볼 수 없습니다',LOGIN_CANCELED:'로그인을 취소했습니다',LOGIN_REFUSED:'로그인이 거부됐습니다',LOGIN_UNAVAILABLE:'로그인을 쓸 수 없습니다',LOGIN_READY:'로그인 준비가 끝났습니다 · 로그인을 한 번 더 누르세요',
- NOT_PUBLISHED:'아직 게시 전',ROUTE_NOT_FOUND:'서버 경로 준비 전',SECTION_INVALID:'형식이 맞지 않아 받지 않았습니다',CANCELED:'읽기가 중단됐습니다',RATE_LIMITED:'요청이 많아 잠시 뒤 다시',UPSTREAM_UNAVAILABLE:'서버가 응답하지 않습니다',NETWORK_UNAVAILABLE:'연결할 수 없습니다'};
+ NOT_PUBLISHED:'아직 게시 전',ROUTE_NOT_FOUND:'서버 경로 준비 전',SECTION_INVALID:'형식이 맞지 않아 받지 않았습니다',CANCELED:'읽기가 중단됐습니다',RATE_LIMITED:'요청이 많아 잠시 뒤 다시',UPSTREAM_UNAVAILABLE:'서버가 응답하지 않습니다',NETWORK_UNAVAILABLE:'연결할 수 없습니다',
+ AUTH_UNAVAILABLE:'로그인을 확인할 수 없습니다',PRIVATE_NOT_READY:'준비 중',PRIVATE_COMPANY_NOT_FOUND:'이 기업은 자료 범위 밖',PRIVATE_ROOT_INVALID:'형식이 맞지 않아 받지 않았습니다',
+ PRIVATE_SHARD_INVALID:'형식이 맞지 않아 받지 않았습니다',PRIVATE_ASSET_INVALID:'형식이 맞지 않아 받지 않았습니다',REQUEST_INVALID:'요청 형식이 맞지 않습니다',LIVE_MODEL_INVALID:'형식이 맞지 않아 받지 않았습니다'};
 // 로그인 ② (login step two, on Main's ① wiring): the two steps of the sign-in said in plain words. These two are progress notes,
 // not failures, so they carry no reason code in brackets. The button names what the next press does.
 const LOGIN_NOTE={LOGIN_READY:'준비 끝 · 「구글 로그인 창 열기」를 누르면 로그인 창이 열립니다',LOGIN_WORKING:'진행 중 · 구글 로그인 창이 열리면 계정을 고르세요'};
@@ -2653,6 +2678,68 @@ function privateZone(){
    h('ul',{class:'sc-priv-list',dataset:{privList:''}},...rs.map(row)),
    reason('기업 가격은 기업 화면에서 그 기업만 따로 읽습니다 · 화면별 내용(스탯 레이더, 개인 V, 시장 위치)은 다음 단계에서 붙습니다'))));
 }
+/* 비공개 전용 첫 화면 (P2): the sign-in card and nothing read behind it. The sign-in is the hookup's own (two presses the
+   first time: Google's sign-in file, then its window; never on its own). After it the reader is asked once for the session. */
+function gateScreen(){
+ const P=privateView(),gate=P?privGate(P):null,signed=gate==='IN',locked=gate==='LOCKED';
+ const word=!P||locked?'로그인 연결 전':AUTH.busy?'읽는 중':signed&&AUTH.reason?'읽지 못함':signed?'읽는 중':'로그인 필요';
+ const gis=!!(W.google&&W.google.accounts&&W.google.accounts.oauth2),ready=PV.login==='LOGIN_READY'||gis;
+ const login=()=>{privReset('LOGIN_WORKING');render();Promise.resolve().then(()=>P.connect()).then((r)=>{privReset(r&&r.prepared===true?'LOGIN_READY':null);render();},
+  (e)=>{const c=e&&typeof e.message==='string'&&/^[A-Z][A-Z0-9_]{1,63}$/.test(e.message)?e.message:'LOGIN_UNAVAILABLE';privReset(c);render();});};
+ return h('div',{class:'sc-layout'},h('div',{class:'sc-center'},
+  h('section',{class:'sk sc-login',dataset:{login:'',gate:''},'aria-label':'로그인'},h('span',{class:'chip'},'비공개'),h('p',{class:'sc-login-text'},h('b',null,word)),
+   h('p',{class:'reason'},'투자 자료는 모두 소유자 전용입니다 · 로그인 전에는 아무 자료도 읽지 않습니다 · 값은 이 화면의 메모리에만 있고 로그아웃하면 지워집니다'),
+   !P?h('p',{class:'reason',dataset:{privMissing:''}},'비공개 연결점을 불러오지 못했습니다'):locked?h('p',{class:'pending'},privWhy('SUPPLIER_NOT_CONFIGURED')):null,
+   signed&&AUTH.reason&&!AUTH.busy?h('p',{class:'pending',role:'status',dataset:{gateWhy:''}},privWhy(AUTH.reason)):null,
+   PV.login?h('p',{class:'pending',dataset:{privLogin:PV.login},role:'status'},LOGIN_NOTE[PV.login]||privWhy(PV.login)):null,
+   h('div',{class:'sc-row'},
+    P&&!locked&&!signed?btn('gate-login',ready?'구글 로그인 창 열기':'로그인',login,{class:'btn solid sc-btn'}):null,
+    signed&&AUTH.reason&&!AUTH.busy?btn('gate-reload','다시 읽기',()=>{askLoad(true);render();}):null,
+    signed?btn('gate-logout','로그아웃',()=>{try{P.disconnect();}catch(_){/* nothing to end */}render();}):null,
+    btn('gate-example','예시 화면 보기',()=>{M=EXAMPLE;AUTH.mode='example';V.zone='public';fromHash();focusKey('gate-back');})),
+   P&&!locked&&!signed?h('p',{class:'reason',dataset:{privLoginHow:ready?'one':'two'}},ready?'누르면 구글 로그인 창이 열립니다 · 자동 로그인은 없습니다':'두 번 누릅니다: 첫 번째는 구글 로그인 파일을 불러오고, 두 번째에 로그인 창이 열립니다 · 자동 로그인은 없습니다'):null,
+   h('p',{class:'reason'},'예시 화면은 실제 기업과 숫자가 아닌 묶음 안의 예시 자료만 보여 줍니다'))));
+}
+// The reader is asked once per session number; a later answer of an older session is dropped.
+const liveG=()=>({QgvOfficial:W.QgvOfficial,EntitySearch:W.EntitySearch,fetch:W.fetch.bind(W)});
+function askLoad(force){
+ const s=sigNow();
+ if(!force&&AUTH.asked===s)return;
+ AUTH.asked=s;AUTH.busy=true;AUTH.reason=null;
+ const back=(r)=>{if(AUTH.asked!==s)return;AUTH.busy=false;start(r,s);};
+ let q;try{q=Promise.resolve(S.live.load(liveG()));}catch(e){q=Promise.reject(e);}
+ q.then(back,()=>back(null));
+}
+// Leaving a signed-in session: nothing of it is left on the page, then the page loads again (every reply and every cache of
+// the session goes with the old page; the new one starts at the sign-in card).
+function endLive(){
+ M=null;privReset();CO=Object.create(null);
+ root.replaceChildren(h('p',{class:'pending',role:'status',dataset:{ended:''}},'로그인이 끝나 화면의 자료를 지웠습니다'));
+ try{W.location.reload();}catch(_){/* the page stays empty */}
+}
+let AUTH_WATCH=null;
+function authWatch(){
+ if(AUTH_WATCH!==null||!privOnly())return;
+ AUTH_WATCH=W.setInterval(()=>{if(AUTH.mode==='live'&&sigNow()!==AUTH.sig){W.clearInterval(AUTH_WATCH);AUTH_WATCH=null;endLive();}},1000);
+}
+// One company's three private files: each read once per session when the company is opened; a failure is asked again only on
+// a press. The words: 준비 중 · 이 기업은 자료 범위 밖 · 읽지 못함.
+function askCompany(kind,r){
+ const key=priceSymbol(r),k=kind+'|'+r.company_id;
+ if(CO[k])return;
+ if(!key){CO[k]={state:'failed',reason:'REQUEST_INVALID',doc:null};return;}
+ const now={state:'loading',reason:null,doc:null},mine=CO,id=r.company_id;CO[k]=now;
+ let q;try{q=Promise.resolve(S.live.loadCompany(kind,key,liveG()));}catch(e){q=Promise.reject(e);}
+ q.then(x=>x&&x.ok&&x.doc?{state:'ready',reason:null,doc:x.doc}:{state:'failed',reason:x&&typeof x.reason==='string'?x.reason:'PRIVATE_READ_FAILED',doc:null},()=>({state:'failed',reason:'PRIVATE_READ_FAILED',doc:null}))
+  .then(x=>{if(CO!==mine||mine[k]!==now)return;mine[k]=x;if(V.path.company===id)render();});
+}
+const coWord=(x)=>!x||x.state==='loading'?'읽는 중':x.state==='ready'?'읽음':x.reason==='PRIVATE_NOT_READY'?'준비 중':x.reason==='PRIVATE_COMPANY_NOT_FOUND'?'이 기업은 자료 범위 밖':'읽지 못함';
+function coRoutes(r){
+ const xs=CO_KINDS.map(([k,ko])=>[k,ko,CO[k+'|'+r.company_id]]),again=xs.filter(([,,x])=>x&&x.state==='failed'&&x.reason!=='PRIVATE_COMPANY_NOT_FOUND');
+ return h('div',{class:'sc-co-routes',dataset:{coRoutes:''}},h('p',{class:'reason'},'이 기업의 비공개 자료 · ',
+  ...xs.map(([k,ko,x],i)=>[i?' · ':'',ko,' ',h('span',{dataset:{coRoute:k}},coWord(x))])),
+  again.length?btn('co-reload','다시 읽기',()=>{for(const[k]of again)delete CO[k+'|'+r.company_id];render();}):null);
+}
 function layout(center,left,right){
  if(!PC.matches)return h('div',{class:'sc-layout'},h('div',{class:'sc-center'},...center));
  const rs=right.filter(Boolean);
@@ -2675,12 +2762,13 @@ function publicScreen(){
   const peers=company.classification_status==='unpublished'?h('p',{class:'pending',dataset:{noPeers:''}},'공개 분류 게시 전이라 같은 산업 순위표가 없습니다 · 전체 시장 순위는 위에 있습니다')
    :company.classification_status==='outside'?h('p',{class:'pending',dataset:{noPeers:''}},'분류 대상 밖 · 섹터와 하위 산업 비교에서 제외되어 같은 산업 순위표가 없습니다')
    :rankTable({rows,sc,focus,title:'같은 산업 순위표 · '+name});
-  const center=V.tab==='leaderboard'?[companyCard(company),radarCard(company),phaseBrief(),coreCharts(),analysisCards(),relMini(company),moreCard(),askCard(company),peers]:V.tab==='qgv'?[qgvCompanyLine(company),decompCard(company),personalCard(company),qgvDetailCard(company)]:V.tab==='technical'&&privSignedIn()?[techCard(company)]:promptTab()?[promptCard()]:newsLive()?[newsCard(),opLive()?operatingCard():null,relCard(company)].filter(Boolean):V.tab==='news'?[placeholder(V.tab),relCard(company)]:V.tab==='macro'?macroCards():[placeholder(V.tab)];
+  const center=V.tab==='leaderboard'?[companyCard(company),privOnly()&&M.live?coRoutes(company):null,radarCard(company),phaseBrief(),coreCharts(),analysisCards(),relMini(company),moreCard(),askCard(company),peers]:V.tab==='qgv'?[qgvCompanyLine(company),decompCard(company),personalCard(company),qgvDetailCard(company)]:V.tab==='technical'&&privSignedIn()?[techCard(company)]:promptTab()?[promptCard()]:newsLive()?[newsCard(),opLive()?operatingCard():null,relCard(company)].filter(Boolean):V.tab==='news'?[placeholder(V.tab),relCard(company)]:V.tab==='macro'?macroCards():[placeholder(V.tab)];
   return layout(center,h('p',{class:'reason sc-left-none'},'기업 화면입니다 · 위 경로로 범위로 돌아갑니다'),[]);
  }
  if(V.tab==='leaderboard'){
   const rows=rowsOf(sc);
-  const prt=privSignedIn()?privRankTable(rows,sc):null;
+  // Private-only: the edition itself is the owner's (V from KIS closes), so its own table with the filter and 내 설정 is the table.
+ const prt=privSignedIn()&&!privOnly()?privRankTable(rows,sc):null;
   return layout([bigCard(),PC.matches?null:smallCards(false),prt||rankTable({rows,sc})],smallCards(true),[filterPanel(false),previewCard()]);
  }
  if(V.tab==='qgv'){
@@ -2717,6 +2805,15 @@ document.addEventListener('keydown',sheetKeys,true);
 function focusKey(k){const el=root.querySelector('[data-k="'+k+'"]');if(el)el.focus({preventScroll:true});}
 function focusSheet(){const el=root.querySelector('[data-sheet] button, [data-sheet] input, [data-sheet] select');if(el)el.focus({preventScroll:true});}
 function render(){
+ if(privOnly()){
+  if(AUTH.mode==='live'&&sigNow()!==AUTH.sig){endLive();return;}
+  if(AUTH.mode!=='live'&&AUTH.mode!=='example'){
+   askLoad();
+   root.replaceChildren(h('main',{class:'sc-main',id:'scope-main',dataset:{zone:'gate'}},h('h1',{class:'sr-only',dataset:{pageTitle:''}},'투자 시스템 · 로그인'),gateScreen()));
+   return;
+  }
+  if(AUTH.mode==='live'&&V.tab==='leaderboard'&&V.path.company!==null&&M.byId.has(V.path.company))for(const[k]of CO_KINDS)askCompany(k,M.byId.get(V.path.company));
+ }
  if(newsLive()){askNews();if(opLive())askOperating();}
  if(macroLive()){askMacro();askLights();}
  // Company home on the real data: the two one-line summaries (each file once per visit).
@@ -2757,14 +2854,24 @@ function fromHash(){if(!M)return;const r=ST.parseHash(M,location.hash);V.tab=r.t
 W.addEventListener('hashchange',fromHash);
 PC.addEventListener('change',()=>{V.sheet=false;V.preview=null;render();});
 W.addEventListener('resize',fitPager);W.addEventListener('resize',fitTop);
-function start(res){
+function start(res,s){
+ if(privOnly()){
+  if(s!==sigNow()){askLoad();render();return;}
+  let m=null;
+  if(res&&res.ok){try{m=ST.model(res.data);}catch(_){res={ok:false,reason:'LIVE_MODEL_INVALID'};}}
+  if(m){M=m;AUTH.mode='live';AUTH.sig=s;AUTH.reason=null;V.zone='private';LOAD={state:'live',reason:null};authWatch();fromHash();return;}
+  AUTH.reason=res&&typeof res.reason==='string'&&res.reason!=='AUTH_REQUIRED'?res.reason:null;
+  if(AUTH.mode!=='example')AUTH.mode='gate';
+  render();return;
+ }
  if(res&&res.ok){try{M=ST.model(res.data);LOAD={state:'live',reason:null};}catch(_){M=null;res={ok:false,reason:'LIVE_MODEL_INVALID'};}}
  if(!M){M=EXAMPLE;LOAD={state:'failed',reason:res&&res.reason?res.reason:'LIVE_FAILED'};}
  fromHash();
 }
 loadDevice();
 render();
-if(S.live&&typeof S.live.load==='function'&&typeof W.fetch==='function')
+// The private-only screen asks the reader from render(), once per session number.
+if(!privOnly()&&S.live&&typeof S.live.load==='function'&&typeof W.fetch==='function')
  S.live.load({QgvOfficial:W.QgvOfficial,EntitySearch:W.EntitySearch,fetch:W.fetch.bind(W)}).then(start,()=>start(null));
 else start(null);
 })();
