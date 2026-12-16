@@ -1164,7 +1164,8 @@ export function createHandler({ fetch: fetchImpl = globalThis.fetch, now = Date.
       const assembly = isPrivateAssemblyRoute(url.pathname);
       const kis = url.pathname === '/kis/status' || url.pathname === KIS_STOCK_ROUTE || url.pathname === KIS_SCREEN_PACK_ROUTE || assembly;
       if (url.pathname !== '/history' && !kis) throw new Failure('ROUTE_NOT_FOUND', 404);
-      if (!['GET', 'OPTIONS'].includes(request.method)) throw new Failure('METHOD_NOT_ALLOWED', 405);
+      // The six /private routes take any other method as REQUEST_INVALID (contract §3, Codex #801); the older routes keep 405.
+      if (!['GET', 'OPTIONS'].includes(request.method)) throw assembly ? new Failure('REQUEST_INVALID', 400) : new Failure('METHOD_NOT_ALLOWED', 405);
       let symbol = null, range = null, part = null, population = null, company = null;
       if (assembly) company = privateRouteKey(url, request.url);
       else if (url.pathname === '/kis/status') { if (url.search || url.hash) throw new Failure('REQUEST_INVALID', 400); }

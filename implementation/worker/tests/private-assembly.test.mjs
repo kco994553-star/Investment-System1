@@ -142,10 +142,17 @@ test('§5-1: only the exact path, method and query; anything else is REQUEST_INV
     const s = setup(), r = await s.run(path);
     assert.equal(r.status, 404, path); assert.equal(await code(r), 'ROUTE_NOT_FOUND', path);
   }
-  for (const method of ['POST', 'PUT', 'DELETE']) {
-    const s = setup(), r = await s.run('/private/qgv', { method });
-    assert.equal(r.status, 405, method); assert.equal(s.calls.length, 0);
+  for (const path of ['/private/qgv', '/private/charts?company=' + KEY]) {
+    for (const method of ['POST', 'PUT', 'DELETE', 'PATCH', 'HEAD']) {
+      const s = setup(), r = await s.run(path, { method });
+      assert.equal(r.status, 400, method + ' ' + path);
+      if (method !== 'HEAD') assert.equal(await code(r), 'REQUEST_INVALID', method);
+      assert.equal(s.calls.length, 0, method);
+    }
   }
+  // The older routes keep their 405 (unchanged contract).
+  const old = setup(), r405 = await old.run('/kis/status', { method: 'POST' });
+  assert.equal(r405.status, 405); assert.equal(await code(r405), 'METHOD_NOT_ALLOWED');
 });
 
 test('§5-2: no root, or the route missing from the root, is PRIVATE_NOT_READY', async () => {
