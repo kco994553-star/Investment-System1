@@ -1006,3 +1006,18 @@ def test_q4_from_fy_minus_nine_months_only(missing, q3, q4):
         assert '2025-12-31' not in fq   # FY - H1 is never a Q4
     else:
         assert fq['2025-12-31']['value'] == q4 and fq['2025-12-31']['fiscal_period']['start'] == '2025-10-01'
+
+
+def test_unpublished_share_filing_cannot_bridge_a_split():
+    import json as _json
+    doc = _json.loads(_split_facts())
+    shares = doc['facts']['us-gaap']['WeightedAverageNumberOfDilutedSharesOutstanding']['units']['shares']
+    for r in shares:
+        if r['accn'] == ACCN['10-K 2024']:
+            r.update(accn='0000000042-26-000098', filed='2026-12-15')   # not in submissions, filed on the cutoff day
+    row = pick(trends(facts=_json.dumps(doc).encode()), 'diluted_eps', 'FY', '2023-12-31')
+    assert row['value'] is None and row['reason'] == 'EPS_SPLIT_BASIS_UNRESOLVED'
+    for r in shares:
+        if r['accn'] == '0000000042-26-000098':
+            r['filed'] = '2026-12-14'   # unknown time but filed before the as_of day: public
+    assert pick(trends(facts=_json.dumps(doc).encode()), 'diluted_eps', 'FY', '2023-12-31')['value'] == pytest.approx(0.6)

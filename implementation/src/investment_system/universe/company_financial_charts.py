@@ -717,25 +717,31 @@ def _exclude_late_restatements(facts, times, stamp):
     return facts
 
 
-def _drop_unpublished_split_ratios(facts, times, stamp):
-    """Split-ratio facts (vf.SPLIT_RATIO_CONCEPTS) confirm the EPS share basis, so each must be public by `stamp`: a row
-    whose filing was accepted after `stamp`, or whose acceptance time is unknown and filed date is not before `stamp`'s
-    day, is dropped (its EPS link then stays EPS_SPLIT_BASIS_UNRESOLVED). Mutates the parsed payload."""
+def _drop_unpublished_share_links(facts, times, stamp):
+    """Facts that link an EPS filing to the share basis (`share_factor`: split ratios vf.SPLIT_RATIO_CONCEPTS and every
+    diluted-share concept of vf.CONCEPTS, any taxonomy) must be public by `stamp`, or an unconfirmed filing could act
+    as a bridge: a row whose filing was accepted after `stamp`, or whose acceptance time is unknown and filed date is
+    not before `stamp`'s day, is dropped (the link then stays EPS_SPLIT_BASIS_UNRESOLVED). Mutates the parsed payload."""
     groups = facts.get('facts') if isinstance(facts.get('facts'), dict) else {}
-    group = groups.get('us-gaap') if isinstance(groups.get('us-gaap'), dict) else {}
-    for concept in vf.SPLIT_RATIO_CONCEPTS:
-        node = group.get(concept)
-        units = node.get('units') if isinstance(node, dict) else None
-        for unit, rows in units.items() if isinstance(units, dict) else ():
-            if not isinstance(rows, list):
-                continue
-            keep = []
-            for r in rows:
-                when = times.get(_accession(r.get('accn'))) if isinstance(r, dict) else None
-                filed = r.get('filed') if isinstance(r, dict) else None
-                if when is not None and when <= stamp or when is None and isinstance(filed, str) and filed < stamp[:10]:
-                    keep.append(r)
-            units[unit] = keep
+    for taxonomy, group in groups.items():
+        if not isinstance(group, dict):
+            continue
+        concepts = tuple(vf.CONCEPTS.get(taxonomy, {}).get('diluted_shares', ()))
+        if taxonomy == 'us-gaap':
+            concepts += vf.SPLIT_RATIO_CONCEPTS
+        for concept in concepts:
+            node = group.get(concept)
+            units = node.get('units') if isinstance(node, dict) else None
+            for unit, rows in units.items() if isinstance(units, dict) else ():
+                if not isinstance(rows, list):
+                    continue
+                keep = []
+                for r in rows:
+                    when = times.get(_accession(r.get('accn'))) if isinstance(r, dict) else None
+                    filed = r.get('filed') if isinstance(r, dict) else None
+                    if when is not None and when <= stamp or when is None and isinstance(filed, str) and filed < stamp[:10]:
+                        keep.append(r)
+                units[unit] = keep
 
 
 def _section(status, reason, rows=()):
@@ -763,7 +769,7 @@ def build_trends(*, cik, companyfacts_body, submissions_bodies, as_of, fy_years=
             return _section('UNAVAILABLE', 'INVALID_INPUT')
         times = acceptance_times(cik, subs)
         facts = _exclude_late_restatements(facts, times, stamp)
-        _drop_unpublished_split_ratios(facts, times, stamp)
+        _drop_unpublished_share_links(facts, times, stamp)
         sic = subs[0].get('sic') if isinstance(subs[0].get('sic'), str) else None
         issuer = _Issuer(facts, as_of.astimezone(timezone.utc).date(), sic, times,
                          hashlib.sha256(companyfacts_body).hexdigest(), stamp, operands)
