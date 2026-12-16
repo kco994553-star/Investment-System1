@@ -7,7 +7,7 @@ artifact (held, excluded and out-of-scope files, code, fonts) is never attached.
 
 macro-evidence.json is attached only when every series in it is PUBLIC in the macro registry and, when a Census
 series is present, the Census attribution sentence is present in the file as a string value. Otherwise it is
-withheld and the manifest names it with a fixed reason; the other files are still attached.
+withheld and the manifest names it with a fixed reason (an unreadable or unexpected document too); the other files are still attached.
 
 Never overwrite: a release for the tag that already exists must hold only assets equal (name, sha256) to this build.
 Missing assets of an earlier, interrupted attempt are added; any differing asset stops the step with
@@ -16,7 +16,7 @@ PUBLIC_RELEASE_EXISTS_DIFFERENT and nothing is replaced or deleted.
 Token: env PUBLIC_RELEASE_TOKEN only (the job's GITHUB_TOKEN with contents: write). It is never printed.
 Output: fixed lines with counts only.
 
-  build   --artifact-dir DIR --out DIR --day YYYYMMDD --commit SHA --run-id N
+  build   --artifact-dir DIR --out DIR --commit SHA --run-id N   (edition day = collection.run_day of sec-public-inputs.json)
   publish --repo OWNER/NAME --staged DIR --commit SHA
 """
 from __future__ import annotations
@@ -66,40 +66,72 @@ def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _strings(node):
-    if isinstance(node, str):
-        yield node
-    elif isinstance(node, dict):
-        for v in node.values():
-            yield from _strings(v)
-    elif isinstance(node, list):
-        for v in node:
-            yield from _strings(v)
+MACRO_SCHEMAS = ('macro-evidence/1', 'macro-evidence/2')
+
+
+def _census_attributed(doc: dict, census: set) -> bool:
+    """macro-evidence/2 only (#437 7776903542): a top-level attributions entry holding the Census sentence verbatim
+    and naming every Census series in the file. v1 files have no attributions field, so they never pass."""
+    if doc.get('schema') != 'macro-evidence/2':
+        return False
+    entries = doc.get('attributions')
+    if not isinstance(entries, list):
+        return False
+    for entry in entries:
+        if (isinstance(entry, dict) and entry.get('text') == CENSUS_ATTRIBUTION and isinstance(entry.get('series'), list)
+                and all(isinstance(s, str) for s in entry['series']) and census <= set(entry['series'])):
+            return True
+    return False
 
 
 def macro_evidence_reason(data: bytes) -> str | None:
-    """None when macro-evidence.json may be attached, else a fixed reason code."""
+    """None when macro-evidence.json may be attached, else a fixed reason code. Never raises."""
     try:
         doc = json.loads(data)
-    except ValueError:
+    except (ValueError, RecursionError):
         return 'MACRO_EVIDENCE_INVALID'
-    if not isinstance(doc, dict):
+    if not isinstance(doc, dict) or doc.get('schema') not in MACRO_SCHEMAS:
         return 'MACRO_EVIDENCE_INVALID'
-    series = set(doc.get('series') or {})
-    for ind in doc.get('indicators') or []:
-        series.update((ind or {}).get('series') or ())
+    series_map, indicators = doc.get('series'), doc.get('indicators')
+    if not isinstance(series_map, dict) or not series_map or not isinstance(indicators, list):
+        return 'MACRO_EVIDENCE_INVALID'
+    series = set(series_map)
+    for ind in indicators:
+        if not isinstance(ind, dict) or not isinstance(ind.get('series'), list) \
+                or not all(isinstance(s, str) for s in ind['series']):
+            return 'MACRO_EVIDENCE_INVALID'
+        series.update(ind['series'])
     for sid in series:
         ind_id = macro_sources.SERIES_INDICATOR.get(sid)
         if ind_id is None or macro_sources.BY_ID[ind_id].get('publication') != 'PUBLIC':
             return 'MACRO_SERIES_NOT_PUBLIC'
-    census = any(macro_sources.BY_ID[macro_sources.SERIES_INDICATOR[s]].get('agency') == 'CENSUS'
-                 or s.startswith('CENSUS:') for s in series)
-    if census and CENSUS_ATTRIBUTION not in set(_strings(doc)):
+    census = {s for s in series if macro_sources.BY_ID[macro_sources.SERIES_INDICATOR[s]].get('agency') == 'CENSUS'
+              or s.startswith('CENSUS:')}
+    if census and not _census_attributed(doc, census):
         return 'CENSUS_ATTRIBUTION_MISSING'
     return None
 
 
-def build(artifact_dir: Path, out: Path, day: str, commit: str, run_id: str) -> dict:
+_RUN_DAY = re.compile(r'(20\d\d)-(\d\d)-(\d\d)')
+
+
+def edition_day(artifact_dir: Path) -> str:
+    """The run day the collect job wrote into sec-public-inputs.json (collection.run_day), so a retry of the same
+    artifact after UTC midnight names the same edition and tag."""
+    try:
+        doc = json.loads((artifact_dir / 'sec-public-inputs.json').read_bytes())
+        match = _RUN_DAY.fullmatch(doc['collection']['run_day'])
+    except (OSError, ValueError, KeyError, TypeError):
+        match = None
+    if not match:
+        raise ReleaseError('EDITION_DAY_MISSING')
+    return ''.join(match.groups())
+
+
+def build(artifact_dir: Path, out: Path, commit: str, run_id: str) -> dict:
+    if not (artifact_dir / REQUIRED[0]).is_file():
+        raise ReleaseError('REQUIRED_FILE_MISSING')
+    day = edition_day(artifact_dir)
     if not _DAY.fullmatch(day) or not _SHA.fullmatch(commit) or not run_id.isdigit():
         raise ReleaseError('BUILD_ARGS_INVALID')
     out.mkdir(parents=True, exist_ok=False)
@@ -232,7 +264,6 @@ def main(argv=None) -> int:
     b = sub.add_parser('build')
     b.add_argument('--artifact-dir', type=Path, required=True)
     b.add_argument('--out', type=Path, required=True)
-    b.add_argument('--day', required=True)
     b.add_argument('--commit', required=True)
     b.add_argument('--run-id', required=True)
     p = sub.add_parser('publish')
@@ -242,7 +273,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.cmd == 'build':
-            m = build(args.artifact_dir, args.out, args.day, args.commit, args.run_id)
+            m = build(args.artifact_dir, args.out, args.commit, args.run_id)
             reasons = ','.join(w['reason'] for w in m['withheld']) or 'none'
             print(f'PUBLIC_RELEASE_BUILD files={len(m["files"])} withheld={len(m["withheld"])} reasons={reasons}')
         else:

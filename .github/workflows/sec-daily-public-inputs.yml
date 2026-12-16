@@ -306,7 +306,8 @@ jobs:
           M2_BROWSER_EVIDENCE="$RUNNER_TEMP/m2-browser-evidence" bash "$VERIFY" sec_m2_candidates_browser_test.js node implementation/tools/sec_m2_candidates_browser_test.js
   # P1 dated public release (D-1216-6-3/6-4): after a successful deploy, attach exactly the deployed artifact's files on
   # the P1 asset list (17; macro-evidence only with every series PUBLIC and the Census attribution sentence present)
-  # plus a manifest of name, bytes and sha256 to release public-inputs-YYYYMMDD. Never overwrites: an existing release
+  # plus a manifest of name, bytes and sha256 to release public-inputs-YYYYMMDD (YYYYMMDD = collection.run_day in the
+  # artifact, so a retry after UTC midnight names the same edition). Never overwrites: an existing release
   # with any differing asset stops this job (PUBLIC_RELEASE_FAILED PUBLIC_RELEASE_EXISTS_DIFFERENT). This job only adds a
   # release; Pages is already deployed, so a failure here never withholds or undoes the deploy.
   public_release:
@@ -336,7 +337,7 @@ jobs:
           mkdir "$RUNNER_TEMP/release-src"
           tar -xf "$RUNNER_TEMP/pages-artifact/artifact.tar" -C "$RUNNER_TEMP/release-src"
           python implementation/tools/public_dated_release.py build --artifact-dir "$RUNNER_TEMP/release-src" \
-            --out "$RUNNER_TEMP/release-staged" --day "$(date -u +%Y%m%d)" --commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID"
+            --out "$RUNNER_TEMP/release-staged" --commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID"
       - name: Attach to the dated release (never overwrite)
         env:
           PUBLIC_RELEASE_TOKEN: ${{ github.token }}

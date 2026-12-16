@@ -17,19 +17,22 @@ def _artifact(tmp_path, *, census_text=True, extra_series=None):
     for name in pdr.INCLUDED:
         if name != pdr.MACRO_EVIDENCE:
             (art / name).write_text(json.dumps({'name': name}))
+    (art / 'sec-public-inputs.json').write_text(json.dumps({'collection': {'run_day': '2026-12-16'}}))
     for name in ('forward-validation-ledger.json', 'macro-screen.json', 'news-signals.json', 'data.json',
                  'sec-m2-candidates.json', 'company-classification.json', 'app.js'):
         (art / name).write_text('{}')
     series = {'BLS:CES3000000007': {}, 'CENSUS:M3:NXA:NO:SA': {}}
     series.update(extra_series or {})
-    macro = {'schema': 'macro-evidence/1', 'series': series, 'indicators': [],
-             'labels': {'source': pdr.CENSUS_ATTRIBUTION if census_text else 'x'}}
+    census = [s for s in series if s.startswith('CENSUS:')]
+    macro = {'schema': 'macro-evidence/2', 'series': series, 'indicators': [],
+             'attributions': [{'id': 'CENSUS_API', 'text': pdr.CENSUS_ATTRIBUTION if census_text else 'x',
+                               'series': census}]}
     (art / pdr.MACRO_EVIDENCE).write_text(json.dumps(macro))
     return art
 
 
 def test_build_attaches_only_the_allowlist(tmp_path):
-    m = pdr.build(_artifact(tmp_path), tmp_path / 'out', '20261216', COMMIT, '7')
+    m = pdr.build(_artifact(tmp_path), tmp_path / 'out', COMMIT, '7')
     names = {f['name'] for f in m['files']}
     assert names == set(pdr.INCLUDED)
     assert {p.name for p in (tmp_path / 'out').iterdir()} == names | {pdr.MANIFEST}
@@ -39,13 +42,13 @@ def test_build_attaches_only_the_allowlist(tmp_path):
 
 
 def test_macro_evidence_withheld_without_census_text(tmp_path):
-    m = pdr.build(_artifact(tmp_path, census_text=False), tmp_path / 'out', '20261216', COMMIT, '7')
+    m = pdr.build(_artifact(tmp_path, census_text=False), tmp_path / 'out', COMMIT, '7')
     assert m['withheld'] == [{'name': pdr.MACRO_EVIDENCE, 'reason': 'CENSUS_ATTRIBUTION_MISSING'}]
     assert len(m['files']) == 16 and not (tmp_path / 'out' / pdr.MACRO_EVIDENCE).exists()
 
 
 def test_macro_evidence_withheld_when_a_series_is_not_public(tmp_path):
-    m = pdr.build(_artifact(tmp_path, extra_series={'FED:H41:UNKNOWN': {}}), tmp_path / 'out', '20261216', COMMIT, '7')
+    m = pdr.build(_artifact(tmp_path, extra_series={'FED:H41:UNKNOWN': {}}), tmp_path / 'out', COMMIT, '7')
     assert m['withheld'][0]['reason'] == 'MACRO_SERIES_NOT_PUBLIC'
 
 
@@ -57,21 +60,57 @@ def test_required_file_missing_stops(tmp_path):
     art = _artifact(tmp_path)
     (art / 'sec-public-inputs.json').unlink()
     with pytest.raises(pdr.ReleaseError, match='REQUIRED_FILE_MISSING'):
-        pdr.build(art, tmp_path / 'out', '20261216', COMMIT, '7')
+        pdr.build(art, tmp_path / 'out', COMMIT, '7')
 
 
 def test_optional_file_absent_is_skipped(tmp_path):
     art = _artifact(tmp_path)
     (art / 'qgv-official.json').unlink()
-    m = pdr.build(art, tmp_path / 'out', '20261216', COMMIT, '7')
+    m = pdr.build(art, tmp_path / 'out', COMMIT, '7')
     assert 'qgv-official.json' not in {f['name'] for f in m['files']}
 
 
-@pytest.mark.parametrize('day,commit,run', [('2026-12-16', COMMIT, '7'), ('20261216', 'x', '7'),
-                                            ('20261216', COMMIT, 'a')])
-def test_bad_args_refused(tmp_path, day, commit, run):
+@pytest.mark.parametrize('commit,run', [('x', '7'), (COMMIT, 'a')])
+def test_bad_args_refused(tmp_path, commit, run):
     with pytest.raises(pdr.ReleaseError, match='BUILD_ARGS_INVALID'):
-        pdr.build(_artifact(tmp_path), tmp_path / 'out', day, commit, run)
+        pdr.build(_artifact(tmp_path), tmp_path / 'out', commit, run)
+
+
+@pytest.mark.parametrize('body', [b'{}', b'{"indicators":[1]}', b'[]', b'not json', b'\xff',
+                                  b'{"schema":"macro-evidence/1","series":{},"indicators":[]}',
+                                  b'{"schema":"macro-evidence/1","series":{"BLS:CES3000000007":{}},"indicators":[{"series":"x"}]}',
+                                  b'{"schema":"other/1","series":{"BLS:CES3000000007":{}},"indicators":[]}'])
+def test_unreadable_macro_evidence_is_withheld_alone(tmp_path, body):
+    art = _artifact(tmp_path)
+    (art / pdr.MACRO_EVIDENCE).write_bytes(body)
+    m = pdr.build(art, tmp_path / 'out', COMMIT, '7')
+    assert m['withheld'] == [{'name': pdr.MACRO_EVIDENCE, 'reason': 'MACRO_EVIDENCE_INVALID'}] and len(m['files']) == 16
+
+
+def test_census_sentence_only_counts_in_the_attributions_field(tmp_path):
+    art = _artifact(tmp_path)
+    doc = json.loads((art / pdr.MACRO_EVIDENCE).read_text())
+    doc['labels'] = {'source': pdr.CENSUS_ATTRIBUTION}
+    for variant in ({**doc, 'attributions': []}, {**doc, 'schema': 'macro-evidence/1', 'attributions': doc['attributions']},
+                    {**doc, 'attributions': [{**doc['attributions'][0], 'series': []}]}):
+        assert pdr.macro_evidence_reason(json.dumps(variant).encode()) == 'CENSUS_ATTRIBUTION_MISSING'
+    assert pdr.macro_evidence_reason(json.dumps(doc).encode()) is None
+
+
+def test_edition_day_comes_from_the_artifact_not_the_clock(tmp_path):
+    art = _artifact(tmp_path)
+    first = pdr.build(art, tmp_path / 'a', COMMIT, '7')
+    second = pdr.build(art, tmp_path / 'b', COMMIT, '7')   # a retry, whatever the date then
+    assert first['tag'] == second['tag'] == 'public-inputs-20261216' and first['edition_day'] == '20261216'
+    assert (tmp_path / 'a' / pdr.MANIFEST).read_bytes() == (tmp_path / 'b' / pdr.MANIFEST).read_bytes()
+
+
+@pytest.mark.parametrize('collection', [{}, {'run_day': '20261216'}, {'run_day': 5}, None])
+def test_missing_run_day_stops(tmp_path, collection):
+    art = _artifact(tmp_path)
+    (art / 'sec-public-inputs.json').write_text(json.dumps({'collection': collection}))
+    with pytest.raises(pdr.ReleaseError, match='EDITION_DAY_MISSING'):
+        pdr.build(art, tmp_path / 'out', COMMIT, '7')
 
 
 class FakeGitHub:
@@ -94,7 +133,7 @@ class FakeGitHub:
 
 
 def _staged(tmp_path, **kw):
-    pdr.build(_artifact(tmp_path, **kw), tmp_path / 'out', '20261216', COMMIT, '7')
+    pdr.build(_artifact(tmp_path, **kw), tmp_path / 'out', COMMIT, '7')
     return tmp_path / 'out'
 
 
