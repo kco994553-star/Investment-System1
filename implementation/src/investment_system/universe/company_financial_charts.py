@@ -1090,21 +1090,27 @@ def _runs(entries):
     return out
 
 
-def _cell_indices(entries, expanded):
+def _cell_indices(entries, expanded, size):
     """Operand indices of one cell from its encoded list: ints, runs [first, count >= 3] and references
     [metric row, period column, offset, count >= 2] into the decoded list of an EARLIER cell (`expanded`, keyed by
-    (row, column), filled in restore order). Bad shape or a reference to a later/absent cell -> INVALID."""
+    (row, column), filled in restore order). `size` = length of the operand table: a run must end inside it and the
+    decoded list may never grow past it (a cell lists each operand once), both checked BEFORE the list is extended.
+    Bad shape, an out-of-table run, an over-long list or a reference to a later/absent cell -> INVALID."""
+    _need(type(entries) is list and len(entries) <= size)
     idx = []
     for entry in entries:
         if type(entry) is list and len(entry) == 2:
-            _need(all(type(x) is int for x in entry) and entry[1] >= 3 and entry[0] >= 0)
+            _need(all(type(x) is int for x in entry) and entry[1] >= 3 and entry[0] >= 0
+                  and entry[0] + entry[1] <= size and len(idx) + entry[1] <= size)
             idx.extend(range(entry[0], entry[0] + entry[1]))
         elif type(entry) is list:
             _need(len(entry) == 4 and all(type(x) is int for x in entry))
             prior = expanded.get((entry[0], entry[1]))
-            _need(prior is not None and entry[3] >= 2 and 0 <= entry[2] and entry[2] + entry[3] <= len(prior))
+            _need(prior is not None and entry[3] >= 2 and 0 <= entry[2] and entry[2] + entry[3] <= len(prior)
+                  and len(idx) + entry[3] <= size)
             idx.extend(prior[entry[2]:entry[2] + entry[3]])
         else:
+            _need(len(idx) + 1 <= size)
             idx.append(entry)
     return idx
 
@@ -1121,7 +1127,7 @@ def expand_tables(trends):
             if cell is None:
                 new.append(None)
                 continue
-            idx = expanded[(m, p)] = _cell_indices(cell[2], expanded)
+            idx = expanded[(m, p)] = _cell_indices(cell[2], expanded, len(out['operands']))
             new.append([cell[0], cell[1], idx] + list(cell[3:]))
         grid.append(new)
     out['grid'] = grid
@@ -1187,7 +1193,7 @@ def _decode_trends(trends, issuer_id, as_of):
             if cell is None:
                 continue
             _need(type(cell) is list and len(cell) in (3, 4) and type(cell[2]) is list)
-            idx = expanded[(m, p)] = _cell_indices(cell[2], expanded)
+            idx = expanded[(m, p)] = _cell_indices(cell[2], expanded, len(operands))
             _need(all(_index_ok(i, len(operands)) for i in idx) and len(set(idx)) == len(idx))
             overrides = cell[3] if len(cell) == 4 else {}
             _need(type(overrides) is dict and set(overrides) <= set(OVERRIDES) and (len(cell) == 3 or overrides))

@@ -454,6 +454,9 @@ BAD = {
     'operand row not compacted': lambda t: t['operands'].insert(1, [3] + t['operands'][0][1:3]),
     'compact first operand row': lambda t: t['operands'].__setitem__(0, 0),
     'run of two': lambda t: _first_cell(t).__setitem__(2, [[0, 2]]),
+    'run past the table end': lambda t: _first_cell(t).__setitem__(2, [[len(t['operands']) - 2, 3]]),
+    'huge run (no expansion)': lambda t: _first_cell(t).__setitem__(2, [[0, 10 ** 12]]),
+    'list longer than the table': lambda t: _first_cell(t).__setitem__(2, list(range(len(t['operands']))) * 2),
     'reference to a later cell': lambda t: _first_cell(t)[2].append([len(cfc.METRICS) - 1, 0, 0, 2]),
     'reference of one': lambda t: _first_cell(t)[2].append([0, 0, 0, 1]),
     'reference past the end': lambda t: _last_cell(t)[2].append([0, 0, 0, 99]),
@@ -954,3 +957,15 @@ def test_roic_tax_missing_is_unresolved_not_21_percent():
     fy = pick(loss, 'roic', 'FY', '2025-12-31')
     assert fy['value'] == pytest.approx(200 * 0.79 / 600, rel=1e-5)
     assert any(o['role'] == 'pretax_income.value' for o in fy['operands'])
+
+
+def test_cell_indices_bounds_checked_before_expansion():
+    """Codex 7757472262: a 3-operand table, run [1, 3] ends past the table -> INVALID before any expansion; the exact
+    fit [0, 3] and a reference that stays inside the table decode; one more index than the table -> INVALID."""
+    assert cfc._cell_indices([[0, 3]], {}, 3) == [0, 1, 2]
+    for bad in ([[1, 3]], [[0, 4]], [[0, 3], 0], [0, 1, 2, 0]):
+        with pytest.raises(ValueError, match=cfc.INVALID):
+            cfc._cell_indices(bad, {}, 3)
+    assert cfc._cell_indices([[0, 0, 0, 2], 2], {(0, 0): [0, 1, 2]}, 3) == [0, 1, 2]
+    with pytest.raises(ValueError, match=cfc.INVALID):
+        cfc._cell_indices([[0, 0, 0, 3], 0], {(0, 0): [0, 1, 2]}, 3)
