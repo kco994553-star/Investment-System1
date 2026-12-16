@@ -27,8 +27,10 @@ FLOWS = {
     'OperatingIncomeLoss': {'2023': 160, '2024': 180, '2025': 200, '2025-03': 40, '2025-06': 90, '2025-09': 144,
                             '2026-03': 46, '2026-06': 96, '2026-09': 152},
     'IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest':
-        {'2023': 160, '2024': 180, '2025': 200},
-    'IncomeTaxExpenseBenefit': {'2023': 40, '2024': 45, '2025': 50},
+        {'2023': 160, '2024': 180, '2025': 200, '2025-03': 40, '2025-06': 90, '2025-09': 144,
+         '2026-03': 46, '2026-06': 96, '2026-09': 152},
+    'IncomeTaxExpenseBenefit': {'2023': 40, '2024': 45, '2025': 50, '2025-03': 10, '2025-06': 22, '2025-09': 36,
+                                '2026-03': 11, '2026-06': 24, '2026-09': 38},
     'NetIncomeLoss': {'2023': 120, '2024': 135, '2025': 150, '2025-03': 30, '2025-06': 67, '2025-09': 108,
                       '2026-03': 34, '2026-06': 72, '2026-09': 114},
     'NetCashProvidedByUsedInOperatingActivities': {'2023': 180, '2024': 190, '2025': 210, '2025-03': 50, '2025-06': 100,
@@ -178,10 +180,10 @@ def test_roic_fy_definition_and_quarterly_ttm():
     fq = pick(s, 'roic', 'FQ', '2026-09-30')   # no balance sheet at 2026-09-30 on file
     assert fq['period_basis'] == 'TTM' and fq['value'] is None and fq['reason'] == 'INVESTED_CAPITAL_UNAVAILABLE'
     assert fq['fiscal_period'] == {'start': '2025-10-01', 'end': '2026-09-30'}
-    # TTM 2025: standalone EBIT 40/50/54/56; no quarterly pretax/tax -> 21% each: NOPAT 200 * 0.79 = 158;
-    # IC one year before (2024-12-31) 600 and at the quarter end 600 -> 158 / 600
+    # TTM 2025: standalone EBIT 40/50/54/56, pretax the same, tax 10/12/14/14 -> NOPAT 30 + 38 + 40 + 42 = 150;
+    # IC one year before (2024-12-31) 600 and at the quarter end 600 -> 0.25
     q4 = pick(s, 'roic', 'FQ', '2025-12-31')
-    assert q4['value'] == pytest.approx(158 / 600, rel=1e-5) and q4['reason'] is None
+    assert q4['value'] == pytest.approx(0.25) and q4['reason'] is None
     assert ACCN['10-Q 2025-09'] in {e['accession'] for e in q4['evidence_refs']}
     assert pick(trends(fq_quarters=8), 'roic', 'FQ', '2025-09-30')['reason'] == 'ROIC_TTM_INCOMPLETE'   # no 2024 quarters
     assert pick(trends(facts=companyfacts(drop={('OperatingIncomeLoss', '2025-06')})), 'roic', 'FQ',
@@ -372,7 +374,7 @@ def test_two_roles_of_one_filing_keep_both_roles_and_one_v1_filing():
     section = trends(_same_filing_facts(), fq_quarters=8, operands=True)
     kwargs = dict(mixed_kwargs(), trends_by_issuer={CIK: section})
     v2 = cfc.build_document_v2(**kwargs)
-    table = v2['issuers'][0]['trends']
+    table = cfc.expand_tables(v2['issuers'][0]['trends'])
     periods = [table['spans'][p[1]] + [p[0]] for p in table['periods']]
     for metric, period, roles in (('revenue', ['2025-04-01', '2025-06-30', 'FQ'], ['revenue.minuend', 'revenue.subtrahend']),
                                   ('fcf', ['2025-01-01', '2025-12-31', 'FY'],
@@ -419,6 +421,10 @@ def test_v2_encoding_is_byte_identical_on_rerun():
     assert legacy == cfc.encode(cfc.to_v2(cfc.restore_v1_document(json.loads(legacy))))
 
 
+def _last_cell(t):
+    return [c for line in t['grid'] for c in line if c is not None][-1]
+
+
 def _first_cell(t):
     return next(c for line in t['grid'] for c in line if c is not None and c[2])
 
@@ -442,7 +448,15 @@ BAD = {
     'duplicate period': lambda t: t['periods'].append(list(t['periods'][0])),
     'duplicate operand': lambda t: t['operands'].append(list(t['operands'][0])),
     'unreferenced evidence': lambda t: t['evidence'].append(['0000000042-26-000099', '2026-02-13T20:05:01Z']),
-    'unreferenced span': lambda t: t['spans'].append(['2019-01-01', '2019-12-31']),
+    'unreferenced span': lambda t: t['spans'].append([20190101, 20191231]),
+    'span day as text': lambda t: t['spans'][0].__setitem__(1, '2025-12-31'),
+    'span day not a date': lambda t: t['spans'][0].__setitem__(1, 20251232),
+    'operand row not compacted': lambda t: t['operands'].insert(1, [3] + t['operands'][0][1:3]),
+    'compact first operand row': lambda t: t['operands'].__setitem__(0, 0),
+    'run of two': lambda t: _first_cell(t).__setitem__(2, [[0, 2]]),
+    'reference to a later cell': lambda t: _first_cell(t)[2].append([len(cfc.METRICS) - 1, 0, 0, 2]),
+    'reference of one': lambda t: _first_cell(t)[2].append([0, 0, 0, 1]),
+    'reference past the end': lambda t: _last_cell(t)[2].append([0, 0, 0, 99]),
     'unreferenced operand': lambda t: t['operands'].append([0, 0, 0] if [0, 0, 0] not in t['operands'] else [1, 0, 0]),
     'unreferenced period': lambda t: (t['periods'].append(['FY', 0]), [line.append(None) for line in t['grid']]),
     'unreferenced hash (2nd)': lambda t: t['hashes'].append('d' * 64),
@@ -485,8 +499,8 @@ def test_v2_header_must_match():
 FORMAT_EXAMPLE_TRENDS = {   # the module docstring example, as a decoder vector
     'status': 'READY', 'reason': None, 'scope': 'consolidated', 'currency': 'USD', 'hashes': ['e' * 64],
     'evidence': [['26-000001', '2026-02-13T20:05:01Z']],   # issuer prefix 0000000042 left out
-    'spans': [['2025-01-01', '2025-12-31']], 'periods': [['FY', 0]],
-    'operands': [[0, 0, 0], [9, 0, 0], [12, 0, 0]],
+    'spans': [[20250101, 20251231]], 'periods': [['FY', 0]],
+    'operands': [[0, 0, 0], 9, 12],   # rows 1 and 2 share row 0's span and evidence: role index only
     'grid': [[[1000, None, [0]]], [None], [None], [[170, None, [1, 2]]], [None], [None]]}
 
 
@@ -582,7 +596,7 @@ def test_roic_zero_debt_rule_and_lease_substitute_are_recorded():
     kwargs = dict(mixed_kwargs(), trends_by_issuer={CIK: section})
     v2 = cfc.build_document_v2(**kwargs)
     assert cfc.restore_operands(v2)[CIK] == [r['operands'] for r in section['rows']]
-    assert any(o[2] is None for o in v2['issuers'][0]['trends']['operands'])
+    assert any(o[2] is None for o in cfc.expand_tables(v2['issuers'][0]['trends'])['operands'])
     lease = {'FinanceLeaseLiability': {e: (50, f) for e, f in (('2024-12-31', '10-K 2024'), ('2025-12-31', '10-K 2025'))}}
     row, ops = _roic_ops(trends(_facts_with(lease, drop=('LongTermDebt',)), operands=True))
     assert row['value'] == pytest.approx(150 / 450)
@@ -695,7 +709,7 @@ def test_amendment_without_an_earlier_row_is_marked_unconfirmed():
     ebit = [o for o in margin['operands'] if o['role'] == 'ebit.value'][0]
     assert ebit['accession'] == amended and ebit['original'] is None
     v2 = cfc.build_document_v2(**dict(mixed_kwargs(), trends_by_issuer={CIK: s}))
-    assert any(len(o) == 4 and o[3] is None for o in v2['issuers'][0]['trends']['operands'])
+    assert any(len(o) == 4 and o[3] is None for o in cfc.expand_tables(v2['issuers'][0]['trends'])['operands'])
     assert cfc.restore_operands(v2)[CIK] == [r['operands'] for r in s['rows']]
 
 
@@ -790,6 +804,11 @@ def synthetic_issuer(n, worst=False):
                              f'{y}-12-31', f'10-K {y}'))
             if worst and y > 2021:
                 rows.append(fact(rows[-2]['val'], None, f'{y - 1}-12-31', f'10-K {y}'))
+        for y in range(2021, 2027):   # every 10-Q has a balance sheet at its quarter end (TTM ROIC ends)
+            for i, (q, end) in enumerate((('03', '-03-31'), ('06', '-06-30'), ('09', '-09-30'))):
+                if keep(concept, 'bs', y, q):
+                    rows.append(fact(int(scale * share * (1 + 0.05 * (y - 2020) + 0.0125 * (i + 1)))
+                                     + _h(n, concept, y, q) % 1000, None, f'{y}{end}', f'10-Q {y}-{q}'))
         gaap[concept] = {'units': {'USD': rows}}
     facts = json.dumps({'cik': n, 'entityName': 'Synthetic', 'facts': {'us-gaap': gaap}}).encode()
     seconds = (lambda k: f'{_h(n, k) % 60:02d}') if worst else (lambda k: '01')
@@ -842,16 +861,20 @@ def test_synthetic_full_universe_size_and_round_trip(worst):
         assert sum(len(r['evidence_refs']) >= 3 for r in rows) > 1000
         assert all(len(i['trends']['hashes']) == 2 for i in v2['issuers'])
         assert any(len({e[0] for e in i['trends']['evidence']}) < len(i['trends']['evidence']) for i in v2['issuers'])
-        assert sum(len(o) == 4 for i in v2['issuers'] for o in i['trends']['operands']) > 5000   # restated facts
+        assert sum(len(o) == 4 for i in v2['issuers'] for o in cfc.expand_tables(i['trends'])['operands']) > 5000
     v1_bytes, v2_bytes = serialized_size(v1), serialized_size(v2)
     legacy_bytes = serialized_size(cfc.to_v2(v1))
     print(f'synthetic 504 issuers ({"mixed-worst" if worst else "friendly"}): v1 {v1_bytes} B, '
           f'v2 {v2_bytes} B (legacy UNKNOWN roles {legacy_bytes} B), cap {cfc.MAX_BYTES} B')
-    if v2_bytes > cfc.MAX_BYTES:
-        with pytest.raises(ValueError, match=cfc.TOO_LARGE):
-            cfc.encode(v2)
-    else:
-        assert len(cfc.encode(v2)) == v2_bytes
+    assert v2_bytes <= cfc.MAX_BYTES   # quarterly balance sheets on file: every TTM ROIC cell carries operands
+    assert len(cfc.encode(v2)) == v2_bytes
+    assert cfc.restore_operands(v2) == {cik: [r['operands'] for r in s['rows']]
+                                        for cik, s in kwargs['trends_by_issuer'].items()}
+    entries = [e for i in v2['issuers'] for line in i['trends']['grid'] for c in line if c for e in c[2]]
+    assert any(type(e) is list and len(e) == 4 for e in entries) and any(type(e) is list and len(e) == 2 for e in entries)
+    assert any(type(o) is int for i in v2['issuers'] for o in i['trends']['operands'])
+    ttm = [r for i in v1['issuers'] for r in i['trends']['rows'] if r['metric'] == 'roic' and r['frequency'] == 'FQ']
+    assert sum(r['value'] is not None for r in ttm) > len(ttm) * (0.2 if worst else 0.9)   # worst: 8% facts missing
 
 
 def test_roic_ttm_needs_positive_capital_at_both_ends():
@@ -901,3 +924,33 @@ def test_eps_split_basis_unresolved_without_link():
     s = trends(facts=_json.dumps(doc).encode())
     row = pick(s, 'diluted_eps', 'FY', '2023-12-31')
     assert row['value'] is None and row['reason'] == 'EPS_SPLIT_BASIS_UNRESOLVED'
+
+
+def test_capex_outflow_sign_normalized():
+    flows = {k: dict(v) for k, v in FLOWS.items()}
+    flows['PaymentsToAcquirePropertyPlantAndEquipment']['2025'] = -40   # outflow tagged negative
+    s = trends(facts=companyfacts(flows=flows))
+    assert pick(s, 'fcf', 'FY', '2025-12-31')['value'] == 170
+    flows['PaymentsToAcquirePropertyPlantAndEquipment']['2026-06'] = -50   # H1 negative, Q1 positive: sign unknown
+    q2 = pick(trends(facts=companyfacts(flows=flows)), 'fcf', 'FQ', '2026-06-30')
+    assert q2['value'] is None and q2['reason'] == 'FCF_CAPEX_UNRESOLVED'
+    flows['PaymentsToAcquirePropertyPlantAndEquipment']['2026-03'] = -40   # both negative: magnitudes 50 - 40
+    assert pick(trends(facts=companyfacts(flows=flows)), 'fcf', 'FQ', '2026-06-30')['value'] == 55 - 10
+
+
+def test_roic_tax_missing_is_unresolved_not_21_percent():
+    s = trends(facts=companyfacts(drop={('IncomeTaxExpenseBenefit', '2025')}))
+    fy = pick(s, 'roic', 'FY', '2025-12-31')
+    assert fy['value'] is None and fy['reason'] == 'ROIC_OPERAND_UNRESOLVED'
+    q4 = pick(s, 'roic', 'FQ', '2025-12-31')   # Q4 = FY - 9M needs the FY tax
+    assert q4['value'] is None and q4['reason'] == 'ROIC_OPERAND_UNRESOLVED'
+    nopre = companyfacts(drop={('IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest',
+                                '2025')})
+    assert pick(trends(facts=nopre), 'roic', 'FY', '2025-12-31')['reason'] == 'ROIC_OPERAND_UNRESOLVED'
+    flows = {k: dict(v) for k, v in FLOWS.items()}
+    pre = 'IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest'
+    flows[pre]['2025'] = -10   # confirmed loss before tax: 21%, tax not needed
+    loss = trends(facts=companyfacts(flows=flows, drop={('IncomeTaxExpenseBenefit', '2025')}), operands=True)
+    fy = pick(loss, 'roic', 'FY', '2025-12-31')
+    assert fy['value'] == pytest.approx(200 * 0.79 / 600, rel=1e-5)
+    assert any(o['role'] == 'pretax_income.value' for o in fy['operands'])

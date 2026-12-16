@@ -30,10 +30,13 @@ Metric definitions (owner decision 2026-12-16, contract FINANCIAL_CHART_METHODS.
 - operating_margin = OperatingIncomeLoss / revenue of the same period (ratio, 6 significant digits); revenue <= 0 ->
   REVENUE_NONPOSITIVE. No EBIT substitute (pretax + interest) in this file.
 - fcf = operating cash flow - capital expenditure (CONCEPTS['capital_expenditure'] only: PP&E or productive assets);
-  the sec-qgv2 capex fallback lines and capitalized-software add-on are NOT applied in this draft.
+  the sec-qgv2 capex fallback lines and capitalized-software add-on are NOT applied in this draft. Every capex
+  concept is a payment (outflow), so its magnitude is used: a negative-tagged outflow counts as positive (#796). A
+  quarter differenced from two YTD capex facts of opposite signs cannot be read -> FCF_CAPEX_UNRESOLVED.
 - fcf_margin = fcf / revenue of the same period (revenue <= 0 -> REVENUE_NONPOSITIVE).
 - roic (FY) = NOPAT / average invested capital, the sec-qgv2 definition: NOPAT = EBIT * (1 - t), t = income tax /
-  pretax income clamped to [0, 0.5] when pretax > 0, else 21%; invested capital = equity + debt - cash
+  pretax income clamped to [0, 0.5] when pretax > 0, 21% only for a reported pretax <= 0 (its operand kept); pretax
+  not reported, or pretax > 0 without a reported income tax -> ROIC_OPERAND_UNRESOLVED (no silent 21%, #796); invested capital = equity + debt - cash
   (v2_factors._Company.invested_capital, incl. its debt lines and zero-debt rule), > 0 at BOTH the opening (prior FY
   end) and the closing balance sheet, else INVESTED_CAPITAL_UNAVAILABLE (no closing-only fallback). Financial SIC
   6000-6499: ROIC_NOT_APPLICABLE_FINANCIAL. Operands: the facts invested_capital actually selected at each balance
@@ -44,10 +47,11 @@ Metric definitions (owner decision 2026-12-16, contract FINANCIAL_CHART_METHODS.
   ends equally near the balance-sheet date, or the traced facts do not give v2_factors' value) the value is null with
   ROIC_OPERAND_UNRESOLVED.
 - roic (FQ) has period_basis TTM over the four quarters ending at the quarter end: the sum of the four consecutive
-  standalone quarters' NOPAT (each EBIT * (1 - t), t from that quarter's tax / pretax by the FY rule, else 21%) over the
+  standalone quarters' NOPAT (each EBIT * (1 - t), t from that quarter's tax / pretax by the FY rule) over the
   average of invested capital one year before the quarter end and at the quarter end, each > 0, else
   INVESTED_CAPITAL_UNAVAILABLE. Fewer than four consecutive quarters on file, a window not starting one year before
-  the end, or a quarter without EBIT -> ROIC_TTM_INCOMPLETE. Operands: every quarter's flows, then both balance sheets.
+  the end, or a quarter without EBIT -> ROIC_TTM_INCOMPLETE; a quarter whose pretax/tax cannot be read by the FY rule
+  -> ROIC_OPERAND_UNRESOLVED. Operands: every quarter's flows, then both balance sheets.
 
 FQ standalone quarters (producer-side differencing): fiscal year (S, E) from the annual anchor facts; quarter ends
 e1 < e2 < e3 are the ends of 10-Q YTD facts starting at S. Q1 = YTD(S, e1); Qn = YTD(S, en) - YTD(S, en-1);
@@ -86,13 +90,20 @@ restore_operands). Schema 1 stays the default output until the reader understand
     [[accession, published_at, hash index]]. accession is written without its 10-digit prefix ("YY-NNNNNN") exactly
     when that prefix equals the issuer_id; any other prefix (filing agent) keeps the full number; a full number with
     the issuer's prefix is invalid (one encoding). Lossless: decode "YY-NNNNNN" as issuer_id + "-" + it.
-  - spans: [[start | null, end]] ISO days; start null = a balance-sheet instant.
+  - spans: [[start | null, end]] days as ints YYYYMMDD (decoded to ISO days); start null = a balance-sheet instant.
   - periods: [[frequency "FY"|"FQ", span index]] = the grid columns; the span start is never null.
   - operands: [[role index, span index | null (only for UNKNOWN), evidence index | null (only for an assumption
     role)]] or, for a restated fact, [..., original] with original = evidence index of the original filing (not the
-    operand's own) or null = original unconfirmed. Evidence reached only as an original is valid.
-  - grid: len(metrics) rows x len(periods) cells; a cell is null (no such row) or [value, reason, [operand indices]]
-    or [value, reason, [operand indices], overrides]. Cells restore metric-major, then column order.
+    operand's own) or null = original unconfirmed. Evidence reached only as an original is valid. A row without
+    original whose span and evidence equal the previous row's is written as its role index alone (always; the first
+    row is never compacted).
+  - grid: len(metrics) rows x len(periods) cells; a cell is null (no such row) or [value, reason, [operand entries]]
+    or [value, reason, [operand entries], overrides]. Cells restore metric-major, then column order. An operand entry
+    is an operand index, a run [first, count >= 3] (first, first+1, ...), or a reference [metric row, period column,
+    offset, count >= 2] = that slice of the decoded operand list of an EARLIER cell in restore order (a TTM ROIC cell
+    re-uses the quarters it shares with the previous one; its tax, pretax and invested-capital operands and the
+    quarters before the first column are listed where first used). The entry form is the encoder's choice; the
+    decoded list is what counts.
   - scope, currency: issuer-common values (those of the first row).
   - Left-out values of a cell (overrides object only when a value differs; a redundant or empty one is invalid):
     period_basis = "TTM" if metric roic and frequency FQ else frequency; period_start = span start, or for TTM
@@ -104,19 +115,22 @@ restore_operands). Schema 1 stays the default output until the reader understand
   - Invalid: wrong keys/widths, an index out of range / not an int / bool, a duplicate entry in any table, an entry no
     cell reaches (hash, evidence, span, period column, operand), an operand repeated in one cell, an assumption role
     with evidence or a fact role without, an original on an assumption/UNKNOWN role or equal to the own evidence, an
-    original not published strictly before the operand's own (superseding) filing, and in ANY evidence row (also one
+    original not published strictly before the operand's own (superseding) filing, a run shorter than 3, a reference
+  shorter than 2, to a later/absent cell or past its end, a span day that is not an int day, an uncompacted or
+  compacted-first operand row, and in ANY evidence row (also one
     reached only as an original) a published_at that is not a UTC instant or is after as_of, or a hash that is not 64
     lowercase hex. Two roles pointing at the same evidence index are valid.
   Tiny example (revenue FY 1000; fcf FY 170 = OCF 210 - capex 40 of one 10-K; other metrics absent):
     "trends": {"status": "READY", "reason": null, "scope": "consolidated", "currency": "USD", "hashes": ["eee...e"],
-      "evidence": [["26-000001", "2026-02-13T20:05:01Z"]], "spans": [["2025-01-01", "2025-12-31"]],
-      "periods": [["FY", 0]], "operands": [[0, 0, 0], [9, 0, 0], [12, 0, 0]],
+      "evidence": [["26-000001", "2026-02-13T20:05:01Z"]], "spans": [[20250101, 20251231]],
+      "periods": [["FY", 0]], "operands": [[0, 0, 0], 9, 12],
       "grid": [[[1000, null, [0]]], [null], [null], [[170, null, [1, 2]]], [null], [null]]}
   (roles 0 revenue.value, 9 operating_cash_flow.value, 12 capital_expenditure.value; test vector
-  FORMAT_EXAMPLE_TRENDS; issuer_id 0000000042.) Size (uncompressed UTF-8): 504 synthetic issuers x 4 FY + 4 FQ:
-  friendly 1,645,901 B (was 1,695,542 before accession compression); mixed worst-ish (two hashes, comparatives
-  re-reported and annual ones restated, 8% facts missing, 12-13 digit flows) 1,785,591 B <= MAX_BYTES (was 1,827,639;
-  1,752,500 with compression alone, +33,091 for the original-filing references of restated facts).
+  FORMAT_EXAMPLE_TRENDS; issuer_id 0000000042.) Size (uncompressed UTF-8): 504 synthetic issuers x 4 FY + 4 FQ, with
+  quarterly balance sheets so TTM ROIC cells carry their operands: friendly 1,762,130 B; mixed worst-ish (two hashes,
+  comparatives re-reported and annual ones restated, 8% facts missing, 12-13 digit flows) 1,784,921 B <= MAX_BYTES.
+  Without references, runs, compact rows and int days: 1,982,882 / 1,868,034 B. The same worst-ish file with NO facts
+  missing is 2,135,743 B (it was 1,846,816 B before TTM ROIC, also over): measure real data before wiring.
 """
 from __future__ import annotations
 
@@ -162,7 +176,7 @@ OVERRIDES = ('period_basis', 'period_start', 'scope', 'currency', 'unit', 'share
 REASONS = ('SEC_FACT_MISSING', 'YTD_COMPONENT_MISSING', 'QUARTER_EPS_NOT_REPORTED', 'REVENUE_NONPOSITIVE',
            'INVESTED_CAPITAL_UNAVAILABLE', 'ROIC_NOT_APPLICABLE_FINANCIAL',
            'PUBLICATION_TIME_UNRESOLVED', 'NOT_PUBLIC_AS_OF', 'ROIC_OPERAND_UNRESOLVED', 'ROIC_TTM_INCOMPLETE',
-           'EPS_SPLIT_BASIS_UNRESOLVED')
+           'EPS_SPLIT_BASIS_UNRESOLVED', 'FCF_CAPEX_UNRESOLVED')
 SHARE_BASIS = 'SPLIT_ADJUSTED'   # every diluted_eps row: restated to the latest fiscal year's share basis (rule SPLIT)
 ASSUMED = 'ASSUMED'   # internal filing marker of an assumption operand
 # Section-level reasons.
@@ -416,14 +430,14 @@ class _Issuer:
         return (f'{item}.{part}', hit[1], hit[2], filing, self._restatement(item, n, key, filing))
 
     # ---- one concept per value ----
-    def fy_flow(self, item, start, end):
+    def fy_flow(self, item, start, end, magnitude=False):
         for n, table in enumerate(self.f.items[item]):
             hit = self.f.annual(item, end, [table])
             if hit is not None and abs((hit[1] - start).days) <= QUARTER_TOLERANCE_DAYS:
-                return hit[0], [self._op(item, 'value', hit, n)]
+                return (abs(hit[0]) if magnitude else hit[0]), [self._op(item, 'value', hit, n)]
         raise _Missing('SEC_FACT_MISSING')
 
-    def fq_flow(self, item, start, previous, end, fy_end):
+    def fq_flow(self, item, start, previous, end, fy_end, magnitude=False):
         partial = False
         for n, table in enumerate(self.f.items[item]):
             one = [table]
@@ -435,18 +449,24 @@ class _Issuer:
             if cur is None:
                 continue
             if previous is None:
-                return cur[0], [self._op(item, 'value', cur, n)]
+                return (abs(cur[0]) if magnitude else cur[0]), [self._op(item, 'value', cur, n)]
             prev = self.f.ytd(item, start, previous, one)
             if prev is None:
                 partial = True
                 continue
-            return _number(cur[0] - prev[0]), [self._op(item, 'minuend', cur, n),
+            a, b = cur[0], prev[0]
+            if magnitude:
+                if a < 0 < b or b < 0 < a:
+                    raise _Missing('FCF_CAPEX_UNRESOLVED')   # one span positive, the other negative: sign unknown
+                a, b = abs(a), abs(b)
+            return _number(a - b), [self._op(item, 'minuend', cur, n),
                                                self._op(item, 'subtrahend', prev, n)]
         raise _Missing('YTD_COMPONENT_MISSING' if partial else 'SEC_FACT_MISSING')
 
-    def flow(self, item, period):
+    def flow(self, item, period, magnitude=False):
         kind, start, previous, end, fy_end = period
-        return self.fy_flow(item, start, end) if kind == 'FY' else self.fq_flow(item, start, previous, end, fy_end)
+        return self.fy_flow(item, start, end, magnitude) if kind == 'FY' \
+            else self.fq_flow(item, start, previous, end, fy_end, magnitude)
 
     def eps(self, period):
         value, refs = self._eps_reported(period)
@@ -484,7 +504,7 @@ class _Issuer:
 
     def fcf(self, period):
         ocf, a = self.flow('operating_cash_flow', period)
-        capex, b = self.flow('capital_expenditure', period)
+        capex, b = self.flow('capital_expenditure', period, magnitude=True)
         return _number(ocf - capex), a + b
 
     def margin(self, numerator, period):
@@ -560,15 +580,8 @@ class _Issuer:
         if self.financial:
             raise _Missing('ROIC_NOT_APPLICABLE_FINANCIAL')
         ebit, refs = self.fy_flow('ebit', start, end)
-        rate = vf.DEFAULT_TAX_RATE
-        try:
-            pretax, a = self.fy_flow('pretax_income', start, end)
-            tax, b = self.fy_flow('income_tax', start, end)
-            if pretax > 0:
-                rate = min(vf.TAX_RATE_BOUNDS[1], max(vf.TAX_RATE_BOUNDS[0], tax / pretax))
-                refs = refs + a + b
-        except _Missing:
-            pass
+        rate, more = self._tax_rate(('FY', start, None, end, None))
+        refs = refs + more
         company = vf._Company(self.f, end)
         closing, opening = company.invested_capital(0), company.invested_capital(1)
         if closing is None or opening is None:
@@ -581,17 +594,29 @@ class _Issuer:
         """NOPAT of one standalone quarter: EBIT * (1 - t), t = income tax / pretax income of the same quarter clamped
         to TAX_RATE_BOUNDS when pretax > 0, else DEFAULT_TAX_RATE (the FY rule applied to the quarter)."""
         period = ('FQ',) + quarter
-        ebit, refs = self.flow('ebit', period)
-        rate = vf.DEFAULT_TAX_RATE
+        try:
+            ebit, refs = self.flow('ebit', period)
+        except _Missing:
+            raise _Missing('ROIC_TTM_INCOMPLETE') from None
+        rate, more = self._tax_rate(period)
+        return ebit * (1.0 - rate), refs + more
+
+    def _tax_rate(self, period):
+        """(t, operands) of NOPAT for one period (#796): pretax income of the period must be reported. Pretax > 0 ->
+        income tax / pretax clamped to TAX_RATE_BOUNDS (the income tax must be reported); pretax <= 0 (confirmed) ->
+        DEFAULT_TAX_RATE with the pretax operand as its evidence. Pretax or (with pretax > 0) income tax missing ->
+        ROIC_OPERAND_UNRESOLVED: no silent 21%."""
         try:
             pretax, a = self.flow('pretax_income', period)
-            tax, b = self.flow('income_tax', period)
-            if pretax > 0:
-                rate = min(vf.TAX_RATE_BOUNDS[1], max(vf.TAX_RATE_BOUNDS[0], tax / pretax))
-                refs = refs + a + b
         except _Missing:
-            pass
-        return ebit * (1.0 - rate), refs
+            raise _Missing('ROIC_OPERAND_UNRESOLVED') from None
+        if pretax <= 0:
+            return vf.DEFAULT_TAX_RATE, a
+        try:
+            tax, b = self.flow('income_tax', period)
+        except _Missing:
+            raise _Missing('ROIC_OPERAND_UNRESOLVED') from None
+        return min(vf.TAX_RATE_BOUNDS[1], max(vf.TAX_RATE_BOUNDS[0], tax / pretax)), a + b
 
     def roic_fq(self, period):
         """TTM ROIC at a quarter end (owner 12/16, #796): the sum of the NOPAT of the four consecutive standalone
@@ -610,10 +635,7 @@ class _Issuer:
             raise _Missing('ROIC_TTM_INCOMPLETE')
         total, refs = 0.0, []
         for quarter in window:
-            try:
-                nopat, more = self._nopat_quarter(quarter)
-            except _Missing:
-                raise _Missing('ROIC_TTM_INCOMPLETE') from None
+            nopat, more = self._nopat_quarter(quarter)
             total, refs = total + nopat, refs + more
         company = vf._Company(self.f, end)
         closing, opening = company.invested_capital(0), company.invested_capital(1)
@@ -930,6 +952,7 @@ def _encode_trends(trends, operand_lists, issuer_id):
             hits = [p for p, (freq, span) in enumerate(periods.rows) if freq == 'FQ' and spans.rows[span][1] == end]
             where[n] = hits[0] if hits else periods.add(['FQ', spans.add([row['fiscal_period']['start'], end])])
     grid = [None] * len(METRICS)
+    earlier = []   # (metric row, period column, operand index list) of the cells already written, restore order
     cells = {}
     for n, row in enumerate(rows):
         _need((row['metric'], where[n]) not in cells)   # one row per metric x period
@@ -962,7 +985,8 @@ def _encode_trends(trends, operand_lists, issuer_id):
                 i = operands.add(entry)
                 _need(i not in idx)
                 idx.append(i)
-            cell = [row['value'], row['reason'], idx]
+            cell = [row['value'], row['reason'], _reference_operands(idx, earlier)]
+            earlier.append((m, p, idx))
             freq, span = periods.rows[p]
             default = _defaults(metric, freq, spans.rows[span][0], spans.rows[span][1], scope, currency)
             default['unit'] = _defaults(metric, freq, None, spans.rows[span][1], scope, row['currency'])['unit']
@@ -976,8 +1000,132 @@ def _encode_trends(trends, operand_lists, issuer_id):
         grid[m] = line
     entries = [e[:2] for e in evidence.rows] if len(hashes.rows) == 1 else evidence.rows
     return {'status': trends['status'], 'reason': trends['reason'], 'scope': scope, 'currency': currency,
-            'hashes': hashes.rows, 'evidence': entries, 'spans': spans.rows, 'periods': periods.rows,
-            'operands': operands.rows, 'grid': grid}
+            'hashes': hashes.rows, 'evidence': entries, 'spans': [[_pack_day(d) for d in s] for s in spans.rows],
+            'periods': periods.rows,
+            'operands': _compact_operands(operands.rows), 'grid': grid}
+
+
+def _pack_day(text):
+    """ISO day "YYYY-MM-DD" -> int YYYYMMDD (null stays null)."""
+    return None if text is None else int(text.replace('-', ''))
+
+
+def _unpack_day(value):
+    if value is None:
+        return None
+    _need(type(value) is int and 10000101 <= value <= 99991231)
+    text = f'{value // 10000:04d}-{value // 100 % 100:02d}-{value % 100:02d}'
+    _need(_day_ok(text))
+    return text
+
+
+def _compact_operands(rows):
+    """Operand table rows: a row without `original` whose span and evidence equal those of the row before it is
+    written as its role index alone (one encoding: such a row is never written in full)."""
+    out = []
+    for n, row in enumerate(rows):
+        prev = rows[n - 1] if n else None
+        out.append(row[0] if prev is not None and len(row) == 3 and row[1:3] == prev[1:3] else row)
+    return out
+
+
+def _expand_operands(rows):
+    _need(type(rows) is list)
+    out = []
+    for row in rows:
+        if type(row) is int:
+            _need(bool(out))
+            row = [row, out[-1][1], out[-1][2]]
+        else:
+            _need(type(row) is list and len(row) in (3, 4)
+                  and not (out and len(row) == 3 and row[1:3] == out[-1][1:3]))   # must have been compacted
+        out.append(row)
+    return out
+
+
+def _reference_operands(idx, earlier):
+    """Cell operand list with references: each maximal stretch of >= 2 operand indices that appears, in the same
+    order, inside the list of an earlier cell (restore order) becomes [metric row, period column, offset, count] when
+    that is shorter as JSON; other indices stay ints. Lossless (option 1 of #793 7756226321, Codex 7756319804): a TTM
+    ROIC cell re-uses the quarters it shares with the previous TTM cell, a quarter's EBIT operands those of its
+    operating-margin cell; tax, pretax and both invested-capital ends of a cell, and the quarters before the first
+    displayed one, stay listed where they first occur."""
+    out, i = [], 0
+    while i < len(idx):
+        best = None
+        for m, p, prior in earlier:
+            for j, x in enumerate(prior):
+                if x != idx[i]:
+                    continue
+                n = 1
+                while i + n < len(idx) and j + n < len(prior) and prior[j + n] == idx[i + n]:
+                    n += 1
+                if n >= 2 and (best is None or n > best[3]):
+                    best = [m, p, j, n]
+        if best is not None and len(json.dumps(best, separators=(',', ':'))) \
+                < len(json.dumps(idx[i:i + best[3]], separators=(',', ':'))):
+            out.append(best)
+            i += best[3]
+        else:
+            out.append(idx[i])
+            i += 1
+    return _runs(out)
+
+
+def _runs(entries):
+    """Each stretch of >= 3 consecutive ascending operand indices (k, k+1, ...) among the int entries becomes
+    [first, count] (general run-length addition to the references; shorter as JSON from 3 on)."""
+    out, i = [], 0
+    while i < len(entries):
+        n = 1
+        if type(entries[i]) is int:
+            while i + n < len(entries) and type(entries[i + n]) is int and entries[i + n] == entries[i] + n:
+                n += 1
+        if n >= 3:
+            out.append([entries[i], n])
+        else:
+            n = 1
+            out.append(entries[i])
+        i += n
+    return out
+
+
+def _cell_indices(entries, expanded):
+    """Operand indices of one cell from its encoded list: ints, runs [first, count >= 3] and references
+    [metric row, period column, offset, count >= 2] into the decoded list of an EARLIER cell (`expanded`, keyed by
+    (row, column), filled in restore order). Bad shape or a reference to a later/absent cell -> INVALID."""
+    idx = []
+    for entry in entries:
+        if type(entry) is list and len(entry) == 2:
+            _need(all(type(x) is int for x in entry) and entry[1] >= 3 and entry[0] >= 0)
+            idx.extend(range(entry[0], entry[0] + entry[1]))
+        elif type(entry) is list:
+            _need(len(entry) == 4 and all(type(x) is int for x in entry))
+            prior = expanded.get((entry[0], entry[1]))
+            _need(prior is not None and entry[3] >= 2 and 0 <= entry[2] and entry[2] + entry[3] <= len(prior))
+            idx.extend(prior[entry[2]:entry[2] + entry[3]])
+        else:
+            idx.append(entry)
+    return idx
+
+
+def expand_tables(trends):
+    """Readable view of an encoded schema-2 trends section (tests, debugging): spans as ISO days, the operand table
+    with every compacted row written out, and each grid cell's operand list as plain indices. No other validation."""
+    out = dict(trends, spans=[[_unpack_day(d) for d in s] for s in trends['spans']],
+               operands=_expand_operands(trends['operands']))
+    expanded, grid = {}, []
+    for m, line in enumerate(trends['grid']):
+        new = []
+        for p, cell in enumerate(line):
+            if cell is None:
+                new.append(None)
+                continue
+            idx = expanded[(m, p)] = _cell_indices(cell[2], expanded)
+            new.append([cell[0], cell[1], idx] + list(cell[3:]))
+        grid.append(new)
+    out['grid'] = grid
+    return out
 
 
 def _index_ok(value, size):
@@ -996,6 +1144,9 @@ def _decode_trends(trends, issuer_id, as_of):
     _need(type(trends) is dict and tuple(sorted(trends)) == tuple(sorted(TRENDS_V2_KEYS)))
     hashes, evidence, spans, periods, operands, grid = (trends[k] for k in TRENDS_V2_KEYS[4:])
     _need(all(type(t) is list for t in (hashes, evidence, spans, periods, operands, grid)))
+    operands = _expand_operands(operands)
+    _need(all(type(s) is list and len(s) == 2 for s in spans))
+    spans = [[_unpack_day(d) for d in s] for s in spans]
     base = {'status': trends['status'], 'reason': trends['reason']}
     if not periods:
         _need(trends['scope'] is None and trends['currency'] is None
@@ -1030,13 +1181,13 @@ def _decode_trends(trends, issuer_id, as_of):
     used_evidence = {o[2] for o in operands if o[2] is not None} | {o[3] for o in operands if len(o) == 4 and o[3] is not None}
     _need(used_spans == set(range(len(spans))) and used_evidence == set(range(len(evidence))))
     _need(len(grid) == len(METRICS) and all(type(line) is list and len(line) == len(periods) for line in grid))
-    rows, used_ops, used_periods = [], set(), set()
-    for metric, line in zip(METRICS, grid):
+    rows, used_ops, used_periods, expanded = [], set(), set(), {}   # expanded: decoded cell lists, restore order
+    for m, (metric, line) in enumerate(zip(METRICS, grid)):
         for p, cell in enumerate(line):
             if cell is None:
                 continue
             _need(type(cell) is list and len(cell) in (3, 4) and type(cell[2]) is list)
-            idx = cell[2]
+            idx = expanded[(m, p)] = _cell_indices(cell[2], expanded)
             _need(all(_index_ok(i, len(operands)) for i in idx) and len(set(idx)) == len(idx))
             overrides = cell[3] if len(cell) == 4 else {}
             _need(type(overrides) is dict and set(overrides) <= set(OVERRIDES) and (len(cell) == 3 or overrides))
