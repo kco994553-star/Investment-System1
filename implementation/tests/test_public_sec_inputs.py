@@ -148,8 +148,8 @@ def _daily_jobs(source):
 def test_daily_workflow_separates_collection_from_verification_and_deploy():
     source = (TOOLS.parents[1] / '.github/workflows/sec-daily-public-inputs.yml').read_text()
     jobs = _daily_jobs(source)
-    assert list(jobs) == ['dependency', 'collect', 'verify', 'deploy']
-    collect, verify, deploy = jobs['collect'], jobs['verify'], jobs['deploy']
+    assert list(jobs) == ['dependency', 'collect', 'verify', 'public_release', 'deploy']
+    collect, verify, deploy, release = jobs['collect'], jobs['verify'], jobs['deploy'], jobs['public_release']
     # Collection, public JSON and the ledger never wait for screen verification.
     assert '    needs: dependency' in collect.splitlines() and 'verify' not in collect
     for tool in ['public_screens_pipeline.py --live', 'public_classification_pipeline.py --live', 'universe_domains_pipeline.py --live',
@@ -171,6 +171,15 @@ def test_daily_workflow_separates_collection_from_verification_and_deploy():
     assert '    needs: [collect, verify]' in deploy.splitlines() and "needs.verify.result == 'success'" in deploy
     assert 'pages: write' in deploy and 'id-token: write' in deploy and source.count('pages: write') == 1
     assert 'actions/deploy-pages@' in deploy and 'actions/deploy-pages@' not in collect + verify
+    # P1 dated public release (D-1216-6-3/6-4): only after deploy succeeded, only contents: write with the job token,
+    # no secret, and it attaches only through the allowlist tool (build, then publish of the staged copy).
+    assert '    needs: [deploy]' in release.splitlines() and "needs.deploy.result == 'success'" in release
+    assert '    permissions:\n      contents: write\n    concurrency:' in release and source.count('contents: write') == 1
+    assert 'secrets.' not in release and 'pages: write' not in release and 'id-token' not in release
+    assert 'PUBLIC_RELEASE_TOKEN: ${{ github.token }}' in release and source.count('PUBLIC_RELEASE_TOKEN') == 1
+    assert release.count('python implementation/tools/public_dated_release.py build ') == 1
+    assert release.count('python implementation/tools/public_dated_release.py publish ') == 1
+    assert 'actions/upload' not in release and 'actions/deploy-pages' not in release
 
 
 def test_daily_verify_step_records_one_fixed_token(tmp_path):

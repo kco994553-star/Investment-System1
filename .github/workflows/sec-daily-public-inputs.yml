@@ -309,7 +309,7 @@ jobs:
   # plus a manifest of name, bytes and sha256 to release public-inputs-YYYYMMDD. Never overwrites: an existing release
   # with any differing asset stops this job (PUBLIC_RELEASE_FAILED PUBLIC_RELEASE_EXISTS_DIFFERENT). This job only adds a
   # release; Pages is already deployed, so a failure here never withholds or undoes the deploy.
-  public-release:
+  public_release:
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs.deploy.result == 'success'
     needs: [deploy]
     runs-on: ubuntu-24.04

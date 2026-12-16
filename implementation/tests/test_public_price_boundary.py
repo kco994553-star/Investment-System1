@@ -150,9 +150,10 @@ def test_affected_workflows_have_no_publication_sinks(name):
         # no push, and every checkout drops its credentials. The V step itself never holds RAW_REPO_TOKEN.
         collect = source.split('\n  collect:\n', 1)[1].split('\n  verify:\n', 1)[0]
         verify, deploy = source.split('\n  verify:\n', 1)[1].split('\n  deploy:\n', 1)
+        verify, release = verify.split('\n  public_release:\n', 1)
         assert source.count('actions/upload') == 1 and source.count('actions/deploy-pages') == 1
         assert 'GITHUB_STEP_SUMMARY' not in source and 'actions/download-artifact' not in collect
-        assert source.count('actions/checkout@') == source.count('persist-credentials: false') == 4
+        assert source.count('actions/checkout@') == source.count('persist-credentials: false') == 5
         steps = workflow_steps(collect)
         upload = steps[-1]
         assert upload.startswith('name: Upload checked public SEC Pages artifact\n')
@@ -169,7 +170,12 @@ def test_affected_workflows_have_no_publication_sinks(name):
         history = next(step for step in steps if 'qgv_official_history.py' in step)
         assert history.endswith('run: python implementation/tools/qgv_official_history.py --artifact-dir "$RUNNER_TEMP/public-cockpit"')
         assert 'continue-on-error: true' in history and 'qgv_official_publish.py' not in history and 'secrets.QGV' not in history
-        assert 'secrets.' not in verify and 'secrets.' not in deploy and 'actions/upload' not in verify + deploy
+        assert 'secrets.' not in verify + release + deploy and 'actions/upload' not in verify + release + deploy
+        # P1 dated public release: the one further sink, after deploy, only the allowlisted files through one tool.
+        assert [s.split('\n', 1)[0] for s in workflow_steps(release)][2:] == [
+            'name: Download the Pages artifact deploy published', 'name: Stage the allowlisted files and manifest',
+            'name: Attach to the dated release (never overwrite)']
+        assert source.count('public_dated_release.py publish') == 1 and 'public_dated_release.py publish' in release
         assert deploy.index('pages_freshness_guard.py') < deploy.index('uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e')
         assert workflow_steps(deploy)[-1].startswith('name: Deploy checked Pages artifact\n')
     elif name != 'cockpit-pages':
