@@ -39,6 +39,8 @@ let AUTH={mode:'wait',sig:null,asked:undefined,busy:false,reason:null};
 // One company's private files (charts · relations · disclosures), read when the company is opened, once per session.
 let CO=Object.create(null);
 const CO_KINDS=[['charts','재무 차트'],['relations','관계'],['disclosures','공시']];
+// Words of the two-zone screen, said for the private-only one (there is no public zone to point at).
+const pz=(zones,only)=>privOnly()?only:zones;
 // Filter metrics: the four axis scores, then the 15 detail factors (calc 23.1 ids from the file; Korean names as the current
 // company screen shows them, web_assets/company-screen.js V2_LABEL).
 const FACTOR_KO={q_profitability:'수익성',q_moat_proxy:'해자 대리',q_earnings_quality:'이익의 질',q_financial_safety:'재무 안전',q_capital_allocation:'자본 배분(경영진 대리)',
@@ -275,7 +277,7 @@ function topFive(sc){
 function smallCards(pc){
  const list=ST.children(M,V.path);
  // Real data before the public classification file: no sector card is made up and none is borrowed from another classification.
- if(!list.length&&M.live&&V.path.company===null)return h('p',{class:'pending sc-left-none',dataset:{noClassification:''}},'섹터·하위 산업 카드는 공개 분류 파일이 게시된 뒤 열립니다 · 지금은 전체 시장 순위표만 있습니다');
+ if(!list.length&&M.live&&V.path.company===null)return h('p',{class:'pending sc-left-none',dataset:{noClassification:''}},pz('섹터·하위 산업 카드는 공개 분류 파일이 게시된 뒤 열립니다 · 지금은 전체 시장 순위표만 있습니다','섹터·하위 산업 카드는 분류가 게시된 뒤 열립니다 · 지금은 전체 시장 순위표만 있습니다'));
  if(!list.length)return pc?h('p',{class:'reason sc-left-none'},'아래 범위가 없습니다 · 기업은 가운데 순위표에 있습니다'):null;
  return h('div',{class:'sc-smalls'+(pc?' sc-smalls-pc':''),dataset:{smalls:''}},...list.map((c,i)=>{
   const rows=rowsOf(c.scope),st=c.other?null:A.stats(rows,'total'),key='small-'+i,open=!pc&&V.expanded===key;
@@ -516,7 +518,7 @@ function rankTable({rows,sc,focus=null,title=null}){
 // Why a scope rank is missing, from the row's own classification and calculation state (#643 review 3): a row assigned to the
 // scope but without a total has no rank because it has no total, not because it is unclassified.
 function rankWhy(r,level){
- if(r.classification_status==='unpublished')return'공개 분류 게시 전 · 섹터와 하위 산업 순위 없음';
+ if(r.classification_status==='unpublished')return pz('공개 분류 게시 전 · 섹터와 하위 산업 순위 없음','분류 게시 전 · 섹터와 하위 산업 순위 없음');
  if(r.classification_status==='outside')return'분류 대상 밖 · 섹터와 하위 산업 비교에서 제외';
  if(r.classification_status==='conflict')return'분류 충돌 · 섹터와 하위 산업이 확정되지 않음';
  const id=level==='industry'?r.industry_id:r.sector_id;
@@ -895,7 +897,8 @@ function qgvDetailCard(r){
   h('p',{class:'reason',dataset:{detailCount:String(shown)}},'원지표 '+shown+'개 · 점수는 공식 게시본 값이고, 원지표는 SEC 재무 자료에서 읽은 값입니다 · 「상세」를 누르면 시장·섹터·하위 산업의 분포, 중앙값, 평균이 나옵니다'),
   ...blocks,
   privRows?h('p',{class:'reason',dataset:{privDetailNote:''}},'V의 평가 입력과 멀티플 '+privRows+'줄은 비공개 자료에서 읽은 값입니다 · 이 화면의 메모리에만 있고 새로 고치면 사라집니다 · 공식 점수와 순위는 바뀌지 않습니다')
-  :reason('V의 평가 입력과 멀티플은 가격에서 나온 값이라 공개 구역에는 없습니다 · 섹터와 하위 산업 비교는 공개 분류가 게시되면 나옵니다 · 여기 값은 QGV 점수를 바꾸지 않습니다'));
+  :reason(pz('V의 평가 입력과 멀티플은 가격에서 나온 값이라 공개 구역에는 없습니다 · 섹터와 하위 산업 비교는 공개 분류가 게시되면 나옵니다 · 여기 값은 QGV 점수를 바꾸지 않습니다',
+   'V의 평가 입력과 멀티플은 아직 읽지 않았습니다 · 여기 값은 QGV 점수를 바꾸지 않습니다')));
 }
 
 /* ---------- screens ---------- */
@@ -945,7 +948,7 @@ function analysisCards(){
   btn('an-'+k,'→ '+label,()=>tab(to),{class:'sc-go'}));
  return card('analysis',{label:'다섯 가지 분석'},head('다섯 가지 분석'),reason('QGV는 위 요약 카드 · 나머지 네 가지'),
   h('div',{class:'sc-five'},
-   item('technical','기술적 분석','가격에서 나온 값은 비공개 구역에만 나옵니다.','technical','지표 · 차트'),
+   item('technical','기술적 분석',pz('가격에서 나온 값은 비공개 구역에만 나옵니다.','가격에서 나온 지표와 차트는 기술 탭에서 봅니다.'),'technical','지표 · 차트'),
    item('macro','매크로',macroBrief(),'macro','근거 · 내 판단'),
    item('news','이 기업 소식',newsBrief(),'news','공시 · 뉴스'),
    item('portfolio','내 포트폴리오에서','보유와 비중은 포트폴리오 탭에서 봅니다 · 연결 전','portfolio','보유 · 비중','sc-mine')));
@@ -955,7 +958,7 @@ function moreCard(){
  return card('more',{label:'기업 더 알기'},head('기업 더 알기'),reason('QGV 점수에는 들어가지 않습니다.'),
   sec('business','사업·미션',slot('business','무엇을 팔고 누구에게서 돈을 받는지, 회사가 밝힌 장기 목표')),
   sec('intangible','무형가치·정성 분석',slot('intangible','경영진·자본배분, 기업문화, 혁신·기술력, 브랜드·고객관계 · 즐겨찾기와 보유 기업만')),
-  sec('margin','안전마진',reason('가격을 쓰는 값이라 비공개 구역에만 나옵니다.')),
+  sec('margin','안전마진',reason(pz('가격을 쓰는 값이라 비공개 구역에만 나옵니다.','가격을 쓰는 값이라 다음 단계에서 연결합니다.'))),
   sec('regions','매출 지역 비중',slot('regions','연례 보고서의 부문 자료에서 뽑음')));
 }
 /* ---------- 관계망 (시안 v47 relMini · relCard; Codex part relationshipView #768) ----------
@@ -1115,7 +1118,8 @@ function relEmpty(g,view){
  if(view.edges.length)return st?reason(st):null;
  return h('p',{class:'pending',dataset:{relEmpty:g.collectionState}},st||(g.edges.length?'고른 종류에 해당하는 관계가 없습니다':'검토한 범위 안에서 확인된 관계 0건'));
 }
-const REL_NOTE='관계망은 QGV 점수에 들어가지 않습니다 · 공개 구역에는 근거 문서가 확인된 사실만 나옵니다 · 색이 아니라 선 모양과 이름표로 종류를 구분합니다';
+const REL_NOTE_Z='관계망은 QGV 점수에 들어가지 않습니다 · 공개 구역에는 근거 문서가 확인된 사실만 나옵니다 · 색이 아니라 선 모양과 이름표로 종류를 구분합니다';
+const REL_NOTE_P='관계망은 QGV 점수에 들어가지 않습니다 · 근거 문서가 확인된 사실만 나옵니다 · 색이 아니라 선 모양과 이름표로 종류를 구분합니다';
 // Company home: the 1단계 picture, small.
 function relMini(company){
  const r=relOf(company,1),go=h('div',{class:'sc-row'},btn('relgo','→ 뉴스·공시·관계망에서 크게 보기',()=>tab('news'),{class:'btn sc-btn sc-go'}));
@@ -1128,7 +1132,7 @@ function relMini(company){
 function relCard(company){
  if(V.rel.co!==company.company_id){V.rel.co=company.company_id;V.rel.sel=null;V.rel.edge=null;V.rel.zoom=1;}
  const r=relOf(company,V.rel.depth);
- if(!r.g)return card('rel',{label:'관계망',cls:'sc-rel'},head('관계망 · '+company.display_name),h('p',{class:'pending',dataset:{relWhy:''}},r.why),reason(REL_NOTE));
+ if(!r.g)return card('rel',{label:'관계망',cls:'sc-rel'},head('관계망 · '+company.display_name),h('p',{class:'pending',dataset:{relWhy:''}},r.why),reason(pz(REL_NOTE_Z,REL_NOTE_P)));
  const view=relView(r.g,V.rel.off);
  const seg=(k,label,on,f)=>h('button',{type:'button',dataset:{k},'aria-pressed':String(on),onclick:f},label);
  return card('rel',{label:'관계망',cls:'sc-rel'},head('관계망 · '+company.display_name,h('span',{class:'sub',dataset:{relCount:''}},'관계 '+view.edges.length+'건')),
@@ -1138,7 +1142,7 @@ function relCard(company){
   h('div',{class:'sc-row sc-rel-kinds',role:'group','aria-label':'관계 종류'},REL_KINDS.map(k=>chip('relk-'+k[0],[relIcon(k[0]),k[1]],!V.rel.off.has(k[0]),()=>{V.rel.off.has(k[0])?V.rel.off.delete(k[0]):V.rel.off.add(k[0]);V.rel.sel=null;V.rel.edge=null;render();},{title:k[3]}))),
   relEmpty(r.g,view),
   view.edges.length?(V.rel.view==='list'?relList(view):h('div',{class:'sc-rel-grid'},relSvg(company,view,'big'),relInfo(view))):null,
-  relCutNote(r.g),reason(REL_NOTE));
+  relCutNote(r.g),reason(pz(REL_NOTE_Z,REL_NOTE_P)));
 }
 /* ---------- 관계 요약 (시안 v47 뉴스·공시 · 전체 시장; Codex relationshipView.sectorPairs #786) ----------
    Supplier → customer facts across the whole public relation file, counted by sector pair (published classification: each row's
@@ -1205,9 +1209,9 @@ const opDay=(v)=>typeof v==='string'&&v.length>=10?v.slice(0,10):'날짜 없음'
    not collected yet, source failure, late receipt (with the day it was last received), no issuer link, outside the list.
    The price reaction stays in the private zone. */
 function eventsBlock(){
- const wrap=(...kids)=>h('div',{class:'sc-fc sc-cc',dataset:{coreChart:'price'}},h('h3',{class:'sc-fc-title'},'③ 주가·사건'),h('p',{class:'sc-fc-line'},'주가가 어떤 사건에 반응했는가 · 공개 구역에는 사건 날짜만'),V.path.company!==null?priceBlock(M.byId.get(V.path.company)):null,...kids);
+ const wrap=(...kids)=>h('div',{class:'sc-fc sc-cc',dataset:{coreChart:'price'}},h('h3',{class:'sc-fc-title'},'③ 주가·사건'),h('p',{class:'sc-fc-line'},pz('주가가 어떤 사건에 반응했는가 · 공개 구역에는 사건 날짜만','주가가 어떤 사건에 반응했는가')),V.path.company!==null?priceBlock(M.byId.get(V.path.company)):null,...kids);
  const wait=(t,attrs={})=>h('p',{class:'pending sc-cc-wait',...attrs},t);
- if(!opLive())return wrap(wait('준비 중 · 사건 목록 연결 전 (가격은 비공개 구역)'));
+ if(!opLive())return wrap(wait(pz('준비 중 · 사건 목록 연결 전 (가격은 비공개 구역)','준비 중 · 사건 목록 연결 전')));
  if(OP.state==='idle'||OP.state==='loading')return wrap(wait('사건 목록을 읽는 중입니다',{role:'status',dataset:{evLoading:''}}));
  if(OP.state==='failed')return wrap(wait('사건 목록을 읽지 못했습니다 · 아직 게시 전이거나 파일을 받아들일 수 없습니다 ('+OP.reason+')',{dataset:{evFailed:OP.reason}}),
   btn('ev-retry','다시 읽기',()=>{OP={state:'idle',reason:null,data:null,api:null};render();}));
@@ -1235,7 +1239,7 @@ function eventsBlock(){
    :r.totalEvents===0?wait('이 기간에 접수된 공시가 없습니다',{dataset:{evEmpty:''}})
    :wait('보여 줄 사건이 없습니다 · 목록을 다 확인하지 못해 공시가 없다고 단정하지 않습니다',{dataset:{evUnknown:r.state}}),
   open?btn('ev-less','최근 5건만 보기',()=>{V.evOpen=null;render();}):r.hiddenRetained>0?btn('ev-more','앞선 사건 '+r.hiddenRetained+'건 펼치기',()=>{V.evOpen=id;render();}):null,
-  reason(basis+' · 주가 반응은 비공개 구역(가격)에서 봅니다'));
+  reason(basis+pz(' · 주가 반응은 비공개 구역(가격)에서 봅니다','')));
 }
 /* 핵심 차트 ③, the private part: this company's daily closes from the private hookup (section company_prices, one read per
    company and session), drawn on a canvas, with the public filing days of the event list marked. A canvas keeps the prices
@@ -2323,7 +2327,7 @@ function economyCard(){
   h('div',{class:'sc-seg',role:'group','aria-label':'보기'},seg('ec-v-level','흐름',V.ec.view==='level',()=>{V.ec.view='level';render();}),seg('ec-v-direction','파동',V.ec.view==='direction',()=>{V.ec.view='direction';render();})),
   h('div',{class:'sc-row',role:'group','aria-label':'비교 시점'},backs.map(([b,label])=>chip('ec-back-'+b,label,V.ec.back===b,()=>{V.ec.back=b;V.ec.phase=null;render();}))),
   head2,ecChart(rows,pick),h('p',{class:'sub'},'짚으면 그 때의 값과 구간이 나옵니다'),cells,line,box,
-  h('p',{class:'sc-ec-stock',dataset:{ecStock:''}},'주식시장 위치는 가격이 필요해 로그인한 비공개 구역에서만 봅니다'),
+  h('p',{class:'sc-ec-stock',dataset:{ecStock:''}},pz('주식시장 위치는 가격이 필요해 로그인한 비공개 구역에서만 봅니다','주식시장 위치는 다음 단계에서 연결합니다 (가격 필요)')),
   reason('선은 실제 흐름(파동은 방향)이고 바탕 띠가 그때의 확정 구간입니다(짙을수록 나쁜 구간). 경기는 월 1회 판정하고 2개월 연속 바뀌면 확정합니다. ◇ 잠정은 그달 점의 위치와 단계입니다. 구간 칸의 너비와 숫자는 그 구간이 보통 이어진 기간(중앙값, 짧은 칸은 글자가 들어갈 만큼은 넓힘)이고 단위는 개월입니다. 평균은 유난히 길었던 한 번에 끌려가므로 중앙값을 기준으로 삼습니다. 지나간 기록일 뿐 이번 사이클의 길이를 뜻하지 않습니다 · 정부 통계만 씁니다'));
 }
 function lightsCard(){
@@ -2336,7 +2340,7 @@ function lightsCard(){
  const v=LIGHTS.value,ML=W.MacroLights,names=ML&&ML.LIGHTS?ML.LIGHTS:Object.keys(LIGHT_KO),pub=new Set(ML&&ML.PUBLIC_LIGHTS?ML.PUBLIC_LIGHTS:['employment','inflation','curve']);
  const n=(x,d)=>typeof x==='number'&&Number.isFinite(x)?x.toFixed(d):null,pct=(x,d)=>typeof x==='number'&&Number.isFinite(x)?(x*100).toFixed(d)+'%':null;
  const detail=(name,r)=>{
-  if(r.lit===null||r.lit===undefined)return pub.has(name)?'자료 없음 · 사유 '+r.reason:'가격을 쓰는 신호라 비공개 구역에서만 계산합니다';
+  if(r.lit===null||r.lit===undefined)return pub.has(name)?'자료 없음 · 사유 '+r.reason:pz('가격을 쓰는 신호라 비공개 구역에서만 계산합니다','가격을 쓰는 신호라 다음 단계에서 계산합니다');
   if(name==='employment')return[r.period,'3개월 평균 '+n(r.avg3,2)+'%','12개월 저점 '+n(r.low12,2)+'%','차이 '+n(r.gap,2)+'%p'].join(' · ');
   if(name==='inflation')return[r.period,'전년 대비 '+pct(r.yoy,1),'비교 기준 '+r.base_period].join(' · ');
   if(name==='curve')return[r.date,'10년 '+n(r.ten_year,2)+'%','3개월 '+n(r.three_month,2)+'%','차이 '+n(r.spread,2)+'%p','역전 '+r.run_days+'일째'].join(' · ');
@@ -2353,7 +2357,7 @@ function lightsCard(){
  const lateN=names.filter(x=>pub.has(x)&&v.lights[x]&&v.lights[x].state==='STALE').length;
  return box(
   h('p',{class:'sc-light-state',dataset:{lightsState:v.available_count>0?v.state:'NONE',lit:String(lit),available:String(avail)}},h('b',null,state),' · 공개 신호 '+pub.size+'개 중 확인 '+avail+'개, 켜짐 '+lit+'개'+(lateN?' (갱신 지연 '+lateN+'개 포함)':'')),
-  h('p',{class:'reason',dataset:{lightsNote:''}},'공개 신호만으로 본 상태입니다 · 시장·신용 신호는 비공개 구역 · '+(ML&&ML.CONFIG&&ML.CONFIG.marker?ML.CONFIG.marker:'v1 · UNCALIBRATED')+(v.low_confidence?' · 신뢰 낮음':'')),
+  h('p',{class:'reason',dataset:{lightsNote:''}},pz('공개 신호만으로 본 상태입니다 · 시장·신용 신호는 비공개 구역 · ','정부 통계 신호만으로 본 상태입니다 · 시장·신용 신호는 다음 단계 · ')+(ML&&ML.CONFIG&&ML.CONFIG.marker?ML.CONFIG.marker:'v1 · UNCALIBRATED')+(v.low_confidence?' · 신뢰 낮음':'')),
   h('ul',{class:'sc-lights',dataset:{lightsList:''}},...names.map(row)),
   reason('매수 속도를 조절하는 참고 신호입니다 · 매도 판단에는 쓰지 않습니다 · 점수와 순위에 닿지 않습니다'));
 }
@@ -2412,7 +2416,7 @@ function macroCard(){
   h('h3',{class:'sc-fc-title'},'최근 근거 사건 '+list.length+'건'),
   shown.length?h('ol',{class:'sc-news-list',dataset:{macroList:String(list.length)}},...shown.map(row)):h('p',{class:'pending',dataset:{macroEmpty:''}},'이 순환에 기록된 근거 사건이 없습니다'),
   list.length>V.macroMore?btn('macro-more','더 보기 ('+(list.length-V.macroMore)+'건 남음)',()=>{V.macroMore+=MACRO_PAGE;render();}):null,
-  h('p',{class:'reason',dataset:{macroNot:''}},'시장·신용 경고등과 내 판단 기록은 비공개 구역 단계에서 연결합니다 · '+(p.labels.market_price||'가격 기반 근거는 공개하지 않습니다')));
+  h('p',{class:'reason',dataset:{macroNot:''}},pz('시장·신용 경고등과 내 판단 기록은 비공개 구역 단계에서 연결합니다 · ','시장·신용 경고등과 내 판단 기록은 다음 단계에서 연결합니다 · ')+(p.labels.market_price||'가격 기반 근거는 공개하지 않습니다')));
 }
 /* ---------- 프롬프트 (spec v7 §8, owner 12/5; 7th tab): the frozen prompt library read through the site's own reader
    (IS2.promptsLive: library, check, fillCompany, todayKST; the content and the check rules are that file's, nothing is
@@ -2762,7 +2766,7 @@ function publicScreen(){
  if(company){
   const rows=rowsOf(sc),focus=company.company_id,name=sc.kind==='industry'?M.industries.get(sc.industry).name:sc.kind==='sector'?M.sectors.get(sc.sector).name:ST.OTHER_NAME;
   // Outside the official classification: no peer table (excluded from sector and sub-industry comparison, #642).
-  const peers=company.classification_status==='unpublished'?h('p',{class:'pending',dataset:{noPeers:''}},'공개 분류 게시 전이라 같은 산업 순위표가 없습니다 · 전체 시장 순위는 위에 있습니다')
+  const peers=company.classification_status==='unpublished'?h('p',{class:'pending',dataset:{noPeers:''}},pz('공개 분류 게시 전이라 같은 산업 순위표가 없습니다 · 전체 시장 순위는 위에 있습니다','분류 게시 전이라 같은 산업 순위표가 없습니다 · 전체 시장 순위는 위에 있습니다'))
    :company.classification_status==='outside'?h('p',{class:'pending',dataset:{noPeers:''}},'분류 대상 밖 · 섹터와 하위 산업 비교에서 제외되어 같은 산업 순위표가 없습니다')
    :rankTable({rows,sc,focus,title:'같은 산업 순위표 · '+name});
   const center=V.tab==='leaderboard'?[companyCard(company),privOnly()&&M.live?coRoutes(company):null,radarCard(company),phaseBrief(),coreCharts(),analysisCards(),relMini(company),moreCard(),askCard(company),peers]:V.tab==='qgv'?[qgvCompanyLine(company),decompCard(company),personalCard(company),qgvDetailCard(company)]:V.tab==='technical'&&privSignedIn()?[techCard(company)]:promptTab()?[promptCard()]:newsLive()?[newsCard(),opLive()?operatingCard():null,relCard(company)].filter(Boolean):V.tab==='news'?[placeholder(V.tab),relCard(company)]:V.tab==='macro'?macroCards():[placeholder(V.tab)];

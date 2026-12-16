@@ -1490,6 +1490,10 @@ async function privOnlyWalk(browser, server) {
     same([await words(), (await a.page.evaluate(() => window.__co)).slice(3), await a.page.$$eval('[data-k=co-reload]', (l) => l.length)],
       [['charts 읽음', 'relations 읽지 못함', 'disclosures 이 기업은 자료 범위 밖'], ['relations ABNB'], 1], L('다시 읽기: only the failed file that may change, asked once'));
     await invariants(a.page, L('company'));
+    // No word of the two-zone screen is left: there is no public zone to point at (company home, 퀀트, 매크로, 기술).
+    const zoneWords = () => a.page.$eval('#scope-app', (e) => (e.textContent.match(/(비공개|공개) 구역|공개 분류/g) || []));
+    same(await zoneWords(), [], L('company home: no zone words'));
+    for (const t of ['qgv', 'macro', 'technical', 'leaderboard']) { await a.page.click(`[data-k=tab-${t}]`); await a.page.waitForTimeout(300); same(await zoneWords(), [], L(t + ': no zone words')); }
     // 5. Sign-out from the strip: the page empties and starts at the sign-in card.
     await a.page.click('[data-k=priv-logout]');
     await a.page.locator('[data-gate]').waitFor();
