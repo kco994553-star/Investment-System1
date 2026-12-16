@@ -1415,24 +1415,30 @@ async function privOnlyWalk(browser, server) {
   const KEY = 'NASDAQ:ABNB', DAY = require(path.join(ROOT, 'implementation/src/investment_system/product/web_app_scope/scope-public-live.js')).fromOfficial(O.PUB, {}).population.evaluation_day;
   const withPrices = (scale) => (pack) => { const one = Object.values(pack.sections.company_prices)[0];
     pack.sections.company_prices = { ABNB: { ...one, symbol: 'ABNB', bars: one.bars.map((b) => Object.fromEntries(Object.entries(b).map(([k, v]) => [k, ['open', 'high', 'low', 'close'].includes(k) ? String(Math.round(Number(v) * scale)) : v]))) } }; };
-  const open = async (width, { signedIn = false, src = { price_source: 'BASELINE_20261111', price_source_since: null }, day = null, ans = {}, scale = 1 } = {}) => {
+  const open = async (width, { signedIn = false, src = { price_source: 'BASELINE_20261111', price_source_since: null }, day = null, ans = {}, scale = 1, loadMode = null } = {}) => {
     const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 1024 }), page = await context.newPage(), seen = [], errors = [];
     await page.addInitScript(trap);
-    await page.addInitScript(({ src, day, ans }) => {
-      const S = window.IS2Scope = window.IS2Scope || {}; let live; window.__loads = 0; window.__co = []; window.__coAns = ans;
+    await page.addInitScript(({ src, day, ans, loadMode }) => {
+      const S = window.IS2Scope = window.IS2Scope || {}; let live; window.__loads = 0; window.__co = []; window.__coAns = ans; window.__loadMode = loadMode;
       const sig = () => (typeof window.__session === 'function' ? window.__session() : null);
       Object.defineProperty(S, 'live', { configurable: true, enumerable: true, get() { return live; }, set(api) {
-        const load = async (g) => { window.__loads++; if (sig() === null) return { ok: false, reason: 'AUTH_REQUIRED' };
+        // __loadMode: 'reject' answers with a refused promise, 'throw' throws before any promise (Codex #799 7778723106).
+        const load = (g) => { if (sig() !== null && window.__loadMode === 'throw') { window.__loads++; throw new Error('synthetic'); } return read(g); };
+        const read = async (g) => { window.__loads++; if (sig() === null) return { ok: false, reason: 'AUTH_REQUIRED' };
+          if (window.__loadMode === 'reject') throw new Error('synthetic');
           const r = await api.load(g); if (!r || !r.ok) return r;
           const d = r.data; return { ...r, data: { ...d, population: day ? { ...d.population, evaluation_day: day } : d.population, source: { ...d.source, edition_day: day || d.population.evaluation_day, ...src } } }; };
-        live = Object.freeze(Object.assign({}, api, { load, signal: sig,
+        // __attr: the macro file as macro-evidence/2 with its notice (the site's reader takes v2 once #800 is in).
+        const loadMacro = async (g) => { const r = await api.loadMacro(g); return r && r.ok && window.__attr ? { ...r, payload: { ...r.payload, attributions: window.__attr } } : r; };
+        live = Object.freeze(Object.assign({}, api, { load, signal: sig, loadMacro,
           async loadCompany(kind, key) { window.__co.push(kind + ' ' + key); const a = window.__coAns[kind]; return a ? { ok: false, reason: a } : { ok: true, doc: { synthetic: true } }; } })); } });
-    }, { src, day, ans });
+    }, { src, day, ans, loadMode });
     // A page loaded again (after a sign-out) starts signed out, as a real reload does.
     const copy = hookupCopy({ signedIn, edit: withPrices(scale) }), later = hookupCopy({ signedIn: false, edit: withPrices(scale) });
     let served = 0;
     await context.route('**/scope-part-private-hookup.js*', (r) => r.fulfill({ status: 200, contentType: 'text/javascript; charset=utf-8', body: (served++ ? later : copy).body }));
     await O.routeOfficial(context);
+    await context.route('**/' + MACRO_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: MACRO_TEXT }));
     page.on('request', (r) => seen.push(r.url()));
     page.on('console', (m) => { if (m.type() === 'error' && !notFound(m.text())) errors.push(m.text()); });
     page.on('pageerror', (x) => errors.push(String(x)));
@@ -1523,6 +1529,46 @@ async function privOnlyWalk(browser, server) {
       let x = await look();
       for (let i = 0; i < 20; i++) { await c.page.waitForTimeout(500); const y = await look(); if (JSON.stringify(y) === JSON.stringify(x)) break; x = y; }
       shapes.push(x);
+      await c.context.close();
+    }
+    // 10. The Census notice (#800): on the rows of indicators whose series it names, verbatim, and on no other row.
+    {
+      const c = await open(width, { signedIn: true });
+      await c.page.locator('[data-band=private]').waitFor();
+      const ATTR = [{ id: 'CENSUS_DATA_API', agency: 'CENSUS', text: 'This product uses the Census Bureau Data API but is not endorsed or certified by the Census Bureau.', series: ['CENSUS:M3:NXA:NO:SA', 'CENSUS:RESCONST:APERMITS:TOTAL:SA'] }];
+      // The fixture has no event on the two Census indicators, so a second, synthetic notice names an indicator that has rows.
+      const hot = MACRO_FIX.indicators.find((i) => MACRO_API.TABS.some(([cy]) => MACRO_API.events({ cycle: cy }, MACRO_FIX).slice(0, 10).some((e) => e.indicator === i.id)));
+      ATTR.push({ id: 'SYNTHETIC', agency: 'TEST', text: 'Synthetic notice for the filter check.', series: [hot.series[0]] });
+      await c.page.evaluate((a) => { window.__attr = a; }, ATTR);
+      await c.page.click('[data-k=tab-macro]'); await c.page.locator('[data-macro-summary]').waitFor();
+      const byId = new Map(MACRO_FIX.indicators.map((i) => [i.id, i])); let named = 0;
+      for (const [cy] of MACRO_API.TABS) {
+        await c.page.click(`[data-k=macro-${cy}]`);
+        await c.page.waitForFunction((x) => document.querySelector('[data-macro-summary]').dataset.macroSummary === x, cy);
+        for (const r of await c.page.$$eval('[data-macro-list] > li', (l) => l.map((x) => [x.dataset.macroEvent, [...x.querySelectorAll('[data-macro-attr] [lang=en]')].map((y) => y.textContent)]))) {
+          const want = ATTR.filter((t) => byId.get(r[0]).series.some((x) => t.series.includes(x))).map((t) => t.text);
+          if (want.length) named++;
+          same(r[1], want, L('notice on ' + r[0] + ' (' + cy + ')'));
+        }
+      }
+      await invariants(c.page, L('macro notice'));
+      same(c.errors, [], L('macro notice: no console error'));
+      ok(named > 0, L('a notice is shown where its series is'));
+      await c.context.close();
+    }
+    // 9. A read that is refused or throws: a fixed failure word with 다시 읽기, never 읽는 중 left on; one press, one more ask.
+    for (const loadMode of ['reject', 'throw']) {
+      const c = await open(width, { signedIn: true, loadMode });
+      await c.page.locator('[data-gate-why]').waitFor();
+      const before = await c.page.evaluate(() => [document.querySelector('[data-gate] b').textContent, document.querySelector('[data-gate-why]').textContent, document.querySelectorAll('[data-k=gate-reload]').length, window.__loads]);
+      same(before.slice(0, 3), ['읽지 못함', '읽지 못했습니다 (PRIVATE_READ_FAILED)', 1], L(loadMode + ': the failure word and 다시 읽기'));
+      await c.page.waitForTimeout(1500);
+      same(await c.page.evaluate(() => window.__loads), before[3], L(loadMode + ': nothing asked again on its own'));
+      await c.page.evaluate(() => { window.__loadMode = null; });
+      await c.page.click('[data-k=gate-reload]');
+      await c.page.locator('[data-band=private]').waitFor();
+      same(await c.page.evaluate(() => window.__loads), before[3] + 1, L(loadMode + ': one press, one more ask, then the edition'));
+      same(c.errors, [], L(loadMode + ': no console error'));
       await c.context.close();
     }
     ok(shapes[0].text !== shapes[1].text, L('the two series differ in the sentence'));

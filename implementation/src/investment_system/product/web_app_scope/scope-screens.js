@@ -2393,12 +2393,15 @@ function macroCard(){
   // A revision that removed a condition carries the OLD direction (#678 review): it is shown as cleared, never as that
   // direction's warning or improvement; a condition met by a revision says so (the reader's own eventLabel wording).
   const cleared=e.kind==='REVISION_CLEARED',cand=!cleared&&edge&&typeof edge.candidate==='string'?edge.candidate:null;
+  // A notice the file attaches to this indicator's series (macro-evidence/2, e.g. Census's terms) is shown on its row, verbatim.
+  const notes=i&&Array.isArray(i.series)&&Array.isArray(p.attributions)?p.attributions.filter(a=>a&&typeof a.text==='string'&&Array.isArray(a.series)&&a.series.some(x=>i.series.includes(x))):[];
   return h('li',{class:'sc-news-row',dataset:{macroEvent:e.indicator}},
    h('p',{class:'sc-news-meta'},h('span',{class:'sc-badge'+(cand==='WARNING'?' sc-badge-d':''),dataset:{macroCand:cleared?'CLEARED':cand||'NONE'}},cleared?'조건 해제':cand==='WARNING'?'경고 후보':cand==='IMPROVING'?'개선 후보':e.direction==='down'?'하향':'상향'),' ',h('time',null,utc(String(e.at).replace('Z','+00:00'))),
     e.basis==='COLLECTION_TIME'?' · '+(p.labels.collection_time||'수집 시각 기준'):null),
    h('p',{class:'sc-news-title'},i?i.name:e.indicator),
    h('p',{class:'sc-news-sub'},cleared?'수정 발표로 조건 해제: '+(edge?edge.label:e.direction):(e.cause==='REVISION'?'수정 발표로 조건 성립: ':'')+(edge?edge.label+' · '+edge.interpretation+' ('+(p.labels.interpretation||'해석 후보 · 미승인')+')':'방향 '+e.direction),
-    typeof e.period==='string'?' · 기준 기간 '+e.period:null));};
+    typeof e.period==='string'?' · 기준 기간 '+e.period:null),
+   ...notes.map(a=>h('p',{class:'sc-news-sub',dataset:{macroAttr:''}},'출처 고지 · ',h('span',{lang:'en'},a.text))));};
  const tabBtn=([c,ko])=>chip('macro-'+c,ko,cycle===c,()=>{V.macroCycle=c;V.macroMore=MACRO_PAGE;render();});
  return box(
   h('p',{class:'reason',dataset:{macroScope:''}},(p.labels.scope||'탐색 화면 전용')+' · 규칙 '+(p.labels.rule||'v0 · 미검증')),
@@ -2584,7 +2587,7 @@ const PRIV_WHY={PUBLIC_AUDIENCE:'공개 화면',SUPPLIER_NOT_CONFIGURED:'로그�
  AUTH_REQUIRED:'로그인이 필요합니다',AUTH_FORBIDDEN:'이 계정은 볼 수 없습니다',LOGIN_CANCELED:'로그인을 취소했습니다',LOGIN_REFUSED:'로그인이 거부됐습니다',LOGIN_UNAVAILABLE:'로그인을 쓸 수 없습니다',LOGIN_READY:'로그인 준비가 끝났습니다 · 로그인을 한 번 더 누르세요',
  NOT_PUBLISHED:'아직 게시 전',ROUTE_NOT_FOUND:'서버 경로 준비 전',SECTION_INVALID:'형식이 맞지 않아 받지 않았습니다',CANCELED:'읽기가 중단됐습니다',RATE_LIMITED:'요청이 많아 잠시 뒤 다시',UPSTREAM_UNAVAILABLE:'서버가 응답하지 않습니다',NETWORK_UNAVAILABLE:'연결할 수 없습니다',
  AUTH_UNAVAILABLE:'로그인을 확인할 수 없습니다',PRIVATE_NOT_READY:'준비 중',PRIVATE_COMPANY_NOT_FOUND:'이 기업은 자료 범위 밖',PRIVATE_ROOT_INVALID:'형식이 맞지 않아 받지 않았습니다',
- PRIVATE_SHARD_INVALID:'형식이 맞지 않아 받지 않았습니다',PRIVATE_ASSET_INVALID:'형식이 맞지 않아 받지 않았습니다',REQUEST_INVALID:'요청 형식이 맞지 않습니다',LIVE_MODEL_INVALID:'형식이 맞지 않아 받지 않았습니다'};
+ PRIVATE_SHARD_INVALID:'형식이 맞지 않아 받지 않았습니다',PRIVATE_ASSET_INVALID:'형식이 맞지 않아 받지 않았습니다',REQUEST_INVALID:'요청 형식이 맞지 않습니다',LIVE_MODEL_INVALID:'형식이 맞지 않아 받지 않았습니다',PRIVATE_READ_FAILED:'읽지 못했습니다'};
 // 로그인 ② (login step two, on Main's ① wiring): the two steps of the sign-in said in plain words. These two are progress notes,
 // not failures, so they carry no reason code in brackets. The button names what the next press does.
 const LOGIN_NOTE={LOGIN_READY:'준비 끝 · 「구글 로그인 창 열기」를 누르면 로그인 창이 열립니다',LOGIN_WORKING:'진행 중 · 구글 로그인 창이 열리면 계정을 고르세요'};
@@ -2682,7 +2685,7 @@ function privateZone(){
    first time: Google's sign-in file, then its window; never on its own). After it the reader is asked once for the session. */
 function gateScreen(){
  const P=privateView(),gate=P?privGate(P):null,signed=gate==='IN',locked=gate==='LOCKED';
- const word=!P||locked?'로그인 연결 전':AUTH.busy?'읽는 중':signed&&AUTH.reason?'읽지 못함':signed?'읽는 중':'로그인 필요';
+ const word=!P||locked?'로그인 연결 전':AUTH.busy?'읽는 중':signed&&AUTH.reason?'읽지 못함':signed?'로그인 확인 필요':'로그인 필요';
  const gis=!!(W.google&&W.google.accounts&&W.google.accounts.oauth2),ready=PV.login==='LOGIN_READY'||gis;
  const login=()=>{privReset('LOGIN_WORKING');render();Promise.resolve().then(()=>P.connect()).then((r)=>{privReset(r&&r.prepared===true?'LOGIN_READY':null);render();},
   (e)=>{const c=e&&typeof e.message==='string'&&/^[A-Z][A-Z0-9_]{1,63}$/.test(e.message)?e.message:'LOGIN_UNAVAILABLE';privReset(c);render();});};
@@ -2694,7 +2697,7 @@ function gateScreen(){
    PV.login?h('p',{class:'pending',dataset:{privLogin:PV.login},role:'status'},LOGIN_NOTE[PV.login]||privWhy(PV.login)):null,
    h('div',{class:'sc-row'},
     P&&!locked&&!signed?btn('gate-login',ready?'구글 로그인 창 열기':'로그인',login,{class:'btn solid sc-btn'}):null,
-    signed&&AUTH.reason&&!AUTH.busy?btn('gate-reload','다시 읽기',()=>{askLoad(true);render();}):null,
+    signed&&!AUTH.busy?btn('gate-reload','다시 읽기',()=>{askLoad(true);render();}):null,
     signed?btn('gate-logout','로그아웃',()=>{try{P.disconnect();}catch(_){/* nothing to end */}render();}):null,
     btn('gate-example','예시 화면 보기',()=>{M=EXAMPLE;AUTH.mode='example';V.zone='public';fromHash();focusKey('gate-back');})),
    P&&!locked&&!signed?h('p',{class:'reason',dataset:{privLoginHow:ready?'one':'two'}},ready?'누르면 구글 로그인 창이 열립니다 · 자동 로그인은 없습니다':'두 번 누릅니다: 첫 번째는 구글 로그인 파일을 불러오고, 두 번째에 로그인 창이 열립니다 · 자동 로그인은 없습니다'):null,
@@ -2860,7 +2863,8 @@ function start(res,s){
   let m=null;
   if(res&&res.ok){try{m=ST.model(res.data);}catch(_){res={ok:false,reason:'LIVE_MODEL_INVALID'};}}
   if(m){M=m;AUTH.mode='live';AUTH.sig=s;AUTH.reason=null;V.zone='private';LOAD={state:'live',reason:null};authWatch();fromHash();return;}
-  AUTH.reason=res&&typeof res.reason==='string'&&res.reason!=='AUTH_REQUIRED'?res.reason:null;
+  // A refused or thrown read is a fixed failure word (never 읽는 중 left on); 다시 읽기 asks once more in the same session.
+  AUTH.reason=!res||res.ok?'PRIVATE_READ_FAILED':typeof res.reason!=='string'||!/^[A-Z][A-Z0-9_]{1,63}$/.test(res.reason)?'PRIVATE_READ_FAILED':res.reason==='AUTH_REQUIRED'?null:res.reason;
   if(AUTH.mode!=='example')AUTH.mode='gate';
   render();return;
  }
