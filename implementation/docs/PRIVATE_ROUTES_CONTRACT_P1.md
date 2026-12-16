@@ -37,17 +37,21 @@ by the Worker.
    "edition_day": "YYYY-MM-DD", "release_tag": "private-assembly-YYYYMMDD", "generation_sha256": "<64 hex>",
    "buckets": 64, "bucket_rule": "sha256(key)[0]>>2",
    "whole": {"qgv": PIN, "classification": PIN, "macro": PIN},
-   "per_company": {"charts": {"NN.json": SHARD_PIN}, "relations": {...}, "disclosures": {...}},
+   "per_company": {"charts": {"asset": PIN, "shards": {"NN.json": SHARD_PIN}}, "relations": {...}, "disclosures": {...}},
    "inputs": [{"name": "<public file name>", "sha256": "<64 hex>", "origin": "PUBLIC_RELEASE|PAGES_ROLLING", "tag_or_as_of": "..."}]}
   ```
 
   - `PIN` is `{"asset_id": int, "bytes": int, "sha256": hex64}` and names an asset of the private release `release_tag`.
+  - Each per-company route has exactly one release asset, `per_company.<route>.asset` (a `PIN` of `release_tag`; the
+    Worker never reads the whole asset, only one member by Range). Every member of that route lives inside it.
   - `SHARD_PIN` is `{"bytes": int, "sha256": hex64}` for `views/private-assembly/<route>/NN.json`. A shard is at most
-    262,144 B and maps `<KEY>` to `{"offset", "bytes", "sha256"}` inside that route's release asset, the same way
-    `/kis/pack` resolves a member.
+    262,144 B. It has exactly the keys `{"route", "asset_id", "members"}`. `route` and `asset_id` must equal the route
+    name and `per_company.<route>.asset.asset_id`, otherwise `PRIVATE_SHARD_INVALID`. `members` maps `<KEY>` to
+    `{"offset", "bytes", "sha256"}` inside that asset, with `offset + bytes <= asset.bytes` and `bytes <= 262,144`,
+    the same way `/kis/pack` resolves a member from its pack entry.
 - **Reads per request.** A whole route takes three GitHub reads: root, asset API, then the asset. A per-company route
-  takes four: root, shard (pinned), asset API, then one Range read of the member. These are the same read counts and the
-  same 302 handling as `/kis/stock`.
+  takes four: root, shard (pinned), the asset API for `per_company.<route>.asset.asset_id`, then one Range read of the
+  member. These are the same read counts and the same 302 handling as `/kis/stock`.
 - **Verification before any byte goes out.** Size and sha256 must equal the pin. A member must equal its shard entry.
   The root's `publication_scope` must be `OWNER_PRIVATE_ONLY`.
 - **`inputs`.** This records which public files the assembly used and where each came from (P1 list, version 3):
@@ -90,7 +94,8 @@ Nothing is cached, logged or redirected. The token, asset URLs and upstream bodi
 
 1. Each route accepts only its exact path, method and query. Any other form gives `REQUEST_INVALID`.
 2. With no root, or with the route missing from the root, the answer is `PRIVATE_NOT_READY`.
-3. A pin, shard or member mismatch of one byte gives the fixed code, and no bytes are sent.
+3. A pin, shard or member mismatch of one byte gives the fixed code, and no bytes are sent. A shard whose `route` or
+   `asset_id` differs from the root, or a member outside its asset, gives `PRIVATE_SHARD_INVALID`.
 4. Over-cap assets are refused before they are fully read.
 5. Without sign-in the answer is `AUTH_FORBIDDEN`, and no GitHub read happens.
 6. The existing routes (`/history`, `/kis/*`, `/private/data`) answer exactly as before.
