@@ -437,6 +437,20 @@ def test_tool_writes_validated_file_and_preserves_the_live_copy(tmp_path, capsys
     restored.mkdir()
     assert tool.preserve(restored, open_previous=lambda request, timeout: Response(live)) == 0
     assert (restored / el.FILENAME).read_bytes() == live
+    # A live macro-evidence/1 copy (before the Census notice) is carried in its v2 form, rows unchanged; another schema
+    # is still discarded.
+    v1 = json.loads(live)
+    v1['schema'] = 'macro-evidence/1'
+    del v1['attributions']
+    upgraded = tmp_path / 'upgraded'
+    upgraded.mkdir()
+    assert tool.preserve(upgraded, open_previous=lambda request, timeout: Response(json.dumps(v1).encode())) == 0
+    carried = el.require_macro_evidence(tool.parse_json((upgraded / el.FILENAME).read_bytes()))
+    assert carried['attributions'] == el.ATTRIBUTIONS and carried['releases'] == v1['releases'] and carried['series'] == v1['series']
+    other = tmp_path / 'other'
+    other.mkdir()
+    assert tool.preserve(other, open_previous=lambda request, timeout: Response(json.dumps(dict(v1, schema='macro-evidence/3')).encode())) == 0
+    assert not (other / el.FILENAME).exists()
 
     def missing(request, timeout):
         raise urllib.error.HTTPError(tool.SOURCE, 404, 'nf', {}, None)
@@ -731,7 +745,7 @@ def test_previous_copy_is_carried_across_text_changes_and_discarded_only_on_name
     tampered['resets'] = [{'at': '2026-11-19T03:24:22Z', 'reason': 'NO_LIVE', 'previous_generated_at': None}]
     assert tool.load_previous_detail(_serve(json.dumps(tampered).encode()))[1:] == (
         'NO_LIVE', 'PREVIOUS_DISCARDED', tampered['resets'])
-    assert tool.load_previous_detail(_serve(json.dumps(dict(old, schema='macro-evidence/2')).encode()))[2] == 'PREVIOUS_DISCARDED'
+    assert tool.load_previous_detail(_serve(json.dumps(dict(old, schema='macro-evidence/3')).encode()))[2] == 'PREVIOUS_DISCARDED'
     placeholder = el.encode(el.empty_payload(AT))
     assert tool.load_previous_detail(_serve(placeholder))[1:3] == ('LOADED', 'PREVIOUS_PLACEHOLDER')
 

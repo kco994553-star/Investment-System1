@@ -1,4 +1,15 @@
 {
+ "attributions": [
+  {
+   "agency": "CENSUS",
+   "id": "CENSUS_DATA_API",
+   "series": [
+    "CENSUS:M3:NXA:NO:SA",
+    "CENSUS:RESCONST:APERMITS:TOTAL:SA"
+   ],
+   "text": "This product uses the Census Bureau Data API but is not endorsed or certified by the Census Bureau."
+  }
+ ],
  "catalog": "MACRO_EVIDENCE_LINES_CATALOG_20261018 §5 (P1 13)",
  "collection_started_at": "2026-10-01T10:00:00Z",
  "continuity": "CONTINUOUS",
@@ -1137,7 +1148,7 @@
    "reason": "NO_LIVE"
   }
  ],
- "schema": "macro-evidence/1",
+ "schema": "macro-evidence/2",
  "scope": {
   "decision": "MEV-10",
   "macro_gate": false,

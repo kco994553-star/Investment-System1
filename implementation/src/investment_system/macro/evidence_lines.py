@@ -1,4 +1,4 @@
-"""Public `macro-evidence.json` (schema macro-evidence/1): observations, release times, revision history and evidence
+"""Public `macro-evidence.json` (schema macro-evidence/2; a macro-evidence/1 copy is still read and carried over): observations, release times, revision history and evidence
 lines of the MEV-1 P1 candidate set (13 indicators, evidence_sources.INDICATORS).
 
 Exploration only (MEV-10): `scope.official_judgement`, `scope.probability` and `scope.macro_gate` are always false and
@@ -30,7 +30,14 @@ import re
 from . import evidence_sources as es
 
 FILENAME = "macro-evidence.json"
-SCHEMA = "macro-evidence/1"
+SCHEMA = "macro-evidence/2"
+# A live macro-evidence/1 copy (before 2026-12-16) is still accepted as the previous copy and carried over (adopt_catalog).
+READ_SCHEMAS = ("macro-evidence/1", SCHEMA)
+# Attribution notices the source terms require, kept verbatim (#437 7776903542, decision 1): one entry per notice, naming
+# every series it covers. Census Bureau Data API terms: the sentence below, unchanged.
+CENSUS_ATTRIBUTION = "This product uses the Census Bureau Data API but is not endorsed or certified by the Census Bureau."
+ATTRIBUTIONS = [{"id": "CENSUS_DATA_API", "agency": "CENSUS", "text": CENSUS_ATTRIBUTION,
+                 "series": sorted(s for i in es.INDICATORS if i["agency"] == "CENSUS" for s in i["series"])}]
 KIND = "MACRO_EVIDENCE_LINES"
 MAX_BYTES = 2 * 1024 * 1024
 SIZE_BUDGET = 1_800_000
@@ -372,7 +379,7 @@ def build(captures: dict, *, previous: dict | None, previous_state: str, now: da
         "schema": SCHEMA, "kind": KIND, "catalog": es.CATALOG, "generated_at": iso(now),
         "collection_started_at": (previous or {}).get("collection_started_at") or iso(now),
         "previous": previous_state, "continuity": continuity, "scope": dict(SCOPE), "labels": dict(LABELS),
-        "indicators": [indicator_view(i, series_out) for i in es.INDICATORS],
+        "attributions": _attributions(), "indicators": [indicator_view(i, series_out) for i in es.INDICATORS],
         "series": series_out, "releases": prev_records + records, "events": prev_events + events,
         "replay_events": replay, "summary": summary(series_out, prev_events + events), "resets": resets,
     }
@@ -411,6 +418,10 @@ def indicator_view(indicator: dict, series_out: dict) -> dict:
             "system_validation": "UNVALIDATED", "v0": True}
 
 
+def _attributions() -> list:
+    return [dict(a, series=list(a["series"])) for a in ATTRIBUTIONS]
+
+
 def adopt_catalog(payload):
     """Carry a previous copy across a change of the catalog text or the derived views (owner 2026-11-22, general rule).
 
@@ -420,7 +431,7 @@ def adopt_catalog(payload):
     otherwise kept as it was and the caller still validates the whole copy strictly. The copy is discarded only when it
     is not this schema/kind, or a kept row, record or event fails its checks (see tools/macro_evidence.load_previous).
     Anything unexpected here -> the copy is returned as it was (and then fails validation)."""
-    if type(payload) is not dict or payload.get("schema") != SCHEMA or payload.get("kind") != KIND:
+    if type(payload) is not dict or payload.get("schema") not in READ_SCHEMAS or payload.get("kind") != KIND:
         return payload
     try:
         old = payload["series"]
@@ -432,7 +443,8 @@ def adopt_catalog(payload):
             series[sid] = ({**_empty_series(sid), "reason": "TERMS_UNVERIFIED"} if _held(sid) and (row or {}).get("obs")
                            else row if row is not None else _empty_series(sid))
         keep = lambda items: [x for x in items if type(x) is dict and x.get("series") in series] if type(items) is list else items
-        out = {**payload, "catalog": es.CATALOG, "scope": dict(SCOPE), "labels": dict(LABELS), "series": series,
+        out = {**payload, "schema": SCHEMA, "catalog": es.CATALOG, "scope": dict(SCOPE), "labels": dict(LABELS),
+               "attributions": _attributions(), "series": series,
                "releases": keep(payload.get("releases")), "events": keep(payload.get("events")),
                "replay_events": keep(payload.get("replay_events"))}
         out["indicators"] = [indicator_view(i, series) for i in es.INDICATORS]
@@ -475,7 +487,7 @@ def empty_payload(now: datetime) -> dict:
     series = {sid: _empty_series(sid) for sid in es.SERIES_IDS}
     payload = {"schema": SCHEMA, "kind": KIND, "catalog": es.CATALOG, "generated_at": None, "collection_started_at": None,
                "previous": "NOT_COLLECTED", "continuity": "NOT_COLLECTED", "scope": dict(SCOPE), "labels": dict(LABELS),
-               "indicators": [indicator_view(i, series) for i in es.INDICATORS], "series": series, "releases": [],
+               "attributions": _attributions(), "indicators": [indicator_view(i, series) for i in es.INDICATORS], "series": series, "releases": [],
                "events": [], "replay_events": [], "summary": summary(series, []), "state": "NOT_AVAILABLE", "resets": []}
     return require_macro_evidence(payload)
 
@@ -603,7 +615,7 @@ def _require_replay(event, series) -> None:
 
 
 def require_macro_evidence(payload) -> dict:
-    """Strict schema of macro-evidence/1. Raises ValueError (fixed code) on anything else."""
+    """Strict schema of macro-evidence/2. Raises ValueError (fixed code) on anything else."""
     try:
         return _require(payload)
     except (KeyError, TypeError, IndexError, AttributeError):
@@ -612,13 +624,14 @@ def require_macro_evidence(payload) -> dict:
 
 def _require(p) -> dict:
     _keys(p, ("schema", "kind", "catalog", "generated_at", "collection_started_at", "previous", "continuity", "scope",
-              "labels", "indicators", "series", "releases", "events", "replay_events", "summary", "state")
+              "labels", "attributions", "indicators", "series", "releases", "events", "replay_events", "summary", "state")
           + (("resets",) if type(p) is dict and "resets" in p else ()))
     if "resets" in p:
         _need(type(p["resets"]) is list and len(p["resets"]) <= MAX_RESETS)
         for entry in p["resets"]:
             _require_reset(entry)
     _need(p["schema"] == SCHEMA and p["kind"] == KIND and p["catalog"] == es.CATALOG and p["scope"] == SCOPE and p["labels"] == LABELS)
+    _need(p["attributions"] == ATTRIBUTIONS)
     _need(p["previous"] in PREVIOUS and p["continuity"] in CONTINUITY and p["state"] in STATES)
     _time_or_none(p["generated_at"])
     _time_or_none(p["collection_started_at"])
