@@ -994,3 +994,15 @@ def test_split_ratio_accepted_after_as_of_is_not_used():
     subs['filings']['recent']['acceptanceDateTime'][-1] = '2026-12-15T09:00:00.000Z'   # public before as_of: used
     row = pick(trends(facts=_json.dumps(doc).encode(), subs=_json.dumps(subs).encode()), 'diluted_eps', 'FY', '2023-12-31')
     assert row['value'] == pytest.approx(0.6)
+
+
+@pytest.mark.parametrize('missing, q3, q4', [(('2025-03',), 270, 280), (('2025-06',), None, 280),
+                                             (('2025-03', '2025-09'), None, None), (('2025-09',), None, None)])
+def test_q4_from_fy_minus_nine_months_only(missing, q3, q4):
+    s = trends(facts=companyfacts(drop={(c, m) for c in FLOWS for m in missing}), fq_quarters=8)
+    fq = {r['fiscal_period']['end']: r for r in s['rows'] if r['metric'] == 'revenue' and r['frequency'] == 'FQ'}
+    assert (fq['2025-09-30']['value'] if '2025-09-30' in fq else None) == q3
+    if q4 is None:
+        assert '2025-12-31' not in fq   # FY - H1 is never a Q4
+    else:
+        assert fq['2025-12-31']['value'] == q4 and fq['2025-12-31']['fiscal_period']['start'] == '2025-10-01'

@@ -152,6 +152,7 @@ SCOPE = 'consolidated'
 RATIO_UNIT = 'ratio'
 DEFAULT_FY_YEARS = 4
 DEFAULT_FQ_QUARTERS = 4
+NINE_MONTH_MIN_DAYS = 240   # a YTD end at least this far from the fiscal start is the 9M boundary (never H1)
 QUARTER_TOLERANCE_DAYS = vf.YTD_TOLERANCE_DAYS
 FLOW_ITEMS = ('revenue', 'eps_diluted', 'ebit', 'operating_cash_flow', 'capital_expenditure', 'pretax_income',
               'income_tax')
@@ -338,8 +339,9 @@ class _Issuer:
                     continue
                 out.append((start, previous, quarter_end, None))
                 previous = quarter_end
-            if end is not None and len(ends) == 3 and previous == ends[2]:
-                out.append((start, previous, end, end))
+            nine = ends[-1] if ends and (ends[-1] - start).days >= NINE_MONTH_MIN_DAYS else None
+            if end is not None and nine is not None and (end - nine).days <= 120:
+                out.append((start, nine, end, end))   # Q4 = FY - 9M, whatever earlier boundaries are missing
         return out
 
     # ---- evidence ----
