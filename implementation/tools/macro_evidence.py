@@ -180,11 +180,20 @@ def run_from_capture(directory, root, manifest, *, environ, now=_utc_now, open_p
 
 
 def preserve(out, *, open_previous=None) -> int:
+    raw = []
     try:
-        previous, body = previous_copy(open_previous)
+        previous, body = previous_copy(open_previous, raw=raw)
     except ValueError:
-        print('MACRO_EVIDENCE PREVIOUS_DISCARDED')
-        return 0
+        # A live macro-evidence/1 copy (before the 2026-12-16 attribution notice) is carried in its v2 form: every row,
+        # record and event kept, only the constants rebuilt (el.adopt_catalog); anything else is discarded as before.
+        try:
+            if not (raw and type(raw[0]) is dict and raw[0].get('schema') == 'macro-evidence/1'):
+                raise ValueError('MACRO_EVIDENCE_INVALID')
+            previous = el.require_macro_evidence(el.adopt_catalog(raw[0]))
+            body = el.encode(previous)
+        except ValueError:
+            print('MACRO_EVIDENCE PREVIOUS_DISCARDED')
+            return 0
     except Exception:
         print('MACRO_EVIDENCE PREVIOUS_FETCH_FAILED nothing_written')
         return 0

@@ -143,8 +143,16 @@ function catalogContract(rows,payload){
     const invalidLabels=JSON.parse(PAYLOAD);delete invalidLabels.labels;
     const invalidSummary=JSON.parse(PAYLOAD);invalidSummary.summary.economy.warning_families=null;
     const invalidObservation=JSON.parse(PAYLOAD);Object.values(invalidObservation.series).find(s=>s.obs.length).obs[0]=null;
+    const invalidAttributions=JSON.parse(PAYLOAD);delete invalidAttributions.attributions;
+    const emptyAttributions={...JSON.parse(PAYLOAD),attributions:[]};
+    const changedText=JSON.parse(PAYLOAD);changedText.attributions[0].text='placeholder';
+    const noSeries=JSON.parse(PAYLOAD);noSeries.attributions[0].series=[];
+    const oneSeries=JSON.parse(PAYLOAD);oneSeries.attributions[0].series.pop();
+    const otherAgency=JSON.parse(PAYLOAD);otherAgency.attributions[0].agency='BLS';
     for(const [failure,status,payload] of [['HTTP',503,'{}'],['REMOVED',404,'{}'],['INVALID',200,'{}'],
-     ['LABELS',200,JSON.stringify(invalidLabels)],['SUMMARY',200,JSON.stringify(invalidSummary)],['OBSERVATION',200,JSON.stringify(invalidObservation)]]){http=status;body=payload;await refresh();
+     ['LABELS',200,JSON.stringify(invalidLabels)],['ATTRIBUTIONS',200,JSON.stringify(invalidAttributions)],['ATTRIBUTIONS_EMPTY',200,JSON.stringify(emptyAttributions)],
+     ['ATTRIBUTION_TEXT',200,JSON.stringify(changedText)],['ATTRIBUTION_SERIES',200,JSON.stringify(noSeries)],
+     ['ATTRIBUTION_ONE_SERIES',200,JSON.stringify(oneSeries)],['ATTRIBUTION_AGENCY',200,JSON.stringify(otherAgency)],['SUMMARY',200,JSON.stringify(invalidSummary)],['OBSERVATION',200,JSON.stringify(invalidObservation)]]){http=status;body=payload;await refresh();
      assert.equal(await page.locator('#data-refresh').getAttribute('data-refresh-state'),'FAILED',failure);
      assert.deepEqual(await page.evaluate(()=>({macro:MacroEvidence.current(),generation:DataRefresh.publication().generation})),previous,failure+' keeps previous values');}
     // Successful macro data is staged, never installed before all other public readers succeed.
@@ -154,6 +162,19 @@ function catalogContract(rows,payload){
     assert.deepEqual(await page.evaluate(()=>({macro:MacroEvidence.current(),generation:DataRefresh.publication().generation})),previous,'other-file failure does not install staged macro data');
     await noOverflow(page,'refresh '+width);assert.deepEqual(seen.errors,[]);assert.deepEqual(seen.outside,[]);assert.deepEqual(seen.writes,[]);
     await ctx.close();pass++;}
+   phase='ATTRIBUTION '+width;
+   // Census Bureau Data API terms (#437 7776903542): the notice is kept verbatim in macro-evidence/2 attributions and shown
+   // in the source block of each indicator whose series it names, only there. A macro-evidence/1 copy still reads.
+   {const {ctx,page,seen}=await context(browser,width,PAYLOAD),fix=JSON.parse(PAYLOAD),note=fix.attributions[0];
+    assert.equal(fix.schema,'macro-evidence/2');
+    await page.goto(BASE+'#macro');await page.locator('[data-me-summary-counts]').waitFor();
+    for(const id of ['E21','E26']){await pick(page,id);
+     assert.equal(await page.locator(`[data-me-meta="${id}"] [data-me-attribution="${note.id}"]`).textContent(),note.text,id);}
+    await pick(page,'E09');assert.equal(await page.locator('[data-me-meta="E09"] [data-me-attribution]').count(),0);
+    const v1={...fix,schema:'macro-evidence/1'};delete v1.attributions;
+    assert.ok(await page.evaluate(p=>!!MacroEvidence.validate(p),v1),'v1 copy reads');
+    assert.ok(!await page.evaluate(p=>!!MacroEvidence.validate(p),{...fix,attributions:[{id:'X',text:'',series:[]}]}),'empty notice refused');
+    assert.deepEqual(seen.errors,[]);await ctx.close();pass++;}
    phase='DATA '+width;
    {const {ctx,page,seen}=await context(browser,width,PAYLOAD);
     await page.goto(BASE+'#macro');await page.locator('[data-me-summary-counts]').waitFor();
