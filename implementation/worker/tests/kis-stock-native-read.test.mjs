@@ -12,8 +12,8 @@ import test from 'node:test';
 globalThis.fetch = async () => { throw new Error('Live network transport is disabled in these tests'); };
 const source = readFileSync(new URL('../src/index.js', import.meta.url), 'utf8');
 const swaps = [
-  ["return readPinned(asset, entry.bytes, 'KIS_STOCK_PIN', 'UPSTREAM_UNAVAILABLE', 503);", "return readCapped(asset.body, entry.bytes, 'KIS_STOCK_PIN', 'UPSTREAM_UNAVAILABLE', 503);"],
-  ["await readPinned(response, pin.bytes, 'KIS_STOCK_INDEX_INVALID', 'UPSTREAM_UNAVAILABLE', 503);", "await readCapped(response.body, pin.bytes, 'KIS_STOCK_INDEX_INVALID', 'UPSTREAM_UNAVAILABLE', 503);"],
+  ["return readPinned(asset, entry.bytes, codes.pin, 'UPSTREAM_UNAVAILABLE', 503);", "return readCapped(asset.body, entry.bytes, codes.pin, 'UPSTREAM_UNAVAILABLE', 503);"],
+  ["await readPinned(response, pin.bytes, invalid, 'UPSTREAM_UNAVAILABLE', 503);", "await readCapped(response.body, pin.bytes, invalid, 'UPSTREAM_UNAVAILABLE', 503);"],
 ];
 let loopSource = source;
 for (const [from, to] of swaps) { assert.equal(loopSource.split(from).length, 2, 'one call site: ' + from); loopSource = loopSource.replace(from, to); }

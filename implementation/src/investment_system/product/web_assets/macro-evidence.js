@@ -14,7 +14,11 @@
    slots are filled through MacroCycleRing.attachEvidence(MacroEvidence.ringEvidence) and its macro-cycle-focus event selects the tab. */
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.MacroEvidence=api;})(typeof globalThis==='object'?globalThis:this,function(){
 'use strict';
-const FILENAME='macro-evidence.json',SCHEMA='macro-evidence/1',MAX=2*1024*1024;
+const FILENAME='macro-evidence.json',SCHEMA='macro-evidence/2',SCHEMAS=['macro-evidence/1',SCHEMA],MAX=2*1024*1024;
+// The source-term notices macro-evidence/2 must carry (evidence_lines.ATTRIBUTIONS; Census Bureau Data API terms, verbatim).
+const REQUIRED_ATTRIBUTIONS=Object.freeze([Object.freeze({id:'CENSUS_DATA_API',agency:'CENSUS',
+ text:'This product uses the Census Bureau Data API but is not endorsed or certified by the Census Bureau.',
+ series:Object.freeze(['CENSUS:M3:NXA:NO:SA','CENSUS:RESCONST:APERMITS:TOTAL:SA'])})]);
 const TABS=Object.freeze([['economy','경기'],['market','주식시장'],['industry','산업']]);
 const FAMILY=Object.freeze({C:'금리곡선',LU:'실업·청구',LD:'노동 수요 선행',MO:'제조 주문',PO:'생산·산출',HO:'주택',BK:'은행 대출',IN:'물가',PL:'정책금리',T:'운송'});
 const RULE_SOURCE=Object.freeze({LITERATURE:'[문헌]',PROPOSAL:'[제안]',LITERATURE_UP_PROPOSAL_DOWN:'[문헌] 상향 · [제안] 하향',AGENCY_EVENT:'[기관 사건]'});
@@ -29,7 +33,11 @@ const strings=a=>Array.isArray(a)&&a.every(v=>typeof v==='string');
 const time=v=>typeof v==='string'&&Number.isFinite(Date.parse(v));
 function validate(p){
  try{
-  if(!obj(p)||p.schema!==SCHEMA||p.kind!=='MACRO_EVIDENCE_LINES')return null;
+  if(!obj(p)||!SCHEMAS.includes(p.schema)||p.kind!=='MACRO_EVIDENCE_LINES')return null;
+  // macro-evidence/2: source-term notices kept verbatim (#437 7776903542); a v1 copy has none and still reads.
+  // v2 must carry exactly the required notice: id, agency, the terms sentence verbatim and both Census series (no more, no less).
+  if(p.schema===SCHEMA&&!(Array.isArray(p.attributions)&&p.attributions.length===REQUIRED_ATTRIBUTIONS.length&&REQUIRED_ATTRIBUTIONS.every((r,k)=>{const a=p.attributions[k];
+   return obj(a)&&Object.keys(a).length===4&&a.id===r.id&&a.agency===r.agency&&a.text===r.text&&strings(a.series)&&a.series.length===r.series.length&&r.series.every((s,j)=>a.series[j]===s);})))return null;
   const sc=p.scope;if(!obj(sc)||sc.screen!=='EXPLORATION_ONLY'||sc.official_judgement!==false||sc.probability!==false||sc.macro_gate!==false)return null;
   if(!Array.isArray(p.indicators)||p.indicators.length!==13||!obj(p.series)||!Array.isArray(p.events)||!Array.isArray(p.releases)||!Array.isArray(p.replay_events)||!obj(p.summary))return null;
   if(!['LIVE','PARTIAL','NOT_AVAILABLE'].includes(p.state)||(p.generated_at!==null&&!time(p.generated_at)))return null;
@@ -165,12 +173,15 @@ function graph(p,ind,sid,lines,replay,width){
  box.append(svg('text',{x:L-4,y:T+8,class:'me-axis me-axis-end'},fmtNum(y1-pad)),svg('text',{x:L-4,y:H-B,class:'me-axis me-axis-end'},fmtNum(y0+pad)));
  return box;
 }
+function attributionsFor(p,ind){return Array.isArray(p.attributions)?p.attributions.filter(a=>a.series.some(s=>ind.series.includes(s))):[];}
 function metaBlock(p,ind){
  const s=ind.source,d=el('dl',{class:'me-meta','data-me-meta':ind.id});
  const add=(k,v,attr)=>{d.append(el('dt',{},k),el('dd',attr||{},v));};
  add('출처',s.source+' · '+s.agency);add('공식 통계',s.official_statistic?'예':'아니오');add('규칙 (v0 · 미검증)',ind.rule.text+' '+(RULE_SOURCE[ind.rule.source_class]||''));
  add('실시간 검증',(VALIDATION[ind.rule.realtime_validation]||'')+' · 이 시스템 안에서는 미검증');add('라이선스',s.license_class+' · 약관 확인 '+s.terms_checked_on);
- add('약관 메모',s.terms_note);add('공개',s.publication==='PUBLIC'?'공개 가능':'공개 보류(약관 원문 미확인)',{'data-me-publication':s.publication});
+ add('약관 메모',s.terms_note);
+ for(const a of attributionsFor(p,ind))add('출처 고지',a.text,{'data-me-attribution':a.id,lang:'en'});
+ add('공개',s.publication==='PUBLIC'?'공개 가능':'공개 보류(약관 원문 미확인)',{'data-me-publication':s.publication});
  const interp=Object.entries(ind.edges).map(([k,e])=>(k==='up'?'↑ ':'↓ ')+e.label+' → '+e.interpretation).join(' / ');
  add('해석 후보 · 미승인',interp,{'data-me-interpretation':''});
  return d;

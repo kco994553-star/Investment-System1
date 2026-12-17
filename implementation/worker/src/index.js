@@ -506,6 +506,81 @@ export function kisStockSymbol(url) {
   return url.search.slice('?symbol='.length);
 }
 
+// ---------- /private/qgv|classification|macro|charts|relations|disclosures (P1, PRIVATE_ROUTES_CONTRACT_P1.md) ----------
+// Six owner-only GET routes over the private assembly of one edition: views/private-assembly.json (private-assembly-root/1) on the
+// data branch pins the release assets of release_tag. A whole route: root (1 GitHub read) → asset API (1) → the one accepted
+// 302 target (1) → size and sha256 pins. A per-company route: root (1) → the key's pinned shard
+// views/private-assembly/<route>/NN.json (1) → asset API (1) → one Range read of the member (1) → pins. The pinned bytes go
+// out as published (gzip JSON, Content-Encoding gzip, as /kis/stock); nothing is inflated, parsed or cached here.
+const KIS_ASSET_CODES = Object.freeze({ pin: 'KIS_STOCK_PIN', redirect: 'KIS_STOCK_ASSET_REDIRECT' });
+const PRIVATE_ASSET_CODES = Object.freeze({ pin: 'PRIVATE_ASSET_INVALID', redirect: 'PRIVATE_ASSET_INVALID' });
+const PRIVATE_ROOT_PATH = 'views/private-assembly.json';
+const PRIVATE_SHARD_DIR = 'views/private-assembly/';
+const PRIVATE_ROOT_MAX_BYTES = 262_144;
+const PRIVATE_WHOLE_MAX_BYTES = 1_800_000;
+const PRIVATE_MEMBER_MAX_BYTES = 262_144;
+const PRIVATE_WHOLE_ROUTES = Object.freeze({ '/private/qgv': 'qgv', '/private/classification': 'classification', '/private/macro': 'macro' });
+const PRIVATE_COMPANY_ROUTES = Object.freeze({ '/private/charts': 'charts', '/private/relations': 'relations', '/private/disclosures': 'disclosures' });
+export const isPrivateAssemblyRoute = (path) => Object.hasOwn(PRIVATE_WHOLE_ROUTES, path) || Object.hasOwn(PRIVATE_COMPANY_ROUTES, path);
+
+// The exact query of a route: none for a whole route, ?company=<KEY> (the /kis/stock symbol syntax) for a per-company route.
+// The raw request URL is checked for '#' as well (url.hash is '' for a bare trailing '#'). Returns the key or null.
+export function privateRouteKey(url, rawUrl) {
+  if (url.hash || rawUrl.includes('#')) throw new Failure('REQUEST_INVALID', 400);
+  if (Object.hasOwn(PRIVATE_WHOLE_ROUTES, url.pathname)) {
+    if (url.search !== '' || rawUrl.includes('?')) throw new Failure('REQUEST_INVALID', 400);
+    return null;
+  }
+  if (!/^\?company=[A-Z][A-Z0-9-]{0,9}$/.test(url.search)) throw new Failure('REQUEST_INVALID', 400);
+  return url.search.slice('?company='.length);
+}
+
+const privatePin = (v) => exactKeys(v, ['asset_id', 'bytes', 'sha256']) && Number.isSafeInteger(v.asset_id) && v.asset_id > 0
+  && Number.isSafeInteger(v.bytes) && v.bytes > 0 && hex64(v.sha256);
+
+// The root's top level (the assembly job checks the rest): the root, or null (PRIVATE_ROOT_INVALID).
+export function privateRoot(value) {
+  if (!exactKeys(value, ['schema', 'publication_scope', 'edition_day', 'release_tag', 'generation_sha256', 'buckets', 'bucket_rule',
+    'whole', 'per_company', 'inputs']) || value.schema !== 'private-assembly-root/1' || value.publication_scope !== 'OWNER_PRIVATE_ONLY'
+    || calendarDate(value.edition_day) === null || typeof value.release_tag !== 'string'
+    || value.release_tag !== 'private-assembly-' + value.edition_day.replaceAll('-', '') || !hex64(value.generation_sha256)
+    || value.buckets !== KIS_PACK_BUCKETS || value.bucket_rule !== 'sha256(key)[0]>>2'
+    || !plainObject(value.whole) || !plainObject(value.per_company) || !Array.isArray(value.inputs)) return null;
+  return value;
+}
+
+// A whole route's pin: the pin, 'MISSING' (PRIVATE_NOT_READY), 'INVALID' (PRIVATE_ROOT_INVALID) or 'OVER' (PRIVATE_ASSET_INVALID).
+export function privateWholePin(root, name) {
+  if (!Object.hasOwn(root.whole, name)) return 'MISSING';
+  const pin = root.whole[name];
+  if (!privatePin(pin)) return 'INVALID';
+  return pin.bytes > PRIVATE_WHOLE_MAX_BYTES ? 'OVER' : pin;
+}
+
+// A per-company route's entry: {asset, shard} for the key's bucket, 'MISSING' or 'INVALID'.
+export function privateCompanyEntry(root, name, bucket) {
+  if (!Object.hasOwn(root.per_company, name)) return 'MISSING';
+  const entry = root.per_company[name];
+  if (!exactKeys(entry, ['asset', 'shards']) || !privatePin(entry.asset) || !plainObject(entry.shards)) return 'INVALID';
+  const shard = entry.shards[kisPackShardName(bucket)];
+  if (!exactKeys(shard, ['bytes', 'sha256']) || !Number.isSafeInteger(shard.bytes) || shard.bytes <= 0
+    || shard.bytes > KIS_PACK_SHARD_MAX_BYTES || !hex64(shard.sha256)) return 'INVALID';
+  return { asset: entry.asset, shard };
+}
+
+// The key's member of a pinned shard (exact keys route, asset_id, members; route and asset id equal to the root's): a Range
+// entry for kisAssetBytes, 'MISSING' (PRIVATE_COMPANY_NOT_FOUND) or 'INVALID' (PRIVATE_SHARD_INVALID).
+export function privateMember(shard, name, asset, key) {
+  if (!exactKeys(shard, ['route', 'asset_id', 'members']) || shard.route !== name || shard.asset_id !== asset.asset_id
+    || !plainObject(shard.members)) return 'INVALID';
+  if (!Object.hasOwn(shard.members, key)) return 'MISSING';
+  const m = shard.members[key];
+  if (!exactKeys(m, ['offset', 'bytes', 'sha256']) || !Number.isSafeInteger(m.offset) || m.offset < 0
+    || !Number.isSafeInteger(m.bytes) || m.bytes <= 0 || m.bytes > PRIVATE_MEMBER_MAX_BYTES || !hex64(m.sha256)
+    || m.offset + m.bytes > asset.bytes) return 'INVALID';
+  return { asset_id: asset.asset_id, pack_bytes: asset.bytes, offset: m.offset, bytes: m.bytes, sha256: m.sha256 };
+}
+
 // ---------- /private/data: personal data per signed-in account (owner 2026-12-05, ACCOUNT_STORAGE_DESIGN_20261205.md §2-§4) ----------
 // GET /private/data (index), GET /private/data/<kind> and PUT /private/data/<kind>, with no query and no fragment, behind the same
 // Origin check, Google tokeninfo proof and allowed-address comparison as every other route. They never call HistoryRateLimiter:
@@ -862,7 +937,7 @@ export function createHandler({ fetch: fetchImpl = globalThis.fetch, now = Date.
   // No Location, token or body ever reaches an error.
   // One release asset (or, with range, one member of a bundle): asset API (read token, redirect 'manual') → the one accepted
   // 302 target (no credentials, redirect 'manual', no second hop) → size and sha256 pins of the bytes.
-  async function kisAssetBytes(entry, env, date, range, phase) {
+  async function kisAssetBytes(entry, env, date, range, phase, codes = KIS_ASSET_CODES) {
     const gzipped = await bounded(phase, 15_000, 'UPSTREAM_UNAVAILABLE', 503, async (signal) => {
       let api;
       try {
@@ -876,7 +951,7 @@ export function createHandler({ fetch: fetchImpl = globalThis.fetch, now = Date.
         // Token and availability answers keep their existing codes; every other answer (a 200 stream, another 3xx, a bad
         // Location, 404) is the fixed redirect refusal.
         const s = api.status, state = s === 401 || s === 403 || s === 429 || s >= 500 ? kisUpstreamState(api, date) : null;
-        return closeAndFail(api, state ? state.code : 'KIS_STOCK_ASSET_REDIRECT', state ? state.http : 502);
+        return closeAndFail(api, state ? state.code : codes.redirect, state ? state.http : 502);
       }
       try { await api.body?.cancel(); } catch { /* The redirect body is never read. */ }
       const assetHeaders = { 'User-Agent': 'investment-system1-private-worker' };
@@ -886,33 +961,33 @@ export function createHandler({ fetch: fetchImpl = globalThis.fetch, now = Date.
         asset = await fetchImpl(target, { method: 'GET', signal, ...NO_CACHE, headers: assetHeaders });
       } catch { throw new Failure('UPSTREAM_UNAVAILABLE', 503); }
       if (asset.type === 'opaqueredirect' || asset.redirected === true || asset.status === 0 || (asset.status >= 300 && asset.status <= 399)) {
-        return closeAndFail(asset, 'KIS_STOCK_ASSET_REDIRECT', 502);
+        return closeAndFail(asset, codes.redirect, 502);
       }
       // A bundle member must come back as exactly the requested 206 range; a 200 (whole bundle) or another range is a pin
       // refusal and is never read. Any other status is the fixed availability answer.
-      if (range && (asset.status === 200 || asset.status === 206) && !kisRangeAnswerOk(asset, entry)) return closeAndFail(asset, 'KIS_STOCK_PIN', 502);
+      if (range && (asset.status === 200 || asset.status === 206) && !kisRangeAnswerOk(asset, entry)) return closeAndFail(asset, codes.pin, 502);
       if (asset.status !== (range ? 206 : 200)) return closeAndFail(asset, 'UPSTREAM_UNAVAILABLE', 503);
       const advertised = asset.headers.get('Content-Length');
-      if (advertised && /^\d+$/.test(advertised) && Number(advertised) > entry.bytes) return closeAndFail(asset, 'KIS_STOCK_PIN', 502);
-      if (!asset.body) throw new Failure('KIS_STOCK_PIN', 502);
-      return readPinned(asset, entry.bytes, 'KIS_STOCK_PIN', 'UPSTREAM_UNAVAILABLE', 503);
+      if (advertised && /^\d+$/.test(advertised) && Number(advertised) > entry.bytes) return closeAndFail(asset, codes.pin, 502);
+      if (!asset.body) throw new Failure(codes.pin, 502);
+      return readPinned(asset, entry.bytes, codes.pin, 'UPSTREAM_UNAVAILABLE', 503);
     });
-    if (gzipped.byteLength !== entry.bytes || await sha256Hex(gzipped) !== entry.sha256) throw new Failure('KIS_STOCK_PIN', 502);
+    if (gzipped.byteLength !== entry.bytes || await sha256Hex(gzipped) !== entry.sha256) throw new Failure(codes.pin, 502);
     return gzipped;
   }
 
   // A pinned JSON file of the data branch: the raw bytes up to limit, then (when pin) their size and sha256, then the parse.
-  async function kisDataFile(path, env, date, limit, pin, phase) {
+  async function kisDataFile(path, env, date, limit, pin, phase, invalid = 'KIS_STOCK_INDEX_INVALID') {
     const response = await github('/repos/' + KIS_REPO + '/contents/' + path + '?ref=' + KIS_BRANCH, env, 'application/vnd.github.raw+json', phase);
     if (!response) throw new Failure('UPSTREAM_UNAVAILABLE', 503);
     if (response.status === 404) { try { await response.body?.cancel(); } catch { /* Not read. */ } return null; }
     const bad = kisUpstreamState(response, date);
     if (bad) return closeAndFail(response, bad.code, bad.http);
-    if (!pin) return readJson(response, limit, 'KIS_STOCK_INDEX_INVALID', 'KIS_STOCK_INDEX_INVALID', 502);
-    if (!response.body) throw new Failure('KIS_STOCK_INDEX_INVALID', 502);
-    const bytes = await readPinned(response, pin.bytes, 'KIS_STOCK_INDEX_INVALID', 'UPSTREAM_UNAVAILABLE', 503);
-    if (bytes.byteLength !== pin.bytes || await sha256Hex(bytes) !== pin.sha256) throw new Failure('KIS_STOCK_INDEX_INVALID', 502);
-    try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch { throw new Failure('KIS_STOCK_INDEX_INVALID', 502); }
+    if (!pin) return readJson(response, limit, invalid, invalid, 502);
+    if (!response.body) throw new Failure(invalid, 502);
+    const bytes = await readPinned(response, pin.bytes, invalid, 'UPSTREAM_UNAVAILABLE', 503);
+    if (bytes.byteLength !== pin.bytes || await sha256Hex(bytes) !== pin.sha256) throw new Failure(invalid, 502);
+    try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch { throw new Failure(invalid, 502); }
   }
 
   // /kis/stock?symbol=… (a stock's view) or ?part=qgv (the QGV object). With views/kis-stock-packs.json present: root (1 GitHub
@@ -964,6 +1039,33 @@ export function createHandler({ fetch: fetchImpl = globalThis.fetch, now = Date.
     if (entry === 'INVALID') throw new Failure('KIS_STOCK_INDEX_INVALID', 502);
     if (entry === 'MISSING') throw new Failure('KIS_SERIES_NOT_FOUND', 404);
     return gzipAnswer(await kisAssetBytes(entry, env, date, false, phase), date, origin);
+  }
+
+  // /private/<route>: see PRIVATE_ROUTES_CONTRACT_P1.md. No root (404) or no entry for the route is PRIVATE_NOT_READY.
+  async function privateAssembly(path, key, env, origin, phase) {
+    const date = kisTokenDate(env, now());
+    if (date.state === 'UNSET' || date.state === 'EXPIRED') throw new Failure(date.code, 503);
+    const value = await kisDataFile(PRIVATE_ROOT_PATH, env, date, PRIVATE_ROOT_MAX_BYTES, null, phase, 'PRIVATE_ROOT_INVALID');
+    if (value === null) throw new Failure('PRIVATE_NOT_READY', 503);
+    const root = privateRoot(value);
+    if (root === null) throw new Failure('PRIVATE_ROOT_INVALID', 502);
+    if (key === null) {
+      const pin = privateWholePin(root, PRIVATE_WHOLE_ROUTES[path]);
+      if (pin === 'MISSING') throw new Failure('PRIVATE_NOT_READY', 503);
+      if (pin === 'INVALID') throw new Failure('PRIVATE_ROOT_INVALID', 502);
+      if (pin === 'OVER') throw new Failure('PRIVATE_ASSET_INVALID', 502);
+      return gzipAnswer(await kisAssetBytes(pin, env, date, false, phase, PRIVATE_ASSET_CODES), date, origin);
+    }
+    const name = PRIVATE_COMPANY_ROUTES[path], bucket = await kisPackBucket(key), entry = privateCompanyEntry(root, name, bucket);
+    if (entry === 'MISSING') throw new Failure('PRIVATE_NOT_READY', 503);
+    if (entry === 'INVALID') throw new Failure('PRIVATE_ROOT_INVALID', 502);
+    const shard = await kisDataFile(PRIVATE_SHARD_DIR + name + '/' + kisPackShardName(bucket), env, date, KIS_PACK_SHARD_MAX_BYTES,
+      entry.shard, phase, 'PRIVATE_SHARD_INVALID');
+    if (shard === null) throw new Failure('PRIVATE_SHARD_INVALID', 502);
+    const member = privateMember(shard, name, entry.asset, key);
+    if (member === 'INVALID') throw new Failure('PRIVATE_SHARD_INVALID', 502);
+    if (member === 'MISSING') throw new Failure('PRIVATE_COMPANY_NOT_FOUND', 404);
+    return gzipAnswer(await kisAssetBytes(member, env, date, true, phase, PRIVATE_ASSET_CODES), date, origin);
   }
 
   // Light read (owner 2026-11-21, CPU headroom on the free plan): the pinned gzip bytes go out as they are, with
@@ -1059,11 +1161,14 @@ export function createHandler({ fetch: fetchImpl = globalThis.fetch, now = Date.
     try {
       const url = new URL(request.url);
       if (url.pathname === ACCOUNT_ROUTE || url.pathname.startsWith(ACCOUNT_ROUTE + '/')) return await accountData(request, url, env, origin);
-      const kis = url.pathname === '/kis/status' || url.pathname === KIS_STOCK_ROUTE || url.pathname === KIS_SCREEN_PACK_ROUTE;
+      const assembly = isPrivateAssemblyRoute(url.pathname);
+      const kis = url.pathname === '/kis/status' || url.pathname === KIS_STOCK_ROUTE || url.pathname === KIS_SCREEN_PACK_ROUTE || assembly;
       if (url.pathname !== '/history' && !kis) throw new Failure('ROUTE_NOT_FOUND', 404);
-      if (!['GET', 'OPTIONS'].includes(request.method)) throw new Failure('METHOD_NOT_ALLOWED', 405);
-      let symbol = null, range = null, part = null, population = null;
-      if (url.pathname === '/kis/status') { if (url.search || url.hash) throw new Failure('REQUEST_INVALID', 400); }
+      // The six /private routes take any other method as REQUEST_INVALID (contract §3, Codex #801); the older routes keep 405.
+      if (!['GET', 'OPTIONS'].includes(request.method)) throw assembly ? new Failure('REQUEST_INVALID', 400) : new Failure('METHOD_NOT_ALLOWED', 405);
+      let symbol = null, range = null, part = null, population = null, company = null;
+      if (assembly) company = privateRouteKey(url, request.url);
+      else if (url.pathname === '/kis/status') { if (url.search || url.hash) throw new Failure('REQUEST_INVALID', 400); }
       else if (url.pathname === KIS_SCREEN_PACK_ROUTE) {
         // url.hash is '' for a bare trailing '#', so the raw request URL is checked for the separator itself (Codex #665).
         if (url.search !== KIS_SCREEN_PACK_QUERY || url.hash || request.url.includes('#')) throw new Failure('REQUEST_INVALID', 400);
@@ -1088,7 +1193,8 @@ export function createHandler({ fetch: fetchImpl = globalThis.fetch, now = Date.
       let response;
       const phase = startPhase();
       try {
-        if (url.pathname === '/kis/status') response = await kisStatus(env, origin, phase);
+        if (assembly) response = await privateAssembly(url.pathname, company, env, origin, phase);
+        else if (url.pathname === '/kis/status') response = await kisStatus(env, origin, phase);
         else if (url.pathname === KIS_STOCK_ROUTE) response = await kisStock(symbol, part, env, origin, phase);
         else if (url.pathname === KIS_SCREEN_PACK_ROUTE) response = await kisScreenPack(population, env, origin, phase);
         else {
