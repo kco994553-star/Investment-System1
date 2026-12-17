@@ -896,3 +896,4 @@
 - 12/16 23:11Z 점검: #801 head 5d922bb0 봇 0(7787478258), Codex 독립 차단 0(7788417145), CI 7+2 → 소유자 병합 승인 요청 #437 7788833069. 병합 0, 게시 0. 승인 대기 병합 3건(#798, #800, #801).
 - 12/17 04:05Z kis-stock-publish 49972926513 성공(base 259509e2, 사전 점검 5개 통과): 새 거래일 12/16, 봉 517·거절 0·호출 526(재시도 1), 검증일 10/10, pack=skipped reason=no_input · pointer=kept, 자산 67/67. 03:11Z 점검 변화 없음(진행 관리 알림 1건만).
 - 12/17 ~09:15Z 소유자 「승인」(대화) → 병합 #798 64e33dab→fbf7e408, #800 c6247103→52774755(기존 화면 Census 표시 포함), #801 5d922bb0→b091b95b. private-boundary-push 3/3 성공. 게시 cockpit-pages 50023978328: build 단계 11 web_app_data_layer_browser_test READS_NOT_ANSWERED(로컬 qgv-official.json 요청 30초 미응답) 실패 → 실패 작업 1회 재실행. #437 알림.
+- 12/17 11:03Z 게시 50023978328 재실행 후 성공(build·deploy), 페이지·자료 200, macro-evidence/2 확인. 실은 PR: #798·#800·#801. Worker 배포 run 50037979545 생성(b091b95b, private-worker 승인 대기), #437 링크 게시.
