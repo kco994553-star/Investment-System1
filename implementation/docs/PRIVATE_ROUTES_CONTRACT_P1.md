@@ -1,7 +1,7 @@
 # Private routes contract (P1, D-1216-6-4)
 
-Status: contract only. There is no Worker code yet and nothing is deployed. The implementation PR follows this document,
-and deployment goes through the `private-worker` environment with the owner's Approve. The run link is posted on #437
+Status: the Worker code follows this document (`worker/src/index.js`, tests in `worker/tests/private-assembly.test.mjs`).
+Nothing is deployed yet; deployment goes through the `private-worker` environment with the owner's Approve. The run link is posted on #437
 (owner request 12/16 18:37 KST).
 
 Scope comes from owner approval 7758997998 (D-1216-6-4) and the Codex asset list, version 3, which Codex passed with
@@ -54,6 +54,8 @@ by the Worker.
   member. These are the same read counts and the same 302 handling as `/kis/stock`.
 - **Verification before any byte goes out.** Size and sha256 must equal the pin. A member must equal its shard entry.
   The root's `publication_scope` must be `OWNER_PRIVATE_ONLY`.
+- **Answer bytes.** Each asset and each member is gzip-compressed JSON. The Worker sends the verified bytes unchanged
+  with `Content-Type: application/json` and `Content-Encoding: gzip`, the same way `/kis/stock` answers.
 - **`inputs`.** This records which public files the assembly used and where each came from (P1 list, version 3):
   - Included files (17) come from the dated public release.
   - Held files (7) and the out-of-scope `actual-catalog.json` come from the Pages rolling copy (`PAGES_ROLLING`).
