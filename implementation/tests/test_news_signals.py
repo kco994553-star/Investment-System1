@@ -566,7 +566,7 @@ def run_tool(tmp_path, capsys, *, previous=opener(), transport=None, live=True, 
     transport = transport or Transport(routes())
     clock = Clock()
     kwargs = {'transport': transport, 'sleep': clock.sleep, 'monotonic': clock.time, 'now': lambda: NOW}
-    code = t.run(tmp_path, live=live, preserve_only=preserve, now=lambda: NOW, gdelt_kwargs=kwargs, ir_kwargs=kwargs,
+    code = t.run(tmp_path, live=live, preserve_only=preserve, now=lambda: NOW, gdelt_kwargs=kwargs, ir_kwargs=kwargs, gdelt_start=0,
                  open_previous=previous)
     return code, capsys.readouterr().out, transport, clock
 
@@ -756,7 +756,7 @@ def test_long_retry_after_stops_later_gdelt_requests_and_short_one_paces_the_nex
         clock, sent, base, transport = scripted(first, last)
         kwargs = {'transport': transport, 'sleep': clock.sleep, 'monotonic': clock.time, 'now': lambda: NOW}
         (tmp_path / sd.FILENAME).write_bytes(sd.encode(sec_payload()))
-        code = importlib.import_module('news_signals').run(tmp_path, live=True, preserve_only=False, now=lambda: NOW,
+        code = importlib.import_module('news_signals').run(tmp_path, live=True, preserve_only=False, now=lambda: NOW, gdelt_start=0,
                                                          gdelt_kwargs=kwargs, ir_kwargs=kwargs, open_previous=opener())
         out = capsys.readouterr().out
         first_company = 1 if first == '120' else 2  # a long first answer is not retried
@@ -1005,3 +1005,15 @@ def test_one_ir_feed_with_an_unknown_encoding_fails_only_that_feed(tmp_path, cap
     p = ns.require_news_signals(json.loads((tmp_path / ns.FILENAME).read_text()))
     assert p['refresh']['sources']['IR']['companies'] == {'succeeded': 9, 'failed': 1, 'not_run': 0}
     assert p['refresh']['sources']['GDELT']['companies']['succeeded'] == 19
+
+
+def test_gdelt_order_rotates_daily_and_keeps_company_index():
+    t = importlib.import_module('news_signals')
+    n = len(ns.GDELT_COMPANIES)
+    base = list(enumerate(ns.GDELT_COMPANIES, start=1))
+    assert t.gdelt_order(0) == base and t.gdelt_order(n) == base
+    rotated = t.gdelt_order(3)
+    assert rotated[0] == base[3] and sorted(rotated) == base  # same (index, company) pairs, only the order moves
+    day = NOW.date()
+    starts = {t.gdelt_start_for(day + timedelta(days=k)) % n for k in range(n)}
+    assert starts == set(range(n))  # every company leads once in n consecutive days
