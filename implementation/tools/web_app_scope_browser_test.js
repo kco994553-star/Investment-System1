@@ -766,10 +766,10 @@ async function privateDetail(browser, server) {
       const home = async (c, key) => { await c.page.goto(server.base + 'app-scope.html'); await c.page.locator('[data-band=live]').waitFor();
         await c.page.click('[data-k=zone-private]'); await c.page.waitForFunction(() => { const e = document.querySelector('[data-priv-strip]'); return !!e && !e.textContent.includes('읽는 중'); });
         await c.page.fill('[data-k=search]', key.split(':')[1]); await c.page.locator(`[data-hit="${key}"]`).click(); await c.page.locator('[data-card=radar]').waitFor();
-        await c.page.waitForFunction(() => !document.querySelector('[data-card=radar] [data-radar-line]').textContent.includes('읽는 중')); };
+        await c.page.waitForFunction(() => !document.querySelector('[data-card=radar] .reason').textContent.includes('읽는 중')); };
       const look = (page) => page.$eval('[data-card=radar]', (c) => { const cv = c.querySelector('canvas'), d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; let ink = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200 && d[i] < 60 && d[i + 1] < 60 && d[i + 2] < 60) ink++;
         const texts = (sel) => [...c.querySelectorAll(sel)].map((e) => e.textContent);
-        return { ink, lines: texts('[data-radar-line]'), axes: texts('[data-radar-axis] .sc-tech-val'), ram: [...c.querySelectorAll('[data-radar-line], [data-radar-axis] .sc-tech-val')].every((e) => e.textContent === e.querySelector('[data-ram-price]').textContent),
+        return { ink, said: c.querySelector('.reason').textContent, lines: texts('[data-radar-line]'), axes: texts('[data-radar-axis] .sc-tech-val'), ram: [...c.querySelectorAll('[data-radar-line], [data-radar-axis] .sc-tech-val')].every((e) => e.textContent === e.querySelector('[data-ram-price]').textContent),
           shape: [c, ...c.querySelectorAll('*')].map((e) => e.tagName + ' ' + [...e.attributes].map((a) => a.name + '=' + a.value).sort().join(' ')).slice(1) }; });
       const c = await open(width, pinned.publication_id);
       await c.detail(KEY);
@@ -787,7 +787,8 @@ async function privateDetail(browser, server) {
       same([r3.axes[2].startsWith('기업 NA · 가격 축 생산 전'), r3.shape], [true, r0.shape], L('radar: an axis without a value — NA with its reason, the same elements and attributes'));
       await home(c, OUTSIDE);
       const rOut = await look(c.page);
-      same([rOut.ink < r0.ink / 2, rOut.lines.every((t) => t.startsWith('레이더를 읽지 못했습니다 · 범위 밖')), rOut.shape], [true, true, r0.shape], L('radar: a company outside the private file — said in every line, only the grid, the same elements'));
+      same([rOut.ink < r0.ink / 2, rOut.said.startsWith('레이더를 읽지 못했습니다 · 범위 밖'), [...rOut.lines, ...rOut.axes].every((t) => t === '—'), rOut.shape], [true, true, true, r0.shape],
+        L('radar: a company outside the private file — said once, a dash in each of the ten lines, only the grid, the same elements'));
       // #746 review: a comparison line with one valid axis is still seen (a ring at that vertex), unlike one with none
       { const lone = (q) => (pack) => { const rec = pack.sections.stat_radar.companies[keys[0]], cell = (v) => (v === null ? { value: null, reason: 'PRICE_PHASE_PENDING', n: 6 } : { value: v, reason: null, n: 6 });
           for (const [i, a] of ['q', 'g', 'v', 'price_stability', 'drawdown_defense', 'relative_strength'].entries()) { rec.axes[a] = { value: null, reason: 'PRICE_PHASE_PENDING' }; rec.comparisons.market.axes[a] = cell(i === 0 ? q : null); rec.comparisons.market.median.axes[a] = cell(i === 0 ? q : null); rec.comparisons.sector.axes[a] = { value: null, reason: 'PRICE_PHASE_PENDING', n: 5 }; rec.comparisons.sector.median.axes[a] = { value: null, reason: 'PRICE_PHASE_PENDING', n: 5 }; } };
