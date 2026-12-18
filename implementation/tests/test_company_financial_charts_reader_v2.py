@@ -117,3 +117,39 @@ def test_invalid_documents_are_refused_like_the_producer():
             cfc.require_document(copy.deepcopy(doc))
     for (name, doc), got in zip(docs.items(), read(list(docs.values()))):
         assert not got['parsed'], name
+
+
+def _ordered(original, superseding):
+    """The restated fixture with the original-only evidence row at `original` and the superseding filing at
+    `superseding` (two instants of the same second that sort differently as text and as time)."""
+    doc, _ = _restated_v2_with_original_only_row(original)
+    t = doc['issuers'][0]['trends']
+    op = next(o for o in cfc._expand_operands(t['operands']) if len(o) == 4 and o[3] is not None)
+    t['evidence'][op[2]][1] = superseding
+    return doc
+
+
+def test_instants_are_compared_as_times_not_text():
+    """Codex #802 7835517970: inside one second, text order and time order differ ("…01.500Z" > "…01Z" as text, and
+    also later in time; "…01Z" < "…01.500Z"). The reader orders by time: an original 500 ms after its superseding
+    filing is refused, one 500 ms before is accepted, the same instant is refused. (The producer's reference decoder
+    compares text, so these vectors check the reader alone.)"""
+    late = _ordered('2026-02-13T20:05:01.500Z', '2026-02-13T20:05:01Z')    # original 500 ms AFTER the superseding one
+    early = _ordered('2026-02-13T20:05:01Z', '2026-02-13T20:05:01.500Z')   # original 500 ms BEFORE
+    same = _ordered('2026-02-13T20:05:01.000Z', '2026-02-13T20:05:01Z')    # the same instant written two ways
+    got = read([late, early, same])
+    assert [g['parsed'] for g in got] == [False, True, False]
+
+
+def test_evidence_after_as_of_by_milliseconds_is_refused():
+    """The same rule for evidence <= as_of: an evidence row 500 ms after as_of is refused, the as_of instant itself
+    (written with .000) is accepted."""
+    def at(suffix):
+        doc, _ = _restated_v2_with_original_only_row('2025-02-14T20:05:02Z')
+        assert doc['as_of'].endswith(':00Z') or doc['as_of'].endswith('Z')
+        t = doc['issuers'][0]['trends']
+        op = next(o for o in cfc._expand_operands(t['operands']) if len(o) == 4 and o[3] is not None)
+        t['evidence'][op[2]][1] = doc['as_of'][:-1] + suffix
+        return doc
+    got = read([at('.500Z'), at('.000Z')])
+    assert [g['parsed'] for g in got] == [False, True]

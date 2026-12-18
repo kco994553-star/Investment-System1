@@ -135,7 +135,8 @@
      the reader's port of the producer's reference decoder (restore_v1_document): it gives the schema-1 document the
      file stands for, or null when any rule of the format note fails, and the schema-1 checks below then run on it as
      on any v1 file. A row whose value came from a restated fact carries restated:true (owner 12/16: the latest value
-     with a 「정정됨」 mark). One gap with the Python decoder: a JSON number written as 0.0 reads as the int 0 here. */
+     with a 「정정됨」 mark). Gaps with the Python decoder: a JSON number written as 0.0 reads as the int 0 here, and
+     instants are compared as times (2026-02-13T20:05:01.500Z is after 2026-02-13T20:05:01Z), not as text (Codex #802). */
   const FLOW_ITEMS = ['revenue','eps_diluted','ebit','operating_cash_flow','capital_expenditure','pretax_income','income_tax'];
   const INSTANT_ITEMS = ['equity','cash_and_equivalents','debt_total_long_term','debt_noncurrent','debt_current_maturities',
     'debt_short_term','debt_current_total','finance_lease_total','finance_lease_noncurrent','finance_lease_current'];
@@ -228,7 +229,7 @@
     for (const t of [hashes, evidence, spans, periods, operands]) unique(t);
     need(hashes.every(hash) && (hashes.length === 0) === (evidence.length === 0));
     const width = hashes.length === 1 ? 2 : 3;
-    for (const e of evidence) need(isList(e) && e.length === width && typeof e[0] === 'string' && instantOk(e[1]) && e[1] <= asOf
+    for (const e of evidence) need(isList(e) && e.length === width && typeof e[0] === 'string' && instantOk(e[1]) && Date.parse(e[1]) <= Date.parse(asOf)
       && (width === 2 || idxOk(e[2], hashes.length)));
     const accessions = evidence.map(e => unpackAccession(e[0], issuer));
     need(width === 2 || new Set(evidence.map(e => e[2])).size === hashes.length);
@@ -241,7 +242,7 @@
       need(assumed ? op[2] === null : idxOk(op[2], evidence.length));
       // original: only on a fact operand; another filing's evidence index that precedes the superseding one, or null
       need(op.length === 3 || !assumed && role !== UNKNOWN_ROLE
-        && (op[3] === null || idxOk(op[3], evidence.length) && op[3] !== op[2] && evidence[op[3]][1] < evidence[op[2]][1]));
+        && (op[3] === null || idxOk(op[3], evidence.length) && op[3] !== op[2] && Date.parse(evidence[op[3]][1]) < Date.parse(evidence[op[2]][1])));   // instants as times (Codex #802: not as text)
     }
     const usedSpans = new Set([...periods.map(p => p[1]), ...operands.filter(o => o[1] !== null).map(o => o[1])]);
     const usedEvidence = new Set([...operands.filter(o => o[2] !== null).map(o => o[2]), ...operands.filter(o => o.length === 4 && o[3] !== null).map(o => o[3])]);
