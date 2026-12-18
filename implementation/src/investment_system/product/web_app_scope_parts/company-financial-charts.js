@@ -131,7 +131,184 @@
     }
     return true;
   }
+  /* Schema 2 (`company-financial-charts/2`, producer #793): per-issuer tables plus a metric x period grid. decodeV2 is
+     the reader's port of the producer's reference decoder (restore_v1_document): it gives the schema-1 document the
+     file stands for, or null when any rule of the format note fails, and the schema-1 checks below then run on it as
+     on any v1 file. A row whose value came from a restated fact carries restated:true (owner 12/16: the latest value
+     with a 「정정됨」 mark). One gap with the Python decoder: a JSON number written as 0.0 reads as the int 0 here. */
+  const FLOW_ITEMS = ['revenue','eps_diluted','ebit','operating_cash_flow','capital_expenditure','pretax_income','income_tax'];
+  const INSTANT_ITEMS = ['equity','cash_and_equivalents','debt_total_long_term','debt_noncurrent','debt_current_maturities',
+    'debt_short_term','debt_current_total','finance_lease_total','finance_lease_noncurrent','finance_lease_current'];
+  const ASSUMPTION_ROLES = ['debt.closing_zero_rule','debt.opening_zero_rule'];
+  const UNKNOWN_ROLE = 'UNKNOWN';
+  const ROLES = [...FLOW_ITEMS.flatMap(i => ['value','minuend','subtrahend'].map(p => i + '.' + p)),
+    ...INSTANT_ITEMS.flatMap(i => ['closing','opening'].map(p => i + '.' + p)), ...ASSUMPTION_ROLES, 'diluted_shares.basis', UNKNOWN_ROLE];
+  const V2_HEADER = {metrics:METRICS, cell_columns:['value','reason','operands'], operand_columns:['role','span','evidence','original'],
+    evidence_columns:['accession','published_at','hash'], roles:ROLES};
+  const TRENDS_V2_KEYS = ['status','reason','scope','currency','hashes','evidence','spans','periods','operands','grid'];
+  const OVERRIDES = ['period_basis','period_start','scope','currency','unit','share_basis'];
+  class Bad extends Error {}
+  const need = ok => { if (!ok) throw new Bad(); };
+  const int = x => Number.isSafeInteger(x);
+  const idxOk = (x, size) => int(x) && x >= 0 && x < size;
+  const isList = Array.isArray;
+  const isObj = x => x !== null && typeof x === 'object' && !isList(x);
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const instantOk = s => typeof s === 'string' && /^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?Z$/.test(s) && day(s.slice(0, 10));
+  function unpackDay(v) {
+    if (v === null) return null;
+    need(int(v) && v >= 10000101 && v <= 99991231);
+    const t = String(Math.floor(v / 10000)).padStart(4, '0') + '-' + String(Math.floor(v / 100) % 100).padStart(2, '0') + '-' + String(v % 100).padStart(2, '0');
+    need(day(t));
+    return t;
+  }
+  function unpackAccession(t, issuer) {
+    need(typeof t === 'string');
+    if (/^[0-9]{2}-[0-9]{6}$/.test(t)) return issuer + '-' + t;
+    const full = /^([0-9]{10})-([0-9]{2}-[0-9]{6})$/.exec(t);
+    need(full === null || full[1] !== issuer);   // one encoding: the issuer prefix is always left out
+    return t;
+  }
+  function ttmStart(end) {   // (end - 1 year, Feb 29 -> Feb 28) + 1 day
+    let [y, m, d] = end.split('-').map(Number);
+    y -= 1;
+    if (m === 2 && d === 29) d = 28;
+    const t = new Date(Date.UTC(y, m - 1, d + 1));
+    return t.toISOString().slice(0, 10);
+  }
+  function defaults(metric, frequency, start, end, scope, cur) {
+    const basis = frequency === 'FQ' && metric === 'roic' ? 'TTM' : frequency;
+    const unit = metric === 'revenue' || metric === 'fcf' ? cur : metric === 'diluted_eps' ? String(cur) + '/shares' : 'ratio';
+    return {period_basis:basis, period_start:basis === 'TTM' ? ttmStart(end) : start, scope, currency:cur, unit,
+      share_basis:metric === 'diluted_eps' ? 'SPLIT_ADJUSTED' : null};
+  }
+  function expandOperands(rows) {
+    need(isList(rows));
+    const out = [];
+    for (let row of rows) {
+      if (int(row)) { need(out.length > 0); const p = out[out.length - 1]; row = [row, p[1], p[2]]; }
+      else need(isList(row) && (row.length === 3 || row.length === 4)
+        && !(out.length && row.length === 3 && same(row.slice(1, 3), out[out.length - 1].slice(1, 3))));   // must have been compacted
+      out.push(row);
+    }
+    return out;
+  }
+  function cellIndices(entries, expanded, size) {
+    need(isList(entries) && entries.length <= size);
+    const idx = [];
+    for (const e of entries) {
+      if (isList(e) && e.length === 2) {
+        need(e.every(int) && e[1] >= 3 && e[0] >= 0 && e[0] + e[1] <= size && idx.length + e[1] <= size);
+        for (let k = 0; k < e[1]; k++) idx.push(e[0] + k);
+      } else if (isList(e)) {
+        need(e.length === 4 && e.every(int));
+        const prior = expanded.get(e[0] + ',' + e[1]);
+        need(prior !== undefined && e[3] >= 2 && e[2] >= 0 && e[2] + e[3] <= prior.length && idx.length + e[3] <= size);
+        idx.push(...prior.slice(e[2], e[2] + e[3]));
+      } else {
+        need(idx.length + 1 <= size);
+        idx.push(e);
+      }
+    }
+    return idx;
+  }
+  function unique(table) { need(new Set(table.map(e => JSON.stringify(e))).size === table.length); }
+  function decodeTrends(tr, issuer, asOf) {
+    need(isObj(tr) && Object.keys(tr).length === TRENDS_V2_KEYS.length && TRENDS_V2_KEYS.every(k => Object.hasOwn(tr, k)));
+    const {hashes, evidence, periods, grid} = tr;
+    need([hashes, evidence, tr.spans, periods, tr.operands, grid].every(isList));
+    const operands = expandOperands(tr.operands);
+    need(tr.spans.every(s => isList(s) && s.length === 2));
+    const spans = tr.spans.map(s => s.map(unpackDay));
+    const base = {status:tr.status, reason:tr.reason};
+    if (!periods.length) {
+      need(tr.scope === null && tr.currency === null && !(hashes.length || evidence.length || spans.length || operands.length || grid.length));
+      return {...base, rows:[]};
+    }
+    for (const t of [hashes, evidence, spans, periods, operands]) unique(t);
+    need(hashes.every(hash) && (hashes.length === 0) === (evidence.length === 0));
+    const width = hashes.length === 1 ? 2 : 3;
+    for (const e of evidence) need(isList(e) && e.length === width && typeof e[0] === 'string' && instantOk(e[1]) && e[1] <= asOf
+      && (width === 2 || idxOk(e[2], hashes.length)));
+    const accessions = evidence.map(e => unpackAccession(e[0], issuer));
+    need(width === 2 || new Set(evidence.map(e => e[2])).size === hashes.length);
+    for (const s of spans) need((s[0] === null || day(s[0])) && day(s[1]) && (s[0] === null || s[0] <= s[1]));
+    for (const p of periods) need(isList(p) && p.length === 2 && (p[0] === 'FY' || p[0] === 'FQ') && idxOk(p[1], spans.length) && spans[p[1]][0] !== null);
+    for (const op of operands) {
+      need(isList(op) && (op.length === 3 || op.length === 4) && idxOk(op[0], ROLES.length));
+      const role = ROLES[op[0]], assumed = ASSUMPTION_ROLES.includes(role);
+      need(role === UNKNOWN_ROLE ? op[1] === null : idxOk(op[1], spans.length));
+      need(assumed ? op[2] === null : idxOk(op[2], evidence.length));
+      // original: only on a fact operand; another filing's evidence index that precedes the superseding one, or null
+      need(op.length === 3 || !assumed && role !== UNKNOWN_ROLE
+        && (op[3] === null || idxOk(op[3], evidence.length) && op[3] !== op[2] && evidence[op[3]][1] < evidence[op[2]][1]));
+    }
+    const usedSpans = new Set([...periods.map(p => p[1]), ...operands.filter(o => o[1] !== null).map(o => o[1])]);
+    const usedEvidence = new Set([...operands.filter(o => o[2] !== null).map(o => o[2]), ...operands.filter(o => o.length === 4 && o[3] !== null).map(o => o[3])]);
+    need(usedSpans.size === spans.length && usedEvidence.size === evidence.length);
+    need(grid.length === METRICS.length && grid.every(line => isList(line) && line.length === periods.length));
+    const rows = [], usedOps = new Set(), usedPeriods = new Set(), expanded = new Map();
+    const ref = e => e === null ? {accession:null, sha256:null, published_at:null}
+      : {accession:accessions[e], sha256:hashes[width === 2 ? 0 : evidence[e][2]], published_at:evidence[e][1]};
+    METRICS.forEach((metric, m) => grid[m].forEach((cell, p) => {
+      if (cell === null) return;
+      need(isList(cell) && (cell.length === 3 || cell.length === 4) && isList(cell[2]));
+      const idx = cellIndices(cell[2], expanded, operands.length);
+      expanded.set(m + ',' + p, idx);
+      need(idx.every(i => idxOk(i, operands.length)) && new Set(idx).size === idx.length);
+      const over = cell.length === 4 ? cell[3] : {};
+      need(isObj(over) && Object.keys(over).every(k => OVERRIDES.includes(k)) && (cell.length === 3 || Object.keys(over).length > 0));
+      idx.forEach(i => usedOps.add(i));
+      usedPeriods.add(p);
+      const [freq, span] = periods[p], [start, end] = spans[span];
+      const scope = Object.hasOwn(over, 'scope') ? over.scope : tr.scope, cur = Object.hasOwn(over, 'currency') ? over.currency : tr.currency;
+      const dflt = defaults(metric, freq, start, end, tr.scope, tr.currency);
+      dflt.unit = defaults(metric, freq, start, end, scope, cur).unit;
+      need(Object.keys(over).every(k => !same(over[k], dflt[k])));   // one encoding: no redundant override
+      const value = {...dflt, ...over};
+      let restated = false;
+      const ops = idx.map(i => {
+        const [role, opSpan, e] = operands[i];
+        const o = {role:ROLES[role], period_start:opSpan === null ? null : spans[opSpan][0], period_end:opSpan === null ? null : spans[opSpan][1], ...ref(e)};
+        if (operands[i].length === 4) restated = true;
+        return o;
+      });
+      const keyed = new Map();
+      for (const o of ops) if (o.accession !== null) keyed.set(JSON.stringify([o.accession, o.sha256, o.published_at]), o);
+      const refs = [...keyed.keys()].sort((a, b) => {
+        const x = JSON.parse(a), y = JSON.parse(b);
+        for (let k = 0; k < 3; k++) if (x[k] !== y[k]) return x[k] < y[k] ? -1 : 1;
+        return 0;
+      }).map(k => { const [accession, sha256, published_at] = JSON.parse(k); return {accession, sha256, published_at}; });
+      const row = {metric, frequency:freq, period_basis:value.period_basis, fiscal_period:{start:value.period_start, end},
+        scope:value.scope, unit:value.unit, currency:value.currency, value:cell[0], reason:cell[1], evidence_refs:refs};
+      if (value.share_basis !== null) row.share_basis = value.share_basis;
+      if (restated) row.restated = true;
+      rows.push(row);
+    }));
+    need(usedOps.size === operands.length && usedPeriods.size === periods.length);
+    return {...base, rows};
+  }
+  function decodeV2(doc) {
+    try {
+      need(isObj(doc) && doc.schema === 'company-financial-charts/2' && isList(doc.issuers) && instantOk(doc.as_of));
+      for (const [k, v] of Object.entries(V2_HEADER)) need(same(doc[k], v));
+      const out = {};
+      for (const [k, v] of Object.entries(doc)) if (k !== 'issuers' && !Object.hasOwn(V2_HEADER, k)) out[k] = v;
+      out.schema = 'company-financial-charts/1';
+      out.issuers = doc.issuers.map(i => {
+        need(isObj(i) && Object.keys(i).length === 4 && ['issuer_id','trends','guidance','growth'].every(k => Object.hasOwn(i, k)));
+        need(cik(i.issuer_id) && i.issuer_id !== '0000000000');
+        return {...i, trends:decodeTrends(i.trends, i.issuer_id, doc.as_of)};
+      });
+      return out;
+    } catch (e) {
+      if (e instanceof Bad || e instanceof TypeError || e instanceof RangeError) return null;
+      throw e;
+    }
+  }
   function parse(doc) {
+    if (doc && doc.schema === 'company-financial-charts/2') doc = decodeV2(doc);
     if (!doc || doc.schema !== 'company-financial-charts/1' || !instant(doc.as_of)
         || !text(doc.population_id) || !text(doc.population_version) || !day(doc.roster_day)
         || doc.roster_day > doc.as_of.slice(0, 10) || !hash(doc.roster_sha256) || !Array.isArray(doc.issuers)) return null;
@@ -207,5 +384,5 @@
         })};
     })};
   }
-  return Object.freeze({load, company, annualGrowth});
+  return Object.freeze({load, company, annualGrowth, parse, decodeV2});
 });
