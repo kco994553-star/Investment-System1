@@ -162,11 +162,25 @@ def _secret_free(row):
     return not any(isinstance(row.get(k), str) and p.search(row[k]) for k in ('title', 'link') for p in SECRET_PATTERNS)
 
 
-def collect(gdelt, ir, counts):
+def gdelt_order(start=0):
+    """[(company_index, company_id)] in request order. company_index stays the 1-based place in GDELT_COMPANIES (log and
+    failure rows keep their meaning); the order starts at `start` (mod the count) and wraps, so a rate limit that stops
+    the run early does not always leave the same companies unrequested (directive 12/18 A-6)."""
+    rows = list(enumerate(ns.GDELT_COMPANIES, start=1))
+    k = start % len(rows) if rows else 0
+    return rows[k:] + rows[:k]
+
+
+def gdelt_start_for(day):
+    """Daily start place: the UTC calendar day's ordinal, so each day begins one company later."""
+    return day.toordinal()
+
+
+def collect(gdelt, ir, counts, *, start=0):
     """{'GDELT': {...}, 'IR': {...}} collected this run; failures as (source, company_index, code)."""
     collected, failures = {'GDELT': {}, 'IR': {}}, []
     stopped, limited = None, 0
-    for index, cid in enumerate(ns.GDELT_COMPANIES, start=1):
+    for index, cid in gdelt_order(start):
         if stopped is not None:
             failures.append(('GDELT', index, 'NOT_RUN_' + stopped))
             continue
@@ -246,7 +260,8 @@ def _summary(payload):
             + ' '.join(f'{c.lower()}={by[c]}' for c in ns.CLASSIFICATIONS))
 
 
-def run(out, *, live, preserve_only=False, now=_utc_now, gdelt_kwargs=None, ir_kwargs=None, open_previous=None):
+def run(out, *, live, preserve_only=False, now=_utc_now, gdelt_kwargs=None, ir_kwargs=None, open_previous=None,
+        gdelt_start=None):
     try:
         previous, previous_body, reason, prior, not_carried = load_previous(open_previous)
     except Exception:
@@ -279,7 +294,7 @@ def run(out, *, live, preserve_only=False, now=_utc_now, gdelt_kwargs=None, ir_k
                            **(gdelt_kwargs or {}))
     ir = nf.PacedClient(min_interval=nf.IR_MIN_INTERVAL, budget=nf.IR_REQUEST_BUDGET, **(ir_kwargs or {}))
     try:
-        collected, failures = collect(gdelt, ir, counts)
+        collected, failures = collect(gdelt, ir, counts, start=gdelt_start_for(now().date()) if gdelt_start is None else gdelt_start)
     except Exception:
         collected, failures = {'GDELT': {}, 'IR': {}}, [('ALL', 0, 'NEWS_SOURCE_FAILED')]
     for source, index, code in failures:
