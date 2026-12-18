@@ -823,7 +823,8 @@ async function privateDetail(browser, server) {
       await invariants(c.page, L('phase'));
       // without the section: every line says so, the same elements and attributes
       const none = await macro((pack) => { delete pack.sections.market_snapshot; }), pn = await look(none.page);
-      same([Object.values(pn.lines).every((t) => t.startsWith('시장 위치를 읽지 못했습니다')), pn.shape], [true, ph.shape], L('phase: the section is not published — said in every line, the same elements and attributes — ' + JSON.stringify(Object.values(pn.lines).map((t) => t.slice(0, 40))) + ' ' + pn.shape.filter((x, i) => x !== ph.shape[i]).slice(0, 3).join(' | ')));
+      const said = await none.page.$eval('[data-card=phase] .reason', (e) => e.textContent);
+      same([said.startsWith('시장 위치를 읽지 못했습니다'), [...Object.values(pn.lines), ...Object.values(pn.sectors)].every((t) => t === '\u2014'), pn.shape], [true, true, ph.shape], L('phase: the section is not published — said once, a dash in each line and sector row (2026-12-18 review: no repeated notice), the same elements and attributes — ' + JSON.stringify(Object.values(pn.lines).map((t) => t.slice(0, 40))) + ' ' + pn.shape.filter((x, i) => x !== ph.shape[i]).slice(0, 3).join(' | ')));
       // #747 review: the card does not hang on the public publication — with the public file missing (404) and a good private
       // pack it is still shown; the public macro cards keep their own condition (the tab's placeholder stands in)
       { const off = await open(width, pinned.publication_id);
@@ -1013,8 +1014,10 @@ async function privateDetail(browser, server) {
       await m.page.goto(server.base + 'app-scope.html'); await m.page.locator('[data-band=live]').waitFor();
       await m.page.click('[data-k=zone-private]'); await m.page.locator('[data-gidx]').waitFor();
       await m.page.waitForFunction(() => !document.querySelector('[data-gidx] [data-ram-price]').textContent.includes('읽는 중'));
-      const ink = await m.page.$eval('[data-gidx-chart]', (cv) => { const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height - 20).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 100) n++; return n; });
-      same(ink > 0, want, L('index: one session ' + (level === null ? 'missing draws nothing' : 'with a level is one dot')));
+      // Ink outside the middle band where an empty chart writes its fixed note (2026-12-18 review: no blank box).
+      const ink = await m.page.$eval('[data-gidx-chart]', (cv, skip) => { const H = cv.height, band = skip ? H / 9 : -1, d = cv.getContext('2d').getImageData(0, 0, cv.width, H - 20).data; let n = 0, w = cv.width;
+        for (let i = 3; i < d.length; i += 4) { const y = Math.floor((i - 3) / 4 / w); if (d[i] > 100 && Math.abs(y - H / 2) > band) n++; } return n; }, level === null);
+      same(ink > 0, want, L('index: one session ' + (level === null ? 'missing draws no line (only the note)' : 'with a level is one dot')));
       await m.context.close(); }
     await invariants(o2.page, L('invariants'));
     // 공개: nothing of it.
@@ -1405,6 +1408,50 @@ function qcDoc() {
    file with every company put round-robin in the synthetic sectors of qcDoc (one sub-industry each). 관계 요약 counts supplier
    facts by sector pair through Codex's sectorPairs (expected value from the part itself), the 전체 시장 cycle rows open their
    sector, and a sector's 매크로 tab shows that sector's own cycle. Never published with the stand-in. */
+/* 2026-12-18 review (owner's GPT Work comparison, reproduced in this browser): with the private pack holding only prices (the
+   live state of the day: 8 of 9 sections not published), signed in, at 360 · 390 · 412 · 768 · 1440 px —
+   no page wider than the screen; the current tab inside the tab row; a not-published reason said once per card (phase,
+   radar), not on every line; private cards name their own source, not 「예시 자료」; the band and the filter do not call the
+   signed-in state 「비공개 구역 전용」 or 「아직 연결 전」; an index chart with nothing to draw writes its note, not a blank box. */
+async function uxWalk(browser, server) {
+  phase = 'ux review';
+  const KEY = 'NASDAQ:ABNB';
+  for (const width of [360, 390, 412, 768, 1440]) {
+    const L = (m) => `${width} ux: ${m}`;
+    const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: width < 1024 }), page = await context.newPage(), errors = [];
+    await page.addInitScript(trap);
+    const copy = hookupCopy({ edit: (pack) => { const one = Object.values(pack.sections.company_prices)[0]; pack.sections = { company_prices: { ABNB: { ...one, symbol: 'ABNB' } } }; } });
+    await context.route('**/scope-part-private-hookup.js*', (r) => r.fulfill({ status: 200, contentType: 'text/javascript; charset=utf-8', body: copy.body }));
+    await O.routeOfficial(context);
+    page.on('pageerror', (x) => errors.push(String(x)));
+    await page.goto(server.base + 'app-scope.html'); await page.locator('[data-band=live]').waitFor();
+    await page.click('[data-k=zone-private]'); await page.waitForFunction(() => { const e = document.querySelector('[data-priv-strip]'); return !!e && !e.textContent.includes('읽는 중'); });
+    const fit = () => page.evaluate(() => { const row = document.querySelector('.sc-tabs-row'), on = row.querySelector('.sc-tab-on'), a = row.getBoundingClientRect(), b = on.getBoundingClientRect();
+      return { wide: document.documentElement.scrollWidth - innerWidth, tab: b.left >= a.left - 1 && b.right <= a.right + 1 }; });
+    for (const t of ['leaderboard', 'qgv', 'technical', 'macro', 'news', 'portfolio', 'prompts']) {
+      await page.click(`[data-k=tab-${t}]`); await page.waitForTimeout(250);
+      same(await fit(), { wide: 0, tab: true }, L(t + ': the page is not wider than the screen and the current tab is in view'));
+    }
+    // 매크로: the phase card says its reason once.
+    await page.click('[data-k=tab-macro]'); await page.locator('[data-card=phase]').waitFor();
+    same(await page.$eval('[data-card=phase]', (c) => [(c.textContent.match(/시장 위치를 읽지 못했습니다/g) || []).length, c.querySelector('[data-priv-chip]').textContent]), [1, '비공개 · 시장 위치'], L('phase: the reason once, its own source chip'));
+    // 리더보드: the index chart writes its note when it has nothing to draw.
+    await page.click('[data-k=tab-leaderboard]'); await page.locator('[data-gidx-chart]').waitFor(); await page.waitForTimeout(200);
+    ok(await page.$eval('[data-gidx-chart]', (cv) => { const H = cv.height, d = cv.getContext('2d').getImageData(0, Math.round(H * 0.4), cv.width, Math.round(H * 0.2)).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 100) n++; return n > 50; }), L('index: a note in the empty chart'));
+    if (width >= 1024) same(await page.$eval('[data-unusable=technical]', (e) => e.textContent.includes('비공개 구역 전용')), false, L('filter: signed in, not 「비공개 구역 전용」'));
+    // 기업 홈 and 기술적 분석: the radar reason once; the technical card is private prices, not 「예시 자료」.
+    await page.fill('[data-k=search]', 'ABNB'); await page.locator(`[data-hit="${KEY}"]`).click(); await page.locator('[data-card=radar]').waitFor();
+    await page.waitForFunction(() => !document.querySelector('[data-card=radar] .reason').textContent.includes('읽는 중'));
+    same(await page.$eval('[data-card=radar]', (c) => [(c.textContent.match(/레이더를 읽지 못했습니다/g) || []).length, c.querySelector('[data-priv-chip]').textContent]), [1, '비공개 · 스탯'], L('radar: the reason once, its own source chip'));
+    await page.click('[data-k=tab-technical]'); await page.locator('[data-card=tech]').waitFor();
+    await page.waitForFunction(() => document.querySelector('[data-card=tech] .sc-tech-head').textContent.startsWith('일봉 '));
+    same(await page.evaluate(() => [document.querySelector('[data-card=tech] [data-priv-chip]').textContent, document.querySelector('[data-card=tech]').textContent.includes('예시 자료'), document.querySelector('[data-band]').textContent.includes('아직 연결 전')]),
+      ['비공개 · KIS 일봉', false, false], L('technical: its own source, not 예시 자료, and the band does not call the tab unconnected'));
+    await invariants(page, L('technical'));
+    same(errors, [], L('no page error'));
+    await context.close();
+  }
+}
 async function classWalk(browser, server) {
   phase = 'classified-stand-in';
   const LV = require(path.join(ROOT, 'implementation/src/investment_system/product/web_app_scope/scope-public-live.js'));
@@ -2923,6 +2970,7 @@ async function loginWalk(browser, server) {
     await ecWalk(browser, server);
     await qgvCmpWalk(browser, server);
     await classWalk(browser, server);
+    await uxWalk(browser, server);
     await chWalk(browser, server);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await liveWalk(browser, server, w, h);
     for (const [w, h] of [[390, 844], [1440, 1000]]) await newsEdges(browser, server, w, h);
