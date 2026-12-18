@@ -1316,14 +1316,15 @@ function radarCard(r){
  const o=RADAR[r.company_id].out,ok=radarOk(o),wait=!o?'비공개 자료를 읽는 중입니다':ok?null:'레이더를 읽지 못했습니다 · '+({NOT_COLLECTED:'아직 수집 전',OUT_OF_SCOPE:'범위 밖',UNAVAILABLE:'받지 못함'}[o.state]||o.state)+(o.reason?' · '+radarWhy(o.reason):'');
  const line=(scope)=>ok?o.lines.find(l=>l.scope===scope)||null:null;
  const cell=(l,i)=>{if(!l||!l.axes)return'NA'+(l&&l.reason?' · '+radarWhy(l.reason):'');const c=l.axes[i];return c.value!==null?fx(c.value,0)+(c.n!==undefined?' (유효 '+c.n+')':''):'NA · '+radarWhy(c.reason)+(c.n!==undefined?' ('+c.n+'곳)':'');};
- const legend=(scope,ko,mark)=>{const l=line(scope);return wait||(mark+' '+ko+(l&&l.name?' · '+l.name:'')+(scope!=='company'&&l&&l.members!==null?' · 비교 기업 '+l.members+'곳 · 중앙값':'')+(l&&!l.axes?' · NA · '+radarWhy(l.reason):''));};
+ // The wait or failure sentence is said once (above the legend); the ten lines below keep their places with a dash.
+ const legend=(scope,ko,mark)=>{const l=line(scope);return wait?'—':(mark+' '+ko+(l&&l.name?' · '+l.name:'')+(scope!=='company'&&l&&l.members!==null?' · 비교 기업 '+l.members+'곳 · 중앙값':'')+(l&&!l.axes?' · NA · '+radarWhy(l.reason):''));};
  const title='스탯 레이더 · '+r.display_name;
  return card('radar',{label:title},head(title),
   h('canvas',{class:'sc-priv-chart sc-radar-chart',width:'440',height:'400',dataset:{radarChart:''},role:'img','aria-label':'비공개 스탯 레이더 · 값은 아래 줄에 있습니다'}),
   h('p',{class:'reason'},ram(wait||('평가일 '+o.asOf+(o.state==='STALE'?' · 갱신 지연':'')+' · 점수는 0~100 표시 점수 · 가격에서 나온 축 포함'))),
   h('div',{class:'sc-radar-legend',dataset:{radarLegend:''}},...RADAR_LINES.map(([scope,ko],i)=>h('p',{class:'sc-radar-line',dataset:{radarLine:scope}},ram(legend(scope,ko,['━━','╌╌','┈┈','─ ·'][i]))))),
   h('div',{class:'sc-tech-list',dataset:{radarAxes:''}},...RADAR_AXES.map(([id,ko],i)=>h('div',{class:'sc-tech-row',dataset:{radarAxis:id}},h('b',null,ko),
-   h('p',{class:'sc-tech-val'},ram(wait||RADAR_LINES.map(([scope,name])=>name+' '+cell(line(scope),i)).join(' · ')))))),
+   h('p',{class:'sc-tech-val'},ram(wait?'—':RADAR_LINES.map(([scope,name])=>name+' '+cell(line(scope),i)).join(' · ')))))),
   h('p',{class:'reason'},'기업과 세 비교군(시장 · 섹터 · 하위 산업)의 중앙값입니다 · 공식 점수와 순위는 그대로이고 여기서 다시 계산하지 않습니다'));
 }
 function drawRadar(c){
