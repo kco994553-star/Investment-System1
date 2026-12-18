@@ -109,6 +109,7 @@ def group_history(quarters, *, direction_lag=1, baseline_window=8, confirm=False
                         value=value, baseline=baseline, direction=direction, phase=phase, reason=reason,
                         company_growth_pp=values))
     durations = completed_periods(out, 'QUARTER')
+    durations['phase_basis'] = 'CONFIRMED' if confirm else 'PROVISIONAL'
     # Measure recurrence using distances between observed peaks (positive to negative change).
     segment = []
     for row in reversed(out):
@@ -162,6 +163,8 @@ def monthly_history(kind, audience, packets):
                     row['sma200'] = sma if finite(sma) and sma > 0 else None
         rows.append(row)
     phases = MARKET if kind == 'MARKET' else ('NORMAL','CAUTION','WARNING') if kind == 'WARNING' else PHASES
+    if kind == 'WARNING' and any(row['phase'] == 'GOOD' for row in rows):
+        phases = (*phases, 'GOOD')
     stats = completed_periods(rows, 'MONTH', phases)
     return dict(method='AS_KNOWN', history=rows, durations=stats)
 
@@ -188,5 +191,5 @@ def sensitivity(quarters):
     if n < 8:
         return dict(events=n, matching=None, effect_pp=None, grade=None, reason='FEWER_THAN_8_EVENTS')
     effect = median(pairs)
-    return dict(events=n, matching=sum(v*effect>0 for v in pairs), effect_pp=effect,
+    return dict(events=n, matching=sum(v*effect>0 for v in pairs) if effect else None, effect_pp=effect,
                 grade='SMALL' if abs(effect)<1 else 'MODERATE' if abs(effect)<3 else 'LARGE', reason=None)

@@ -80,3 +80,30 @@ def test_known_noisy_cycle_research_candidate():
     result = group_history(sample, **rules)
     assert abs(result['durations']['typical_cycle']-20) <= 3
     assert group_history(sample[:36], **rules)['history'] == result['history'][:36]
+
+
+def test_good_warning_is_preserved_as_observed_phase():
+    from investment_system.research.scope_cycle_history import monthly_history
+    packets = []
+    for month, state in enumerate(['NORMAL', 'GOOD', 'GOOD', 'CAUTION'], 1):
+        day = f'2026-{month:02}-28'
+        cutoff = day+'T15:00:00Z'
+        source = dict(day=day, kind='WARNING', audience='PUBLIC', method='AS_KNOWN',
+                      available_at=cutoff, sha256='b'*64, value=1, state=state)
+        packets.append(dict(day=day, cutoff=cutoff, source=source))
+    result = monthly_history('WARNING','PUBLIC',packets)
+    assert result['durations']['phases']['GOOD']['median'] == 2
+    assert [r['phase'] for r in result['history']] == ['NORMAL','GOOD','GOOD','CAUTION']
+
+
+def test_zero_effect_has_no_comparison_direction():
+    from investment_system.research.scope_cycle_history import sensitivity
+    rows = [dict(day=f'{2000+i//4}-{1+3*(i%4):02}-01', driver_change=(-1)**i,
+                 growth_pp=0) for i in range(24)]
+    result = sensitivity(rows)
+    assert result['events'] == 15 and result['effect_pp'] == 0 and result['matching'] is None
+
+
+def test_duration_phase_basis():
+    assert group_history([],confirm=True)['durations']['phase_basis'] == 'CONFIRMED'
+    assert group_history([])['durations']['phase_basis'] == 'PROVISIONAL'
