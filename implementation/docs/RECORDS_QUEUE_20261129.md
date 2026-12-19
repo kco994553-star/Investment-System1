@@ -987,3 +987,6 @@
 - 03:11 점검: #437 7859617760 자문 세션이 D-1218-1 승인 전달 → Main 확인 7859852305. 세션 간 전달이라 Main 채팅에서 대표 직접 확인 대기, 비공개 #66 head d84b8a44 미병합.
 - 04:05 일일 수집 run 50441315913(기준 259509e2) 사전 점검 5건 통과, 성공 04:23Z. 봉 517, 거절 0, 호출 525, 검증일 10/10, pack=skipped reason=no_input pointer=kept. #437 7860772753.
 - 01:11~10:11 시간별 점검: 병합 0, 게시 0.
+- 19:5xZ D-1218-1 대표 직접 확인(Main 채팅 「진행해」). 비공개 #66 병합 d84b8a44 → 7400989ee22553e4fcb1cd2c9826ac425c5e6486. 범위 259509e2..7400989e, 새 파일만. 키 blob 동일: kis-stock-publish 885d33ce4347, kis-year-pages 56ad440c4cf6, kis-daily-collect e7c490911389, kis-recent-pages a947168d1e7c, kis-auth-check 3ad3c28d9941, tools 1e9cd7cadf72. 진행 중 계획 없음(정렬 불필요). 일일 예약 기준 SHA → 7400989e 같은 단계 이동.
+- private-assembly 첫 판 run 50532670203 성공: public-inputs-20261218, whole 1·company 1, members 504, unresolved 6, events 1988, upload 2·verify 불일치 0, commit pushed. generation 3e2f6e09.
+- 후속 비공개 #67(1aee3c71): #66에 섞인 pyc 1개 삭제 + .gitignore. 리뷰 요청.
