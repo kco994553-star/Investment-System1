@@ -2167,6 +2167,8 @@ async function walk(browser, server, width, height) {
   // opens its tab with the company kept; the AI 정리 slots say 준비 중 and nothing is requested.
   same(await page.$$eval('.sc-center [data-card]', (c) => c.map((x) => x.dataset.card)), ['company', 'core', 'analysis', 'rel', 'more', 'ask', 'table'], 'company home order (관계망 between 다섯 가지 분석 and 기업 더 알기, 시안)');
   same([await page.$eval('[data-card=rel] [data-rel-why]', (e) => e.textContent), await page.$$eval('[data-card=rel] svg', (l) => l.length)], ['예시 자료에는 관계가 없습니다', 0], 'example data: 관계망 says it has no relations, draws nothing');
+  same(await page.$$eval('[data-core-chart]', (l) => l.filter((x) => x.dataset.coreChart !== 'price').map((x) => [(x.querySelector('.sc-cc-wait') || {}).textContent || null, x.querySelectorAll('svg').length])),
+    [['예시 자료에는 재무 차트가 없습니다', 0], ['예시 자료에는 재무 차트가 없습니다', 0], ['예시 자료에는 재무 차트가 없습니다', 0]], 'example data: ①②④ say there are no financial charts (never a lasting 읽는 중), draw nothing');
   same(await page.$$eval('[data-analysis]', (c) => c.map((x) => x.dataset.analysis)), ['technical', 'macro', 'news', 'portfolio'], 'four analysis cards');
   same(await page.$$eval('[data-ai-slot]', (c) => c.every((x) => x.textContent.includes('준비 중')) && c.length), 4, 'AI 정리 slots are 준비 중');
   same(await page.$$eval('[data-more]', (c) => c.map((x) => [x.dataset.more, x.open])), [['business', false], ['intangible', false], ['margin', false], ['regions', false]], '기업 더 알기 is folded');
