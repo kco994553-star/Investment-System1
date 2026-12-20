@@ -1415,12 +1415,62 @@ function qcDoc() {
    price source (Codex: before the switch, the first private edition, a later one: only the basis day moves); a company's three
    files are read when it is opened, once per session, with the fixed failure words; values only under [data-ram-price] keep the
    same elements; signing out (here or elsewhere) empties the page and it starts again at the sign-in card. */
-async function privOnlyWalk(browser, server) {
-  phase = 'private-only';
-  const KEY = 'NASDAQ:ABNB', DAY = require(path.join(ROOT, 'implementation/src/investment_system/product/web_app_scope/scope-public-live.js')).fromOfficial(O.PUB, {}).population.evaluation_day;
+/* 사용자 흐름 (12/20 지시 A3): signed in on the stand-in reader, at the five widths: search → company home → QGV → 기술적 분석 →
+   매크로 → 뉴스·공시 → back to the company home with the browser's back. The company and the picked tab stay, the picked tab is in
+   view, a tab change starts at the top of the page, the page never scrolls sideways, and the tab and search targets are at least
+   44px tall on touch screens. */
+async function flowWalk(browser, server) {
+  phase = 'user flow';
+  const KEY = 'NASDAQ:ABNB', TABS = ['qgv', 'technical', 'macro', 'news'], FLOW = [];
+  for (const width of [360, 390, 412, 768, 1440]) {
+    const L = (m) => `${width} flow: ${m}`, touch = width < 1024;
+    const f = await privOpen(browser, server, width, { signedIn: true });
+    await f.page.locator('[data-band=private]').waitFor();
+    await f.page.fill('[data-k=search]', 'ABNB');
+    await f.page.locator(`[data-hit="${KEY}"]`).waitFor();
+    const hit = await f.page.$eval(`[data-hit="${KEY}"]`, (e) => e.getBoundingClientRect().height);
+    await f.page.click(`[data-hit="${KEY}"]`);
+    await f.page.locator('[data-card=company]').waitFor();
+    const state = () => f.page.evaluate(() => {
+      const on = document.querySelector('.sc-tab-on'), row = document.querySelector('.sc-tabs-row'), r = on ? on.getBoundingClientRect() : null, rr = row ? row.getBoundingClientRect() : null;
+      const crumbs = [...document.querySelectorAll('.sc-crumbs li')].map((x) => x.textContent.trim());
+      const texts = [...document.querySelectorAll('#scope-app p, #scope-app li, #scope-app small')].map((x) => x.textContent.trim()).filter((t) => t.length > 12);
+      const counts = {}; for (const t of texts) counts[t] = (counts[t] || 0) + 1;
+      return { tab: on ? on.dataset.k : null, company: crumbs[crumbs.length - 1] || null, inView: !!(r && rr && r.left >= rr.left - 1 && r.right <= rr.right + 1),
+        y: Math.round(window.scrollY), wide: document.documentElement.scrollWidth - window.innerWidth,
+        tabH: Math.min(...[...document.querySelectorAll('.sc-tabs-row [data-k^=tab-]')].map((x) => x.getBoundingClientRect().height)),
+        searchH: (document.querySelector('[data-k=search]') || { getBoundingClientRect: () => ({ height: 0 }) }).getBoundingClientRect().height,
+        repeats: Object.entries(counts).filter(([, n]) => n >= 3).map(([t, n]) => n + '× ' + t.slice(0, 40)), lates: document.querySelectorAll('[data-ram-price]').length };
+    });
+    const home = await state();
+    same([home.tab, home.wide <= 0], ['tab-leaderboard', true], L('company home: 기업 홈 tab on, no sideways scroll'));
+    const rows = [['home', home]];
+    for (const t of TABS) {
+      await f.page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await f.page.click(`[data-k=tab-${t}]`);
+      await f.page.waitForFunction((k) => (document.querySelector('.sc-tab-on') || {}).dataset?.k === 'tab-' + k, t);
+      await f.page.waitForTimeout(150);
+      const st = await state(); rows.push([t, st]);
+      same([st.company, st.inView, st.wide <= 0], [home.company, true, true], L(t + ': the company stays, the picked tab is in view, no sideways scroll'));
+    }
+    for (const t of [...TABS].reverse().slice(1).concat(['leaderboard'])) {
+      await f.page.goBack();
+      await f.page.waitForFunction((k) => (document.querySelector('.sc-tab-on') || {}).dataset?.k === 'tab-' + k, t);
+    }
+    const back = await state(); rows.push(['back', back]);
+    same([back.tab, back.company], ['tab-leaderboard', home.company], L('back four times: the company home again, the same company'));
+    if (touch) ok(hit >= 44 && home.tabH >= 44 && home.searchH >= 44, L(`touch targets ≥ 44px (hit ${hit}, tab ${home.tabH}, search ${home.searchH})`));
+    same(f.errors, [], L('no console or page error'));
+    FLOW.push([width, rows.map(([k, x]) => [k, x.y, x.repeats])]);
+    await f.context.close();
+  }
+  if (process.env.FLOW_OUT) require('fs').writeFileSync(process.env.FLOW_OUT, JSON.stringify(FLOW, null, 1));
+}
+// The private-only page on the stand-in reader (privOnlyWalk, flowWalk).
+function privOpen(browser, server, width, opts = {}) {
   const withPrices = (scale) => (pack) => { const one = Object.values(pack.sections.company_prices)[0];
     pack.sections.company_prices = { ABNB: { ...one, symbol: 'ABNB', bars: one.bars.map((b) => Object.fromEntries(Object.entries(b).map(([k, v]) => [k, ['open', 'high', 'low', 'close'].includes(k) ? String(Math.round(Number(v) * scale)) : v]))) } }; };
-  const open = async (width, { signedIn = false, src = { price_source: 'BASELINE_20261111', price_source_since: null }, day = null, ans = {}, scale = 1, loadMode = null } = {}) => {
+  return (async (width, { signedIn = false, src = { price_source: 'BASELINE_20261111', price_source_since: null }, day = null, ans = {}, scale = 1, loadMode = null } = {}) => {
     const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 1024 }), page = await context.newPage(), seen = [], errors = [];
     await page.addInitScript(trap);
     await page.addInitScript(({ src, day, ans, loadMode }) => {
@@ -1436,7 +1486,7 @@ async function privOnlyWalk(browser, server) {
         // __attr: the macro file as macro-evidence/2 with its notice (the site's reader takes v2 once #800 is in).
         const loadMacro = async (g) => { const r = await api.loadMacro(g); return r && r.ok && window.__attr ? { ...r, payload: { ...r.payload, attributions: window.__attr } } : r; };
         live = Object.freeze(Object.assign({}, api, { load, signal: sig, loadMacro,
-          async loadCompany(kind, key) { window.__co.push(kind + ' ' + key); const a = window.__coAns[kind]; return a ? { ok: false, reason: a } : { ok: true, doc: { synthetic: true } }; } })); } });
+          async loadCompany(kind, key) { window.__co.push(kind + ' ' + key); const a = window.__coAns[kind]; return a ? { ok: false, reason: a } : { ok: true, doc: (window.__coDocs || {})[kind] || { synthetic: true } }; } })); } });
     }, { src, day, ans, loadMode });
     // A page loaded again (after a sign-out) starts signed out, as a real reload does.
     const copy = hookupCopy({ signedIn, edit: withPrices(scale) }), later = hookupCopy({ signedIn: false, edit: withPrices(scale) });
@@ -1449,7 +1499,12 @@ async function privOnlyWalk(browser, server) {
     page.on('pageerror', (x) => errors.push(String(x)));
     await page.goto(server.base + 'app-scope.html');
     return { context, page, seen, errors };
-  };
+  })(width, opts);
+}
+async function privOnlyWalk(browser, server) {
+  phase = 'private-only';
+  const KEY = 'NASDAQ:ABNB', DAY = require(path.join(ROOT, 'implementation/src/investment_system/product/web_app_scope/scope-public-live.js')).fromOfficial(O.PUB, {}).population.evaluation_day;
+  const open = (width, opts) => privOpen(browser, server, width, opts);
   const data = (seen) => seen.filter((u) => DATA.has(new URL(u).pathname.split('/').pop())).length;
   const bandText = (page) => page.$eval('[data-band]', (e) => e.textContent);
   for (const width of [390, 1440]) {
@@ -1480,12 +1535,17 @@ async function privOnlyWalk(browser, server) {
       [0, 0, 2, true], L('signed in: no zone switch, the edition table (not the operating-pack one), the reader asked once more'));
     await invariants(a.page, L('signed in'));
     // 4. A company: its three files once per session, the fixed words, 다시 읽기 on a press only.
-    await a.page.evaluate(() => { window.__coAns = { relations: 'PRIVATE_NOT_READY', disclosures: 'PRIVATE_COMPANY_NOT_FOUND' }; });
+    await a.page.evaluate((charts) => { window.__coAns = { relations: 'PRIVATE_NOT_READY', disclosures: 'PRIVATE_COMPANY_NOT_FOUND' }; window.__coDocs = { charts }; },
+      FIN_FIX.payloadV2One(O.PUB.rows[KEY].cik));
     await a.page.fill('[data-k=search]', 'ABNB'); await a.page.locator(`[data-hit="${KEY}"]`).click();
     await a.page.waitForFunction(() => { const e = document.querySelector('[data-co-routes]'); return !!e && !e.textContent.includes('읽는 중'); });
     const words = () => a.page.$$eval('[data-co-route]', (l) => l.map((x) => x.dataset.coRoute + ' ' + x.textContent));
     same(await words(), ['charts 읽음', 'relations 준비 중', 'disclosures 이 기업은 자료 범위 밖'], L('company files: 읽음 · 준비 중 · 범위 밖'));
     same(await a.page.evaluate(() => window.__co), ['charts ABNB', 'relations ABNB', 'disclosures ABNB'], L('each file asked once with the company key'));
+    // 핵심 차트 ①②④ from the company's own charts document (schema 2, one issuer), never the public file.
+    await a.page.locator('[data-fin-values]').waitFor();
+    same([await a.page.$eval('[data-fin-values]', (e) => e.textContent), await a.page.$$eval('[data-fin-restated]', (l) => l.length), a.seen.filter((u) => u.includes(FIN_FIX.FILE)).length],
+      ['FY2023 $800 · FY2024 $905 (정정됨) · FY2025 $1,000', 1, 0], L('① reads the charts document: the restated year marked, the public financial file never asked'));
     ok((await a.page.$eval('[data-card=company] [data-v-source]', (e) => e.textContent)).startsWith('V 출처: 비공개 공식 판 · 11/11 기준본'), L('the company V line names the source'));
     await a.page.click('[data-k=tab-qgv]'); await a.page.click('[data-k=tab-leaderboard]'); await a.page.locator('[data-co-routes]').waitFor();
     same((await a.page.evaluate(() => window.__co)).length, 3, L('opened again: nothing asked again'));

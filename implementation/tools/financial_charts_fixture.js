@@ -59,4 +59,6 @@ function payloadGap(ciks, year) {
   doc.issuers[0].trends.rows = doc.issuers[0].trends.rows.filter((r) => !(r.metric === 'revenue' && r.fiscal_period.end.startsWith(String(year))));
   return doc;
 }
-module.exports = { FILE, payload, payloadV2, payloadGap };
+// The private charts route's answer (#797): the same schema-2 document for one issuer only.
+function payloadV2One(cik) { const doc = payloadV2(cik); doc.issuers = doc.issuers.slice(0, 1); return doc; }
+module.exports = { FILE, payload, payloadV2, payloadV2One, payloadGap };

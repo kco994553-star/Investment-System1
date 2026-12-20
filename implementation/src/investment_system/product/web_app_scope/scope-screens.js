@@ -956,8 +956,24 @@ function askFin(){
  Part.load({fetch:W.fetch.bind(W)}).then(done,()=>done(null));
 }
 // What the part says for this company, or a sentence why there is nothing to draw.
+// 비공개 전용 (P2): the company's own chart document comes through the reader (charts route, one issuer, schema 2); it is read
+// by the same part, so the checks and the drawing are the public file's. A refused document is said once, never drawn.
+function finPriv(r){
+ const x=CO['charts|'+r.company_id];
+ if(!x||x.state==='loading')return{why:'읽는 중'};
+ if(x.state!=='ready')return{why:x.reason==='PRIVATE_COMPANY_NOT_FOUND'?'이 기업은 재무 자료 범위 밖입니다':x.reason==='PRIVATE_NOT_READY'?'준비 중 · 재무 자료 게시 전':'재무 자료를 읽지 못했습니다'};
+ const Part=W.IS2ScopeParts&&W.IS2ScopeParts.companyFinancialCharts;
+ if(!Part||typeof Part.parse!=='function')return{why:'재무 자료를 읽지 못했습니다'};
+ if(!('fin' in x)){let d=null;try{d=Part.parse(JSON.parse(JSON.stringify(x.doc)));}catch(_){d=null;}x.fin=d&&Array.isArray(d.issuers)&&d.issuers.length===1?d:null;}
+ if(!x.fin)return{why:'재무 자료를 읽지 못했습니다'};
+ const cik=x.fin.issuers[0].issuer_id,own=(M.data&&M.data.ciks||{})[r.company_id]||null;
+ if(own&&own!==cik)return{why:'재무 자료를 읽지 못했습니다'};
+ const c=Part.company(x.fin,cik);
+ return c.status==='READY'?{x:c,cik,doc:x.fin}:{why:'재무 자료를 읽지 못했습니다'};
+}
 function finOf(r){
  if(!M||!M.live)return{why:'예시 자료에는 재무 차트가 없습니다'};
+ if(privOnly())return finPriv(r);
  if(FIN.state==='idle'||FIN.state==='loading')return{why:'읽는 중'};
  if(FIN.state!=='ready')return{why:'준비 중 · 재무 자료 게시 전'};
  const cik=(M.data&&M.data.ciks||{})[r.company_id]||null;
@@ -965,7 +981,7 @@ function finOf(r){
  const x=W.IS2ScopeParts.companyFinancialCharts.company(FIN.doc,cik);
  if(x.status==='OUT_OF_SCOPE')return{why:'이 기업은 재무 자료 범위 밖입니다'};
  if(x.status!=='READY')return{why:'재무 자료를 읽지 못했습니다'};
- return{x,cik};
+ return{x,cik,doc:FIN.doc};
 }
 const finNum=(v,d)=>(v<0?'−':'')+Math.abs(v).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
 function finVal(v,unit,cur){
@@ -1016,7 +1032,7 @@ function finTrend(r){
 function finGrowth(r){
  const f=finOf(r);if(!f.x)return[h('p',{class:'pending sc-cc-wait'},f.why)];
  const g=f.x.growth;if(g.status!=='READY')return[h('p',{class:'pending sc-cc-wait'},'준비 중 · '+finWhy(g.reason))];
- const m=V.finComp||'revenue',api=W.IS2ScopeParts.companyFinancialCharts,annual=api.annualGrowth(FIN.doc,f.cik),row=(annual.rows||[]).find(x=>x.metric===m),cagr=g.rows.find(x=>x.metric===m);
+ const m=V.finComp||'revenue',api=W.IS2ScopeParts.companyFinancialCharts,annual=api.annualGrowth(f.doc,f.cik),row=(annual.rows||[]).find(x=>x.metric===m),cagr=g.rows.find(x=>x.metric===m);
  const pct=(v)=>v===null||v===undefined?null:(v>=0?'+':'−')+Math.abs(v).toFixed(1)+'%';
  const legend=['company','subindustry','sector','market'].map(sc=>{
   const own=sc==='company',c=own?{value:cagr.value,reason:cagr.reason,n:null,key:'x'}:cagr.comparisons[sc],line=row&&row.status==='READY'?row.lines.find(x=>x.scope===sc):null;
@@ -2957,7 +2973,7 @@ function render(){
  if(newsLive()){askNews();if(opLive())askOperating();}
  if(macroLive()){askMacro();askLights();}
  // Company home on the real data: the two one-line summaries (each file once per visit).
- if(M&&M.live&&(V.zone==='public'||privSignedIn())&&V.tab==='leaderboard'&&V.path.company!==null&&S.live){if(typeof S.live.loadLights==='function')askLights();askAxes();askFin();if(typeof S.live.loadNews==='function')askNews();if(opLive())askOperating();}
+ if(M&&M.live&&(V.zone==='public'||privSignedIn())&&V.tab==='leaderboard'&&V.path.company!==null&&S.live){if(typeof S.live.loadLights==='function')askLights();askAxes();if(!privOnly())askFin();if(typeof S.live.loadNews==='function')askNews();if(opLive())askOperating();}
  if(M&&M.live&&V.tab==='macro'){askMonthly();askCycles();askEconomy();askChain();}
  // 관계망: the company home's small picture and the 뉴스·공시 tab's big one share one read per visit.
  if(M&&M.live&&(V.zone==='public'||privSignedIn())&&((V.path.company!==null&&(V.tab==='leaderboard'||V.tab==='news'))||(V.tab==='news'&&scope().kind==='market')))askRel();
