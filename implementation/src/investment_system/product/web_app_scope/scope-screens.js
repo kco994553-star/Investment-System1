@@ -972,9 +972,7 @@ function finPriv(r){
  if(!x||x.state==='loading')return{why:'읽는 중'};
  if(x.state!=='ready')return{why:x.reason==='PRIVATE_COMPANY_NOT_FOUND'?'이 기업은 재무 자료 범위 밖입니다':x.reason==='PRIVATE_NOT_READY'?'준비 중 · 재무 자료 게시 전':'재무 자료를 읽지 못했습니다'};
  const Part=W.IS2ScopeParts&&W.IS2ScopeParts.companyFinancialCharts;
- if(!Part||typeof Part.parse!=='function')return{why:'재무 자료를 읽지 못했습니다'};
- if(!('fin' in x)){const body=x.doc&&typeof x.doc==='object'?x.doc.charts:null;let d=null;try{d=body&&typeof body==='object'?Part.parse(JSON.parse(JSON.stringify(body))):null;}catch(_){d=null;}x.fin=d&&Array.isArray(d.issuers)&&d.issuers.length===1?d:null;}
- if(!x.fin)return{why:'재무 자료를 읽지 못했습니다'};
+ if(!Part||!x.fin)return{why:'재무 자료를 읽지 못했습니다'};
  const cik=x.fin.issuers[0].issuer_id,own=(M.data&&M.data.ciks||{})[r.company_id]||null;
  // The company's own CIK from the edition must name the document's issuer; a company without one has no SEC charts here.
  if(!own)return{why:'이 기업은 재무 자료 범위 밖입니다'};
@@ -2913,13 +2911,21 @@ function authWatch(){
 }
 // One company's three private files: each read once per session when the company is opened; a failure is asked again only on
 // a press. The words: 준비 중 · 이 기업은 자료 범위 밖 · 읽지 못함.
+// A charts answer is read by the part as it arrives: a body that does not read (charts:null, another schema, not one issuer) is a
+// failed read with 다시 읽기, never a 읽음 with an empty chart (Codex #807). The parsed document is kept with it.
+function coAccept(kind,doc){
+ if(kind!=='charts')return{state:'ready',reason:null,doc};
+ const Part=W.IS2ScopeParts&&W.IS2ScopeParts.companyFinancialCharts,body=doc&&typeof doc==='object'?doc.charts:null;
+ let d=null;try{d=Part&&typeof Part.parse==='function'&&body&&typeof body==='object'?Part.parse(JSON.parse(JSON.stringify(body))):null;}catch(_){d=null;}
+ return d&&Array.isArray(d.issuers)&&d.issuers.length===1?{state:'ready',reason:null,doc,fin:d}:{state:'failed',reason:'PRIVATE_DOC_INVALID',doc:null};
+}
 function askCompany(kind,r){
  const key=priceSymbol(r),k=kind+'|'+r.company_id;
  if(CO[k])return;
  if(!key){CO[k]={state:'failed',reason:'REQUEST_INVALID',doc:null};return;}
  const now={state:'loading',reason:null,doc:null},mine=CO,id=r.company_id;CO[k]=now;
  let q;try{q=Promise.resolve(S.live.loadCompany(kind,key,liveG()));}catch(e){q=Promise.reject(e);}
- q.then(x=>x&&x.ok&&x.doc?{state:'ready',reason:null,doc:x.doc}:{state:'failed',reason:x&&typeof x.reason==='string'?x.reason:'PRIVATE_READ_FAILED',doc:null},()=>({state:'failed',reason:'PRIVATE_READ_FAILED',doc:null}))
+ q.then(x=>x&&x.ok&&x.doc?coAccept(kind,x.doc):{state:'failed',reason:x&&typeof x.reason==='string'?x.reason:'PRIVATE_READ_FAILED',doc:null},()=>({state:'failed',reason:'PRIVATE_READ_FAILED',doc:null}))
   .then(x=>{if(CO!==mine||mine[k]!==now)return;mine[k]=x;if(V.path.company===id)render();});
 }
 const coWord=(x)=>!x||x.state==='loading'?'읽는 중':x.state==='ready'?'읽음':x.reason==='PRIVATE_NOT_READY'?'준비 중':x.reason==='PRIVATE_COMPANY_NOT_FOUND'?'이 기업은 자료 범위 밖':'읽지 못함';

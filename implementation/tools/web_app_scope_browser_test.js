@@ -1478,6 +1478,7 @@ async function stateWalk(browser, server) {
     L('company: 다시 읽기 pressed four times asks the charts file once, the others stay, the chart is up and the failure line gone'));
   await f.page.evaluate(() => { window.__coDelay = 600; });
   await f.page.fill('[data-k=search]', 'A'); await f.page.waitForSelector('[data-hit]');
+  await f.page.fill('[data-k=search]', 'A');
   const next = await f.page.$$eval('[data-hit]', (l, k) => (l.find((x) => x.dataset.hit !== k && /^[A-Z]+:/.test(x.dataset.hit)) || {}).dataset?.hit || null, KEY);
   ok(!!next, L('company switch: a second company to open'));
   await f.page.click(`[data-hit="${next}"]`);
@@ -1486,6 +1487,21 @@ async function stateWalk(browser, server) {
   same(await f.page.$$eval('[data-fin-values]', (l) => l.length), 0, L('company switch: the next company never shows the first one\'s chart (its own file names another issuer and is refused)'));
   same(f.errors, [], L('company: no console or page error'));
   await f.context.close();
+  // A charts answer whose body does not read (charts:null) is a failed read with 다시 읽기, never 읽음 with an empty chart;
+  // the corrected answer then replaces it in the same session (Codex #807).
+  const g = await privOpen(browser, server, 390, { signedIn: true });
+  await g.page.locator('[data-band=private]').waitFor();
+  await g.page.evaluate((day) => { window.__coDocs = { charts: { key: 'ABNB', edition_day: day, charts: null } }; }, today);
+  await g.page.fill('[data-k=search]', 'ABNB'); await g.page.locator(`[data-hit="${KEY}"]`).waitFor(); await g.page.click(`[data-hit="${KEY}"]`);
+  await g.page.waitForFunction(() => (document.querySelector('[data-co-route=charts]') || {}).textContent === '읽지 못함');
+  same(await g.page.evaluate(() => [document.querySelectorAll('[data-k=co-reload]').length, (document.querySelector('[data-fin-why]') || {}).textContent]), [1, '① · ② · ④ 재무 자료를 읽지 못했습니다'],
+    L('charts:null: a failed read with 다시 읽기, said once'));
+  await g.page.evaluate((charts) => { window.__coDocs = { charts }; window.__co = []; }, { key: 'ABNB', edition_day: today, charts: FIN_FIX.payloadV2One(O.PUB.rows[KEY].cik) });
+  await g.page.click('[data-k=co-reload]');
+  await g.page.locator('[data-fin-values]').waitFor();
+  same([await g.page.evaluate(() => window.__co), await g.page.$$eval('[data-fin-why], [data-k=co-reload]', (l) => l.length)], [['charts ABNB'], 0], L('charts:null then a good answer: asked again once, the chart is up'));
+  same(g.errors, [], L('charts:null: no console or page error'));
+  await g.context.close();
 }
 /* 사용자 흐름 (12/20 지시 A3): signed in on the stand-in reader, at the five widths: search → company home → QGV → 기술적 분석 →
    매크로 → 뉴스·공시 → back to the company home with the browser's back. The company and the picked tab stay, the picked tab is in
