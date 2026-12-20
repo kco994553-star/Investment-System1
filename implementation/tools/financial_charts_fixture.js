@@ -61,4 +61,11 @@ function payloadGap(ciks, year) {
 }
 // The private charts route's answer (#797): the same schema-2 document for one issuer only.
 function payloadV2One(cik) { const doc = payloadV2(cik); doc.issuers = doc.issuers.slice(0, 1); return doc; }
-module.exports = { FILE, payload, payloadV2, payloadV2One, payloadGap };
+// 52/53-week years (Codex #805): three revenue years, the last two ending in the same calendar year; all three must be drawn.
+function payload52(ciks) {
+  const doc = payload(ciks), rev = (start, end, value) => ({ ...fy('revenue', 2024, value, 'million'), fiscal_period: { start, end } });
+  doc.issuers[0].trends.rows = doc.issuers[0].trends.rows.filter((r) => r.metric !== 'revenue')
+    .concat([rev('2021-01-04', '2022-01-02', 1000), rev('2022-01-03', '2023-01-01', 1100), rev('2023-01-02', '2023-12-31', 1300)]);
+  return doc;
+}
+module.exports = { FILE, payload, payloadV2, payloadV2One, payloadGap, payload52 };
