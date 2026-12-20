@@ -442,3 +442,54 @@ test('loadDetail: the session\'s validated private publication goes to the detai
   w.client.disconnect();
   assert.deepEqual(await w.reader.loadDetail(g), {ok: false, reason: 'AUTH_REQUIRED'});
 });
+
+// Codex #806 review 7882205337: an optional classification of another edition, answered before the official edition, must not
+// fix the session's edition; the official edition loads and the classification is read again next time.
+test('optional classification of another edition answered first: the official edition still loads, the classification is read again', async () => {
+  let day = '2026-12-17';
+  const w = world();
+  await w.client.connect();
+  const g = {...G, QgvOfficial: RealOfficial};
+  const answerFirst = async (first) => {
+    for (let i = 0; i < 20 && w.pending.length < 2; i++) await tick();
+    const order = [...w.pending].sort((a, b) => (new URL(a.url).pathname === first ? -1 : new URL(b.url).pathname === first ? 1 : 0));
+    w.pending.length = 0;
+    for (const p of order) {
+      const path = new URL(p.url).pathname;
+      p.resolve(200, path === '/private/classification' ? doc('classification', {classification: {}}, day) : baseDoc(IEX(), {}, '2026-12-18'));
+      await tick();
+    }
+  };
+  let p = w.reader.load(g); await answerFirst('/private/classification');
+  let r = await p;
+  assert.deepEqual([r.ok, r.data && r.data.source.edition_day, r.data && r.data.source.classification_reason], [true, '2026-12-18', 'PRIVATE_EDITION_CHANGED']);
+  // The server is fixed: both 12/18. Only the classification is asked again; the kept edition is not.
+  day = '2026-12-18';
+  p = w.reader.load(g);
+  for (let i = 0; i < 20 && !w.pending.length; i++) await tick();
+  w.pending.shift().resolve(200, doc('classification', {classification: {}}, day));
+  r = await p;
+  assert.equal(r.ok, true);
+  assert.notEqual(r.data.source.classification_reason, 'PRIVATE_EDITION_CHANGED');
+  assert.deepEqual(routes(w.calls).sort(), ['/private/classification', '/private/classification', '/private/qgv']);
+  // A later document of another edition is still refused (no mixing once the edition is fixed).
+  const c = w.reader.loadCompany('charts', 'SYNA', g); await tick();
+  w.pending.shift().resolve(200, doc('charts', {key: 'SYNA'}, '2026-12-17'));
+  assert.deepEqual(await c, {ok: false, reason: 'PRIVATE_EDITION_CHANGED'});
+});
+
+test('a macro answer kept before the official edition under another edition is dropped and read again', async () => {
+  const evidence = {schema: 'macro-evidence/2', kind: 'MACRO_EVIDENCE_LINES'};
+  let mday = '2026-12-17';
+  const w = world({answer: (path) => (path === '/private/macro' ? [200, doc('macro', {evidence, lights: {}}, mday)] : path === '/private/qgv' ? [200, baseDoc(IEX(), {}, '2026-12-18')] : path === '/private/classification' ? [503, {error: {code: 'PRIVATE_NOT_READY'}}] : null)});
+  await w.client.connect();
+  const g = {...G, QgvOfficial: RealOfficial, MacroEvidence: {validate: v => v}};
+  let p = w.reader.loadMacro(g); await w.auto();
+  assert.equal((await p).ok, true);
+  p = w.reader.load(g); await w.auto();
+  assert.equal((await p).ok, true);
+  mday = '2026-12-18';
+  p = w.reader.loadMacro(g); await w.auto();
+  assert.equal((await p).ok, true);
+  assert.equal(routes(w.calls).filter(x => x === '/private/macro').length, 2, 'the old-edition macro was read again');
+});

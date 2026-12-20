@@ -50,10 +50,12 @@ function createPrivateLive({base,client,win=null,synthetic=false}={}){
     (kind, key): after MAX_FAILS in one session the reader answers PRIVATE_RETRY_LIMIT with no request (a reload or a new
     sign-in starts over), so a screen that asks again cannot loop on the Worker. A sign-out, a 403 or an expiry changes the
     signal: the whole session state (answers, failures, edition) is dropped and late answers of the old session are CANCELED,
-    never kept in the new one. edition = the edition_day of the first accepted document; one session reads one edition. */
+    never kept in the new one. edition = the edition_day of the official edition (the qgv route) once accepted; one session
+    reads one edition. Before it, an optional document is kept under its own edition_day and dropped when the official
+    edition fixes another one; after it, a document of another edition is PRIVATE_EDITION_CHANGED. */
  const MAX_FAILS=3;
- let S={session:null,reads:new Map(),fails:new Map(),edition:null};
- const here=()=>{const s=signal();if(S.session!==s)S={session:s,reads:new Map(),fails:new Map(),edition:null};return S;};
+ let S={session:null,reads:new Map(),fails:new Map(),days:new Map(),edition:null};
+ const here=()=>{const s=signal();if(S.session!==s)S={session:s,reads:new Map(),fails:new Map(),days:new Map(),edition:null};return S;};
  const idOf=(kind,key)=>kind+'|'+(key===null?'':key);
  function read(kind,key,accept=doc=>({ok:true,doc})){
   const mine=here(),id=idOf(kind,key);
@@ -68,11 +70,17 @@ function createPrivateLive({base,client,win=null,synthetic=false}={}){
    let r;try{r=await accept(doc);}catch(e){r={ok:false,reason:reasonOf(e)};}
    if(here()!==mine)return{ok:false,reason:'CANCELED'};
    if(!r||r.ok!==true)return{ok:false,reason:r&&typeof r.reason==='string'&&CODE.test(r.reason)?r.reason:'PRIVATE_DOC_INVALID'};
-   if(mine.edition===null)mine.edition=doc.edition_day;
-   else if(doc.edition_day!==mine.edition)return{ok:false,reason:'PRIVATE_EDITION_CHANGED'};
+   if(mine.edition!==null&&doc.edition_day!==mine.edition)return{ok:false,reason:'PRIVATE_EDITION_CHANGED'};
+   if(kind==='qgv'&&mine.edition===null){
+    // The official edition fixes the session's edition (Codex #806 review 7882205337): an optional document kept before it
+    // under another edition is dropped (not counted as a failure), so the next ask reads that route again.
+    mine.edition=doc.edition_day;
+    for(const [k,e] of mine.days)if(e!==mine.edition&&k!==id){mine.reads.delete(k);mine.days.delete(k);}
+   }
+   mine.days.set(id,doc.edition_day);
    return{...r,ok:true,doc:deepFreeze(doc)};
   },e=>({ok:false,reason:reasonOf(e)})).then(r=>{
-   if(!r.ok&&mine.reads.get(id)===out){mine.reads.delete(id);if(r.reason!=='CANCELED')mine.fails.set(id,(mine.fails.get(id)||0)+1);}
+   if(!r.ok&&mine.reads.get(id)===out){mine.reads.delete(id);mine.days.delete(id);if(r.reason!=='CANCELED')mine.fails.set(id,(mine.fails.get(id)||0)+1);}
    return r;});
   mine.reads.set(id,out);
   return out;
@@ -80,7 +88,7 @@ function createPrivateLive({base,client,win=null,synthetic=false}={}){
  // A kept answer dropped by a later check across two documents (the classification that does not join this edition).
  function forget(kind,key){
   const mine=here();if(mine.session===null)return;
-  const id=idOf(kind,key);if(mine.reads.delete(id))mine.fails.set(id,(mine.fails.get(id)||0)+1);
+  const id=idOf(kind,key);mine.days.delete(id);if(mine.reads.delete(id))mine.fails.set(id,(mine.fails.get(id)||0)+1);
   if(mine.reads.size===0)mine.edition=null;
  }
  async function loadCompany(kind,key){
@@ -139,7 +147,10 @@ function createPrivateLive({base,client,win=null,synthetic=false}={}){
    // The classification joins on the same publication or not at all (joinClassification checks publication, day, population).
    // The screen passes {QgvOfficial, EntitySearch, fetch}; the names dictionary is the bundle's own (IS2Scope.classificationNames).
    const classNames=g&&g.ClassificationNames?g.ClassificationNames:win&&win.IS2Scope&&win.IS2Scope.classificationNames?win.IS2Scope.classificationNames:null;
+   // Optional: a classification of another edition (it arrived before the official edition fixed the session's) is not
+   // joined; its entry was dropped when the edition was fixed, so the next load reads it again. The edition still loads.
    if(!c.ok)data.source.classification_reason=c.reason;
+   else if(c.doc.edition_day!==q.doc.edition_day){if(mine.reads.get(idOf('classification',null))&&mine.days.get(idOf('classification',null))!==q.doc.edition_day)forget('classification',null);data.source.classification_reason='PRIVATE_EDITION_CHANGED';}
    else{const j=base.joinClassification(data,c.doc.classification,classNames,{synthetic});if(j.ok)data={...j.data,source:data.source};else{forget('classification',null);data.source.classification_reason=j.reason;}}
    if(here()!==mine)return{ok:false,reason:'CANCELED'};
    return{ok:true,data};
