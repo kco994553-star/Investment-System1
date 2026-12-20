@@ -493,3 +493,50 @@ test('a macro answer kept before the official edition under another edition is d
   assert.equal((await p).ok, true);
   assert.equal(routes(w.calls).filter(x => x === '/private/macro').length, 2, 'the old-edition macro was read again');
 });
+
+// #807 (consultant 12/20 08:01Z): the screen refuses a kept body (charts: null) -> invalidate -> the server is fixed -> read again.
+test('invalidate: a kept answer the screen refused is read again from the server, bounded by the same retry limit', async () => {
+  let body = null;
+  const w = world({answer: (path) => (path === '/private/charts' ? [200, doc('charts', {key: 'SYNA', charts: body})] : null)});
+  assert.deepEqual(w.reader.invalidate('charts', 'SYNA'), {ok: false, reason: 'AUTH_REQUIRED'});
+  await w.client.connect();
+  const ask = async () => { const p = w.reader.loadCompany('charts', 'SYNA', G); await w.auto(); return p; };
+  assert.deepEqual(w.reader.invalidate('charts', 'SYNA'), {ok: false, reason: 'NOT_KEPT'});
+  let r = await ask();
+  assert.deepEqual([r.ok, r.doc.charts], [true, null]);
+  assert.deepEqual(w.reader.invalidate('charts', 'SYNA'), {ok: true}, 'the screen says PRIVATE_DOC_INVALID');
+  body = {trends: {}};
+  r = await ask();
+  assert.deepEqual([r.ok, r.doc.charts], [true, {trends: {}}]);
+  assert.equal((await ask()).ok, true);
+  assert.equal(w.calls.length, 2, 'kept again after the re-read');
+  // Bounded: invalidations count as failures of that read (3 per session), then no request.
+  body = null;
+  assert.equal(w.reader.invalidate('charts', 'SYNA').ok, true);
+  await ask();
+  assert.equal(w.reader.invalidate('charts', 'SYNA').ok, true);
+  assert.deepEqual(await ask(), {ok: false, reason: 'PRIVATE_RETRY_LIMIT'});
+  assert.equal(w.calls.length, 3);
+  // Refusals without a request: the official edition, bad kinds and keys.
+  for (const [k, key] of [['qgv', null], ['charts', 'bad key'], ['macro', 'SYNA'], ['nope', null]]) assert.deepEqual(w.reader.invalidate(k, key), {ok: false, reason: 'REQUEST_INVALID'}, k);
+  assert.equal(w.calls.length, 3);
+});
+
+// Codex #806 r4991877318: an impossible calendar day is refused at the envelope and never kept.
+test('an impossible calendar day (2026-02-30) is refused in every private document and not kept', async () => {
+  for (const bad of ['2026-02-30', '2026-13-01', '2026-04-31']) {
+    let day = bad;
+    const w = world({answer: (path) => (path === '/private/charts' ? [200, doc('charts', {key: 'SYNA'}, day)] : null)});
+    await w.client.connect();
+    let p = w.reader.loadCompany('charts', 'SYNA', G); await w.auto();
+    assert.deepEqual(await p, {ok: false, reason: 'PRIVATE_DOC_INVALID'}, bad);
+    day = '2026-02-28';
+    p = w.reader.loadCompany('charts', 'SYNA', G); await w.auto();
+    assert.equal((await p).ok, true);
+    assert.equal(w.calls.length, 2, 'read again after the refusal');
+  }
+  const w = world({answer: ok({'/private/qgv': [200, kisDoc(undefined, {price_source_since: '2026-02-30'})], '/private/classification': [503, {error: {code: 'PRIVATE_NOT_READY'}}]})});
+  await w.client.connect();
+  const p = w.reader.load({...G, QgvOfficial: RealOfficial}); await w.auto();
+  assert.deepEqual(await p, {ok: false, reason: 'PRIVATE_DOC_INVALID'}, 'switch day');
+});

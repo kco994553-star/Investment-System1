@@ -73,8 +73,9 @@ const ADJ_STATE=Object.freeze({DOCUMENTED_NO_SPLIT:'RAW',CONFIRMED_SPLITS_ONLY:'
 const SETTINGS_BY_BASIS=Object.freeze({RAW:'technical-leaderboard/2026-11-03.1',SPLIT_ADJUSTED:'technical-leaderboard/split-adjusted-2026-11-05.1'});
 const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 const isObj=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
-const isDay=v=>typeof v==='string'&&DAY.test(v)&&!Number.isNaN(Date.parse(v+'T00:00:00Z'));
-const isTime=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T/.test(v)&&!Number.isNaN(Date.parse(v));
+// A real calendar day: YYYY-MM-DD that round-trips (Date.parse alone turns 2026-02-30 into March; Codex #806 r4991877318).
+const isDay=v=>typeof v==='string'&&DAY.test(v)&&!Number.isNaN(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
+const isTime=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T/.test(v)&&isDay(v.slice(0,10))&&!Number.isNaN(Date.parse(v));
 const isDec=v=>typeof v==='string'&&/^-?\d+(?:\.\d+)?$/.test(v);
 const intOk=v=>Number.isInteger(v)&&v>=0;
 class Refusal extends Error{constructor(code,path){super(code+' '+path);this.code=code;this.path=path;}}
@@ -93,7 +94,7 @@ const validateTokenStatus=wrap(c=>{
  const good=['NO_EXPIRY','OK','EXPIRING'].includes(c.state);
  if(good?c.code!==null:!own(TOKEN_CODES,c.state)||!TOKEN_CODES[c.state].includes(c.code))refuse('TOKEN_STATUS_INVALID','$.state');
  const undated=c.expires_on===null&&c.days_left===null;
- const dated=typeof c.expires_on==='string'&&DAY.test(c.expires_on)&&Number.isFinite(Date.parse(c.expires_on+'T00:00:00Z'))
+ const dated=isDay(c.expires_on)
   &&new Date(c.expires_on+'T00:00:00Z').toISOString().slice(0,10)===c.expires_on&&Number.isSafeInteger(c.days_left);
  if(c.state==='NO_EXPIRY'||c.state==='UNSET'){if(!undated)refuse('TOKEN_STATUS_INVALID','$.expires_on');}
  else if(!dated&&(!undated||good||c.state==='EXPIRED'))refuse('TOKEN_STATUS_INVALID','$.expires_on');

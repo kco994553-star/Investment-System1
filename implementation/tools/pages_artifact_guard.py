@@ -206,7 +206,7 @@ APPROVED_SHA256 = {
     "data.js": "5a06bf6ceb49997b7f2aed31411e9c4a5eebafb0122f1d87eee9c926c6ac51ff",
     "engines.js": "6e3604dfe4c347d29b8e66fce01c8330f7a6f7823481a7132184767112ab27a2",
     "lab.js": "91e1b57ab4face44e07cb3db3ef9f3b243084202160f25082146d6ffe5f3168c",
-    "kis-private.js": "fa9dac8fe18ae7dc6c6c190f59dd57502cccdf08be6f3ec8bc86f3cab0843e21",
+    "kis-private.js": "e29367a8cb4efb094e8fe7928bc8b6f15d1a4b68a699ac45fe7d6fe2c10539ab",
     "loader.js": "ce732575e50d641540db36b07bf5df63da09e05806a2c27ee39cfed7b543edbb",
     "parts.js": "a694af6901b87c7688ed2ecaff3987a1c1fa3d3ec63d44e5200de7260b241254",
     "preview-banner.css": "c56a62e02c54b684efd456d8b7bf7f1f0d250127705d2d8b7e3954ece5e36e17",
@@ -537,7 +537,7 @@ _PATH_HINTS = ("/kis", "/lab", "/private")
 # private-expand-live.js (the panel component) needs no exception: it names no private path or schema.
 PAGES_PRIVATE_EXCEPTIONS = {
     "kis-private.js": {
-        "sha256": "fa9dac8fe18ae7dc6c6c190f59dd57502cccdf08be6f3ec8bc86f3cab0843e21",
+        "sha256": "e29367a8cb4efb094e8fe7928bc8b6f15d1a4b68a699ac45fe7d6fe2c10539ab",
         # owner 2026-12-05 (DC-117, docs/frontend_v2/ACCOUNT_STORAGE_DESIGN_20261205.md §7 item 2): the account data route.
         # owner 2026-12-05 (DC-109 bundle A §5 item 3; docs/scope/PRIVATE_HOOKUP_CONTRACT_20261206.md P1): the screen pack route.
         # PROPOSED, owner approval pending (D-1216-6 P2, PRIVATE_ROUTES_CONTRACT_P1.md): the six assembly routes and their

@@ -911,7 +911,7 @@ class PagesArtifactGuardTests(unittest.TestCase):
     ASSEMBLY = ("qgv", "classification", "macro", "charts", "relations", "disclosures")
     KIS_PATHS += tuple("/" + "priv" + "ate/" + route for route in ASSEMBLY)
     # The approved bytes of kis-private.js (the screen pack reader, DC-109 P1).
-    EXCEPTED_SHA256 = "fa9dac8fe18ae7dc6c6c190f59dd57502cccdf08be6f3ec8bc86f3cab0843e21"
+    EXCEPTED_SHA256 = "e29367a8cb4efb094e8fe7928bc8b6f15d1a4b68a699ac45fe7d6fe2c10539ab"
     KIS_SCHEMAS = tuple("k" + "is-" + name for name in ("bars/1", "bars/1/analysis", "technical-measures/1", "qgv/1", "status/1", "stock-view/1"))
     KIS_SCHEMAS += tuple("priv" + "ate-" + route + "/1" for route in ASSEMBLY)
 

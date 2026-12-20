@@ -91,6 +91,24 @@ function createPrivateLive({base,client,win=null,synthetic=false}={}){
   const id=idOf(kind,key);mine.days.delete(id);if(mine.reads.delete(id))mine.fails.set(id,(mine.fails.get(id)||0)+1);
   if(mine.reads.size===0)mine.edition=null;
  }
+ /* invalidate(kind, key) -> {ok:true} | {ok:false, reason}: the screen found a kept answer unusable (its own part refused the
+    body, e.g. charts: null -> PRIVATE_DOC_INVALID; #807): the answer is dropped so the next loadCompany / loadMacro / load of
+    that (kind, key) asks the server again. It counts as one failure of that read (the same at most 3 per read and session,
+    then PRIVATE_RETRY_LIMIT with no request). kind charts | relations | disclosures (key = the company KEY), or macro |
+    classification (key null). The official edition (qgv) cannot be invalidated: a new edition is a reload. Only a kept
+    success is dropped: a read still running, or nothing kept, is {ok:false, reason:'NOT_KEPT'}. Never requests anything. */
+ function invalidate(kind,key=null){
+  try{
+   const company=COMPANY_KINDS.includes(kind);
+   if(!(company||kind==='macro'||kind==='classification'))return{ok:false,reason:'REQUEST_INVALID'};
+   if(company?typeof key!=='string'||!KEY.test(key):key!==null)return{ok:false,reason:'REQUEST_INVALID'};
+   const mine=here();
+   if(mine.session===null)return{ok:false,reason:'AUTH_REQUIRED'};
+   if(!mine.days.has(idOf(kind,key)))return{ok:false,reason:'NOT_KEPT'};
+   forget(kind,key);
+   return{ok:true};
+  }catch(e){return{ok:false,reason:reasonOf(e)};}
+ }
  async function loadCompany(kind,key){
   try{
    if(!COMPANY_KINDS.includes(kind))return{ok:false,reason:'REQUEST_INVALID'};
@@ -183,7 +201,7 @@ function createPrivateLive({base,client,win=null,synthetic=false}={}){
    return r&&r.state==='AVAILABLE'&&typeof r.inventory==='function'&&typeof r.detail==='function'?{ok:true,api:r}:{ok:false,reason:'DETAIL_'+(r&&typeof r.state==='string'&&/^[A-Z_]+$/.test(r.state)?r.state:'UNAVAILABLE')};
   }catch(_){return{ok:false,reason:'DETAIL_UNAVAILABLE'};}
  }
- return Object.freeze({...base,signal,load,loadCompany,loadMacro,loadDetail});
+ return Object.freeze({...base,signal,load,loadCompany,loadMacro,loadDetail,invalidate});
 }
 
 /* install(window): in a page, over the public reader, when the owner client can be made; otherwise nothing changes (the
