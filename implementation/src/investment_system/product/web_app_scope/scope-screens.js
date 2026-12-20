@@ -956,7 +956,8 @@ function askFin(){
  Part.load({fetch:W.fetch.bind(W)}).then(done,()=>done(null));
 }
 // What the part says for this company, or a sentence why there is nothing to draw.
-// 비공개 전용 (P2): the company's own chart document comes through the reader (charts route, one issuer, schema 2); it is read
+// 비공개 전용 (P2): the company's own chart document comes through the reader (charts route). The reader checks and returns the
+// route's envelope (#806); the screen takes its charts field (one issuer, schema 2) and nothing else (위임 판단 15). It is read
 // by the same part, so the checks and the drawing are the public file's. A refused document is said once, never drawn.
 function finPriv(r){
  const x=CO['charts|'+r.company_id];
@@ -964,7 +965,7 @@ function finPriv(r){
  if(x.state!=='ready')return{why:x.reason==='PRIVATE_COMPANY_NOT_FOUND'?'이 기업은 재무 자료 범위 밖입니다':x.reason==='PRIVATE_NOT_READY'?'준비 중 · 재무 자료 게시 전':'재무 자료를 읽지 못했습니다'};
  const Part=W.IS2ScopeParts&&W.IS2ScopeParts.companyFinancialCharts;
  if(!Part||typeof Part.parse!=='function')return{why:'재무 자료를 읽지 못했습니다'};
- if(!('fin' in x)){let d=null;try{d=Part.parse(JSON.parse(JSON.stringify(x.doc)));}catch(_){d=null;}x.fin=d&&Array.isArray(d.issuers)&&d.issuers.length===1?d:null;}
+ if(!('fin' in x)){const body=x.doc&&typeof x.doc==='object'?x.doc.charts:null;let d=null;try{d=body&&typeof body==='object'?Part.parse(JSON.parse(JSON.stringify(body))):null;}catch(_){d=null;}x.fin=d&&Array.isArray(d.issuers)&&d.issuers.length===1?d:null;}
  if(!x.fin)return{why:'재무 자료를 읽지 못했습니다'};
  const cik=x.fin.issuers[0].issuer_id,own=(M.data&&M.data.ciks||{})[r.company_id]||null;
  if(own&&own!==cik)return{why:'재무 자료를 읽지 못했습니다'};

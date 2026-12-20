@@ -1536,7 +1536,7 @@ async function privOnlyWalk(browser, server) {
     await invariants(a.page, L('signed in'));
     // 4. A company: its three files once per session, the fixed words, 다시 읽기 on a press only.
     await a.page.evaluate((charts) => { window.__coAns = { relations: 'PRIVATE_NOT_READY', disclosures: 'PRIVATE_COMPANY_NOT_FOUND' }; window.__coDocs = { charts }; },
-      FIN_FIX.payloadV2One(O.PUB.rows[KEY].cik));
+      { key: KEY, edition_day: DAY, charts: FIN_FIX.payloadV2One(O.PUB.rows[KEY].cik) });
     await a.page.fill('[data-k=search]', 'ABNB'); await a.page.locator(`[data-hit="${KEY}"]`).click();
     await a.page.waitForFunction(() => { const e = document.querySelector('[data-co-routes]'); return !!e && !e.textContent.includes('읽는 중'); });
     const words = () => a.page.$$eval('[data-co-route]', (l) => l.map((x) => x.dataset.coRoute + ' ' + x.textContent));
