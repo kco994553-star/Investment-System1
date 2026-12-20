@@ -990,3 +990,5 @@
 - 19:5xZ D-1218-1 대표 직접 확인(Main 채팅 「진행해」). 비공개 #66 병합 d84b8a44 → 7400989ee22553e4fcb1cd2c9826ac425c5e6486. 범위 259509e2..7400989e, 새 파일만. 키 blob 동일: kis-stock-publish 885d33ce4347, kis-year-pages 56ad440c4cf6, kis-daily-collect e7c490911389, kis-recent-pages a947168d1e7c, kis-auth-check 3ad3c28d9941, tools 1e9cd7cadf72. 진행 중 계획 없음(정렬 불필요). 일일 예약 기준 SHA → 7400989e 같은 단계 이동.
 - private-assembly 첫 판 run 50532670203 성공: public-inputs-20261218, whole 1·company 1, members 504, unresolved 6, events 1988, upload 2·verify 불일치 0, commit pushed. generation 3e2f6e09.
 - 후속 비공개 #67(1aee3c71): #66에 섞인 pyc 1개 삭제 + .gitignore. 리뷰 요청.
+
+- 2026-12-20 05:1xZ 메인 시간 점검: #805(자문 화면, DC-116) 검토 SHA `d82d72e5` → 병합 SHA `bebde80a`. 봇 0(03:23Z), 코덱스 독립 0(03:53Z), CI 녹색, 충돌 없음. 가드 변경은 화면 해시 핀 값만. 게시는 04:05–05:45 금지 구간이라 다음 점검(06:11)에서 1회. #806(Main 판독기) 코덱스 독립 차단 3건 중 재현 3은 자문 위임 판단 15로 해소, 재현 1·2와 봇 지적 2건은 Main 수정 중. #806 가드 허용 목록(경로 6·스키마 6) 추가는 대표 결정 필요(코덱스 ① 권고). 12/20 일일 KIS run 50578953196 성공: 새 거래일 없음, 봉 0·거절 0·호출 0, 검증 10/10, 팩 skipped(no_input).
