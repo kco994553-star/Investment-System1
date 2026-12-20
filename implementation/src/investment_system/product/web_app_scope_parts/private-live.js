@@ -59,6 +59,14 @@ function createPrivateLive({base,client,win=null,synthetic=false}={}){
   mine.reads.set(id,out);
   return out;
  }
+ // A document that passed the route's envelope check but failed a later check (publication, classification, evidence) is
+ // dropped from the session, so the next ask reads it again (Codex #806): only validated successes stay kept. With nothing
+ // kept, the session's edition is free again.
+ function forget(kind,key){
+  const mine=here();if(mine.session===null)return;
+  mine.reads.delete(kind+'|'+(key===null?'':key));
+  if(mine.reads.size===0)mine.edition=null;
+ }
  async function loadCompany(kind,key){
   try{
    if(!COMPANY_KINDS.includes(kind))return{ok:false,reason:'REQUEST_INVALID'};
@@ -67,14 +75,26 @@ function createPrivateLive({base,client,win=null,synthetic=false}={}){
   }catch(e){return{ok:false,reason:reasonOf(e)};}
  }
  /* The private-qgv/1 document (reader side; the producer is the private assembly's qgv route, not built yet):
-    {schema, edition_day, price_source, price_source_since, publication} where publication is a central publication the
-    site's own QgvOfficial.validate accepts. For KIS_CLOSE the publication's price basis day is the edition day. */
+    {schema, edition_day, price_source, price_source_since, publication}.
+    - BASELINE_20261111: publication is the kept central publication (IEX provenance, the 11/11 baseline), checked by the
+      site's own QgvOfficial.validate, which requires that IEX source.
+    - KIS_CLOSE: publication must name its KIS source itself (publication.price_source.provider === 'KIS') and is checked by
+      a KIS-aware validator, QgvOfficial.validateKis. The IEX validator is never used for it and no IEX source is borrowed
+      (Codex #806). That validator does not exist yet (it comes with the KIS edition's producer contract), so a KIS_CLOSE
+      edition fails closed with PRIVATE_VALIDATOR_MISSING until then. Its price basis day must be the edition day. */
  async function edition(g,doc){
   const O=g&&g.QgvOfficial;
   if(!O||typeof O.validate!=='function')return{ok:false,reason:'LIVE_READER_MISSING'};
   if(!PRICE_SOURCES.includes(doc.price_source)||!own(doc,'price_source_since')||doc.price_source_since!==null&&!isDay(doc.price_source_since))return{ok:false,reason:'PRIVATE_DOC_INVALID'};
-  let pub;try{pub=await O.validate(doc.publication);}catch(e){return{ok:false,reason:typeof O.reasonOf==='function'?O.reasonOf(e):'OFFICIAL_INVALID'};}
-  if(doc.price_source==='KIS_CLOSE'&&(!pub.times||pub.times.price_basis_date!==doc.edition_day))return{ok:false,reason:'PRIVATE_DOC_INVALID'};
+  if(!isObj(doc.publication))return{ok:false,reason:'PRIVATE_DOC_INVALID'};
+  const provider=isObj(doc.publication.price_source)?doc.publication.price_source.provider:null;
+  const kis=doc.price_source==='KIS_CLOSE';
+  if(kis?provider!=='KIS':provider==='KIS')return{ok:false,reason:'PRIVATE_PRICE_SOURCE_MISMATCH'};
+  const check=kis?O.validateKis:O.validate;
+  if(typeof check!=='function')return{ok:false,reason:'PRIVATE_VALIDATOR_MISSING'};
+  let pub;try{pub=await check.call(O,doc.publication);}catch(e){return{ok:false,reason:typeof O.reasonOf==='function'?O.reasonOf(e):'OFFICIAL_INVALID'};}
+  if(!isObj(pub)||!isObj(pub.times))return{ok:false,reason:'OFFICIAL_INVALID'};
+  if(kis&&pub.times.price_basis_date!==doc.edition_day)return{ok:false,reason:'PRIVATE_DOC_INVALID'};
   return{ok:true,publication:pub};
  }
  async function load(g){
@@ -83,9 +103,10 @@ function createPrivateLive({base,client,win=null,synthetic=false}={}){
    if(mine.session===null)return{ok:false,reason:'AUTH_REQUIRED'};
    const [q,c]=await Promise.all([read('qgv',null),read('classification',null)]);
    if(here()!==mine)return{ok:false,reason:'CANCELED'};
-   if(!q.ok)return{ok:false,reason:q.reason};
+   if(!q.ok){forget('classification',null);return{ok:false,reason:q.reason};}
    const e=await edition(g,q.doc);
-   if(!e.ok)return e;
+   // The classification read beside it was never checked: neither stays kept.
+   if(!e.ok){forget('qgv',null);forget('classification',null);return e;}
    const O=g.QgvOfficial,E=g&&g.EntitySearch,get=typeof g.fetch==='function'?base.sameOrigin(g.fetch):null;
    let names=null;
    if(get&&E&&typeof E.loadNames==='function'){try{names=await E.loadNames({fetch:get});}catch(_){names=null;}}
@@ -99,8 +120,8 @@ function createPrivateLive({base,client,win=null,synthetic=false}={}){
    // The screen passes {QgvOfficial, EntitySearch, fetch}; the names dictionary is the bundle's own (IS2Scope.classificationNames).
    const classNames=g&&g.ClassificationNames?g.ClassificationNames:win&&win.IS2Scope&&win.IS2Scope.classificationNames?win.IS2Scope.classificationNames:null;
    if(!c.ok)data.source.classification_reason=c.reason;
-   else if(!isObj(c.doc.classification))data.source.classification_reason='PRIVATE_DOC_INVALID';
-   else{const j=base.joinClassification(data,c.doc.classification,classNames,{synthetic});if(j.ok)data={...j.data,source:data.source};else data.source.classification_reason=j.reason;}
+   else if(!isObj(c.doc.classification)){forget('classification',null);data.source.classification_reason='PRIVATE_DOC_INVALID';}
+   else{const j=base.joinClassification(data,c.doc.classification,classNames,{synthetic});if(j.ok)data={...j.data,source:data.source};else{forget('classification',null);data.source.classification_reason=j.reason;}}
    if(here()!==mine)return{ok:false,reason:'CANCELED'};
    return{ok:true,data};
   }catch(x){return{ok:false,reason:reasonOf(x)};}
@@ -111,8 +132,9 @@ function createPrivateLive({base,client,win=null,synthetic=false}={}){
    if(!E||typeof E.validate!=='function')return{ok:false,reason:'MACRO_READER_MISSING'};
    const r=await read('macro',null);
    if(!r.ok)return{ok:false,reason:r.reason};
-   const p=E.validate(r.doc.evidence);
-   return p?{ok:true,payload:p}:{ok:false,reason:'MACRO_INVALID'};
+   let p=null;try{p=E.validate(r.doc.evidence);}catch(_){p=null;}
+   if(!p){forget('macro',null);return{ok:false,reason:'MACRO_INVALID'};}
+   return{ok:true,payload:p};
   }catch(x){return{ok:false,reason:reasonOf(x)};}
  }
  return Object.freeze({...base,signal,load,loadCompany,loadMacro});

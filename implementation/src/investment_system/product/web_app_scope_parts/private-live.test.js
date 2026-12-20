@@ -13,7 +13,7 @@ const tick = () => new Promise(r => setTimeout(r, 0));
 
 function publication(day = DAY) {
   const row = (rank, total) => ({total, rank, axes: {Q: {score: 60}, G: {score: 55}, V: {score: 50}}, factors: {}, qg_reference_order: rank});
-  return {publication_id: 'syn-pub-1', calc_version: 'syn', population: {version: 'syn-pop-1'},
+  return {publication_id: 'syn-pub-1', calc_version: 'syn', population: {version: 'syn-pop-1'}, price_source: {provider: 'KIS'},
     times: {price_basis_date: day, generated_at: day + 'T06:00:00Z'}, coverage: {ranked: 2},
     rows: {'NYSE:SYNA': row(1, 70), 'NYSE:SYNB': row(2, 65)}};
 }
@@ -25,7 +25,8 @@ const CLASS = (day = DAY) => doc('classification', {classification: {schema: 'sc
   classification_version: 'syn-class-1', country_dictionary_version: base.CLASS_COUNTRY_VERSION,
   companies: {columns: ['company_id', 'sector_id', 'industry_id', 'classification_status', 'incorporation_code', 'headquarters_code', 'reporting_form', 'country_tags_available'],
     rows: [['NYSE:SYNA', 'S1', 'I1', 'assigned', null, null, '10-K', false], ['NYSE:SYNB', 'S1', null, 'sector_only', null, null, '10-K', false]]}}}, day);
-const QgvOfficial = {validate: async p => p, FRESH_SESSIONS: 2, nyToday: () => DAY, sessionsAfter: () => 0};
+// Stand-in validators (the real ones are exercised below): validate for the IEX baseline, validateKis for a KIS edition.
+const QgvOfficial = {validate: async p => p, validateKis: async p => p, FRESH_SESSIONS: 2, nyToday: () => DAY, sessionsAfter: () => 0};
 const G = {QgvOfficial, fetch: async () => ({status: 404, ok: false})};
 
 // A world: a signed-in-able owner client over the real kis-private.js, a programmable Worker, the reader over the real public one.
@@ -98,7 +99,8 @@ test('load fails closed on the edition: no edition, a wrong schema, a basis day 
     assert.deepEqual(await p, {ok: false, reason: why}, why);
   }
   // The baseline edition keeps its 11/11 basis day under a later edition day.
-  const w = world({answer: ok({'/private/qgv': [200, QGV(DAY, {price_source: 'BASELINE_20261111', price_source_since: null, publication: publication('2099-01-01')})], '/private/classification': [503, {error: {code: 'PRIVATE_NOT_READY'}}]})});
+  const baseline = publication('2099-01-01'); baseline.price_source = {provider: 'IEX_HIST'};
+  const w = world({answer: ok({'/private/qgv': [200, QGV(DAY, {price_source: 'BASELINE_20261111', price_source_since: null, publication: baseline})], '/private/classification': [503, {error: {code: 'PRIVATE_NOT_READY'}}]})});
   await w.client.connect();
   const p = w.reader.load(G); await w.auto();
   assert.equal((await p).ok, true);
@@ -223,4 +225,72 @@ test('without the test option a SYNTHETIC classification never joins (real files
   await w.client.connect();
   const p = strict.load(G); await w.auto(); const r = await p;
   assert.deepEqual([r.ok, r.data.source.classification_reason], [true, 'CLASSIFICATION_DATA_KIND']);
+});
+
+// Codex #806 repro 1 / bot finding 2: a document that fails a later check is not kept, so the next ask reads it again.
+test('a document that fails a later check is dropped: macro evidence, the edition and the classification are read again', async () => {
+  const evidence = {schema: 'macro-evidence/2', kind: 'MACRO_EVIDENCE_LINES'};
+  let n = 0;
+  const w = world({answer: (path) => {
+    n++;
+    if (path === '/private/macro') return [200, doc('macro', {evidence: n === 1 ? null : evidence, lights: {}})];
+    return null;
+  }});
+  await w.client.connect();
+  const E = {MacroEvidence: {validate: v => (v && v.schema ? v : null)}};
+  let p = w.reader.loadMacro(E); await w.auto();
+  assert.deepEqual(await p, {ok: false, reason: 'MACRO_INVALID'});
+  p = w.reader.loadMacro(E); await w.auto();
+  const r = await p;
+  assert.deepEqual([r.ok, r.payload.schema, w.calls.length], [true, 'macro-evidence/2', 2]);
+  // Kept once it passes.
+  assert.equal((await w.reader.loadMacro(E)).ok, true);
+  assert.equal(w.calls.length, 2);
+
+  let q = 0, c = 0;
+  const v = world({answer: (path) => {
+    if (path === '/private/qgv') { q++; return [200, q === 1 ? QGV(DAY, {publication: {...publication(), times: null}}) : QGV()]; }
+    if (path === '/private/classification') { c++; return [200, c === 1 ? doc('classification', {classification: null}) : CLASS()]; }
+    return null;
+  }});
+  await v.client.connect();
+  const bad = {...G, QgvOfficial: {...QgvOfficial, validateKis: async pub => { if (!pub.times) throw Error('OFFICIAL_INVALID'); return pub; }}};
+  let l = v.reader.load(bad); await v.auto();
+  assert.deepEqual(await l, {ok: false, reason: 'OFFICIAL_INVALID'});
+  l = v.reader.load(bad); await v.auto();
+  const x = await l;
+  assert.deepEqual([x.ok, x.data.source.classification_reason, q, c], [true, null, 2, 2], 'both read again, then joined');
+});
+
+// Codex #806 repro 2 / bot finding 1: a KIS edition is never put through the IEX validator and no IEX source is borrowed.
+test('price source: the real validator checks the IEX baseline; a KIS edition needs its own KIS validator (fails closed without it)', async () => {
+  const RealOfficial = require('../web_assets/qgv-official.js');
+  const fixture = require('../../../../tools/qgv_official_fixture.js');
+  const real = {...G, QgvOfficial: RealOfficial};
+  const run = async (qgv, g = real) => {
+    const w = world({answer: ok({'/private/qgv': [200, qgv], '/private/classification': [503, {error: {code: 'PRIVATE_NOT_READY'}}]})});
+    await w.client.connect();
+    const p = w.reader.load(g); await w.auto();
+    return p;
+  };
+  const iex = JSON.parse(fixture.PUB_TEXT), basis = iex.times.price_basis_date;
+  assert.equal(iex.price_source.provider, 'IEX_HIST');
+  // The baseline through the site's own validator.
+  const b = await run(doc('qgv', {price_source: 'BASELINE_20261111', price_source_since: null, publication: JSON.parse(fixture.PUB_TEXT)}, basis));
+  assert.deepEqual([b.ok, b.data.source.price_source, b.data.source.price_basis_date], [true, 'BASELINE_20261111', basis]);
+  // A KIS edition that carries the IEX source: refused before any validator.
+  let called = 0;
+  const spy = {...real, QgvOfficial: {...RealOfficial, validate: async p => { called++; return RealOfficial.validate(p); }}};
+  assert.deepEqual(await run(doc('qgv', {price_source: 'KIS_CLOSE', price_source_since: basis, publication: JSON.parse(fixture.PUB_TEXT)}, basis), spy),
+    {ok: false, reason: 'PRIVATE_PRICE_SOURCE_MISMATCH'});
+  assert.equal(called, 0);
+  // A KIS edition that names KIS: the real reader has no KIS validator yet, so it fails closed (never the IEX one).
+  const kisPub = JSON.parse(fixture.PUB_TEXT); kisPub.price_source = {...kisPub.price_source, provider: 'KIS'};
+  assert.equal(typeof RealOfficial.validateKis, 'undefined');
+  assert.deepEqual(await run(doc('qgv', {price_source: 'KIS_CLOSE', price_source_since: basis, publication: kisPub}, basis), spy),
+    {ok: false, reason: 'PRIVATE_VALIDATOR_MISSING'});
+  assert.equal(called, 0);
+  // A baseline that names KIS is refused too.
+  assert.deepEqual(await run(doc('qgv', {price_source: 'BASELINE_20261111', price_source_since: null, publication: kisPub}, basis)),
+    {ok: false, reason: 'PRIVATE_PRICE_SOURCE_MISMATCH'});
 });
