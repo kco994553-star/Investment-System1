@@ -1442,6 +1442,18 @@ async function stateWalk(browser, server) {
     same(f.errors, [], L(code + ': no console or page error'));
     await f.context.close();
   }
+  // The sign-in card in a failure state at the five widths: no sideways scroll, buttons ≥ 44px on touch screens, nothing under the header.
+  for (const width of [360, 390, 412, 768, 1440]) {
+    const f = await privOpen(browser, server, width, { signedIn: true, loadAns: 'NETWORK_UNAVAILABLE' });
+    await f.page.locator('[data-gate-why]').waitFor();
+    const m = await f.page.evaluate(() => {
+      const card = document.querySelector('[data-gate]').getBoundingClientRect(), head = document.querySelector('header, .sc-top, .sc-head');
+      return { wide: document.documentElement.scrollWidth - window.innerWidth, btn: Math.min(...[...document.querySelectorAll('[data-gate] button')].map((b) => b.getBoundingClientRect().height)),
+        under: head ? head.getBoundingClientRect().bottom > card.top + 1 : false };
+    });
+    same([m.wide <= 0, width >= 1024 || m.btn >= 44, m.under], [true, true, false], L(`${width}: the failure card fits, its buttons are touch-sized (${m.btn}px), nothing overlaps it`));
+    await f.context.close();
+  }
   // The band's price source: the 11/11 baseline, a current KIS edition, a late KIS edition (its own day kept).
   for (const [src, day, want] of [[{ price_source: 'BASELINE_20261111', price_source_since: null }, null, /11\/11 기준본 · KIS 종가 판 준비 중/],
     [{ price_source: 'KIS_CLOSE', price_source_since: '2026-12-01' }, today, /V 가격 KIS 정규장 종가 \(2026-12-01부터\)(?! · 가격 갱신 지연)/],
