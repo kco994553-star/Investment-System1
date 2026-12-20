@@ -957,6 +957,7 @@ function askFin(){
 }
 // What the part says for this company, or a sentence why there is nothing to draw.
 function finOf(r){
+ if(!M||!M.live)return{why:'예시 자료에는 재무 차트가 없습니다'};
  if(FIN.state==='idle'||FIN.state==='loading')return{why:'읽는 중'};
  if(FIN.state!=='ready')return{why:'준비 중 · 재무 자료 게시 전'};
  const cik=(M.data&&M.data.ciks||{})[r.company_id]||null;
