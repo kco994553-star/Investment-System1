@@ -43,6 +43,14 @@ const BY_SYMBOL=Object.freeze(['stock']);
 // The stock route's other answer (owner 2026-11-21): the QGV object of the same release generation, read by the KIS V panel.
 // The pack route takes exactly this one query (the operating population; the candidate population is not served).
 const PARTS=Object.freeze({stockQgv:Object.freeze({route:'stock',query:'?part=qgv'}),pack:Object.freeze({route:'pack',query:'?population=operating'})});
+// The six owner-only assembly routes (PRIVATE_ROUTES_CONTRACT_P1.md, D-1216-6-4): three whole routes with no query and three
+// per-company routes that take ?company=<KEY> (the stock route's symbol syntax). Each answers one gzip JSON document of the
+// assembly edition (private_assembly.py): exactly the schema below, an edition_day, and for a per-company route the KEY asked.
+const PRIVATE_ROUTE=Object.freeze({qgv:'/private/qgv',classification:'/private/classification',macro:'/private/macro',
+ charts:'/private/charts',relations:'/private/relations',disclosures:'/private/disclosures'});
+const PRIVATE_COMPANY=Object.freeze(['charts','relations','disclosures']);
+const PRIVATE_SCHEMA=Object.freeze({qgv:'private-qgv/1',classification:'private-classification/1',macro:'private-macro/1',
+ charts:'private-charts/1',relations:'private-relations/1',disclosures:'private-disclosures/1'});
 const SCOPES=Object.freeze(['email','openid']);
 const SYMBOL=/^[A-Z][A-Z0-9-]{0,9}$/;
 // The two class shares (owner 2026-11-15): KIS names them BRK/B and BF/B (stored under the folder keys BRK_B / BF_B); the app
@@ -480,6 +488,31 @@ function createClient({win,clientId,origin,send,now=()=>Date.now()}={}){
   return body;}
  // The current sign-in session: a number that changes on every sign-in, sign-out, server 403 and expiry.
  const session=()=>{connected();return epoch;};
+ /* privateGet(kind, key, signal) -> the assembly document of one PRIVATE_ROUTE, or throws Error(code): kind is a
+    PRIVATE_ROUTE name; key is the company KEY for a per-company route and null for a whole route (anything else is
+    REQUEST_INVALID before a request). Nothing is sent before a sign-in (AUTH_REQUIRED). A sign-out, a new sign-in, an expiry or
+    the caller's signal while it runs is CANCELED, so an answer of an earlier session is never returned. The Worker's fixed codes
+    (PRIVATE_NOT_READY, PRIVATE_COMPANY_NOT_FOUND, PRIVATE_ROOT_INVALID, PRIVATE_SHARD_INVALID, PRIVATE_ASSET_INVALID,
+    REQUEST_INVALID, TOKEN_*, UPSTREAM_*) pass through; a 401 / 403 signs out as get() does; an uncoded 404 is ROUTE_NOT_FOUND
+    (a Worker without the route), an uncoded 5xx or a network failure UPSTREAM_UNAVAILABLE. A 200 whose body is not exactly that
+    route's document (schema, a real edition_day, and the KEY asked for a per-company route) is PRIVATE_DOC_INVALID. */
+ async function privateGet(kind,key,signal){
+  if(typeof kind!=='string'||!own(PRIVATE_ROUTE,kind))throw Error('ROUTE_UNKNOWN');
+  const per=PRIVATE_COMPANY.includes(kind);
+  if(per?typeof key!=='string'||!SYMBOL.test(key):key!==null&&key!==undefined)throw Error('REQUEST_INVALID');
+  if(!connected())throw Error('AUTH_REQUIRED');
+  if(signal&&signal.aborted)throw Error('CANCELED');
+  const mine=epoch,url=origin+PRIVATE_ROUTE[kind]+(per?'?company='+key:'');
+  let res;try{res=await send(url,{method:'GET',headers:{Authorization:'Bearer '+token},credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',redirect:'error',signal});}
+  catch(_){if(signal&&signal.aborted||session()!==mine)throw Error('CANCELED');throw Error('UPSTREAM_UNAVAILABLE');}
+  if(session()!==mine)throw Error('CANCELED');
+  let body=null;try{body=await res.json();}catch(_){body=null;}
+  if(session()!==mine||signal&&signal.aborted)throw Error('CANCELED');
+  const code=isObj(body)&&isObj(body.error)&&typeof body.error.code==='string'&&/^[A-Z][A-Z0-9_]{1,63}$/.test(body.error.code)?body.error.code:null;
+  if(res.status===401||res.status===403){const c=code||'AUTH_FORBIDDEN';if(c==='AUTH_FORBIDDEN'||c==='ORIGIN_FORBIDDEN')drop();throw Error(c==='ORIGIN_FORBIDDEN'?'AUTH_FORBIDDEN':c);}
+  if(!res.ok){if(code)throw Error(code);throw Error(res.status===404?'ROUTE_NOT_FOUND':'UPSTREAM_UNAVAILABLE');}
+  if(!isObj(body)||body.schema!==PRIVATE_SCHEMA[kind]||!isDay(body.edition_day)||per&&body.key!==key)throw Error('PRIVATE_DOC_INVALID');
+  return body;}
  // Account storage (see ACCOUNT_ROUTE): put = the PUT text or null (a GET). One try; a sign-out, a new sign-in, an expiry or the
  // caller's signal while it runs is CANCELED (a write may then have been kept; the next index read shows its version).
  const fail=(code,extra)=>freeze({ok:false,code,...extra});
@@ -514,7 +547,7 @@ function createClient({win,clientId,origin,send,now=()=>Date.now()}={}){
   if(!Number.isSafeInteger(baseVersion)||baseVersion<0||body!==null&&!isObj(body))return fail('REQUEST_INVALID');
   let put=null;try{put=JSON.stringify({schema:'account-put/1',base_version:baseVersion,body});}catch(_){put=null;}
   return typeof put==='string'?account(kind,put,opts):fail('REQUEST_INVALID');}
- return Object.freeze({state,connect,disconnect,get,session,accountIndex,accountRead,accountWrite,subscribe:f=>{listeners.add(f);return()=>listeners.delete(f);}});}
+ return Object.freeze({state,connect,disconnect,get,privateGet,session,accountIndex,accountRead,accountWrite,subscribe:f=>{listeners.add(f);return()=>listeners.delete(f);}});}
 
-return Object.freeze({SCHEMA,ROUTE,PARTS,PACK_SCHEMA,ACCOUNT_KINDS,ACCOUNT_CODES,ADJUSTED_NOTE,BASIS_TEXT,SETTINGS_BY_BASIS,CLASS_SHARES,ETFS,QGV_FIELDS,QGV_OPTIONAL,TOTAL_POLICY,VERIFICATION,TIER,requestSymbol,universeCode,displayOf,analysisTiers,measuresTiers,validateTokenStatus,tokenStatusView,validateBars,validateAnalysis,validateMeasures,validateQgv,validatePack,stockParts,basisCompare,basisAgreement,barsMeta,analysisView,measuresView,qgvView,reasonText,createClient});
+return Object.freeze({SCHEMA,ROUTE,PARTS,PRIVATE_ROUTE,PRIVATE_COMPANY,PRIVATE_SCHEMA,PACK_SCHEMA,ACCOUNT_KINDS,ACCOUNT_CODES,ADJUSTED_NOTE,BASIS_TEXT,SETTINGS_BY_BASIS,CLASS_SHARES,ETFS,QGV_FIELDS,QGV_OPTIONAL,TOTAL_POLICY,VERIFICATION,TIER,requestSymbol,universeCode,displayOf,analysisTiers,measuresTiers,validateTokenStatus,tokenStatusView,validateBars,validateAnalysis,validateMeasures,validateQgv,validatePack,stockParts,basisCompare,basisAgreement,barsMeta,analysisView,measuresView,qgvView,reasonText,createClient});
 });

@@ -206,7 +206,7 @@ APPROVED_SHA256 = {
     "data.js": "5a06bf6ceb49997b7f2aed31411e9c4a5eebafb0122f1d87eee9c926c6ac51ff",
     "engines.js": "6e3604dfe4c347d29b8e66fce01c8330f7a6f7823481a7132184767112ab27a2",
     "lab.js": "91e1b57ab4face44e07cb3db3ef9f3b243084202160f25082146d6ffe5f3168c",
-    "kis-private.js": "4d61d82edb405327efa1b4f6f1abb26e9fe79ca45e94d4f087eec52be67e5621",
+    "kis-private.js": "fa9dac8fe18ae7dc6c6c190f59dd57502cccdf08be6f3ec8bc86f3cab0843e21",
     "loader.js": "ce732575e50d641540db36b07bf5df63da09e05806a2c27ee39cfed7b543edbb",
     "parts.js": "a694af6901b87c7688ed2ecaff3987a1c1fa3d3ec63d44e5200de7260b241254",
     "preview-banner.css": "c56a62e02c54b684efd456d8b7bf7f1f0d250127705d2d8b7e3954ece5e36e17",
@@ -251,7 +251,7 @@ APPROVED_SHA256 = {
     # it, like part B. It names no Worker route, KIS marker or private schema; the synthetic pack module is not published.
     # Login step (DC-109): its ownerClient gives the existing client its network call (configured Worker origin only) and adds
     # Google's sign-in style and script from a sign-in click (the page CSP's GIS sources).
-    "scope-part-private-hookup.js": "3f7064a14a30b9e2c384afcff0ccc3360fad284f2b95a7589209610b410af9f2",
+    "scope-part-private-hookup.js": "7266e4257683a2eea093e5953d7a9672b65315329c173f5c8aa99ca5a440bcb1",
     # Owner 12/7 (#437 7481684342 / 7482170412): three more parts published and pinned before the page loads them, within the
     # 200-entry cap: two single parts, and the chart family joined into one file (build_scope_preview.PUBLISHED_BUNDLED_PARTS).
     "scope-part-stat-radar-values.js": "0ed067a283849edb750d671ef7bbb950148baadb94e91803f2c470b6885bb15d",
@@ -537,11 +537,17 @@ _PATH_HINTS = ("/kis", "/lab", "/private")
 # private-expand-live.js (the panel component) needs no exception: it names no private path or schema.
 PAGES_PRIVATE_EXCEPTIONS = {
     "kis-private.js": {
-        "sha256": "4d61d82edb405327efa1b4f6f1abb26e9fe79ca45e94d4f087eec52be67e5621",
+        "sha256": "fa9dac8fe18ae7dc6c6c190f59dd57502cccdf08be6f3ec8bc86f3cab0843e21",
         # owner 2026-12-05 (DC-117, docs/frontend_v2/ACCOUNT_STORAGE_DESIGN_20261205.md §7 item 2): the account data route.
         # owner 2026-12-05 (DC-109 bundle A §5 item 3; docs/scope/PRIVATE_HOOKUP_CONTRACT_20261206.md P1): the screen pack route.
-        "paths": ("/kis/status", "/kis/stock", "/private/data", "/kis/pack"),
-        "schemas": ("kis-bars/1", "kis-bars/1/analysis", "kis-technical-measures/1", "kis-qgv/1", "kis-status/1", "kis-stock-view/1"),
+        # PROPOSED, owner approval pending (D-1216-6 P2, PRIVATE_ROUTES_CONTRACT_P1.md): the six assembly routes and their
+        # document schemas, read by the private-only screen's reader (web_app_scope_parts/private-live.js through privateGet).
+        "paths": ("/kis/status", "/kis/stock", "/private/data", "/kis/pack",
+                  "/private/qgv", "/private/classification", "/private/macro", "/private/charts", "/private/relations",
+                  "/private/disclosures"),
+        "schemas": ("kis-bars/1", "kis-bars/1/analysis", "kis-technical-measures/1", "kis-qgv/1", "kis-status/1", "kis-stock-view/1",
+                    "private-qgv/1", "private-classification/1", "private-macro/1", "private-charts/1", "private-relations/1",
+                    "private-disclosures/1"),
     },
 }
 _SCHEMA_TOKEN_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./-")

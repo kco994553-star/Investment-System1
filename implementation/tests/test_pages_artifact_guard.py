@@ -907,9 +907,13 @@ class PagesArtifactGuardTests(unittest.TestCase):
     ACCOUNT_PATH = "/" + "priv" + "ate/data"
     # Owner 2026-12-05 (DC-109 bundle A §5 item 3, PRIVATE_HOOKUP_CONTRACT_20261206.md P1): the screen pack route joins them.
     KIS_PATHS = tuple("/" + "k" + "is/" + route for route in ("status", "stock")) + (ACCOUNT_PATH, "/" + "k" + "is/pack")
+    # Proposed with the private-only screen's reader (D-1216-6 P2, owner approval pending): the six assembly routes.
+    ASSEMBLY = ("qgv", "classification", "macro", "charts", "relations", "disclosures")
+    KIS_PATHS += tuple("/" + "priv" + "ate/" + route for route in ASSEMBLY)
     # The approved bytes of kis-private.js (the screen pack reader, DC-109 P1).
-    EXCEPTED_SHA256 = "4d61d82edb405327efa1b4f6f1abb26e9fe79ca45e94d4f087eec52be67e5621"
+    EXCEPTED_SHA256 = "fa9dac8fe18ae7dc6c6c190f59dd57502cccdf08be6f3ec8bc86f3cab0843e21"
     KIS_SCHEMAS = tuple("k" + "is-" + name for name in ("bars/1", "bars/1/analysis", "technical-measures/1", "qgv/1", "status/1", "stock-view/1"))
+    KIS_SCHEMAS += tuple("priv" + "ate-" + route + "/1" for route in ASSEMBLY)
 
     def repinned(self, guard, name, payload, exception=True):
         """Pin `payload` as the approved bytes of `name` (and as the exception's bytes when `exception`), on this guard copy."""
@@ -945,11 +949,12 @@ class PagesArtifactGuardTests(unittest.TestCase):
         self.assertEqual(tokens, set(self.KIS_SCHEMAS))
         for path in self.KIS_PATHS:
             self.assertEqual(text.count("'" + path + "'"), 1, path)
-        # Without the exception the same bytes fail both rules: 4 paths and 11 schema-name hits (the published build passes).
-        self.assertEqual(guard.private_code_paths(text), 4)
-        # The account route is named nowhere else in the file (no other spelling, comment or concatenation).
-        self.assertEqual(len(re.findall(r"/priv" + r"ate(?![a-z0-9_.-])", text.casefold())), 1)
-        self.assertEqual(guard.private_schema_names(text), 11)
+        # Without the exception the same bytes fail both rules: 10 paths and 17 schema-name hits (the published build passes).
+        self.assertEqual(guard.private_code_paths(text), 10)
+        # The private routes are named nowhere else in the file (no other spelling, comment or concatenation): the account
+        # route and the six assembly routes, once each.
+        self.assertEqual(len(re.findall(r"/priv" + r"ate(?![a-z0-9_.-])", text.casefold())), 7)
+        self.assertEqual(guard.private_schema_names(text), 17)
         self.assertEqual(self.check_with(guard, self.EXCEPTED, published), Counter())
         # private-expand-live.js needs no exception: it trips no rule, and only kis-private.js is excepted.
         expand = (self.baseline / "private-expand-live.js").read_bytes().decode("utf-8")
@@ -963,7 +968,7 @@ class PagesArtifactGuardTests(unittest.TestCase):
         published = (self.baseline / self.EXCEPTED).read_bytes()
         for extra, expected in (("f('/" + "k" + "is/news')", 1), ("f('/" + "k" + "is/status/x')", 1), ("'/lab" + "/x'", 1),
                                 ("'/priv" + "ate/x'", 1), ("'/K" + "IS/STATUS'", 1), ('"' + self.KIS_PATHS[0] + '"', 1),
-                                ("'" + self.KIS_PATHS[0] + "'", 5),  # a listed path named twice excuses none of the four
+                                ("'" + self.KIS_PATHS[0] + "'", 11),  # a listed path named twice excuses none of the ten
                                 *(("f('/" + "k" + "is/" + old + "')", 1) for old in ("chart", "analysis", "technical", "qgv"))):
             with self.subTest(extra=extra):
                 payload = published + ("\n" + extra + "\n").encode()
@@ -996,7 +1001,7 @@ class PagesArtifactGuardTests(unittest.TestCase):
         self.assertNotEqual(changed, published)
         # Neither pin moved: no exception at all, every rule on the whole file, and the hash pin fails.
         guard = self.guard()
-        both = {"private_area_paths": 4, "private_area_schema": 11}
+        both = {"private_area_paths": 10, "private_area_schema": 17}
         self.assertEqual(dict(self.check_with(guard, self.EXCEPTED, changed)), {**both, "unapproved_content": 1})
         (self.site / self.EXCEPTED).write_bytes(changed)
         self.assertEqual(guard.scan_artifact(self.site)["violations"], {**both, "unapproved_content": 1})
@@ -1019,13 +1024,13 @@ class PagesArtifactGuardTests(unittest.TestCase):
             with self.subTest(file=name):
                 # The whole excepted file under another published name, re-pinned there: no exception.
                 guard = self.repinned(self.guard(), name, published)
-                self.assertEqual(dict(self.check_with(guard, name, published)), {"private_area_paths": 4, "private_area_schema": 11})
+                self.assertEqual(dict(self.check_with(guard, name, published)), {"private_area_paths": 10, "private_area_schema": 17})
                 # The listed strings alone, appended to that file and re-pinned: each counts (kis-bars/1/analysis holds one hit).
                 payload = (self.baseline / name).read_bytes() + ("\n" + literals + "\n").encode()
                 guard = self.repinned(self.guard(), name, payload)
-                self.assertEqual(dict(self.check_with(guard, name, payload)), {"private_area_paths": 4, "private_area_schema": 6})
+                self.assertEqual(dict(self.check_with(guard, name, payload)), {"private_area_paths": 10, "private_area_schema": 12})
                 (self.site / name).write_bytes(payload)
-                self.assertEqual(guard.scan_artifact(self.site)["violations"], {"private_area_paths": 4, "private_area_schema": 6})
+                self.assertEqual(guard.scan_artifact(self.site)["violations"], {"private_area_paths": 10, "private_area_schema": 12})
                 (self.site / name).write_bytes((self.baseline / name).read_bytes())
         # In JSON there is no exception either.
         data = json.loads((self.baseline / "data.json").read_text(encoding="utf-8"))

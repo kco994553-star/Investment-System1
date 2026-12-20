@@ -108,3 +108,4 @@ web_app_private_isolation_browser_test.js 31
 web_app_kis_private_limiter_browser_test.js 60
 web_app_kis_private_retry_browser_test.js 240
 web_app_scope_browser_test.js 12
+scope_private_reader_browser_test.js 3
