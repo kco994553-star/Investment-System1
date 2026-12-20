@@ -1015,7 +1015,7 @@ function finChart(label,years,series){
 }
 function finChips(k,list,cur,set){return h('div',{class:'sc-row sc-fin-chips',role:'group','aria-label':'지표'},...list.map(m=>chip(k+'-'+m,FIN_KO[m],cur===m,()=>{set(m);render();})));}
 function finTrend(r){
- const f=finOf(r);if(!f.x)return[h('p',{class:'pending sc-cc-wait'},f.why)];
+ const f=finOf(r);if(!f.x)return[h('p',{class:'pending sc-cc-wait'},'\u2014')];
  const s=f.x.trends;if(s.status!=='READY')return[h('p',{class:'pending sc-cc-wait'},'준비 중 · '+finWhy(s.reason))];
  const m=V.finTrend||'revenue',rows=s.rows.filter(x=>x.metric===m&&x.frequency==='FY').sort((a,b)=>a.fiscal_period.end<b.fiscal_period.end?-1:1);
  // Every fiscal year from the first to the last row gets a column: a year with no row stays empty (never 0, never bridged).
@@ -1030,7 +1030,7 @@ function finTrend(r){
   h('p',{class:'reason'},'SEC 연간 보고 · 자료 기준 '+f.x.as_of.slice(0,10))];
 }
 function finGrowth(r){
- const f=finOf(r);if(!f.x)return[h('p',{class:'pending sc-cc-wait'},f.why)];
+ const f=finOf(r);if(!f.x)return[h('p',{class:'pending sc-cc-wait'},'\u2014')];
  const g=f.x.growth;if(g.status!=='READY')return[h('p',{class:'pending sc-cc-wait'},'준비 중 · '+finWhy(g.reason))];
  const m=V.finComp||'revenue',api=W.IS2ScopeParts.companyFinancialCharts,annual=api.annualGrowth(f.doc,f.cik),row=(annual.rows||[]).find(x=>x.metric===m),cagr=g.rows.find(x=>x.metric===m);
  const pct=(v)=>v===null||v===undefined?null:(v>=0?'+':'−')+Math.abs(v).toFixed(1)+'%';
@@ -1048,7 +1048,7 @@ function finGrowth(r){
   h('p',{class:'reason'},'선은 첫 해를 100으로 둔 연도별 지수(각 줄 아래 해마다의 값과 곳 수) · 집단은 중앙값 · 그해 5곳 미만이면 비워 둡니다 · SEC 연간 보고 기준')];
 }
 function finGuide(r){
- const f=finOf(r);if(!f.x)return[h('p',{class:'pending sc-cc-wait'},f.why)];
+ const f=finOf(r);if(!f.x)return[h('p',{class:'pending sc-cc-wait'},'\u2014')];
  const s=f.x.guidance;if(s.status!=='READY')return[h('p',{class:'pending sc-cc-wait'},'준비 중 · '+finWhy(s.reason))];
  if(!s.rows.length)return[h('p',{class:'pending',dataset:{finEmpty:''}},'이 기업이 밝힌 전망이 없습니다')];
  const rows=s.rows.slice().sort((a,b)=>a.issued_at<b.issued_at?1:a.issued_at>b.issued_at?-1:0).slice(0,6);
@@ -1061,7 +1061,10 @@ function finGuide(r){
 }
 function coreCharts(company){
  const item=(k,no,title,q,body)=>h('div',{class:'sc-fc sc-cc',dataset:{coreChart:k}},h('h3',{class:'sc-fc-title'},no+' '+title),h('p',{class:'sc-fc-line'},q),...body);
+ // A reason that holds for the whole company (no file, outside it, example data) is said once here; the frames show a dash.
+ const f=finOf(company);
  return card('core',{label:'핵심 차트'},head('핵심 차트'),reason('실적 → 경쟁력 → 주가 반응 → 실적 기대'),
+  f.x?null:h('p',{class:'pending',dataset:{finWhy:''}},'① · ② · ④ '+f.why),
   h('div',{class:'sc-five'},
    item('fund','①','펀더멘털 추세','실적이 길게 좋아지고 있는가 · 매출, EPS, 영업이익률, FCF 마진, ROIC',finTrend(company)),
    item('comp','②','경쟁 성장 비교','경쟁자보다 빠르게 성장하는가 · 최근 3년 연평균 성장률',finGrowth(company)),
@@ -3007,7 +3010,11 @@ function fitPager(){
  const tap=n.querySelector('button').offsetWidth||44,slots=Math.max(3,Math.min(7,Math.floor((n.clientWidth-2*tap-26)/tap)));
  if(slots!==V.pageSlots){V.pageSlots=slots;render();}
 }
-function fromHash(){if(!M)return;const r=ST.parseHash(M,location.hash);V.tab=r.tab;const before=scope();V.path=r.path;if(!sameScope(before,scope())){V.conditions=V.conditions.filter(c=>c.kind!=='sector'&&c.kind!=='industry');V.more=PAGE;V.opMore=30;}V.preview=null;render();}
+// Where each view was left (12/20 flow walk): a view opened by a tab, a link or a company starts at the top; one come back to
+// (the browser's back, or its tab again) starts where it was left. Positions only; nothing of the page's data.
+let LAST_HASH=location.hash;const HASH_Y=Object.create(null);
+function fromHash(){if(!M)return;const prev=LAST_HASH,now=location.hash;HASH_Y[prev]=W.scrollY;LAST_HASH=now;fromHashAt();if(prev!==now)W.scrollTo(0,HASH_Y[now]||0);}
+function fromHashAt(){const r=ST.parseHash(M,location.hash);V.tab=r.tab;const before=scope();V.path=r.path;if(!sameScope(before,scope())){V.conditions=V.conditions.filter(c=>c.kind!=='sector'&&c.kind!=='industry');V.more=PAGE;V.opMore=30;}V.preview=null;render();}
 W.addEventListener('hashchange',fromHash);
 PC.addEventListener('change',()=>{V.sheet=false;V.preview=null;render();});
 W.addEventListener('resize',fitPager);W.addEventListener('resize',fitTop);

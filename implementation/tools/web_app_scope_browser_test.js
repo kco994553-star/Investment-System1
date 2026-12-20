@@ -1451,14 +1451,14 @@ async function flowWalk(browser, server) {
       await f.page.waitForFunction((k) => (document.querySelector('.sc-tab-on') || {}).dataset?.k === 'tab-' + k, t);
       await f.page.waitForTimeout(150);
       const st = await state(); rows.push([t, st]);
-      same([st.company, st.inView, st.wide <= 0], [home.company, true, true], L(t + ': the company stays, the picked tab is in view, no sideways scroll'));
+      same([st.company, st.inView, st.wide <= 0, st.y], [home.company, true, true, 0], L(t + ': the company stays, the picked tab is in view, no sideways scroll, the page starts at the top'));
     }
     for (const t of [...TABS].reverse().slice(1).concat(['leaderboard'])) {
       await f.page.goBack();
       await f.page.waitForFunction((k) => (document.querySelector('.sc-tab-on') || {}).dataset?.k === 'tab-' + k, t);
     }
     const back = await state(); rows.push(['back', back]);
-    same([back.tab, back.company], ['tab-leaderboard', home.company], L('back four times: the company home again, the same company'));
+    same([back.tab, back.company, back.y > 0], ['tab-leaderboard', home.company, true], L('back four times: the company home again, the same company, where it was left (scrolled down before the first tab)'));
     if (touch) ok(hit >= 44 && home.tabH >= 44 && home.searchH >= 44, L(`touch targets ≥ 44px (hit ${hit}, tab ${home.tabH}, search ${home.searchH})`));
     same(f.errors, [], L('no console or page error'));
     FLOW.push([width, rows.map(([k, x]) => [k, x.y, x.repeats])]);
@@ -2051,16 +2051,17 @@ async function finWalk(browser, server) {
   };
   const waits = (page) => page.$$eval('[data-core-chart]', (l) => l.filter((x) => x.dataset.coreChart !== 'price').map((x) => [x.dataset.coreChart, (x.querySelector('.sc-cc-wait') || {}).textContent || null, x.querySelectorAll('svg').length]));
   const none = await open('', 404);
-  await none.home(a); await none.page.waitForFunction(() => /게시 전/.test((document.querySelector('[data-core-chart=fund] .sc-cc-wait') || {}).textContent || ''));
-  same(await waits(none.page), ['fund', 'comp', 'guide'].map((k) => [k, '준비 중 · 재무 자료 게시 전', 0]), 'financial charts: an absent file says 게시 전 in all three, nothing drawn');
+  await none.home(a); await none.page.waitForFunction(() => /게시 전/.test((document.querySelector('[data-fin-why]') || {}).textContent || ''));
+  same([await waits(none.page), await none.page.$$eval('[data-fin-why]', (l) => l.map((x) => x.textContent))], [['fund', 'comp', 'guide'].map((k) => [k, '\u2014', 0]), ['① · ② · ④ 준비 중 · 재무 자료 게시 전']],
+    'financial charts: an absent file says 게시 전 once for the three, each frame a dash, nothing drawn');
   same(none.errors, [], 'financial charts: an absent file raises no error beyond the 404 line');
   await none.context.close();
   const w = await open(JSON.stringify(FIN_FIX.payload([O.PUB.rows[a].cik, O.PUB.rows[b].cik])), 200);
   await w.home(b); await w.page.locator('[data-fin-values]').waitFor();
   same(await waits(w.page), [['fund', null, 1], ['comp', '준비 중 · 값 없음 (GROWTH_COMPARISON_PENDING)', 0], ['guide', '준비 중 · 값 없음 (AI_EXTRACTION_PENDING)', 0]],
     'financial charts: ① drawn, ② and ④ say which section is not collected yet, with its code');
-  await w.home(c); await w.page.waitForFunction(() => !!document.querySelector('[data-core-chart=fund] .sc-cc-wait'));
-  ok(/범위 밖|CIK/.test(await w.page.$eval('[data-core-chart=fund] .sc-cc-wait', (e) => e.textContent)), 'financial charts: a company outside the file says so');
+  await w.home(c); await w.page.waitForFunction(() => !!document.querySelector('[data-fin-why]'));
+  ok(/범위 밖|CIK/.test(await w.page.$eval('[data-fin-why]', (e) => e.textContent)), 'financial charts: a company outside the file says so, once');
   await invariants(w.page, 'financial charts');
   same(w.errors, [], 'financial charts: no console or page error');
   await w.context.close();
@@ -2403,7 +2404,8 @@ async function walk(browser, server, width, height) {
   same(await page.$$eval('.sc-center [data-card]', (c) => c.map((x) => x.dataset.card)), ['company', 'core', 'analysis', 'rel', 'more', 'ask', 'table'], 'company home order (관계망 between 다섯 가지 분석 and 기업 더 알기, 시안)');
   same([await page.$eval('[data-card=rel] [data-rel-why]', (e) => e.textContent), await page.$$eval('[data-card=rel] svg', (l) => l.length)], ['예시 자료에는 관계가 없습니다', 0], 'example data: 관계망 says it has no relations, draws nothing');
   same(await page.$$eval('[data-core-chart]', (l) => l.filter((x) => x.dataset.coreChart !== 'price').map((x) => [(x.querySelector('.sc-cc-wait') || {}).textContent || null, x.querySelectorAll('svg').length])),
-    [['예시 자료에는 재무 차트가 없습니다', 0], ['예시 자료에는 재무 차트가 없습니다', 0], ['예시 자료에는 재무 차트가 없습니다', 0]], 'example data: ①②④ say there are no financial charts (never a lasting 읽는 중), draw nothing');
+    [['\u2014', 0], ['\u2014', 0], ['\u2014', 0]], 'example data: ①②④ draw nothing, a dash each');
+  same(await page.$$eval('[data-fin-why]', (l) => l.map((x) => x.textContent)), ['① · ② · ④ 예시 자료에는 재무 차트가 없습니다'], 'example data: no financial charts, said once (never a lasting 읽는 중)');
   same(await page.$$eval('[data-analysis]', (c) => c.map((x) => x.dataset.analysis)), ['technical', 'macro', 'news', 'portfolio'], 'four analysis cards');
   same(await page.$$eval('[data-ai-slot]', (c) => c.every((x) => x.textContent.includes('준비 중')) && c.length), 4, 'AI 정리 slots are 준비 중');
   same(await page.$$eval('[data-more]', (c) => c.map((x) => [x.dataset.more, x.open])), [['business', false], ['intangible', false], ['margin', false], ['regions', false]], '기업 더 알기 is folded');
@@ -3280,6 +3282,7 @@ async function loginWalk(browser, server) {
     await qgvCmpWalk(browser, server);
     await classWalk(browser, server);
     await privOnlyWalk(browser, server);
+    await flowWalk(browser, server);
     await uxWalk(browser, server);
     await chWalk(browser, server);
     await finWalk(browser, server);
