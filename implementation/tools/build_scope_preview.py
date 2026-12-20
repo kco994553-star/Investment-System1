@@ -69,7 +69,9 @@ PUBLISHED_BUNDLED_PARTS = (('scope-part-technical.js', 'indicator-settings.json'
                              # 운영 팩 읽기 (Codex operatingView): owner pack column names stay in the part
                              'operating-view.js',
                              # 공개 관계망 읽기 (Codex relationshipView #768): the 관계망 cards read it through IS2Scope.live.loadRelations
-                             'relationship-view.js')),)
+                             'relationship-view.js',
+                             # 핵심 차트 ①②④ reader (Codex companyFinancialCharts): joined here too, the entry count stays put
+                             'company-financial-charts.js')),)
 # The bundled files the page loads (after the single parts; the 기술적 분석 tab's per-family sensitivity reads
 # IS2ScopeParts.chartSensitivity). The published bytes are unchanged: only the script tag is new.
 LOADED_BUNDLED_PARTS = ('scope-part-technical.js',)
