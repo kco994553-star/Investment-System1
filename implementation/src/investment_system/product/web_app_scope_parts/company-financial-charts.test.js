@@ -14,6 +14,8 @@ function fixture() {
     value:0, reason:null, period_basis:'FQ', evidence_refs:[{accession:'synthetic',sha256:'b'.repeat(64),published_at:sample.actual_published_at}]};
   return {schema:'company-financial-charts/1', population_id:'operating', population_version:'fixture',
     roster_day:'2026-04-16', roster_sha256:'a'.repeat(64), as_of,
+    population:{population_id:'operating', population_version:'fixture', roster_day:'2026-04-16',
+      roster_sha256:'a'.repeat(64), member_count:1},
     issuers:[{issuer_id, trends:{status:'READY',reason:null,rows:[trend]},
       guidance:{status:'READY',reason:null,rows:[sample]}}]};
 }
@@ -63,6 +65,7 @@ test('failed, over-budget, broken UTF-8 and malformed responses return null',asy
 
 function withGrowth() {
   const d = fixture();
+  delete d.population;
   const issuer = d.issuers[0];
   for (let i = 2; i <= 8; i++) {
     d.issuers.push({...issuer, issuer_id:String(i).padStart(10,'0'), guidance:{status:'NOT_COLLECTED',reason:'PENDING',rows:[]}});
@@ -147,4 +150,68 @@ test('annual points reject future source evidence, invalid membership, fiscal ga
   const doc=withAnnual(), line=doc.issuers[0].growth.rows[0].annual.lines.company;
   line.points=line.points.map(()=>({value:null,n:0,reason:'NONPOSITIVE_BASE',known_at:null,period_end:null}));
   assert.ok(await read(doc));
+});
+
+function singleChart() {
+  const {payloadV2} = require('../../../../tools/financial_charts_fixture.js');
+  const whole = withGrowth();
+  const doc = payloadV2(whole.issuers[0].issuer_id);
+  doc.issuers = doc.issuers.slice(0, 1);
+  doc.roster_day = whole.roster_day;
+  doc.population_id = 'operating';
+  doc.issuers[0].growth = whole.issuers[0].growth;
+  for (const row of doc.issuers[0].growth.rows) row.comparisons.market.eligible = 8;
+  const {population_id, population_version, roster_day, roster_sha256} = doc;
+  doc.population = {population_id, population_version, roster_day, roster_sha256, member_count:9};
+  return doc;
+}
+
+test('a single schema 2 issuer uses the pinned roster for peers', async () => {
+  const d = singleChart();
+  const result = await read(d);
+  assert.ok(result);
+  assert.equal(company(result, d.issuers[0].issuer_id).growth.status, 'READY');
+  d.population.member_count = 8;
+  assert.equal(await read(d), null);
+  d.population.member_count = 2048;
+  assert.ok(await read(d));
+  const groups = d.issuers[0].growth.rows[0].comparisons;
+  groups.sector.eligible = 9;
+  assert.equal(await read(d), null);
+  groups.sector.eligible = groups.sector.n - 1;
+  assert.equal(await read(d), null);
+});
+
+test('single issuer requires the exact roster header and a bounded count', async () => {
+  for (const k of Object.keys(singleChart().population)) {
+    const d = singleChart();
+    delete d.population[k];
+    assert.equal(await read(d), null, k);
+    if (k !== 'member_count') {
+      d.population[k] = 'different';
+      assert.equal(await read(d), null, k);
+    }
+  }
+  for (const count of [0, -1, 1.5, '9', true, null, 2049, Number.MAX_SAFE_INTEGER + 1]) {
+    const d = fixture();
+    d.population.member_count = count;
+    assert.equal(await read(d), null);
+  }
+  for (const population of [undefined, null, {...singleChart().population, extra:1}]) {
+    const d = singleChart();
+    d.population = population;
+    assert.equal(await read(d), null);
+  }
+  const d = fixture();
+  delete d.population;
+  assert.equal(await read(d), null);
+});
+
+test('whole files cannot increase peer capacity by adding a population block', async () => {
+  const d = withGrowth();
+  assert.ok(await read(d));
+  d.issuers[0].growth.rows[0].comparisons.market.eligible = d.issuers.length;
+  assert.equal(await read(d), null);
+  d.population = {...fixture().population, member_count:2048};
+  assert.equal(await read(d), null);
 });
