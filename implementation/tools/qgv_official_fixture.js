@@ -15,10 +15,22 @@ function variant(caseId, edit) {
   if (edit) edit(p);return p;
 }
 const PUB2 = variant('target_live_unplaced_valid', (p) => { p.publication_id = 'qgvpub-' + 'b'.repeat(64);p.times.generated_at = '2026-10-13T22:50:00Z'; }), PUB2_TEXT = JSON.stringify(PUB2);
+/* kisVariant(edit): the same synthetic publication as a KIS_CLOSE edition (private reader tests only, Codex #806): the KIS price
+   source block, month-end store and attribution of QgvOfficial.validateKis, NO_IEX_TRADE rows as NO_KIS_CLOSE, and the coverage
+   recomputed by the validator's own coverage(). No real price; nothing here is published. */
+function kisVariant(edit) {
+  const O = require('../src/investment_system/product/web_assets/qgv-official.js'), p = JSON.parse(PUB_TEXT), swap = (c) => (c === 'NO_IEX_TRADE' ? 'NO_KIS_CLOSE' : c);
+  p.price_source = { ...p.price_source, ...O.KIS_PRICE_SOURCE, month_end: { ...p.price_source.month_end, ...O.KIS_MONTH_END },
+    rejected: Object.fromEntries(Object.entries(p.price_source.rejected).map(([k, n]) => [swap(k), n])) };
+  p.attribution = { ...O.KIS_ATTRIBUTION };
+  for (const r of Object.values(p.rows)) r.price_status = swap(r.price_status);
+  p.coverage = JSON.parse(JSON.stringify(O.coverage(p.rows)));
+  if (edit) edit(p);return p;
+}
 async function routeOfficial(context, body = PUB_TEXT) {
   await context.route('**/qgv-official.json*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body }));
 }
 // Published official ranks by row key, and the Q·G reference order (one place per CIK; rank_row elsewhere).
 const RANKS = Object.fromEntries(Object.entries(PUB.rows).filter(([, r]) => Number.isInteger(r.rank)).map(([k, r]) => [k, r.rank]));
 const QG_ORDER = Object.fromEntries(Object.entries(PUB.rows).filter(([, r]) => Number.isInteger(r.qg_reference_order)).map(([k, r]) => [k, r.qg_reference_order]));
-module.exports = { PUB_TEXT, PUB, PUB2_TEXT, PUB2, RANKS, QG_ORDER, routeOfficial, variant };
+module.exports = { PUB_TEXT, PUB, PUB2_TEXT, PUB2, RANKS, QG_ORDER, routeOfficial, variant, kisVariant };

@@ -51,7 +51,9 @@ const SCOPE_FILES = ['app-scope.html', 'app-scope.js', 'app-scope.css'];
 // Screen parts published beside the three files (build_scope_preview.PUBLISHED_PARTS, DC-118; PUBLISHED_UNLOADED_PARTS, owner 12/6).
 const PART_FILES = ['scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js', 'scope-part-private-hookup.js',
   // owner 12/7: published before the page loads them (PUBLISHED_UNLOADED_PARTS, PUBLISHED_BUNDLED_PARTS)
-  'scope-part-stat-radar-values.js', 'scope-part-event-price-response.js', 'scope-part-technical.js', 'scope-part-private-market-phase.js'];
+  'scope-part-stat-radar-values.js', 'scope-part-event-price-response.js', 'scope-part-technical.js', 'scope-part-private-market-phase.js',
+  // #806 (D-1216-6 P2): the private reader, published before the page loads it (#807 adds the tag and the install call)
+  'scope-part-private-live.js'];
 const YELLOW = /rgba?\(255, 228, 92/;
 // 기업 성격 두 축 (Codex part displayAxes, #757): a synthetic, shape-valid file of exactly 504 rows. `rows` names the cases;
 // every other row is the plain one. Padding ids only fill the count.

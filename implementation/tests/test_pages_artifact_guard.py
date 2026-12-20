@@ -53,7 +53,7 @@ class PagesArtifactGuardTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         receipt = json.loads(result.stdout)
         self.assertEqual(receipt["pages_artifact_guard"], "PASS")
-        self.assertEqual(receipt["files_scanned"], 190)  # 189 + operating-display-axes.json (#437 7549076692, delegated decision 4); 188 + scope-part-private-market-phase.js (browser wrapper from #745, 12/7); 185 + scope-part-stat-radar-values.js, scope-part-event-price-response.js and scope-part-technical.js (published before the page loads them, owner 12/7); 184 + scope-part-private-hookup.js (the private hookup published before the page loads it, DC-109 P2); 183 + scope-part-operating-disclosures.js (part B published before the page loads it, owner 12/6); 182 + scope-part-qgv-detail.js (DC-118 screen part published beside the scope preview, #437 12/6); 179 + the stage-0 scope preview app-scope.html/.js/.css (PR-C, owner 12/4 DC-101); 178 + common-taxonomy.js (owner 2026-11-22, common dictionary reader moved from #526); 176 + the owner-private panels kis-private.js and private-expand-live.js (owner 2026-11-15 narrow Pages guard exception, PAGES_PRIVATE_EXCEPTIONS); 137 + the public preview (DC-51, owner 2026-11-14): app.html, preview-banner.css, app-screen-detail.js and 36 web_app files (tests/test_web_app_preview.py); 136 + qgv-official.js (central V reader, PR-D, owner decision D8 (b)); 133 + three TARGET v1 assets (#248); 129 + self-hosted OFL fonts (IA-11, 2026-10-20): jua/gaegu WOFF2 subsets + jua-OFL.txt/gaegu-OFL.txt; 129 = 126 + macro evidence (#351, owner approval 2026-10-20): macro-evidence.js/.css/.json; 119 (macro-cycle-ring.js/.css; incl. TA P1 modules chart-bars.js, pattern-config-defaults.js, pattern-engine.js, pattern-history.js, 2026-10-20) + chart renderer (P1-7/P1-8, 2026-10-20): chart-renderer.js, chart-workbench.js/.css, vendored lightweight-charts 5.2.1 + LICENSE/NOTICE/third-party notices; before that: 106 - the four removed home-bg-*.svg (2026-10-18) + universe-company.js/.css + doodles.js + ia-screens.js (owner IA 2026-10-18) + company-names-ko.json (KR-NAMES 2026-10-18) + stat-radar.js/.css + v-coverage.js/.css + price-time.js (D10 price time 2026-10-18) + data-refresh.js (2026-10-18)
+        self.assertEqual(receipt["files_scanned"], 191)  # 190 + scope-part-private-live.js (#806); 189 + operating-display-axes.json (#437 7549076692, delegated decision 4); 188 + scope-part-private-market-phase.js (browser wrapper from #745, 12/7); 185 + scope-part-stat-radar-values.js, scope-part-event-price-response.js and scope-part-technical.js (published before the page loads them, owner 12/7); 184 + scope-part-private-hookup.js (the private hookup published before the page loads it, DC-109 P2); 183 + scope-part-operating-disclosures.js (part B published before the page loads it, owner 12/6); 182 + scope-part-qgv-detail.js (DC-118 screen part published beside the scope preview, #437 12/6); 179 + the stage-0 scope preview app-scope.html/.js/.css (PR-C, owner 12/4 DC-101); 178 + common-taxonomy.js (owner 2026-11-22, common dictionary reader moved from #526); 176 + the owner-private panels kis-private.js and private-expand-live.js (owner 2026-11-15 narrow Pages guard exception, PAGES_PRIVATE_EXCEPTIONS); 137 + the public preview (DC-51, owner 2026-11-14): app.html, preview-banner.css, app-screen-detail.js and 36 web_app files (tests/test_web_app_preview.py); 136 + qgv-official.js (central V reader, PR-D, owner decision D8 (b)); 133 + three TARGET v1 assets (#248); 129 + self-hosted OFL fonts (IA-11, 2026-10-20): jua/gaegu WOFF2 subsets + jua-OFL.txt/gaegu-OFL.txt; 129 = 126 + macro evidence (#351, owner approval 2026-10-20): macro-evidence.js/.css/.json; 119 (macro-cycle-ring.js/.css; incl. TA P1 modules chart-bars.js, pattern-config-defaults.js, pattern-engine.js, pattern-history.js, 2026-10-20) + chart renderer (P1-7/P1-8, 2026-10-20): chart-renderer.js, chart-workbench.js/.css, vendored lightweight-charts 5.2.1 + LICENSE/NOTICE/third-party notices; before that: 106 - the four removed home-bg-*.svg (2026-10-18) + universe-company.js/.css + doodles.js + ia-screens.js (owner IA 2026-10-18) + company-names-ko.json (KR-NAMES 2026-10-18) + stat-radar.js/.css + v-coverage.js/.css + price-time.js (D10 price time 2026-10-18) + data-refresh.js (2026-10-18)
         self.assertEqual(receipt["violations"], {})
         self.assertEqual(result.stderr, "")
 
@@ -535,7 +535,7 @@ class PagesArtifactGuardTests(unittest.TestCase):
     def test_github_pages_tar_shape_passes_same_guard(self):
         receipt = self.tar_receipt()
         self.assertEqual(receipt["pages_artifact_guard"], "PASS")
-        self.assertEqual(receipt["files_scanned"], 190)  # 189 + operating-display-axes.json; 188 + scope-part-private-market-phase.js (browser wrapper from #745, 12/7); 185 + scope-part-stat-radar-values.js, scope-part-event-price-response.js and scope-part-technical.js (published before the page loads them, owner 12/7); 184 + scope-part-private-hookup.js (the private hookup published before the page loads it, DC-109 P2); 183 + scope-part-operating-disclosures.js (part B published before the page loads it, owner 12/6); 182 + scope-part-qgv-detail.js (DC-118 screen part published beside the scope preview, #437 12/6); 179 + the stage-0 scope preview app-scope.html/.js/.css (PR-C, owner 12/4 DC-101); 178 + common-taxonomy.js (owner 2026-11-22, common dictionary reader moved from #526); 176 + the owner-private panels kis-private.js and private-expand-live.js (owner 2026-11-15 narrow Pages guard exception, PAGES_PRIVATE_EXCEPTIONS); 137 + the public preview (DC-51, owner 2026-11-14): app.html, preview-banner.css, app-screen-detail.js and 36 web_app files (tests/test_web_app_preview.py); 136 + qgv-official.js (central V reader, PR-D, owner decision D8 (b)); 133 + three TARGET v1 assets (#248); 129 + self-hosted OFL fonts (IA-11, 2026-10-20): jua/gaegu WOFF2 subsets + jua-OFL.txt/gaegu-OFL.txt; 129 = 126 + macro evidence (#351, owner approval 2026-10-20): macro-evidence.js/.css/.json; 119 (macro-cycle-ring.js/.css; incl. TA P1 modules chart-bars.js, pattern-config-defaults.js, pattern-engine.js, pattern-history.js, 2026-10-20) + chart renderer (P1-7/P1-8, 2026-10-20): chart-renderer.js, chart-workbench.js/.css, vendored lightweight-charts 5.2.1 + LICENSE/NOTICE/third-party notices; before that: 106 - the four removed home-bg-*.svg (2026-10-18) + universe-company.js/.css + doodles.js + ia-screens.js (owner IA 2026-10-18) + company-names-ko.json (KR-NAMES 2026-10-18) + stat-radar.js/.css + v-coverage.js/.css + price-time.js (D10 price time 2026-10-18) + data-refresh.js (2026-10-18)
+        self.assertEqual(receipt["files_scanned"], 191)  # 190 + scope-part-private-live.js (#806); 189 + operating-display-axes.json; 188 + scope-part-private-market-phase.js (browser wrapper from #745, 12/7); 185 + scope-part-stat-radar-values.js, scope-part-event-price-response.js and scope-part-technical.js (published before the page loads them, owner 12/7); 184 + scope-part-private-hookup.js (the private hookup published before the page loads it, DC-109 P2); 183 + scope-part-operating-disclosures.js (part B published before the page loads it, owner 12/6); 182 + scope-part-qgv-detail.js (DC-118 screen part published beside the scope preview, #437 12/6); 179 + the stage-0 scope preview app-scope.html/.js/.css (PR-C, owner 12/4 DC-101); 178 + common-taxonomy.js (owner 2026-11-22, common dictionary reader moved from #526); 176 + the owner-private panels kis-private.js and private-expand-live.js (owner 2026-11-15 narrow Pages guard exception, PAGES_PRIVATE_EXCEPTIONS); 137 + the public preview (DC-51, owner 2026-11-14): app.html, preview-banner.css, app-screen-detail.js and 36 web_app files (tests/test_web_app_preview.py); 136 + qgv-official.js (central V reader, PR-D, owner decision D8 (b)); 133 + three TARGET v1 assets (#248); 129 + self-hosted OFL fonts (IA-11, 2026-10-20): jua/gaegu WOFF2 subsets + jua-OFL.txt/gaegu-OFL.txt; 129 = 126 + macro evidence (#351, owner approval 2026-10-20): macro-evidence.js/.css/.json; 119 (macro-cycle-ring.js/.css; incl. TA P1 modules chart-bars.js, pattern-config-defaults.js, pattern-engine.js, pattern-history.js, 2026-10-20) + chart renderer (P1-7/P1-8, 2026-10-20): chart-renderer.js, chart-workbench.js/.css, vendored lightweight-charts 5.2.1 + LICENSE/NOTICE/third-party notices; before that: 106 - the four removed home-bg-*.svg (2026-10-18) + universe-company.js/.css + doodles.js + ia-screens.js (owner IA 2026-10-18) + company-names-ko.json (KR-NAMES 2026-10-18) + stat-radar.js/.css + v-coverage.js/.css + price-time.js (D10 price time 2026-10-18) + data-refresh.js (2026-10-18)
         self.assertEqual(receipt["violations"], {})
         size = self.make_tar().stat().st_size
         if size > self.guard().ARCHIVE_WARN_BYTES:  # owner decision 2026-10-23: pass, but report the growth
@@ -907,9 +907,13 @@ class PagesArtifactGuardTests(unittest.TestCase):
     ACCOUNT_PATH = "/" + "priv" + "ate/data"
     # Owner 2026-12-05 (DC-109 bundle A §5 item 3, PRIVATE_HOOKUP_CONTRACT_20261206.md P1): the screen pack route joins them.
     KIS_PATHS = tuple("/" + "k" + "is/" + route for route in ("status", "stock")) + (ACCOUNT_PATH, "/" + "k" + "is/pack")
+    # Proposed with the private-only screen's reader (D-1216-6 P2, owner approval pending): the six assembly routes.
+    ASSEMBLY = ("qgv", "classification", "macro", "charts", "relations", "disclosures")
+    KIS_PATHS += tuple("/" + "priv" + "ate/" + route for route in ASSEMBLY)
     # The approved bytes of kis-private.js (the screen pack reader, DC-109 P1).
-    EXCEPTED_SHA256 = "4d61d82edb405327efa1b4f6f1abb26e9fe79ca45e94d4f087eec52be67e5621"
+    EXCEPTED_SHA256 = "e29367a8cb4efb094e8fe7928bc8b6f15d1a4b68a699ac45fe7d6fe2c10539ab"
     KIS_SCHEMAS = tuple("k" + "is-" + name for name in ("bars/1", "bars/1/analysis", "technical-measures/1", "qgv/1", "status/1", "stock-view/1"))
+    KIS_SCHEMAS += tuple("priv" + "ate-" + route + "/1" for route in ASSEMBLY)
 
     def repinned(self, guard, name, payload, exception=True):
         """Pin `payload` as the approved bytes of `name` (and as the exception's bytes when `exception`), on this guard copy."""
@@ -945,11 +949,12 @@ class PagesArtifactGuardTests(unittest.TestCase):
         self.assertEqual(tokens, set(self.KIS_SCHEMAS))
         for path in self.KIS_PATHS:
             self.assertEqual(text.count("'" + path + "'"), 1, path)
-        # Without the exception the same bytes fail both rules: 4 paths and 11 schema-name hits (the published build passes).
-        self.assertEqual(guard.private_code_paths(text), 4)
-        # The account route is named nowhere else in the file (no other spelling, comment or concatenation).
-        self.assertEqual(len(re.findall(r"/priv" + r"ate(?![a-z0-9_.-])", text.casefold())), 1)
-        self.assertEqual(guard.private_schema_names(text), 11)
+        # Without the exception the same bytes fail both rules: 10 paths and 17 schema-name hits (the published build passes).
+        self.assertEqual(guard.private_code_paths(text), 10)
+        # The private routes are named nowhere else in the file (no other spelling, comment or concatenation): the account
+        # route and the six assembly routes, once each.
+        self.assertEqual(len(re.findall(r"/priv" + r"ate(?![a-z0-9_.-])", text.casefold())), 7)
+        self.assertEqual(guard.private_schema_names(text), 17)
         self.assertEqual(self.check_with(guard, self.EXCEPTED, published), Counter())
         # private-expand-live.js needs no exception: it trips no rule, and only kis-private.js is excepted.
         expand = (self.baseline / "private-expand-live.js").read_bytes().decode("utf-8")
@@ -963,7 +968,7 @@ class PagesArtifactGuardTests(unittest.TestCase):
         published = (self.baseline / self.EXCEPTED).read_bytes()
         for extra, expected in (("f('/" + "k" + "is/news')", 1), ("f('/" + "k" + "is/status/x')", 1), ("'/lab" + "/x'", 1),
                                 ("'/priv" + "ate/x'", 1), ("'/K" + "IS/STATUS'", 1), ('"' + self.KIS_PATHS[0] + '"', 1),
-                                ("'" + self.KIS_PATHS[0] + "'", 5),  # a listed path named twice excuses none of the four
+                                ("'" + self.KIS_PATHS[0] + "'", 11),  # a listed path named twice excuses none of the ten
                                 *(("f('/" + "k" + "is/" + old + "')", 1) for old in ("chart", "analysis", "technical", "qgv"))):
             with self.subTest(extra=extra):
                 payload = published + ("\n" + extra + "\n").encode()
@@ -996,7 +1001,7 @@ class PagesArtifactGuardTests(unittest.TestCase):
         self.assertNotEqual(changed, published)
         # Neither pin moved: no exception at all, every rule on the whole file, and the hash pin fails.
         guard = self.guard()
-        both = {"private_area_paths": 4, "private_area_schema": 11}
+        both = {"private_area_paths": 10, "private_area_schema": 17}
         self.assertEqual(dict(self.check_with(guard, self.EXCEPTED, changed)), {**both, "unapproved_content": 1})
         (self.site / self.EXCEPTED).write_bytes(changed)
         self.assertEqual(guard.scan_artifact(self.site)["violations"], {**both, "unapproved_content": 1})
@@ -1019,13 +1024,13 @@ class PagesArtifactGuardTests(unittest.TestCase):
             with self.subTest(file=name):
                 # The whole excepted file under another published name, re-pinned there: no exception.
                 guard = self.repinned(self.guard(), name, published)
-                self.assertEqual(dict(self.check_with(guard, name, published)), {"private_area_paths": 4, "private_area_schema": 11})
+                self.assertEqual(dict(self.check_with(guard, name, published)), {"private_area_paths": 10, "private_area_schema": 17})
                 # The listed strings alone, appended to that file and re-pinned: each counts (kis-bars/1/analysis holds one hit).
                 payload = (self.baseline / name).read_bytes() + ("\n" + literals + "\n").encode()
                 guard = self.repinned(self.guard(), name, payload)
-                self.assertEqual(dict(self.check_with(guard, name, payload)), {"private_area_paths": 4, "private_area_schema": 6})
+                self.assertEqual(dict(self.check_with(guard, name, payload)), {"private_area_paths": 10, "private_area_schema": 12})
                 (self.site / name).write_bytes(payload)
-                self.assertEqual(guard.scan_artifact(self.site)["violations"], {"private_area_paths": 4, "private_area_schema": 6})
+                self.assertEqual(guard.scan_artifact(self.site)["violations"], {"private_area_paths": 10, "private_area_schema": 12})
                 (self.site / name).write_bytes((self.baseline / name).read_bytes())
         # In JSON there is no exception either.
         data = json.loads((self.baseline / "data.json").read_text(encoding="utf-8"))
@@ -1236,7 +1241,7 @@ class ExamplePreviewGuardTests(unittest.TestCase):
     def test_published_preview_passes_and_is_pinned_and_required(self):
         guard = self.guard()
         receipt = guard.scan_artifact(self.site)
-        self.assertEqual(receipt, {"pages_artifact_guard": "PASS", "files_scanned": 190, "violations": {}})  # + operating-display-axes.json
+        self.assertEqual(receipt, {"pages_artifact_guard": "PASS", "files_scanned": 191, "violations": {}})  # + scope-part-private-live.js (#806); + operating-display-axes.json
         self.assertFalse(hasattr(guard, "EXAMPLE_PREVIEW_SHA256"))  # PR-C moved the three pins into APPROVED_SHA256
         self.assertEqual(guard.EXAMPLE_PREVIEW_FILES, frozenset(self.NAMES))
         for name in self.NAMES:

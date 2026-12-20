@@ -309,12 +309,17 @@
   // GIS skips its inline button styles when this element exists, so the page CSP needs no inline style (google-sheet-quotes.js).
   const GIS_STYLE_ID = 'googleidentityservice_button_styles';
   const ORIGIN = /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+  // One client per page window (the private reader, private-live.js, and the screen's hookup must share one sign-in): a second
+  // call with the same window, reader, client id and origin returns the client made first.
+  const OWNER_CLIENTS = typeof WeakMap === 'function' ? new WeakMap() : null;
   function ownerClient({win, kisPrivate, config} = {}) {
     const c = isObj(config) ? config : {};
     const clientId = typeof c.googleSheetsClientId === 'string' ? c.googleSheetsClientId : '';
     const origin = c.privateHistoryEnabled === true && typeof c.privateHistoryWorkerOrigin === 'string' && ORIGIN.test(c.privateHistoryWorkerOrigin)
       ? c.privateHistoryWorkerOrigin : '';
     if (!win || typeof win.fetch !== 'function' || !kisPrivate || typeof kisPrivate.createClient !== 'function' || !clientId || !origin) return null;
+    const kept = OWNER_CLIENTS && (typeof win === 'object' || typeof win === 'function') ? OWNER_CLIENTS.get(win) : undefined;
+    if (kept && kept.kisPrivate === kisPrivate && kept.clientId === clientId && kept.origin === origin) return kept.client;
     const send = (url, init) => (typeof url === 'string' && url.startsWith(origin + '/') ? win.fetch(url, init) : Promise.reject(Error('DESTINATION_UNKNOWN')));
     const raw = kisPrivate.createClient({win, clientId, origin, send});
     const gis = () => !!(win.google && win.google.accounts && win.google.accounts.oauth2);
@@ -343,7 +348,9 @@
       if (raw.state().gis) return raw.connect();
       return load().then(() => freeze({prepared: true}));
     }
-    return Object.freeze({...raw, connect});
+    const made = Object.freeze({...raw, connect});
+    if (OWNER_CLIENTS && (typeof win === 'object' || typeof win === 'function')) OWNER_CLIENTS.set(win, {kisPrivate, clientId, origin, client: made});
+    return made;
   }
 
   function stateOf(code) {

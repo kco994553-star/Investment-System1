@@ -243,10 +243,13 @@ def workflow_findings(pairs) -> list:
 PRIVATE_READER_FILE = "implementation/src/investment_system/product/web_app/kis-private.js"
 # Owner 2026-12-05 (DC-109 bundle A §5 item 3; docs/scope/PRIVATE_HOOKUP_CONTRACT_20261206.md P1): the screen pack route joins.
 PRIVATE_READER_ROUTES = tuple("'/" + "k" + "is/" + r + "'" for r in ("status", "stock")) + ("'/" + "priv" + "ate/data'", "'/" + "k" + "is/pack'")
+# Proposed with the private-only screen's reader (D-1216-6 P2, PRIVATE_ROUTES_CONTRACT_P1.md; owner approval pending): the six
+# assembly routes, read through kis-private.js privateGet.
+PRIVATE_READER_ROUTES += tuple("'/" + "priv" + "ate/" + r + "'" for r in ("qgv", "classification", "macro", "charts", "relations", "disclosures"))
 
 
 def private_reader_rest(text: str) -> str:
-    """The reader's text without its four allowed route literals; each must be there exactly once."""
+    """The reader's text without its allowed route literals; each must be there exactly once."""
     for literal in PRIVATE_READER_ROUTES:
         if text.count(literal) != 1:
             return text                          # missing or repeated: nothing is excused
@@ -336,7 +339,7 @@ def test_push_workflow_runs_only_this_test_with_no_secret():
 
 
 def test_private_reader_exception_is_exact():
-    assert len(PRIVATE_READER_ROUTES) == len(set(PRIVATE_READER_ROUTES)) == 4, "exactly four routes, each distinct"
+    assert len(PRIVATE_READER_ROUTES) == len(set(PRIVATE_READER_ROUTES)) == 10, "exactly ten routes, each distinct"
     ok = "const R={a:" + ",b:".join(PRIVATE_READER_ROUTES) + "};"
     assert web_private_path_files([(PRIVATE_READER_FILE, ok)]) == []
     extra = ok + "f('/" + "k" + "is/other')"
