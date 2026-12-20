@@ -968,7 +968,7 @@ function finChart(label,years,series){
   const last=s.pts.map((v,i)=>[v,i]).filter(([v])=>v!==null&&Number.isFinite(v)).pop();
   if(last)kids.push(h('svg:text',{x:String(X(last[1])+4),y:String(Y(last[0])+3),class:'sc-fin-lab'},s.name));
  }
- years.forEach((y,i)=>kids.push(h('svg:text',{x:String(X(i)),y:String(H0-6),class:'sc-fin-year','text-anchor':i===0?'start':i===years.length-1?'end':'middle'},'FY'+String(y).slice(2))));
+ years.forEach((y,i)=>kids.push(h('svg:text',{x:String(X(i)),y:String(H0-6),class:'sc-fin-year','text-anchor':i===0?'start':i===years.length-1?'end':'middle'},typeof y==='string'?y:'FY'+String(y).slice(2))));
  return h('svg:svg',{class:'sc-fin-chart',viewBox:'0 0 '+W0+' '+H0,role:'img','aria-label':label,preserveAspectRatio:'xMinYMin meet'},...kids);
 }
 function finChips(k,list,cur,set){return h('div',{class:'sc-row sc-fin-chips',role:'group','aria-label':'지표'},...list.map(m=>chip(k+'-'+m,FIN_KO[m],cur===m,()=>{set(m);render();})));}
@@ -976,9 +976,14 @@ function finTrend(r){
  const f=finOf(r);if(!f.x)return[h('p',{class:'pending sc-cc-wait'},'\u2014')];
  const s=f.x.trends;if(s.status!=='READY')return[h('p',{class:'pending sc-cc-wait'},'준비 중 · '+finWhy(s.reason))];
  const m=V.finTrend||'revenue',rows=s.rows.filter(x=>x.metric===m&&x.frequency==='FY').sort((a,b)=>a.fiscal_period.end<b.fiscal_period.end?-1:1);
- // Every fiscal year from the first to the last row gets a column: a year with no row stays empty (never 0, never bridged).
- const fyOf=(x)=>Number(x.fiscal_period.end.slice(0,4)),first=rows.length?fyOf(rows[0]):0,last=rows.length?fyOf(rows[rows.length-1]):-1;
- const years=[],pts=[];for(let y=first;y<=last;y++){const x=rows.find(z=>fyOf(z)===y);years.push(y);pts.push(x?x.value:null);}
+ // One column per fiscal period, in order, so two periods ending in the same calendar year (52/53-week years) both stay
+ // (Codex #805). A missing year between two periods gets an empty column of its own: the line breaks, never 0, never bridged.
+ const fyOf=(x)=>Number(x.fiscal_period.end.slice(0,4)),years=[],pts=[];
+ rows.forEach((x,i)=>{
+  if(i){const p=rows[i-1],gap=(Date.parse(x.fiscal_period.start)-Date.parse(p.fiscal_period.end))/864e5;
+   for(let k=1;gap>40&&k<=Math.max(1,Math.round(gap/365));k++){years.push('FY'+String(fyOf(p)+k).slice(2));pts.push(null);}}
+  const lab='FY'+String(fyOf(x)).slice(2);years.push(years.includes(lab)?x.fiscal_period.end.slice(2,7).replace('-','.'):lab);pts.push(x.value);
+ });
  const pic=rows.length?finChart(FIN_KO[m]+' 연간 추이 · 값은 아래 줄에 있습니다',years,[{name:FIN_KO[m],pts,main:true}]):null;
  const fixed=rows.some(x=>x.restated===true);
  return[finChips('fin-t',FIN_TREND,m,(x)=>{V.finTrend=x;}),

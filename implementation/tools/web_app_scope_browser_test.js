@@ -1850,6 +1850,13 @@ async function finWalk(browser, server) {
   same(await gap.page.$eval('[data-fin-values]', (e) => e.textContent), 'FY2022 $1.0B · FY2023 $1.2B · FY2025 $1.7B', 'financial charts: the value line lists only the years that have a row');
   same(gap.errors, [], 'financial charts gap: no console or page error');
   await gap.context.close();
+  // Two fiscal years ending in the same calendar year (52/53-week calendars) are two columns, both drawn (Codex #805).
+  const wk = await open(JSON.stringify(FIN_FIX.payload52([O.PUB.rows[a].cik, O.PUB.rows[b].cik])), 200);
+  await wk.home(a); await wk.page.locator('[data-fin-values]').waitFor();
+  same(await wk.page.$eval('[data-core-chart=fund]', (e) => [e.querySelectorAll('polyline').length, e.querySelector('polyline').getAttribute('points').split(' ').length, [...e.querySelectorAll('.sc-fin-year')].map((t) => t.textContent)]),
+    [1, 3, ['FY22', 'FY23', '23.12']], 'financial charts: periods ending 2022-01-02, 2023-01-01 and 2023-12-31 are three points, the second FY23 labelled by its end month');
+  same(wk.errors, [], 'financial charts 52/53-week: no console or page error');
+  await wk.context.close();
 }
 
 async function rosterPin(browser, server) {
