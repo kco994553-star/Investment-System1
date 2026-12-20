@@ -49,7 +49,8 @@ class ScopePreviewTest(unittest.TestCase):
                                                      ('scope-part-private-hookup.js', 'private-hookup.js'),
                                                      ('scope-part-stat-radar-values.js', 'stat-radar-values.js'),
                                                      ('scope-part-event-price-response.js', 'event-price-response.js'),
-                                                     ('scope-part-private-market-phase.js', 'private-market-phase.js')))
+                                                     ('scope-part-private-market-phase.js', 'private-market-phase.js'),
+                                                     ('scope-part-private-live.js', 'private-live.js')))
         for name, source in self.tool.PUBLISHED_PARTS:
             payload = (self.tool.PARTS / source).read_bytes()
             self.assertFalse((self.default / name).exists(), name)
@@ -100,10 +101,11 @@ class ScopePreviewTest(unittest.TestCase):
         # one bundled file. The stat radar and the event response parts are loaded by the page now (the private zone's radar card
         # and event rows).
         # D-1216-6 P2 (#806, option 1 of #437 7888771171 / 7888842908): the private reader waits here; #807 loads it.
-        self.assertEqual(self.tool.PUBLISHED_UNLOADED_PARTS, (('scope-part-private-live.js', 'private-live.js'),))
-        self.assertEqual(self.tool.PUBLISHED_PARTS[-3:], (('scope-part-stat-radar-values.js', 'stat-radar-values.js'),
-                                                          ('scope-part-event-price-response.js', 'event-price-response.js'),
-                                                          ('scope-part-private-market-phase.js', 'private-market-phase.js')))
+        # #807 loads it now (tag after scope-part-private-market-phase.js; installed by the public reader's loader line).
+        self.assertEqual(self.tool.PUBLISHED_UNLOADED_PARTS, ())
+        self.assertEqual(self.tool.PUBLISHED_PARTS[-3:], (('scope-part-event-price-response.js', 'event-price-response.js'),
+                                                          ('scope-part-private-market-phase.js', 'private-market-phase.js'),
+                                                          ('scope-part-private-live.js', 'private-live.js')))
         self.assertNotIn('private-pack-synthetic.js', {s for _, s in self.tool.PUBLISHED_PARTS + self.tool.PUBLISHED_UNLOADED_PARTS})
         # private-market-phase.js got its browser wrapper in #745 (IS2ScopeParts.privateMarketPhase) and waits here too.
         scripts = self.tool.page_refs((self.scoped / self.tool.PAGE).read_text(encoding='utf-8')).scripts
@@ -176,7 +178,7 @@ class ScopePreviewTest(unittest.TestCase):
                                         # DC-109 P2: the owner-private reader the private hookup's kisSupplier is given
                                         'app-config.js', 'kis-private.js', 'chart-bars.js', 'chart-indicators.js', 'pattern-config-defaults.js', 'pattern-engine.js',
                                         'scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js',
-                                        'scope-part-private-hookup.js', 'scope-part-stat-radar-values.js', 'scope-part-event-price-response.js', 'scope-part-private-market-phase.js', 'scope-part-technical.js', 'app-scope.js'])
+                                        'scope-part-private-hookup.js', 'scope-part-stat-radar-values.js', 'scope-part-event-price-response.js', 'scope-part-private-market-phase.js', 'scope-part-private-live.js', 'scope-part-technical.js', 'app-scope.js'])
         self.assertEqual(page.styles, ['app-scope.css'])
         self.assertEqual([m['content'] for m in page.metas if m.get('http-equiv') == 'Content-Security-Policy'], [self.tool.CSP])
         self.assertEqual([m['content'] for m in page.metas if m.get('name') == 'robots'], ['noindex, nofollow'])

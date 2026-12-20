@@ -28,7 +28,7 @@ const { ROOT } = require('./web_app_reuse');
 const PART_SRC = (name) => fs.readFileSync(path.join(ROOT, 'implementation/src/investment_system/product/web_app_scope_parts', name), 'utf8');
 
 const OWN = new Set(['app-scope.html', 'app.css', 'app-scope.css', 'core.js', 'parts.js', 'qgv-v2.js', 'type-config-defaults.js',
-  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js', 'macro-evidence.js', 'screen-prompts-live.js', 'macro-cycle-ring.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js', 'app-config.js', 'kis-private.js', 'chart-bars.js', 'chart-indicators.js', 'pattern-config-defaults.js', 'pattern-engine.js', 'scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js', 'scope-part-private-hookup.js', 'scope-part-stat-radar-values.js', 'scope-part-event-price-response.js', 'scope-part-private-market-phase.js', 'scope-part-technical.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
+  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js', 'macro-evidence.js', 'screen-prompts-live.js', 'macro-cycle-ring.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js', 'app-config.js', 'kis-private.js', 'chart-bars.js', 'chart-indicators.js', 'pattern-config-defaults.js', 'pattern-engine.js', 'scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js', 'scope-part-private-hookup.js', 'scope-part-stat-radar-values.js', 'scope-part-event-price-response.js', 'scope-part-private-market-phase.js', 'scope-part-private-live.js', 'scope-part-technical.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
 const OFFICIAL_FILE = 'qgv-official.json', NAMES_FILE = 'company-names-ko.json', SEC_FILE = 'sec-disclosures.json', NEWS_FILE = 'news-signals.json',
   MACRO_FILE = 'macro-evidence.json', LIGHTS_FILE = 'macro-screen.json',
   DATA = new Set([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE, MACRO_FILE, LIGHTS_FILE, 'sec-disclosures-operating.json', 'operating-display-axes.json', 'company-financial-charts.json']);
@@ -52,7 +52,7 @@ const SCOPE_FILES = ['app-scope.html', 'app-scope.js', 'app-scope.css'];
 const PART_FILES = ['scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js', 'scope-part-private-hookup.js',
   // owner 12/7: published before the page loads them (PUBLISHED_UNLOADED_PARTS, PUBLISHED_BUNDLED_PARTS)
   'scope-part-stat-radar-values.js', 'scope-part-event-price-response.js', 'scope-part-technical.js', 'scope-part-private-market-phase.js',
-  // #806 (D-1216-6 P2): the private reader, published before the page loads it (#807 adds the tag and the install call)
+  // #806 (D-1216-6 P2): the private reader; #807 loads it (tag after the market-phase part, installed by the public reader's loader)
   'scope-part-private-live.js'];
 const YELLOW = /rgba?\(255, 228, 92/;
 // 기업 성격 두 축 (Codex part displayAxes, #757): a synthetic, shape-valid file of exactly 504 rows. `rows` names the cases;
@@ -3287,6 +3287,76 @@ async function newsEdges(browser, server, width, height) {
 // LOCKED · SUPPLIER_NOT_CONFIGURED with no button.
 const GIS_STUB = `window.google={accounts:{oauth2:{initTokenClient(o){return{requestAccessToken(){window.__gisAsked=(window.__gisAsked||0)+1;`
   + `setTimeout(()=>o.callback({access_token:['stub','sign','in'].join('-'),expires_in:3600,scope:'openid email'}),0);}};}}}};`;
+/* P2 끝단 (12/20 지시 4, 합성): the page with the real #806 reader (loaded by this page since #807) over the real hookup and kis-private.js, a stand-in
+   Google sign-in and a stand-in Worker. Nothing reaches the Worker before the sign-in; after it the flow runs on the reader. */
+async function e2eWalk(browser, server, width) {
+  phase = 'p2 e2e ' + width;
+  const WORKER = 'https://private-investment-history.kco994553.' + 'workers' + '.dev', PRIV = 'priv' + 'ate-', L = (m) => `${width} p2 e2e: ${m}`;
+  const KEY = 'NASDAQ:ABNB', DAY = require(path.join(ROOT, 'implementation/src/investment_system/product/web_app_scope/scope-public-live.js')).fromOfficial(O.PUB, {}).population.evaluation_day;
+  const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 1024, realReader: true }), page = await context.newPage();
+  await page.addInitScript(trap);
+  const seen = [], worker = [], errors = [];
+  page.on('request', (r) => seen.push(r.url()));
+  page.on('console', (m) => { if ((m.type() === 'error' && !notFound(m.text())) || /Content Security Policy/i.test(m.text())) errors.push(m.text()); });
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await context.route('https://accounts.google.com/**', (r) => {
+    const u = r.request().url();
+    if (u === 'https://accounts.google.com/gsi/style') return r.fulfill({ status: 200, contentType: 'text/css', body: '' });
+    if (u === 'https://accounts.google.com/gsi/client') return r.fulfill({ status: 200, contentType: 'text/javascript', body: GIS_STUB });
+    return r.abort();
+  });
+  await context.route('https://oauth2.googleapis.com/**', (r) => r.abort());
+  const cors = { 'access-control-allow-origin': server.origin, 'access-control-allow-headers': 'authorization', 'access-control-allow-methods': 'GET', 'cache-control': 'no-store' };
+  const ok200 = (r, body) => r.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify(body) });
+  const err = (r, status, code) => r.fulfill({ status, headers: cors, contentType: 'application/json', body: JSON.stringify({ error: { code } }) });
+  await context.route(WORKER + '/**', (r) => {
+    const q = r.request(), u = new URL(q.url());
+    if (q.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors, body: '' });
+    worker.push(u.pathname + u.search);
+    const kind = u.pathname.split('/').pop(), co = u.searchParams.get('company');
+    if (u.pathname === '/private/qgv') return ok200(r, { schema: PRIV + 'qgv/1', edition_day: DAY, price_source: 'BASELINE_20261111', price_source_since: null, publication: O.PUB });
+    if (kind === 'charts' && co === 'ABNB') return ok200(r, { schema: PRIV + 'charts/1', edition_day: DAY, key: 'ABNB', charts: FIN_FIX.payloadV2One(O.PUB.rows[KEY].cik) });
+    if (kind === 'charts' && co) return err(r, 404, 'PRIVATE_COMPANY_NOT_FOUND');
+    if (u.pathname.startsWith('/private/')) return err(r, 404, 'PRIVATE_NOT_READY');
+    return err(r, 404, 'ROUTE_NOT_FOUND');
+  });
+  await O.routeOfficial(context);
+  await context.route('**/' + MACRO_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: MACRO_TEXT }));
+  await page.goto(server.base + 'app-scope.html');
+  await page.locator('[data-gate]').waitFor();
+  await page.waitForTimeout(300);
+  same([worker.length, await page.evaluate(() => typeof (window.IS2Scope.live || {}).loadCompany)], [0, 'function'], L('the reader is installed; nothing asked of the Worker before the sign-in'));
+  for (let i = 0; i < 3 && !(await page.$('[data-band=private]')); i++) { const b = await page.$('[data-k=gate-login]'); if (b) await b.click(); await page.waitForTimeout(400); }
+  await page.locator('[data-band=private]').waitFor();
+  const band = await page.$eval('[data-band]', (e) => e.textContent);
+  ok(/11\/11 기준본/.test(band) && band.includes(DAY), L('signed in: the official edition, its day and the 11/11 baseline source — ' + band.slice(0, 120)));
+  ok(await page.$('[data-rank-table]') !== null, L('the official leaderboard is up'));
+  await page.fill('[data-k=search]', 'ABNB'); await page.locator(`[data-hit="${KEY}"]`).waitFor(); await page.click(`[data-hit="${KEY}"]`);
+  await page.locator('[data-fin-values]').waitFor();
+  same(await page.$eval('[data-fin-values]', (e) => e.textContent), 'FY2023 $800 · FY2024 $905 (정정됨) · FY2025 $1,000', L('company home: ① from the charts route through the reader'));
+  for (const t of ['qgv', 'technical', 'macro', 'news']) {
+    await page.click(`[data-k=tab-${t}]`);
+    await page.waitForFunction((k) => (document.querySelector('.sc-tab-on') || {}).dataset?.k === 'tab-' + k, t);
+  }
+  for (let i = 0; i < 4; i++) await page.goBack();
+  await page.waitForFunction(() => (document.querySelector('.sc-tab-on') || {}).dataset?.k === 'tab-leaderboard');
+  await page.fill('[data-k=search]', 'A'); await page.waitForSelector('[data-hit]');
+  const next = await page.$$eval('[data-hit]', (l, k) => (l.find((x) => x.dataset.hit !== k) || {}).dataset?.hit || null, KEY);
+  await page.click(`[data-hit="${next}"]`);
+  await page.waitForFunction(() => !/ABNB/.test([...document.querySelectorAll('.sc-crumbs li')].pop()?.textContent || 'ABNB'));
+  await page.waitForFunction(() => document.querySelectorAll('[data-co-route]').length === 3 && [...document.querySelectorAll('[data-co-route]')].every((x) => x.textContent !== '읽는 중'));
+  same(await page.$$eval('[data-fin-values]', (l) => l.length), 0, L('another company: no chart of the first one'));
+  const asked = worker.filter((p) => p.startsWith('/private/'));
+  same([asked.filter((p) => p === '/private/qgv').length, asked.filter((p) => p === '/private/charts?company=ABNB').length], [1, 1], L('the edition and ABNB\'s charts asked once each — ' + asked.join(' ')));
+  const off = seen.filter((u) => !u.startsWith(server.origin + '/') && !u.startsWith(WORKER) && !u.startsWith('https://accounts.google.com/'));
+  same(off, [], L('no request off the site but the Worker and the sign-in'));
+  // Sign-out: the page drops everything and starts at the sign-in card again.
+  const out = await page.$('[data-k=priv-logout]');
+  if (out) { await out.click(); await page.locator('[data-gate]').waitFor({ timeout: 10000 }); same(await page.$$eval('[data-ram-price], [data-rank-table], [data-fin-values]', (l) => l.length), 0, L('signed out: nothing of the session left')); }
+  else ok(false, L('a sign-out button in the signed-in screen'));
+  same(errors, [], L('no console or page error'));
+  await context.close();
+}
 async function loginWalk(browser, server) {
   const WORKER = 'https://private-investment-history.kco994553.' + 'workers' + '.dev';
   const SECTIONS = ['operating_pack', 'market_snapshot', 'valuation_rows', 'stat_radar', 'peer_comparisons', 'quotes', 'technical_indicators', 'pattern_rows', 'holdings'];
@@ -3379,6 +3449,15 @@ async function loginWalk(browser, server) {
   const out = buildPages();
   const server = await site.start({ out });
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined });
+  // P2 (#807): the page now loads the real private reader. The walks written for the reader-less page and the stand-in reader
+  // (everything but e2eWalk) get the reader file as an empty script, which is also the page's state when the owner client
+  // cannot be made; e2eWalk opens its contexts with { realReader: true } and runs the real file.
+  const newContext = browser.newContext.bind(browser);
+  browser.newContext = async (opts = {}) => {
+    const { realReader, ...rest } = opts, c = await newContext(rest);
+    if (!realReader) await c.route('**/scope-part-private-live.js', (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: '' }));
+    return c;
+  };
   try {
     for (const [w, h] of [[390, 844], [1440, 1000]]) await walk(browser, server, w, h);
     await narrowPager(browser, server);
@@ -3397,6 +3476,7 @@ async function loginWalk(browser, server) {
     await privOnlyWalk(browser, server);
     await flowWalk(browser, server);
     await stateWalk(browser, server);
+    for (const w of [360, 390, 412, 768, 1440]) await e2eWalk(browser, server, w);
     await uxWalk(browser, server);
     await chWalk(browser, server);
     await finWalk(browser, server);
