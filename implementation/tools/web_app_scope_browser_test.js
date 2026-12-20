@@ -1415,6 +1415,66 @@ function qcDoc() {
    price source (Codex: before the switch, the first private edition, a later one: only the basis day moves); a company's three
    files are read when it is opened, once per session, with the fixed failure words; values only under [data-ram-price] keep the
    same elements; signing out (here or elsewhere) empties the page and it starts again at the sign-in card. */
+/* 12/20 지시 1·2: the sign-in card's states after a refused official read, and recovery in the same session (stand-in reader).
+   A refused edition is never shown, nothing older or made-up stands in; 다시 읽기 asks once however often it is pressed; a company
+   file that failed is asked again alone, the others stay; a late answer for one company never shows under another. */
+async function stateWalk(browser, server) {
+  phase = 'states';
+  const KEY = 'NASDAQ:ABNB', L = (m) => `states: ${m}`, today = new Date().toISOString().slice(0, 10);
+  const gate = async (code) => {
+    const f = await privOpen(browser, server, 390, { signedIn: true, loadAns: code });
+    await f.page.locator('[data-gate-why]').waitFor();
+    const st = await f.page.evaluate(() => [document.querySelector('[data-gate] b').textContent, document.querySelector('[data-gate-why]').textContent,
+      document.querySelectorAll('[data-band], [role=tablist], [data-rank-table], [data-ram-price]').length]);
+    return [f, st];
+  };
+  for (const [code, word] of [['PRIVATE_NOT_READY', '로그인됨 · 공식 자료 준비 중'], ['PRIVATE_VALIDATOR_MISSING', '자료 형식 검증 실패 · 화면에 올리지 않았습니다'],
+    ['OFFICIAL_INVALID', '자료 형식 검증 실패 · 화면에 올리지 않았습니다'], ['TOKEN_EXPIRED', '권한 만료 · 다시 로그인해 주세요'], ['NETWORK_UNAVAILABLE', '연결 오류 · 다시 읽기를 눌러 주세요']]) {
+    const [f, st] = await gate(code);
+    same([st[0], st[1].endsWith('(' + code + ')'), st[2]], [word, true, 0], L(code + ': the card says ' + word + ' with the code, nothing of an edition (old, example or refused) is on the page'));
+    if (code === 'NETWORK_UNAVAILABLE') {
+      // The server answers again: 다시 읽기 pressed three times asks once, the edition comes up, the failure line goes.
+      const n0 = await f.page.evaluate(() => { window.__loadAns = null; return window.__loads; });
+      await f.page.evaluate(() => { const b = document.querySelector('[data-k=gate-reload]'); b.click(); b.click(); b.click(); });
+      await f.page.locator('[data-band=private]').waitFor();
+      same([await f.page.evaluate(() => window.__loads) - n0, await f.page.$$eval('[data-gate-why], [data-gate]', (l) => l.length)], [1, 0], L('recovery: three presses ask once, the edition comes up, the failure line is gone'));
+    }
+    same(f.errors, [], L(code + ': no console or page error'));
+    await f.context.close();
+  }
+  // The band's price source: the 11/11 baseline, a current KIS edition, a late KIS edition (its own day kept).
+  for (const [src, day, want] of [[{ price_source: 'BASELINE_20261111', price_source_since: null }, null, /11\/11 기준본 · KIS 종가 판 준비 중/],
+    [{ price_source: 'KIS_CLOSE', price_source_since: '2026-12-01' }, today, /V 가격 KIS 정규장 종가 \(2026-12-01부터\)(?! · 가격 갱신 지연)/],
+    [{ price_source: 'KIS_CLOSE', price_source_since: '2026-11-20' }, '2026-11-20', /V 가격 KIS 정규장 종가 \(2026-11-20부터\) · 가격 갱신 지연 \(기준일 2026-11-20\)/]]) {
+    const f = await privOpen(browser, server, 390, { signedIn: true, src, day });
+    await f.page.locator('[data-band=private]').waitFor();
+    const t = await f.page.$eval('[data-band]', (e) => e.textContent);
+    ok(want.test(t), L('band: ' + want.source + ' — ' + t.slice(0, 160)));
+    await f.context.close();
+  }
+  // A company file that failed comes back alone; the late answer of a company left behind never shows under the next.
+  const f = await privOpen(browser, server, 390, { signedIn: true, ans: { charts: 'NETWORK_UNAVAILABLE' } });
+  await f.page.locator('[data-band=private]').waitFor();
+  await f.page.fill('[data-k=search]', 'ABNB'); await f.page.locator(`[data-hit="${KEY}"]`).waitFor(); await f.page.click(`[data-hit="${KEY}"]`);
+  await f.page.waitForFunction(() => (document.querySelector('[data-co-route=charts]') || {}).textContent === '읽지 못함');
+  same(await f.page.evaluate(() => [[...document.querySelectorAll('[data-co-route]')].map((x) => x.dataset.coRoute + ' ' + x.textContent), document.querySelectorAll('[data-fin-why]').length]),
+    [['charts 읽지 못함', 'relations 읽음', 'disclosures 읽음'], 1], L('company: only the charts file failed, its reason said once for ①②④'));
+  await f.page.evaluate((charts) => { window.__coAns = {}; window.__coDocs = { charts }; window.__co = []; }, { key: 'ABNB', edition_day: today, charts: FIN_FIX.payloadV2One(O.PUB.rows[KEY].cik) });
+  await f.page.evaluate(() => { const b = document.querySelector('[data-k=co-reload]'); for (let i = 0; i < 4; i++) b.click(); });
+  await f.page.locator('[data-fin-values]').waitFor();
+  same([await f.page.evaluate(() => window.__co), await f.page.$$eval('[data-fin-why], [data-k=co-reload]', (l) => l.length)], [['charts ABNB'], 0],
+    L('company: 다시 읽기 pressed four times asks the charts file once, the others stay, the chart is up and the failure line gone'));
+  await f.page.evaluate(() => { window.__coDelay = 600; });
+  await f.page.fill('[data-k=search]', 'A'); await f.page.waitForSelector('[data-hit]');
+  const next = await f.page.$$eval('[data-hit]', (l, k) => (l.find((x) => x.dataset.hit !== k && /^[A-Z]+:/.test(x.dataset.hit)) || {}).dataset?.hit || null, KEY);
+  ok(!!next, L('company switch: a second company to open'));
+  await f.page.click(`[data-hit="${next}"]`);
+  await f.page.waitForFunction(() => !/ABNB/.test([...document.querySelectorAll('.sc-crumbs li')].pop()?.textContent || 'ABNB'));
+  await f.page.waitForFunction(() => document.querySelectorAll('[data-co-route]').length === 3 && [...document.querySelectorAll('[data-co-route]')].every((x) => x.textContent !== '읽는 중'), null, { timeout: 5000 });
+  same(await f.page.$$eval('[data-fin-values]', (l) => l.length), 0, L('company switch: the next company never shows the first one\'s chart (its own file names another issuer and is refused)'));
+  same(f.errors, [], L('company: no console or page error'));
+  await f.context.close();
+}
 /* 사용자 흐름 (12/20 지시 A3): signed in on the stand-in reader, at the five widths: search → company home → QGV → 기술적 분석 →
    매크로 → 뉴스·공시 → back to the company home with the browser's back. The company and the picked tab stay, the picked tab is in
    view, a tab change starts at the top of the page, the page never scrolls sideways, and the tab and search targets are at least
@@ -1470,24 +1530,25 @@ async function flowWalk(browser, server) {
 function privOpen(browser, server, width, opts = {}) {
   const withPrices = (scale) => (pack) => { const one = Object.values(pack.sections.company_prices)[0];
     pack.sections.company_prices = { ABNB: { ...one, symbol: 'ABNB', bars: one.bars.map((b) => Object.fromEntries(Object.entries(b).map(([k, v]) => [k, ['open', 'high', 'low', 'close'].includes(k) ? String(Math.round(Number(v) * scale)) : v]))) } }; };
-  return (async (width, { signedIn = false, src = { price_source: 'BASELINE_20261111', price_source_since: null }, day = null, ans = {}, scale = 1, loadMode = null } = {}) => {
+  return (async (width, { signedIn = false, src = { price_source: 'BASELINE_20261111', price_source_since: null }, day = null, ans = {}, scale = 1, loadMode = null, loadAns = null } = {}) => {
     const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 1024 }), page = await context.newPage(), seen = [], errors = [];
     await page.addInitScript(trap);
-    await page.addInitScript(({ src, day, ans, loadMode }) => {
-      const S = window.IS2Scope = window.IS2Scope || {}; let live; window.__loads = 0; window.__co = []; window.__coAns = ans; window.__loadMode = loadMode;
+    await page.addInitScript(({ src, day, ans, loadMode, loadAns }) => {
+      const S = window.IS2Scope = window.IS2Scope || {}; let live; window.__loads = 0; window.__co = []; window.__coAns = ans; window.__loadMode = loadMode; window.__loadAns = loadAns;
       const sig = () => (typeof window.__session === 'function' ? window.__session() : null);
       Object.defineProperty(S, 'live', { configurable: true, enumerable: true, get() { return live; }, set(api) {
         // __loadMode: 'reject' answers with a refused promise, 'throw' throws before any promise (Codex #799 7778723106).
         const load = (g) => { if (sig() !== null && window.__loadMode === 'throw') { window.__loads++; throw new Error('synthetic'); } return read(g); };
         const read = async (g) => { window.__loads++; if (sig() === null) return { ok: false, reason: 'AUTH_REQUIRED' };
           if (window.__loadMode === 'reject') throw new Error('synthetic');
+          if (window.__loadAns) return { ok: false, reason: window.__loadAns };
           const r = await api.load(g); if (!r || !r.ok) return r;
           const d = r.data; return { ...r, data: { ...d, population: day ? { ...d.population, evaluation_day: day } : d.population, source: { ...d.source, edition_day: day || d.population.evaluation_day, ...src } } }; };
         // __attr: the macro file as macro-evidence/2 with its notice (the site's reader takes v2 once #800 is in).
         const loadMacro = async (g) => { const r = await api.loadMacro(g); return r && r.ok && window.__attr ? { ...r, payload: { ...r.payload, attributions: window.__attr } } : r; };
         live = Object.freeze(Object.assign({}, api, { load, signal: sig, loadMacro,
-          async loadCompany(kind, key) { window.__co.push(kind + ' ' + key); const a = window.__coAns[kind]; return a ? { ok: false, reason: a } : { ok: true, doc: (window.__coDocs || {})[kind] || { synthetic: true } }; } })); } });
-    }, { src, day, ans, loadMode });
+          async loadCompany(kind, key) { window.__co.push(kind + ' ' + key); if (window.__coDelay) await new Promise((r) => setTimeout(r, window.__coDelay)); const a = window.__coAns[kind]; return a ? { ok: false, reason: a } : { ok: true, doc: (window.__coDocs || {})[kind] || { synthetic: true } }; } })); } });
+    }, { src, day, ans, loadMode, loadAns });
     // A page loaded again (after a sign-out) starts signed out, as a real reload does.
     const copy = hookupCopy({ signedIn, edit: withPrices(scale) }), later = hookupCopy({ signedIn: false, edit: withPrices(scale) });
     let served = 0;
@@ -1536,7 +1597,7 @@ async function privOnlyWalk(browser, server) {
     await invariants(a.page, L('signed in'));
     // 4. A company: its three files once per session, the fixed words, 다시 읽기 on a press only.
     await a.page.evaluate((charts) => { window.__coAns = { relations: 'PRIVATE_NOT_READY', disclosures: 'PRIVATE_COMPANY_NOT_FOUND' }; window.__coDocs = { charts }; },
-      { key: KEY, edition_day: DAY, charts: FIN_FIX.payloadV2One(O.PUB.rows[KEY].cik) });
+      { key: 'ABNB', edition_day: DAY, charts: FIN_FIX.payloadV2One(O.PUB.rows[KEY].cik) });
     await a.page.fill('[data-k=search]', 'ABNB'); await a.page.locator(`[data-hit="${KEY}"]`).click();
     await a.page.waitForFunction(() => { const e = document.querySelector('[data-co-routes]'); return !!e && !e.textContent.includes('읽는 중'); });
     const words = () => a.page.$$eval('[data-co-route]', (l) => l.map((x) => x.dataset.coRoute + ' ' + x.textContent));
@@ -3290,6 +3351,7 @@ async function loginWalk(browser, server) {
     await classWalk(browser, server);
     await privOnlyWalk(browser, server);
     await flowWalk(browser, server);
+    await stateWalk(browser, server);
     await uxWalk(browser, server);
     await chWalk(browser, server);
     await finWalk(browser, server);

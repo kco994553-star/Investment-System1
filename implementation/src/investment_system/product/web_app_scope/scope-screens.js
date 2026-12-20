@@ -125,10 +125,18 @@ function zone(z){
 function openCompany(id){go(ST.companyPath(M,M.byId.get(id)));}
 
 /* ---------- top: band, zone, tabs, path ---------- */
+// 가격 갱신 지연 (위임 판단 16): a KIS edition is late when more than two weekdays have gone by after its day (a holiday or a
+// weekend alone never makes it late). Said beside the source; the edition itself is still the one shown, with its day.
+function priceLate(day){
+ if(typeof day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(day))return false;
+ const t=Date.parse(day+'T00:00:00Z'),now=Date.now();if(!Number.isFinite(t))return false;
+ let n=0;for(let d=t+864e5;d<now-864e5;d+=864e5){const w=new Date(d).getUTCDay();if(w&&w<6)n++;}
+ return n>2;
+}
 // V's price source (D-1216-6-5): the band and the company's V line say it; the switch day stays the same in later editions.
 function vSource(){
  const s=M&&M.data&&M.data.source?M.data.source:{},since=s.price_source_since;
- if(s.price_source==='KIS_CLOSE')return typeof since==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(since)?'V 가격 KIS 정규장 종가 ('+since+'부터)':'V 가격 출처 정보 없음';
+ if(s.price_source==='KIS_CLOSE')return typeof since==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(since)?'V 가격 KIS 정규장 종가 ('+since+'부터)'+(priceLate(s.edition_day)?' · 가격 갱신 지연 (기준일 '+s.edition_day+')':''):'V 가격 출처 정보 없음';
  return s.price_source==='BASELINE_20261111'?'11/11 기준본 · KIS 종가 판 준비 중':'V 가격 출처 정보 없음';
 }
 const classified=()=>!!(M&&M.rows.some(r=>r.classification_status!=='unpublished'));
@@ -968,7 +976,9 @@ function finPriv(r){
  if(!('fin' in x)){const body=x.doc&&typeof x.doc==='object'?x.doc.charts:null;let d=null;try{d=body&&typeof body==='object'?Part.parse(JSON.parse(JSON.stringify(body))):null;}catch(_){d=null;}x.fin=d&&Array.isArray(d.issuers)&&d.issuers.length===1?d:null;}
  if(!x.fin)return{why:'재무 자료를 읽지 못했습니다'};
  const cik=x.fin.issuers[0].issuer_id,own=(M.data&&M.data.ciks||{})[r.company_id]||null;
- if(own&&own!==cik)return{why:'재무 자료를 읽지 못했습니다'};
+ // The company's own CIK from the edition must name the document's issuer; a company without one has no SEC charts here.
+ if(!own)return{why:'이 기업은 재무 자료 범위 밖입니다'};
+ if(own!==cik)return{why:'재무 자료를 읽지 못했습니다'};
  const c=Part.company(x.fin,cik);
  return c.status==='READY'?{x:c,cik,doc:x.fin}:{why:'재무 자료를 읽지 못했습니다'};
 }
@@ -2755,6 +2765,20 @@ const PRIV_WHY={PUBLIC_AUDIENCE:'공개 화면',SUPPLIER_NOT_CONFIGURED:'로그�
 const LOGIN_NOTE={LOGIN_READY:'준비 끝 · 「구글 로그인 창 열기」를 누르면 로그인 창이 열립니다',LOGIN_WORKING:'진행 중 · 구글 로그인 창이 열리면 계정을 고르세요'};
 const PRIV_STATE={LOCKED:'잠김',NOT_SIGNED_IN:'로그인 필요',LOADING:'읽는 중',AVAILABLE:'읽음',STALE:'갱신 지연',FAILED:'읽지 못함'};
 const privWhy=(code)=>code?(PRIV_WHY[code]||'사유 코드')+' ('+code+')':null;
+Object.assign(PRIV_WHY,{OFFICIAL_INVALID:'공식 판 형식이 맞지 않아 받지 않았습니다',PRIVATE_DOC_INVALID:'형식이 맞지 않아 받지 않았습니다',
+ PRIVATE_PRICE_SOURCE_MISMATCH:'가격 출처 표시가 맞지 않아 받지 않았습니다',PRIVATE_VALIDATOR_MISSING:'KIS 공식 판 확인 장치가 아직 없어 받지 않았습니다',
+ PRIVATE_EDITION_CHANGED:'읽는 사이 기준판이 바뀌었습니다',LIVE_READER_MISSING:'판독기를 불러오지 못했습니다',LIVE_PAYLOAD_INVALID:'형식이 맞지 않아 받지 않았습니다'});
+/* The sign-in card's headline after a refused read (12/20 지시 1): one of a few plain states, the code stays on the line below.
+   A refused official edition is never shown as one, and nothing older or made-up is put up in its place: the card stays. */
+function gateFail(code){
+ if(code==='PRIVATE_NOT_READY'||code==='NOT_PUBLISHED'||code==='ROUTE_NOT_FOUND')return'로그인됨 · 공식 자료 준비 중';
+ if(/^TOKEN_|EXPIRED/.test(code))return'권한 만료 · 다시 로그인해 주세요';
+ if(code==='AUTH_FORBIDDEN')return'허용되지 않은 계정 · 허용된 계정으로 다시 로그인해 주세요';
+ if(code==='AUTH_UNAVAILABLE'||code==='NETWORK_UNAVAILABLE'||code==='RATE_LIMITED'||/^UPSTREAM_/.test(code))return'연결 오류 · 다시 읽기를 눌러 주세요';
+ if(/INVALID|MISMATCH|VALIDATOR_MISSING|EDITION_CHANGED|READER_MISSING/.test(code))return'자료 형식 검증 실패 · 화면에 올리지 않았습니다';
+ return'읽지 못함';
+}
+const gateExpired=(code)=>!!code&&/^(권한 만료|허용되지 않은)/.test(gateFail(code));
 function privSync(P){
  const holds=(id)=>{const r=PV.results[id];if(!r||(r.state!=='AVAILABLE'&&r.state!=='STALE'))return true;let k=null;try{k=P.peek(id);}catch(_){k=null;}
   if(!k||(k.state!=='AVAILABLE'&&k.state!=='STALE'))return false;PV.results[id]={state:k.state,reason:k.reason,asOf:k.asOf};return true;};
@@ -2847,7 +2871,7 @@ function privateZone(){
    first time: Google's sign-in file, then its window; never on its own). After it the reader is asked once for the session. */
 function gateScreen(){
  const P=privateView(),gate=P?privGate(P):null,signed=gate==='IN',locked=gate==='LOCKED';
- const word=!P||locked?'로그인 연결 전':AUTH.busy?'읽는 중':signed&&AUTH.reason?'읽지 못함':signed?'로그인 확인 필요':'로그인 필요';
+ const word=!P||locked?'로그인 연결 전':AUTH.busy?'로그인됨 · 공식 자료 읽는 중':AUTH.reason&&(signed||gateExpired(AUTH.reason))?gateFail(AUTH.reason):signed?'로그인 확인 필요':'로그인 필요';
  const gis=!!(W.google&&W.google.accounts&&W.google.accounts.oauth2),ready=PV.login==='LOGIN_READY'||gis;
  const login=()=>{privReset('LOGIN_WORKING');render();Promise.resolve().then(()=>P.connect()).then((r)=>{privReset(r&&r.prepared===true?'LOGIN_READY':null);render();},
   (e)=>{const c=e&&typeof e.message==='string'&&/^[A-Z][A-Z0-9_]{1,63}$/.test(e.message)?e.message:'LOGIN_UNAVAILABLE';privReset(c);render();});};
@@ -2855,11 +2879,11 @@ function gateScreen(){
   h('section',{class:'sk sc-login',dataset:{login:'',gate:''},'aria-label':'로그인'},h('span',{class:'chip'},'비공개'),h('p',{class:'sc-login-text'},h('b',null,word)),
    h('p',{class:'reason'},'투자 자료는 모두 소유자 전용입니다 · 로그인 전에는 아무 자료도 읽지 않습니다 · 값은 이 화면의 메모리에만 있고 로그아웃하면 지워집니다'),
    !P?h('p',{class:'reason',dataset:{privMissing:''}},'비공개 연결점을 불러오지 못했습니다'):locked?h('p',{class:'pending'},privWhy('SUPPLIER_NOT_CONFIGURED')):null,
-   signed&&AUTH.reason&&!AUTH.busy?h('p',{class:'pending',role:'status',dataset:{gateWhy:''}},privWhy(AUTH.reason)):null,
+   AUTH.reason&&!AUTH.busy&&(signed||gateExpired(AUTH.reason))?h('p',{class:'pending',role:'status',dataset:{gateWhy:''}},privWhy(AUTH.reason)):null,
    PV.login?h('p',{class:'pending',dataset:{privLogin:PV.login},role:'status'},LOGIN_NOTE[PV.login]||privWhy(PV.login)):null,
    h('div',{class:'sc-row'},
     P&&!locked&&!signed?btn('gate-login',ready?'구글 로그인 창 열기':'로그인',login,{class:'btn solid sc-btn'}):null,
-    signed&&!AUTH.busy?btn('gate-reload','다시 읽기',()=>{askLoad(true);render();}):null,
+    signed&&!AUTH.busy?btn('gate-reload','다시 읽기',()=>{if(AUTH.busy)return;askLoad(true);render();}):null,
     signed?btn('gate-logout','로그아웃',()=>{try{P.disconnect();}catch(_){/* nothing to end */}render();}):null,
     btn('gate-example','예시 화면 보기',()=>{M=EXAMPLE;AUTH.mode='example';V.zone='public';fromHash();focusKey('gate-back');})),
    P&&!locked&&!signed?h('p',{class:'reason',dataset:{privLoginHow:ready?'one':'two'}},ready?'누르면 구글 로그인 창이 열립니다 · 자동 로그인은 없습니다':'두 번 누릅니다: 첫 번째는 구글 로그인 파일을 불러오고, 두 번째에 로그인 창이 열립니다 · 자동 로그인은 없습니다'):null,
@@ -2903,7 +2927,7 @@ function coRoutes(r){
  const xs=CO_KINDS.map(([k,ko])=>[k,ko,CO[k+'|'+r.company_id]]),again=xs.filter(([,,x])=>x&&x.state==='failed'&&x.reason!=='PRIVATE_COMPANY_NOT_FOUND');
  return h('div',{class:'sc-co-routes',dataset:{coRoutes:''}},h('p',{class:'reason'},'이 기업의 비공개 자료 · ',
   ...xs.map(([k,ko,x],i)=>[i?' · ':'',ko,' ',h('span',{dataset:{coRoute:k}},coWord(x))])),
-  again.length?btn('co-reload','다시 읽기',()=>{for(const[k]of again)delete CO[k+'|'+r.company_id];render();}):null);
+  again.length?btn('co-reload','다시 읽기',()=>{for(const[k]of again){const c=CO[k+'|'+r.company_id];if(c&&c.state==='failed')delete CO[k+'|'+r.company_id];}render();}):null);
 }
 function layout(center,left,right){
  if(!PC.matches)return h('div',{class:'sc-layout'},h('div',{class:'sc-center'},...center));
