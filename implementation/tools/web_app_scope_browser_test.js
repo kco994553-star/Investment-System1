@@ -1621,6 +1621,11 @@ async function privOnlyWalk(browser, server) {
     same([await a.page.$$eval('.sc-zone', (l) => l.length), await a.page.$$eval('[data-rank-table]', (l) => l.length), data(a.seen), await a.page.evaluate(() => window.__loads)], [0, 1, 0, 1], L('예시: the example table, no zone switch, nothing read'));
     ok((await bandText(a.page)).includes('실제 기업과 숫자가 아님'), L('예시: the band says it is not real'));
     await invariants(a.page, L('example'));
+    // An example company left open, then the sign-in: the live edition must still come up (Codex r4992891107).
+    await a.page.fill('[data-k=search]', 'a'); await a.page.waitForSelector('[data-hit]');
+    await a.page.click('[data-hit]');
+    await a.page.waitForFunction(() => /\/c\//.test(location.hash));
+    ok(/example/.test(await a.page.evaluate(() => decodeURIComponent(location.hash))), L('예시: an example company is open (its id in the address)'));
     await a.page.click('[data-k=gate-back]');
     await a.page.locator('[data-gate]').waitFor();
     same(await a.page.$$eval('[data-rank-table], [data-band]', (l) => l.length), 0, L('back to the sign-in card'));

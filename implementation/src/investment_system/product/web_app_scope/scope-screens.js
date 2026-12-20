@@ -2877,7 +2877,7 @@ function gateScreen(){
     P&&!locked&&!signed?btn('gate-login',ready?'구글 로그인 창 열기':'로그인',login,{class:'btn solid sc-btn'}):null,
     signed&&!AUTH.busy?btn('gate-reload','다시 읽기',()=>{if(AUTH.busy)return;askLoad(true);render();}):null,
     signed?btn('gate-logout','로그아웃',()=>{try{P.disconnect();}catch(_){/* nothing to end */}render();}):null,
-    btn('gate-example','예시 화면 보기',()=>{M=EXAMPLE;AUTH.mode='example';V.zone='public';fromHash();focusKey('gate-back');})),
+    btn('gate-example','예시 화면 보기',()=>{M=EXAMPLE;V.path=ST.parseHash(M,'').path;AUTH.mode='example';V.zone='public';fromHash();focusKey('gate-back');})),
    P&&!locked&&!signed?h('p',{class:'reason',dataset:{privLoginHow:ready?'one':'two'}},ready?'누르면 구글 로그인 창이 열립니다 · 자동 로그인은 없습니다':'두 번 누릅니다: 첫 번째는 구글 로그인 파일을 불러오고, 두 번째에 로그인 창이 열립니다 · 자동 로그인은 없습니다'):null,
    h('p',{class:'reason'},'예시 화면은 실제 기업과 숫자가 아닌 묶음 안의 예시 자료만 보여 줍니다'))));
 }
@@ -3060,7 +3060,9 @@ function start(res,s){
   if(s!==sigNow()){askLoad();render();return;}
   let m=null;
   if(res&&res.ok){try{m=ST.model(res.data);}catch(_){res={ok:false,reason:'LIVE_MODEL_INVALID'};}}
-  if(m){M=m;AUTH.mode='live';AUTH.sig=s;AUTH.reason=null;V.zone='private';LOAD={state:'live',reason:null};authWatch();fromHash();return;}
+  // A path left from the other model (an example company, a live company in the address after a reload) is reset to the top
+  // against the new model before the address is read (Codex r4992891107).
+  if(m){M=m;V.path=ST.parseHash(M,'').path;AUTH.mode='live';AUTH.sig=s;AUTH.reason=null;V.zone='private';LOAD={state:'live',reason:null};authWatch();fromHash();return;}
   // A refused or thrown read is a fixed failure word (never 읽는 중 left on); 다시 읽기 asks once more in the same session.
   AUTH.reason=!res||res.ok?'PRIVATE_READ_FAILED':typeof res.reason!=='string'||!/^[A-Z][A-Z0-9_]{1,63}$/.test(res.reason)?'PRIVATE_READ_FAILED':res.reason==='AUTH_REQUIRED'?null:res.reason;
   if(AUTH.mode!=='example')AUTH.mode='gate';
