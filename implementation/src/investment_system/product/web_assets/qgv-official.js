@@ -34,6 +34,16 @@ const SUPPLY_MIN=0.95,V_TARGET_SHARE=0.9,MAX_MONTHS=1200,POPULATION_VERSION='sec
 // The screen shows these three from the publication itself; equality keeps the GSQ-024 wording exact.
 const ATTRIBUTION=deep({text:'Data provided for free by IEX. By accessing or using IEX Historical Data, you agree to the IEX Historical Data Terms of Use.',terms_url:'https://www.iex.io/legal/hist-data-terms',label_ko:'IEX 마지막 체결가 기준(공식 종가 아님)'});
 const PRICE_SOURCE=deep({provider:'IEX_HIST',feed:'TOPS 1.6',basis_kind:'IEX_LAST_REGULAR_SESSION_TRADE',adjustment_basis:'AS_TRADED',currency:'USD'}),MONTH_END=deep({store:'iex-monthend/1',basis:'RAW_DIVIDED_BY_SHARE_BASIS_FACTOR'});
+/* KIS_CLOSE edition (D-1216-6-5, owner-private only; Codex #806): the same publication with the price source the private
+   assembly serves, the verified KIS regular-session close. Checked by validateKis with every rule of validate() except the
+   provider block: its own fixed price_source and month_end constants, its own attribution, no IEX status code (a missing close
+   is NO_KIS_CLOSE), no last-trade time (a close has none), and a price basis day that is an NYSE session. validate() never
+   accepts it and validateKis never accepts an IEX one. JS only: the Python twin and the Pages guard never see KIS editions. */
+const KIS_PRICE_SOURCE=deep({provider:'KIS',feed:'KIS_OVERSEAS_DAILY_CLOSE',basis_kind:'KIS_REGULAR_SESSION_CLOSE',adjustment_basis:'AS_TRADED',currency:'USD'}),KIS_MONTH_END=deep({store:'kis_monthend/1',basis:'RAW_DIVIDED_BY_SHARE_BASIS_FACTOR'});
+const KIS_ATTRIBUTION=deep({text:'Prices: KIS regular-session close, owner-private view only.',terms_url:null,label_ko:'KIS 정규장 종가 기준(대표 전용)'});
+const KIS_STATUS_CODES=deep(STATUS_CODES.map(c=>c==='NO_IEX_TRADE'?'NO_KIS_CLOSE':c));
+const SOURCES=deep({IEX:{price_source:PRICE_SOURCE,month_end:MONTH_END,attribution:ATTRIBUTION,codes:STATUS_CODES,last_trade:true,session_day:false},
+ KIS:{price_source:KIS_PRICE_SOURCE,month_end:KIS_MONTH_END,attribution:KIS_ATTRIBUTION,codes:KIS_STATUS_CODES,last_trade:false,session_day:true}});
 const TARGET_TICKERS=deep({amd:'AMD',amzn:'AMZN',asml:'ASML',avgo:'AVGO',etn:'ETN',gev:'GEV',googl:'GOOGL',hanmi:'042700',hubb:'HUBB',intc:'INTC',klac:'KLAC',lrcx:'LRCX',msft:'MSFT',nvda:'NVDA',qcom:'QCOM',rok:'ROK',rtx:'RTX',stry:'SYK',tokyo_electron:'8035'});
 // Same text as web_app/qgv.js V_SOURCES and TargetV1Builder.V_SOURCES (parity tests): the central V is the only V source (DC-31;
 // the TARGET v1 builder too since 2026-11-15). OFFICIAL_CENTRAL is draft wording.
@@ -45,7 +55,7 @@ const FRESH_SESSIONS=2;   // D-CV6 recommended threshold: completed New York ses
 const CLOSE_MINUTES=16*60;   // a session counts as completed from 16:00 New York (ForwardValidation's cut; no early-close table here)
 const RX={reason:/^[A-Z][A-Z0-9_]{0,63}$/,code:/^(?:[A-Z]{2,8}:[A-Z0-9][A-Z0-9.\-]{0,15}|TARGET:[a-z][a-z0-9_]{0,63})$/,hex:/^[0-9a-f]{64}$/,day:/^\d{4}-\d{2}-\d{2}$/,
  clock:/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/,second:/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$/,stamp:/^\d{8}$/,id:/^[a-z][a-z0-9_]{0,63}$/,cik:/^\d{10}$/,pub:/^qgvpub-[0-9a-f]{64}$/,calc:/^qgv2-calc\/(\d{4})-(\d{2})-(\d{2})\.(\d{1,4})$/};
-const VALID=new WeakSet();
+const VALID=new WeakSet(),PROVIDER=new WeakMap();
 function fail(code){throw Error(code);}
 function need(v,code='OFFICIAL_INVALID'){if(!v)fail(code);}
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v),num=v=>typeof v==='number'&&Number.isFinite(v),int=(v,low=0,high=Infinity)=>Number.isInteger(v)&&v>=low&&v<=high;
@@ -74,14 +84,14 @@ function calcOk(c){const m=typeof c==='string'?RX.calc.exec(c):null;if(!m||!dayO
 // qgv_official._symbol (tie order of ranks): a TARGET row's device ticker, else the code's ticker with every '.' as '-'.
 function symbol(key){if(key.startsWith(TARGET_PREFIX)){const id=key.slice(TARGET_PREFIX.length);return Object.hasOwn(TARGET_TICKERS,id)?TARGET_TICKERS[id]:key;}return key.slice(key.indexOf(':')+1).replaceAll('.','-').toUpperCase();}
 function walk(v,depth){need(depth<=MAX_DEPTH);if(Array.isArray(v)){for(const x of v)walk(x,depth+1);}else if(object(v)){for(const k of Object.keys(v)){need(!FORBIDDEN.has(k.toLowerCase()),'OFFICIAL_FORBIDDEN_KEY');walk(v[k],depth+1);}}else if(typeof v==='number')need(Number.isFinite(v));}
-function rowOk(key,r,v2){
+function rowOk(key,r,v2,codes=STATUS_CODES){
  keysOpt(r,ROW_KEYS,ROW_OPTIONAL_KEYS);need(str(key,RX.code));
  need(strOrNull(r.cik,RX.cik)&&[null,'GENERAL','FINANCIAL'].includes(r.profile));
  need(strOrNull(r.industry_group,RX.id)&&typeof r.in_cross_section==='boolean');
  need(['LIVE','STALE','NOT_AVAILABLE','WITHDRAWN'].includes(r.state));
  need(Array.isArray(r.source_reason_codes)&&r.source_reason_codes.every(x=>x!==null&&reasonOk(x)));
  need(strOrNull(r.acquired_at,RX.clock)&&strOrNull(r.fiscal_year_end,RX.day));
- need(STATUS_CODES.includes(r.price_status));
+ need(codes.includes(r.price_status));
  keys(r.factors,v2.FACTORS);
  for(const f of Object.values(r.factors)){keys(f,FACTOR_KEYS);need(scoreOk(f.score)&&reasonOk(f.reason)&&strOrNull(f.basis,RX.reason));need(f.score===null||f.reason===null);}
  keys(r.axes,v2.PILLARS);
@@ -141,7 +151,7 @@ function supplyOk(ps,rows){
  need(s.eligible<=pool.length&&s.supplied<=ps.supplied);
  need(s.supplied<=pool.filter(r=>r.price_status===SUPPLIED).length&&s.eligible-s.supplied<=pool.filter(r=>r.price_status!==SUPPLIED).length);}
 // require_qgv_official without the digest and the size (async / last, below). Same order of rules, so the same code wins.
-function check(p,{v2,t,d}){
+function check(p,{v2,t,d},src=SOURCES.IEX){
  keys(p,TOP_KEYS);walk(p,0);
  need(p.schema===SCHEMA&&p.kind===KIND&&p.state==='OFFICIAL'&&str(p.publication_id,RX.pub));
  const calc=p.calc_version;need(calcOk(calc));
@@ -154,12 +164,12 @@ function check(p,{v2,t,d}){
  need(Object.keys(w).every(k=>p.weights[k]===w[k])&&p.type_scope===v2.TYPE_SCOPE);
  keys(p.config_versions,['type_config','dcf_parameters']);need(p.config_versions.type_config===t.config_version&&p.config_versions.dcf_parameters===d.config_version);
  const ps=p.price_source;keys(ps,['provider','feed','basis_kind','adjustment_basis','currency','basis_date','requested_basis_date','supplied','rejected','supply','month_end']);
- need(Object.keys(PRICE_SOURCE).every(k=>ps[k]===PRICE_SOURCE[k]));
+ need(Object.keys(src.price_source).every(k=>ps[k]===src.price_source[k]));
  need(str(ps.basis_date,RX.day)&&str(ps.requested_basis_date,RX.day)&&ps.basis_date<=ps.requested_basis_date&&int(ps.supplied));
- need(object(ps.rejected)&&Object.entries(ps.rejected).every(([k,n])=>STATUS_CODES.includes(k)&&k!==SUPPLIED&&int(n,1)));
+ need(object(ps.rejected)&&Object.entries(ps.rejected).every(([k,n])=>src.codes.includes(k)&&k!==SUPPLIED&&int(n,1)));
  keys(ps.supply,['eligible','supplied','minimum_share','met']);
- const me=ps.month_end;keys(me,['store','stamp','months','basis']);need(me.store===MONTH_END.store&&str(me.stamp,RX.stamp)&&int(me.months,0,MAX_MONTHS)&&me.basis===MONTH_END.basis);
- keys(p.attribution,Object.keys(ATTRIBUTION));need(Object.keys(ATTRIBUTION).every(k=>p.attribution[k]===ATTRIBUTION[k]));
+ const me=ps.month_end;keys(me,['store','stamp','months','basis']);need(me.store===src.month_end.store&&str(me.stamp,RX.stamp)&&int(me.months,0,MAX_MONTHS)&&me.basis===src.month_end.basis);
+ keys(p.attribution,Object.keys(src.attribution));need(Object.keys(src.attribution).every(k=>p.attribution[k]===src.attribution[k]));
  need(Array.isArray(p.inputs)&&p.inputs.length===1);const inp=p.inputs[0];keys(inp,['file','sha256','as_of','calc_version','acquired_oldest','acquired_newest']);
  need(inp.file===INPUTS_FILE&&str(inp.sha256,RX.hex)&&inp.calc_version===calc&&str(inp.as_of,RX.clock));
  need(strOrNull(inp.acquired_oldest,RX.clock)&&strOrNull(inp.acquired_newest,RX.clock)&&(inp.acquired_oldest===null)===(inp.acquired_newest===null));
@@ -167,9 +177,11 @@ function check(p,{v2,t,d}){
  const tm=p.times;keysOpt(tm,TIMES_KEYS,TIMES_OPTIONAL_KEYS);
  need(tm.price_basis_date===ps.basis_date&&tm.inputs_as_of===inp.as_of&&['price_collected_from','price_collected_to','generated_at'].every(k=>str(tm[k],RX.clock)));
  need(str(tm.verified_at,RX.clock));   // stricter than Python (null allowed there): only a verified publication is used
+ if(src.session_day){const cal=calendar();if(!cal||typeof cal.sessionDay!=='function')fail('OFFICIAL_UNAVAILABLE');let ok=false;try{ok=cal.sessionDay(ps.basis_date)===true;}catch(_){fail('OFFICIAL_UNAVAILABLE');}need(ok);}
+ if(!src.last_trade)need(!Object.hasOwn(tm,'price_session_close_at'));
  const close=sessionClose(tm,ps.basis_date);
  const rows=p.rows;need(object(rows));const ks=Object.keys(rows);need(ks.length>0&&ks.length<=MAX_ROWS);
- for(const k of ks)rowOk(k,rows[k],v2);
+ for(const k of ks)rowOk(k,rows[k],v2,src.codes);
  lastTradesOk(rows,close,ps.basis_date);
  ranksOk(rows);
  need(pop.row_count===ks.length&&pop.pooled_count===ks.filter(k=>rows[k].in_cross_section).length);
@@ -210,12 +222,16 @@ function duplicateKeys(text){
 /* validate(payload,{maxBytes}) -> the same payload, deep-frozen and remembered (state() === 'OFFICIAL'), or throws Error(code):
    OFFICIAL_INVALID | OFFICIAL_FORBIDDEN_KEY | OFFICIAL_TOO_LARGE (Python's codes), OFFICIAL_UNAVAILABLE (a module missing),
    OFFICIAL_DIGEST_UNAVAILABLE (no Web Crypto). */
-async function validate(payload,{maxBytes=MAX_BYTES}={}){
+async function validate(payload,opts={}){return checked(payload,opts,'IEX');}
+/* validateKis(payload,{maxBytes}) -> the same as validate() for a KIS_CLOSE edition (SOURCES.KIS above), same codes. A payload
+   validate() accepted is not one validateKis accepts, and the other way round (provider() tells which one it is). */
+async function validateKis(payload,opts={}){return checked(payload,opts,'KIS');}
+async function checked(payload,{maxBytes=MAX_BYTES}={},name){
  const env=deps();let rows;
- try{rows=check(payload,env);}catch(e){fail(e&&(e.message==='OFFICIAL_FORBIDDEN_KEY'||e.message==='OFFICIAL_UNAVAILABLE')?e.message:'OFFICIAL_INVALID');}
+ try{rows=check(payload,env,SOURCES[name]);}catch(e){fail(e&&(e.message==='OFFICIAL_FORBIDDEN_KEY'||e.message==='OFFICIAL_UNAVAILABLE')?e.message:'OFFICIAL_INVALID');}
  need(await pooledDigest(rows)===payload.population.pooled_digest);
  need(canonicalLength(payload)<=maxBytes,'OFFICIAL_TOO_LARGE');
- deep(payload);VALID.add(payload);return payload;}
+ deep(payload);VALID.add(payload);PROVIDER.set(payload,name);return payload;}
 // parse(bytes) like Python parse(): at most maxBytes, strict UTF-8 without BOM, JSON without duplicate keys, then validate.
 async function parse(bytes,{maxBytes=MAX_BYTES}={}){
  const u8=ArrayBuffer.isView(bytes)?new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength):Object.prototype.toString.call(bytes)==='[object ArrayBuffer]'?new Uint8Array(bytes):null;
@@ -236,6 +252,8 @@ async function load(source,{signal,maxBytes=MAX_BYTES}={}){
  try{bytes=await response.arrayBuffer();}catch(_){fail('OFFICIAL_UNAVAILABLE');}
  return{state:'OFFICIAL',payload:await parse(bytes,{maxBytes})};}
 function state(payload){return VALID.has(payload)?'OFFICIAL':null;}
+// 'IEX' | 'KIS' for a payload validate() / validateKis() accepted, else null.
+function provider(payload){return VALID.has(payload)?PROVIDER.get(payload)||null:null;}
 /* lastTrade(payload, key) (display, pure; owner decision 2026-10-31) -> null or frozen {at, ny_time, minutes_before_close, note}:
    the row's v_last_trade_at of a payload validate() accepted (null: payload not validated, no such row, or no time on it). ny_time
    = 'HH:MM' New York; minutes_before_close = whole minutes to times.price_session_close_at; note = the trade was at least
@@ -276,6 +294,6 @@ async function resolve(source,opts={}){
  const u=usable(got.payload,opts);return{ok:u.ok,reason:u.reason,sessions:u.sessions,payload:u.ok?got.payload:null};}
 return Object.freeze({SCHEMA,KIND,FILENAME,MAX_BYTES,TARGET_PREFIX,FRESH_SESSIONS,CLOSE_MINUTES,TOP_KEYS,ROW_KEYS,FACTOR_KEYS,AXIS_KEYS,TIMES_KEYS,TIMES_OPTIONAL_KEYS,ROW_OPTIONAL_KEYS,
  SESSION_OPEN_MINUTES,SESSION_CLOSE_MINUTES,LAST_TRADE_NOTE_MINUTES,FORBIDDEN_KEYS,PRICE_DEPENDENT,PRICE_DEPENDENT_PUBLIC,STATUS_CODES,
- SUPPLY_MIN,V_TARGET_SHARE,MAX_MONTHS,POPULATION_VERSION,INPUTS_FILE,SHARE_BASIS_SINCE,ATTRIBUTION,PRICE_SOURCE,MONTH_END,TARGET_TICKERS,V_SOURCES,REASONS,ERRORS,
- load,parse,validate,usable,resolve,state,reasonOf,nyNow,nyToday,sessionsAfter,lastTrade,lastTradeText,symbol,coverage,pooledDigest,canonicalLength,duplicateKeys});
+ SUPPLY_MIN,V_TARGET_SHARE,MAX_MONTHS,POPULATION_VERSION,INPUTS_FILE,SHARE_BASIS_SINCE,ATTRIBUTION,PRICE_SOURCE,MONTH_END,KIS_ATTRIBUTION,KIS_PRICE_SOURCE,KIS_MONTH_END,KIS_STATUS_CODES,TARGET_TICKERS,V_SOURCES,REASONS,ERRORS,
+ load,parse,validate,validateKis,provider,usable,resolve,state,reasonOf,nyNow,nyToday,sessionsAfter,lastTrade,lastTradeText,symbol,coverage,pooledDigest,canonicalLength,duplicateKeys});
 });

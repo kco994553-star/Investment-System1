@@ -66,7 +66,7 @@ from investment_system.qgv.qgv_official import (FILENAME as QGV_OFFICIAL_FILENAM
 
 # Reviewed public output, not hashes derived from potentially changed inputs.
 APPROVED_SHA256 = {
-    "qgv-official.js": "ad649bbd78461cfca555214b271789cfff159cf35dfb102073f250146ebe70e6",
+    "qgv-official.js": "ee03457b4cc83775cd31ce8fb07438149e32706c234f27adb497a9f430efea70",
     "target-v1-builder.js": "d1311c2285168519a6559149da2803a58ca86f8b9aca3ab521a7ba3a21f38a2a",
     "target-v1-config-defaults.js": "192422a1b4ae1d24c909d85d232e6e20e0fcedd89fd8fa8cb8974824563265cd",
     "target-v1-screen.js": "07f70767fbff90ee7ba30acf20cedba1180b277fa55bc3b9560b0f72f0db2b20",

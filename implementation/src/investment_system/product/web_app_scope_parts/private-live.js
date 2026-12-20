@@ -3,20 +3,23 @@
    - signal(): the sign-in session number of the owner client (kis-private.js session()), or null when nobody is signed in.
      It changes on every sign-in, sign-out, server 403 and token expiry; the screen drops everything it read when it changes.
    - load(g): before a sign-in {ok:false, reason:'AUTH_REQUIRED'} with no request. Signed in: the private official QGV edition
-     (/private/qgv) and the classification (/private/classification), each read once per session, joined into the model
+     (the qgv route) and the classification (the classification route), each read once per session, joined into the model
      shape of the public reader (fromOfficial, then joinClassification). The classification is optional: when it cannot be
      read or does not join, the edition still loads and data.source.classification_reason says why.
-   - loadCompany(kind, key, g): kind charts | relations | disclosures, key the company KEY (/kis/stock symbol syntax).
+   - loadCompany(kind, key, g): kind charts | relations | disclosures, key the company KEY (the Worker stock symbol syntax).
      {ok:true, doc} | {ok:false, reason}. One company's failure is that company's only.
-   - loadMacro(g): the evidence lines of /private/macro, checked by the site's own MacroEvidence.validate.
+   - loadMacro(g): the evidence lines of the macro route, checked by the site's own MacroEvidence.validate.
    Rules (all reads): never throws; nothing before a sign-in; one request per (session, kind, key) at a time and an answer kept
-   for the session (a failure is not kept, so a press asks again); an answer that arrives after the session changed is
+   for the session only once it passed every check (a failure is not kept, so a press asks again, at most 3 failures per
+   read and session); an answer that arrives after the session changed is
    CANCELED; every document is that route's schema with a real edition_day, a per-company one carries the KEY asked; all
    documents of one session must be of one edition (one assembly root), otherwise PRIVATE_EDITION_CHANGED (a new edition was
    published while the page was open: the screen says 읽지 못함 and a reload reads the new one whole).
    Route names and private schema names stay in kis-private.js (the one file the Pages guard lets name them); this part names
    none. Values stay in memory. Pure parts are node-requirable: IS2ScopeParts.privateLive. In a page it installs itself over
-   IS2Scope.live only when the owner client can be made (app-config.js signs the site in to the private Worker). */
+   IS2Scope.live only when the owner client can be made (app-config.js signs the site in to the private Worker). loadDetail
+   is replaced too: the QGV detail reads the session's private publication. The other inherited reads (loadNews, loadLights,
+   loadOperating) still read the site's public files. */
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else{const P=root.IS2ScopeParts=root.IS2ScopeParts||{};P.privateLive=api;api.install(root);}})(typeof globalThis==='object'?globalThis:this,function(){
 'use strict';
 const COMPANY_KINDS=Object.freeze(['charts','relations','disclosures']);
@@ -25,7 +28,7 @@ const CODE=/^[A-Z][A-Z0-9_]{1,63}$/;
 const DAY=/^\d{4}-\d{2}-\d{2}$/;
 // The price source of the edition's V (D-1216-6-5): the verified KIS regular-session close, or the 11/11 baseline before the
 // first KIS edition. The screen's band reads price_source, edition_day and price_source_since from data.source.
-const PRICE_SOURCES=Object.freeze(['KIS_CLOSE','BASELINE_20261111']);
+const PRICE_SOURCES=Object.freeze(['KIS_CLOSE','BASELINE_20261111']),BASELINE_DAY='2026-11-11';
 const isObj=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 const isDay=v=>typeof v==='string'&&DAY.test(v)&&!Number.isNaN(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
@@ -40,87 +43,103 @@ function createPrivateLive({base,client,win=null,synthetic=false}={}){
  const usable=()=>!!client&&typeof client.state==='function'&&typeof client.session==='function'&&typeof client.privateGet==='function';
  const signedIn=()=>{if(!usable())return false;try{const s=client.state();return!!(s&&s.connected);}catch(_){return false;}};
  const signal=()=>{if(!signedIn())return null;try{return client.session();}catch(_){return null;}};
- // The session's reads: one entry per (kind, key); edition = the edition_day of the first document of the session.
- let S={session:null,reads:new Map(),edition:null};
- const here=()=>{const s=signal();if(S.session!==s)S={session:s,reads:new Map(),edition:null};return S;};
- // One read of one route in the current session, shared by every caller while it runs and kept once it succeeds.
- function read(kind,key){
-  const mine=here(),id=kind+'|'+(key===null?'':key);
+ /* The session's reads: one entry per (kind, key), holding the shared promise of that read. A read is
+    fetch -> envelope (kis-private.js privateGet) -> the route's own check (accept, below) -> the session's one edition, and
+    only an answer that passed all of it stays kept (Codex #806 r4991164815): a failure deletes its own entry, so a good entry is
+    never replaced (a kept success is never read again in the session) and the next ask reads again. fails counts failures per
+    (kind, key): after MAX_FAILS in one session the reader answers PRIVATE_RETRY_LIMIT with no request (a reload or a new
+    sign-in starts over), so a screen that asks again cannot loop on the Worker. A sign-out, a 403 or an expiry changes the
+    signal: the whole session state (answers, failures, edition) is dropped and late answers of the old session are CANCELED,
+    never kept in the new one. edition = the edition_day of the first accepted document; one session reads one edition. */
+ const MAX_FAILS=3;
+ let S={session:null,reads:new Map(),fails:new Map(),edition:null};
+ const here=()=>{const s=signal();if(S.session!==s)S={session:s,reads:new Map(),fails:new Map(),edition:null};return S;};
+ const idOf=(kind,key)=>kind+'|'+(key===null?'':key);
+ function read(kind,key,accept=doc=>({ok:true,doc})){
+  const mine=here(),id=idOf(kind,key);
   if(mine.session===null)return Promise.resolve({ok:false,reason:'AUTH_REQUIRED'});
   if(mine.reads.has(id))return mine.reads.get(id);
+  if((mine.fails.get(id)||0)>=MAX_FAILS)return Promise.resolve({ok:false,reason:'PRIVATE_RETRY_LIMIT'});
   let p;
   try{p=Promise.resolve(client.privateGet(kind,key));}catch(e){p=Promise.reject(e);}
-  const out=p.then(doc=>{
+  const out=p.then(async doc=>{
    if(here()!==mine)return{ok:false,reason:'CANCELED'};
+   if(mine.edition!==null&&doc.edition_day!==mine.edition)return{ok:false,reason:'PRIVATE_EDITION_CHANGED'};
+   let r;try{r=await accept(doc);}catch(e){r={ok:false,reason:reasonOf(e)};}
+   if(here()!==mine)return{ok:false,reason:'CANCELED'};
+   if(!r||r.ok!==true)return{ok:false,reason:r&&typeof r.reason==='string'&&CODE.test(r.reason)?r.reason:'PRIVATE_DOC_INVALID'};
    if(mine.edition===null)mine.edition=doc.edition_day;
    else if(doc.edition_day!==mine.edition)return{ok:false,reason:'PRIVATE_EDITION_CHANGED'};
-   return{ok:true,doc:deepFreeze(doc)};
-  },e=>({ok:false,reason:reasonOf(e)})).then(r=>{if(!r.ok&&mine.reads.get(id)===out)mine.reads.delete(id);return r;});
+   return{...r,ok:true,doc:deepFreeze(doc)};
+  },e=>({ok:false,reason:reasonOf(e)})).then(r=>{
+   if(!r.ok&&mine.reads.get(id)===out){mine.reads.delete(id);if(r.reason!=='CANCELED')mine.fails.set(id,(mine.fails.get(id)||0)+1);}
+   return r;});
   mine.reads.set(id,out);
   return out;
  }
- // A document that passed the route's envelope check but failed a later check (publication, classification, evidence) is
- // dropped from the session, so the next ask reads it again (Codex #806): only validated successes stay kept. With nothing
- // kept, the session's edition is free again.
+ // A kept answer dropped by a later check across two documents (the classification that does not join this edition).
  function forget(kind,key){
   const mine=here();if(mine.session===null)return;
-  mine.reads.delete(kind+'|'+(key===null?'':key));
+  const id=idOf(kind,key);if(mine.reads.delete(id))mine.fails.set(id,(mine.fails.get(id)||0)+1);
   if(mine.reads.size===0)mine.edition=null;
  }
  async function loadCompany(kind,key){
   try{
    if(!COMPANY_KINDS.includes(kind))return{ok:false,reason:'REQUEST_INVALID'};
    if(typeof key!=='string'||!KEY.test(key))return{ok:false,reason:'REQUEST_INVALID'};
-   return await read(kind,key);
+   const r=await read(kind,key);
+   return r.ok?{ok:true,doc:r.doc}:{ok:false,reason:r.reason};
   }catch(e){return{ok:false,reason:reasonOf(e)};}
  }
- /* The private-qgv/1 document (reader side; the producer is the private assembly's qgv route, not built yet):
-    {schema, edition_day, price_source, price_source_since, publication}.
-    - BASELINE_20261111: publication is the kept central publication (IEX provenance, the 11/11 baseline), checked by the
-      site's own QgvOfficial.validate, which requires that IEX source.
-    - KIS_CLOSE: publication must name its KIS source itself (publication.price_source.provider === 'KIS') and is checked by
-      a KIS-aware validator, QgvOfficial.validateKis. The IEX validator is never used for it and no IEX source is borrowed
-      (Codex #806). That validator does not exist yet (it comes with the KIS edition's producer contract), so a KIS_CLOSE
-      edition fails closed with PRIVATE_VALIDATOR_MISSING until then. Its price basis day must be the edition day. */
+ /* The qgv route document (reader side; the producer is the private assembly's qgv route, not built yet):
+    {schema, edition_day, price_source, price_source_since, publication}. One contract per price source (Codex #806
+    r4991164814), each through the site's real validator, never a borrowed source:
+    - BASELINE_20261111: publication is the kept central publication (IEX provenance), checked by QgvOfficial.validate, which
+      requires that IEX source; price_source_since null (no switch yet); its price basis day is at most 2026-11-11 and at most
+      the edition day.
+    - KIS_CLOSE: publication names the KIS source itself and is checked by QgvOfficial.validateKis (the same rules with the KIS
+      price source block); price basis day = edition day; price_source_since = the switch day, at most the edition day.
+    Both: QgvOfficial.provider(publication) must be the expected one (IEX / KIS), so neither validator's acceptance is taken
+    for the other's. Any other price source, or a publication naming the other provider, is PRIVATE_PRICE_SOURCE_MISMATCH. */
  async function edition(g,doc){
   const O=g&&g.QgvOfficial;
-  if(!O||typeof O.validate!=='function')return{ok:false,reason:'LIVE_READER_MISSING'};
+  if(!O||typeof O.validate!=='function'||typeof O.provider!=='function')return{ok:false,reason:'LIVE_READER_MISSING'};
   if(!PRICE_SOURCES.includes(doc.price_source)||!own(doc,'price_source_since')||doc.price_source_since!==null&&!isDay(doc.price_source_since))return{ok:false,reason:'PRIVATE_DOC_INVALID'};
   if(!isObj(doc.publication))return{ok:false,reason:'PRIVATE_DOC_INVALID'};
-  const provider=isObj(doc.publication.price_source)?doc.publication.price_source.provider:null;
+  const named=isObj(doc.publication.price_source)?doc.publication.price_source.provider:null;
   const kis=doc.price_source==='KIS_CLOSE';
-  if(kis?provider!=='KIS':provider==='KIS')return{ok:false,reason:'PRIVATE_PRICE_SOURCE_MISMATCH'};
+  if(kis?named!=='KIS':named==='KIS')return{ok:false,reason:'PRIVATE_PRICE_SOURCE_MISMATCH'};
   const check=kis?O.validateKis:O.validate;
   if(typeof check!=='function')return{ok:false,reason:'PRIVATE_VALIDATOR_MISSING'};
   let pub;try{pub=await check.call(O,doc.publication);}catch(e){return{ok:false,reason:typeof O.reasonOf==='function'?O.reasonOf(e):'OFFICIAL_INVALID'};}
-  if(!isObj(pub)||!isObj(pub.times))return{ok:false,reason:'OFFICIAL_INVALID'};
-  if(kis&&pub.times.price_basis_date!==doc.edition_day)return{ok:false,reason:'PRIVATE_DOC_INVALID'};
+  if(!isObj(pub)||!isObj(pub.times)||O.provider(pub)!==(kis?'KIS':'IEX'))return{ok:false,reason:'PRIVATE_PRICE_SOURCE_MISMATCH'};
+  const basis=pub.times.price_basis_date;
+  if(kis){if(basis!==doc.edition_day||doc.price_source_since===null||doc.price_source_since>doc.edition_day)return{ok:false,reason:'PRIVATE_DOC_INVALID'};}
+  else if(doc.price_source_since!==null||basis>BASELINE_DAY||basis>doc.edition_day)return{ok:false,reason:'PRIVATE_DOC_INVALID'};
   return{ok:true,publication:pub};
  }
+ const readQgv=g=>read('qgv',null,doc=>edition(g,doc));
+ const readClassification=()=>read('classification',null,doc=>isObj(doc.classification)?{ok:true}:{ok:false,reason:'PRIVATE_DOC_INVALID'});
  async function load(g){
   try{
    const mine=here();
    if(mine.session===null)return{ok:false,reason:'AUTH_REQUIRED'};
-   const [q,c]=await Promise.all([read('qgv',null),read('classification',null)]);
+   const [q,c]=await Promise.all([readQgv(g),readClassification()]);
    if(here()!==mine)return{ok:false,reason:'CANCELED'};
-   if(!q.ok){forget('classification',null);return{ok:false,reason:q.reason};}
-   const e=await edition(g,q.doc);
-   // The classification read beside it was never checked: neither stays kept.
-   if(!e.ok){forget('qgv',null);forget('classification',null);return e;}
+   if(!q.ok)return{ok:false,reason:q.reason};
    const O=g.QgvOfficial,E=g&&g.EntitySearch,get=typeof g.fetch==='function'?base.sameOrigin(g.fetch):null;
    let names=null;
    if(get&&E&&typeof E.loadNames==='function'){try{names=await E.loadNames({fetch:get});}catch(_){names=null;}}
    let sessions=null;
-   try{const today=typeof O.nyToday==='function'?O.nyToday():null;sessions=typeof O.sessionsAfter==='function'?O.sessionsAfter(e.publication.times.price_basis_date,today):null;}catch(_){sessions=null;}
+   try{const today=typeof O.nyToday==='function'?O.nyToday():null;sessions=typeof O.sessionsAfter==='function'?O.sessionsAfter(q.publication.times.price_basis_date,today):null;}catch(_){sessions=null;}
    let data;
-   try{data=base.fromOfficial(e.publication,{names,companyTitle:E&&typeof E.companyTitle==='function'?E.companyTitle:null,sessions,freshSessions:O.FRESH_SESSIONS??null});}
+   try{data=base.fromOfficial(q.publication,{names,companyTitle:E&&typeof E.companyTitle==='function'?E.companyTitle:null,sessions,freshSessions:O.FRESH_SESSIONS??null});}
    catch(x){return{ok:false,reason:x&&/^LIVE_[A-Z_]+$/.test(x.message)?x.message:'LIVE_PAYLOAD_INVALID'};}
    data.source={...data.source,kind:'PRIVATE_EDITION',edition_day:q.doc.edition_day,price_source:q.doc.price_source,price_source_since:q.doc.price_source_since,classification_reason:null};
    // The classification joins on the same publication or not at all (joinClassification checks publication, day, population).
    // The screen passes {QgvOfficial, EntitySearch, fetch}; the names dictionary is the bundle's own (IS2Scope.classificationNames).
    const classNames=g&&g.ClassificationNames?g.ClassificationNames:win&&win.IS2Scope&&win.IS2Scope.classificationNames?win.IS2Scope.classificationNames:null;
    if(!c.ok)data.source.classification_reason=c.reason;
-   else if(!isObj(c.doc.classification)){forget('classification',null);data.source.classification_reason='PRIVATE_DOC_INVALID';}
    else{const j=base.joinClassification(data,c.doc.classification,classNames,{synthetic});if(j.ok)data={...j.data,source:data.source};else{forget('classification',null);data.source.classification_reason=j.reason;}}
    if(here()!==mine)return{ok:false,reason:'CANCELED'};
    return{ok:true,data};
@@ -130,14 +149,30 @@ function createPrivateLive({base,client,win=null,synthetic=false}={}){
   try{
    const E=g&&g.MacroEvidence;
    if(!E||typeof E.validate!=='function')return{ok:false,reason:'MACRO_READER_MISSING'};
-   const r=await read('macro',null);
-   if(!r.ok)return{ok:false,reason:r.reason};
-   let p=null;try{p=E.validate(r.doc.evidence);}catch(_){p=null;}
-   if(!p){forget('macro',null);return{ok:false,reason:'MACRO_INVALID'};}
-   return{ok:true,payload:p};
+   const r=await read('macro',null,doc=>{let p=null;try{p=E.validate(doc.evidence);}catch(_){p=null;}return p?{ok:true,payload:p}:{ok:false,reason:'MACRO_INVALID'};});
+   return r.ok?{ok:true,payload:r.payload}:{ok:false,reason:r.reason};
   }catch(x){return{ok:false,reason:reasonOf(x)};}
  }
- return Object.freeze({...base,signal,load,loadCompany,loadMacro});
+ /* loadDetail(globals): the public reader's 기업 QGV 상세 (scope-screens.js, globals {Part, QgvOfficial, SecQgv2, fetch}) on the
+    session's validated private publication (Codex #806 r4991511276): the inherited one keeps the public reader's own closure
+    publication, which a private load never sets. The publication is the kept qgv route answer of this session (no second
+    request); none -> DETAIL_NO_PUBLICATION, signed out -> AUTH_REQUIRED, a session change meanwhile -> CANCELED. */
+ async function loadDetail(g){
+  try{
+   const P=g&&g.Part,O=g&&g.QgvOfficial,Q=g&&g.SecQgv2;
+   if(!P||typeof P.load!=='function'||!O||typeof O.state!=='function'||!Q||typeof g.fetch!=='function')return{ok:false,reason:'DETAIL_READER_MISSING'};
+   const mine=here();
+   if(mine.session===null)return{ok:false,reason:'AUTH_REQUIRED'};
+   const kept=mine.reads.get(idOf('qgv',null));
+   const q=kept?await kept:null;
+   if(here()!==mine)return{ok:false,reason:'CANCELED'};
+   if(!q||!q.ok)return{ok:false,reason:'DETAIL_NO_PUBLICATION'};
+   let r;try{r=await P.load({QgvOfficial:O,SecQgv2:Q,fetch:base.sameOrigin(g.fetch)},{publication:q.publication});}catch(_){return{ok:false,reason:'DETAIL_UNAVAILABLE'};}
+   if(here()!==mine)return{ok:false,reason:'CANCELED'};
+   return r&&r.state==='AVAILABLE'&&typeof r.inventory==='function'&&typeof r.detail==='function'?{ok:true,api:r}:{ok:false,reason:'DETAIL_'+(r&&typeof r.state==='string'&&/^[A-Z_]+$/.test(r.state)?r.state:'UNAVAILABLE')};
+  }catch(_){return{ok:false,reason:'DETAIL_UNAVAILABLE'};}
+ }
+ return Object.freeze({...base,signal,load,loadCompany,loadMacro,loadDetail});
 }
 
 /* install(window): in a page, over the public reader, when the owner client can be made; otherwise nothing changes (the
