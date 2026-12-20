@@ -104,7 +104,7 @@
     }
     return true;
   }
-  function growth(sectionValue, doc, id) {
+  function growth(sectionValue, doc, id, peerCap) {
     if (sectionValue === undefined) return true;
     if (!exactKeys(sectionValue,['status','reason','rows'])) return false;
     if (sectionValue.status !== 'READY') {
@@ -123,7 +123,7 @@
           !(row.value === null ? reasonCode(row.reason) : growthValue(row.value) && row.reason === null) ||
           !exactKeys(row.comparisons,growthGroups)) return false;
       for (const group of growthGroups) {
-        if (!peer(row.comparisons[group],group,doc.issuers.length - 1)) return false;
+        if (!peer(row.comparisons[group],group,peerCap)) return false;
         if (row.comparisons[group].eligible > row.comparisons.market.eligible) return false;
       }
       if (Object.hasOwn(row,'annual') && !annualSeries(row.annual,row,id,doc)) return false;
@@ -308,15 +308,29 @@
       throw e;
     }
   }
+  // #808: only a single issuer can carry the original roster size separately.
+  function memberCount(doc) {
+    const size = doc.issuers.length;
+    if (!Object.hasOwn(doc, 'population')) return size === 1 ? null : size;
+    const p = doc.population;
+    const header = ['population_id', 'population_version', 'roster_day', 'roster_sha256'];
+    if (size !== 1 || doc.population_id !== 'operating' ||
+        !exactKeys(p, [...header, 'member_count']) || !header.every(k => p[k] === doc[k]) ||
+        !Number.isSafeInteger(p.member_count) || p.member_count < size || p.member_count > 2048) return null;
+    return p.member_count;
+  }
   function parse(doc) {
     if (doc && doc.schema === 'company-financial-charts/2') doc = decodeV2(doc);
     if (!doc || doc.schema !== 'company-financial-charts/1' || !instant(doc.as_of)
         || !text(doc.population_id) || !text(doc.population_version) || !day(doc.roster_day)
         || doc.roster_day > doc.as_of.slice(0, 10) || !hash(doc.roster_sha256) || !Array.isArray(doc.issuers)) return null;
+    const count = memberCount(doc);
+    if (count === null) return null;
+    const peerCap = count - 1;
     const ids = new Set();
     for (const company of doc.issuers) {
       if (!company || !cik(company.issuer_id) || ids.has(company.issuer_id)
-          || !growth(company.growth,doc,company.issuer_id)
+          || !growth(company.growth,doc,company.issuer_id,peerCap)
           || !section(company.trends, r => trend(r, doc.as_of))
           || !section(company.guidance, r => guidance(r, doc.as_of, company.issuer_id))) return null;
       const revisions = new Set();
