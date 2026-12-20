@@ -49,6 +49,8 @@ const PRIVATE = 'priv' + 'ate-';
   // Without the configuration nothing is installed.
   for (const s of SCRIPTS) await page.addScriptTag({url: SITE + '/' + s});
   assert.equal(await page.evaluate(() => typeof IS2Scope.live.signal), 'undefined', 'no configuration, no private reader');
+  // Loading the part installs nothing by itself; install without the configuration changes nothing either.
+  assert.deepEqual(await page.evaluate(() => [typeof IS2ScopeParts.privateLive.install, IS2ScopeParts.privateLive.install(window), typeof IS2Scope.live.signal]), ['function', null, 'undefined']);
   // With it (and a stand-in Google sign-in), the reader installs over the public one.
   await page.evaluate(({WORKER, TOKEN}) => {
     window.InvestmentAppConfig = {googleSheetsClientId: 'syn-client', privateHistoryEnabled: true, privateHistoryWorkerOrigin: WORKER};

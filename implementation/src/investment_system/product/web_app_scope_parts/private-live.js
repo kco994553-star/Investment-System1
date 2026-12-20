@@ -16,11 +16,13 @@
    documents of one session must be of one edition (one assembly root), otherwise PRIVATE_EDITION_CHANGED (a new edition was
    published while the page was open: the screen says 읽지 못함 and a reload reads the new one whole).
    Route names and private schema names stay in kis-private.js (the one file the Pages guard lets name them); this part names
-   none. Values stay in memory. Pure parts are node-requirable: IS2ScopeParts.privateLive. In a page it installs itself over
-   IS2Scope.live only when the owner client can be made (app-config.js signs the site in to the private Worker). loadDetail
+   none. Values stay in memory. Pure parts are node-requirable. In a page it is published as scope-part-private-live.js and only
+   defines IS2ScopeParts.privateLive; the page calls IS2ScopeParts.privateLive.install(window) once, after the public reader
+   (IS2Scope.live, in app-scope.js) is set and before the screen starts. install replaces IS2Scope.live only when the owner
+   client can be made (app-config.js signs the site in to the private Worker); otherwise nothing changes. loadDetail
    is replaced too: the QGV detail reads the session's private publication. The other inherited reads (loadNews, loadLights,
    loadOperating) still read the site's public files. */
-(function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else{const P=root.IS2ScopeParts=root.IS2ScopeParts||{};P.privateLive=api;api.install(root);}})(typeof globalThis==='object'?globalThis:this,function(){
+(function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else{const P=root.IS2ScopeParts=root.IS2ScopeParts||{};P.privateLive=api;}})(typeof globalThis==='object'?globalThis:this,function(){
 'use strict';
 const COMPANY_KINDS=Object.freeze(['charts','relations','disclosures']);
 const KEY=/^[A-Z][A-Z0-9-]{0,9}$/;

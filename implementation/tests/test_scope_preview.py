@@ -99,7 +99,8 @@ class ScopePreviewTest(unittest.TestCase):
         # Owner 12/7 (#437 7481684342 / 7482170412): the market phase part waits here (added after #745), and the chart family as
         # one bundled file. The stat radar and the event response parts are loaded by the page now (the private zone's radar card
         # and event rows).
-        self.assertEqual(self.tool.PUBLISHED_UNLOADED_PARTS, ())
+        # D-1216-6 P2 (#806, option 1 of #437 7888771171 / 7888842908): the private reader waits here; #807 loads it.
+        self.assertEqual(self.tool.PUBLISHED_UNLOADED_PARTS, (('scope-part-private-live.js', 'private-live.js'),))
         self.assertEqual(self.tool.PUBLISHED_PARTS[-3:], (('scope-part-stat-radar-values.js', 'stat-radar-values.js'),
                                                           ('scope-part-event-price-response.js', 'event-price-response.js'),
                                                           ('scope-part-private-market-phase.js', 'private-market-phase.js')))
@@ -152,7 +153,7 @@ class ScopePreviewTest(unittest.TestCase):
         receipt = self.guard.scan_artifact(self.scoped)
         self.assertEqual(receipt['pages_artifact_guard'], 'PASS', receipt)
         live_only = {n for n in self.guard.ALLOWED_NAMES if n.endswith('.json')} - {p.name for p in self.scoped.iterdir()}
-        self.assertEqual((receipt['files_scanned'], len(live_only)), (190, 9))  # 199 of 200 (#437 7549076692: + operating-display-axes.json; 12/7: + market phase part after #745) deployed (12/7: + the three parts published before the page loads them; 12/6 DC-109 P2: + scope-part-private-hookup.js; 12/6 A-2: + the live-only sec-qgv2-official.json; 12/6: + scope-part-operating-disclosures.js and the live-only sec-disclosures-operating.json; 186 before PR-C, 189 before the first published part)
+        self.assertEqual((receipt['files_scanned'], len(live_only)), (191, 9))  # 200 of 200 (#806: + scope-part-private-live.js); 199 of 200 (#437 7549076692: + operating-display-axes.json; 12/7: + market phase part after #745) deployed (12/7: + the three parts published before the page loads them; 12/6 DC-109 P2: + scope-part-private-hookup.js; 12/6 A-2: + the live-only sec-qgv2-official.json; 12/6: + scope-part-operating-disclosures.js and the live-only sec-disclosures-operating.json; 186 before PR-C, 189 before the first published part)
         self.assertEqual(self.guard.scan_artifact(self.default)['files_scanned'], 180)  # 179 + operating-display-axes.json
         self.assertEqual(self.guard.MAX_ENTRIES, 200)
 

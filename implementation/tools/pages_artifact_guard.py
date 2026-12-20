@@ -259,6 +259,9 @@ APPROVED_SHA256 = {
     "scope-part-technical.js": "affd0f863f9b363aef00664d6d6f0e665d785c6fc69caa5ada6093c27d3d7a2d",
     # The market phase part, once #745 gave it a browser wrapper (consultant #745 review af5c20ab, 0 blockers).
     "scope-part-private-market-phase.js": "e88df7dede407cabaf6b374b5a30c39bdeff442d4dbb901df4634d74139738a7",
+    # the private reader (D-1216-6 P2, #806): published before the page loads it (#807 adds the tag and the install call); it
+    # names no Worker route, KIS marker or private schema
+    "scope-part-private-live.js": "0ff743c4a580c28cd6d010ee25d681c53e2ca5cd1d7dd4c6baa9ba0847c723ab",
 }
 # Stage-0 scope screen preview (owner 11/30; SCREEN_SPEC_20261129.md §10, DC-95): three root files that hold 예시 자료
 # only (tools/build_scope_preview.py). Published since PR-C (build_pages_cockpit.SCOPE_PREVIEW_PUBLISH is True; owner 12/4
