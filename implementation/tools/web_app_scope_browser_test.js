@@ -1496,12 +1496,21 @@ async function stateWalk(browser, server) {
   await g.page.waitForFunction(() => (document.querySelector('[data-co-route=charts]') || {}).textContent === '읽지 못함');
   same(await g.page.evaluate(() => [document.querySelectorAll('[data-k=co-reload]').length, (document.querySelector('[data-fin-why]') || {}).textContent]), [1, '① · ② · ④ 재무 자료를 읽지 못했습니다'],
     L('charts:null: a failed read with 다시 읽기, said once'));
+  same(await g.page.evaluate(() => window.__inv || []), ['charts ABNB'], L('charts:null: the refused answer is dropped in the reader for that key only'));
   await g.page.evaluate((charts) => { window.__coDocs = { charts }; window.__co = []; }, { key: 'ABNB', edition_day: today, charts: FIN_FIX.payloadV2One(O.PUB.rows[KEY].cik) });
   await g.page.click('[data-k=co-reload]');
   await g.page.locator('[data-fin-values]').waitFor();
   same([await g.page.evaluate(() => window.__co), await g.page.$$eval('[data-fin-why], [data-k=co-reload]', (l) => l.length)], [['charts ABNB'], 0], L('charts:null then a good answer: asked again once, the chart is up'));
   same(g.errors, [], L('charts:null: no console or page error'));
   await g.context.close();
+  // A body naming another issuer than the company's own CIK: a failed read, dropped in the reader, 다시 읽기 offered (Codex #807).
+  const m = await privOpen(browser, server, 390, { signedIn: true });
+  await m.page.locator('[data-band=private]').waitFor();
+  await m.page.evaluate((charts) => { window.__coDocs = { charts }; }, { key: 'ABNB', edition_day: today, charts: FIN_FIX.payloadV2One('0000320193') });
+  await m.page.fill('[data-k=search]', 'ABNB'); await m.page.locator(`[data-hit="${KEY}"]`).waitFor(); await m.page.click(`[data-hit="${KEY}"]`);
+  await m.page.waitForFunction(() => (document.querySelector('[data-co-route=charts]') || {}).textContent === '읽지 못함');
+  same(await m.page.evaluate(() => [document.querySelectorAll('[data-k=co-reload]').length, window.__inv || []]), [1, ['charts ABNB']], L('another issuer: a failed read, dropped in the reader, 다시 읽기 offered'));
+  await m.context.close();
 }
 /* 사용자 흐름 (12/20 지시 A3): signed in on the stand-in reader, at the five widths: search → company home → QGV → 기술적 분석 →
    매크로 → 뉴스·공시 → back to the company home with the browser's back. The company and the picked tab stay, the picked tab is in
@@ -1575,7 +1584,8 @@ function privOpen(browser, server, width, opts = {}) {
         // __attr: the macro file as macro-evidence/2 with its notice (the site's reader takes v2 once #800 is in).
         const loadMacro = async (g) => { const r = await api.loadMacro(g); return r && r.ok && window.__attr ? { ...r, payload: { ...r.payload, attributions: window.__attr } } : r; };
         live = Object.freeze(Object.assign({}, api, { load, signal: sig, loadMacro,
-          async loadCompany(kind, key) { window.__co.push(kind + ' ' + key); if (window.__coDelay) await new Promise((r) => setTimeout(r, window.__coDelay)); const a = window.__coAns[kind]; return a ? { ok: false, reason: a } : { ok: true, doc: (window.__coDocs || {})[kind] || { synthetic: true } }; } })); } });
+          invalidate(kind, key) { (window.__inv = window.__inv || []).push(kind + ' ' + key); return { ok: true }; },
+            async loadCompany(kind, key) { window.__co.push(kind + ' ' + key); if (window.__coDelay) await new Promise((r) => setTimeout(r, window.__coDelay)); const a = window.__coAns[kind]; return a ? { ok: false, reason: a } : { ok: true, doc: (window.__coDocs || {})[kind] || { synthetic: true } }; } })); } });
     }, { src, day, ans, loadMode, loadAns });
     // A page loaded again (after a sign-out) starts signed out, as a real reload does.
     const copy = hookupCopy({ signedIn, edit: withPrices(scale) }), later = hookupCopy({ signedIn: false, edit: withPrices(scale) });
