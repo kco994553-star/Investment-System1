@@ -994,3 +994,12 @@
 - 2026-12-20 05:1xZ 메인 시간 점검: #805(자문 화면, DC-116) 검토 SHA `d82d72e5` → 병합 SHA `bebde80a`. 봇 0(03:23Z), 코덱스 독립 0(03:53Z), CI 녹색, 충돌 없음. 가드 변경은 화면 해시 핀 값만. 게시는 04:05–05:45 금지 구간이라 다음 점검(06:11)에서 1회. #806(Main 판독기) 코덱스 독립 차단 3건 중 재현 3은 자문 위임 판단 15로 해소, 재현 1·2와 봇 지적 2건은 Main 수정 중. #806 가드 허용 목록(경로 6·스키마 6) 추가는 대표 결정 필요(코덱스 ① 권고). 12/20 일일 KIS run 50578953196 성공: 새 거래일 없음, 봉 0·거절 0·호출 0, 검증 10/10, 팩 skipped(no_input).
 - 2026-12-20 06:12–07:03Z 게시 run 50589809257 성공(기본 가지 bebde80a, #805 포함), app-scope.html 200.
 - 2026-12-20 12:1xZ #809(DC-118 부품) 검토 SHA d551fee2 → 병합 c21cfcb4 (자문 0, CI 녹색, 게시 없음). P2 승인 묶음 D-1220-1~6을 #437에 게시.
+
+## 12/21 대표 D-1220-1~6 승인(Main 대화, 직접) — P2 진행 기록
+
+- 승인 범위: D-1220-1(#799 cd95a489 → #807 2c20cc32 → #806 6c3ee7db, 게시 1회), -2(kis-private.js 비공개 경로 6·스키마 6 + scope-part-private-live.js APPROVED_SHA256 1줄), -3(KIS_CLOSE 별도 계약, IEX 규칙 유지), -4(BASELINE_20261111 임시 사용 + 화면 표시 3항목 필수), -5(비공개 #68 + 조립 재실행), -6(비공개 #67). P3/P4·유료·계좌·평가 규칙 변경 제외.
+- 비공개 #67: 검토 1aee3c71 → 병합 89cb60ed. 비공개 #68: 검토 1c703791 → 병합 975b255f. 변경 파일 .gitignore, assembly/__pycache__ pyc 삭제, assembly/private_assembly.py, assembly/test_private_assembly.py만.
+- DC-111: 키 경로 blob 7400989e와 동일 — kis-stock-publish 885d33ce4347, kis-year-pages 56ad440c4cf6, kis-daily-collect e7c490911389, kis-recent-pages a947168d1e7c, kis-auth-check 3ad3c28d9941, tools/ 1e9cd7cadf72. 일일 예약 기준 SHA 7400989e → 975b255f 이동(같은 단계).
+- 비공개 조립 실행 50777780127 성공: 공개 입력 public-inputs-20261220, qgv=기준본(price_source BASELINE_20261111, 가격 기준일 2026-11-11, 판 작성일 2026-12-20), whole 2(macro·qgv), per_company 1(disclosures), 구성원 504, 미해결 발행사 6, 사건 2014, 자산 업로드 3·검증 불일치 0, generation 9e110994…, release private-assembly-20261220, data 커밋 완료.
+- 미조립: charts·classification·relations(로그인 뒤 「준비 중」).
+- 게시 전 보강 요청(#807 7908764534): D-1220-4 표시 3항목(2026-11-11 기준본 / KIS 공식 판 준비 중 / 기준일 차이) — 현 HEAD에 ③ 없음. 새 HEAD 검토 0 뒤 병합·게시.
