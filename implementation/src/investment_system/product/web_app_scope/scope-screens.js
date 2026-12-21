@@ -285,7 +285,7 @@ function bigCard(){
  }
  return card('big',{label:ST.title(M,V.path)},head(ST.title(M,V.path),single?h('span',{class:'pill sc-tag',dataset:{singleTag:''}},single):null),
   criterion(),
-  privSignedIn()?opIndexBlock(sc):reason('그룹 지수·차트: 비공개 구역 전용 (가격 값)'),
+  privSignedIn()?opIndexBlock(sc):reason(pz('그룹 지수·차트: 비공개 구역 전용 (가격 값)','그룹 지수·차트: 로그인 뒤 비공개 자료에서 봅니다 (가격 값)')),
   groupStats(rows));
 }
 
@@ -445,11 +445,11 @@ function filterPanel(inSheet){
   inSheet?null:h('h2',{class:'sc-title'},'필터'),
   h('div',{class:'sc-f2'},qgvBuilder(),
    h('fieldset',{class:'sc-group',dataset:{group:'technical'}},h('legend',null,'기술적 분석'),
-    h('p',{class:'pending',dataset:{unusable:'technical'}},privSignedIn()?'기술적 분석 조건은 아직 연결 전입니다 · 운영 기업 전체의 일일 지표가 비공개 자료에 실리면 켭니다 · 한 기업의 값은 기술적 분석 탭':'기술적 분석 조건은 비공개 구역 전용입니다 (가격에서 나온 값)'),
+    h('p',{class:'pending',dataset:{unusable:'technical'}},privSignedIn()?'기술적 분석 조건은 아직 연결 전입니다 · 운영 기업 전체의 일일 지표가 비공개 자료에 실리면 켭니다 · 한 기업의 값은 기술적 분석 탭':pz('기술적 분석 조건은 비공개 구역 전용입니다 (가격에서 나온 값)','기술적 분석 조건은 로그인 뒤 비공개 자료에서 봅니다 (가격에서 나온 값)')),
     // 시안 (owner 12/6): the technical column is split into 지표 | 패턴; in the public zone both lists are shown locked.
     seg('기술적 분석 종류',null,segBtn('f-tech-ind','지표',V.techSub!=='pat',()=>{V.techSub='ind';render();}),segBtn('f-tech-pat','패턴',V.techSub==='pat',()=>{V.techSub='pat';render();})),
     ...(V.techSub==='pat'?TECH_PAT:TECH_IND).map(([title,items],gi)=>h('div',{class:'sc-sub',dataset:{techLocked:V.techSub==='pat'?'pat':'ind'}},h('p',{class:'sc-sub-title'},title),
-     h('div',{class:'sc-row'},...items.map((x,i)=>off('f-tech-'+(V.techSub==='pat'?'p':'i')+'-'+gi+'-'+i,x,privSignedIn()?'연결 전 · 일일 지표 게시 전':'비공개 구역 전용입니다 (가격에서 나온 값)'))))))),
+     h('div',{class:'sc-row'},...items.map((x,i)=>off('f-tech-'+(V.techSub==='pat'?'p':'i')+'-'+gi+'-'+i,x,privSignedIn()?'연결 전 · 일일 지표 게시 전':pz('비공개 구역 전용입니다 (가격에서 나온 값)','로그인 뒤 비공개 자료에서 봅니다 (가격에서 나온 값)')))))))),
   classGroup(),
   h('p',{class:'sc-counts',role:'status',dataset:{counts:''}},counts(f)),
   condChips());
@@ -590,7 +590,7 @@ function summary(r){
 }
 function companyCard(r){
  return card('company',{label:r.display_name},h('div',{class:'sc-card-head sc-co-head'},h('h2',{class:'sc-title'},r.display_name),ex(),favButton(r)),...(s=>[s[0],...axesBlock(r),slot('one-line','한 줄 사업 설명'),...s.slice(1)])(summary(r)),
-  privSignedIn()?opCompanyBlock(r):reason('가격, 등락과 차트는 비공개 구역에만 있습니다.'),
+  privSignedIn()?opCompanyBlock(r):reason(pz('가격, 등락과 차트는 비공개 구역에만 있습니다.','가격, 등락과 차트는 로그인 뒤 비공개 자료에서 봅니다.')),
   h('p',{class:'reason',dataset:{vSource:''}},M.live&&privOnly()?'V 출처: 비공개 공식 판 · '+vSource()+' · 가격 기준일 '+M.population.evaluation_day+baselineNote():M.live?'V 출처: 공식 게시본 · '+M.data.v_status.label+' · 가격 기준일 '+M.population.evaluation_day:'V 출처: 예시 자료'));
 }
 /* 기업 성격 두 축 · 꼬리표 (owner decisions 107 · 112–115 · 119; 위임 판단 4 · 7). The published part IS2ScopeParts.displayAxes reads
@@ -775,7 +775,8 @@ const DETAIL_WHY={METRIC_MISSING:'값 없음',NOT_APPLICABLE_PROFILE:'이 회계
 // A name the part supplies wins; an id this dictionary does not hold is shown as its own words (one SEC metric id reads like a
 // private price column to the artifact guard, so its name is not written here: the part is asked to carry the names, #437).
 const metricName=(m)=>typeof m.label==='string'&&m.label?m.label:METRIC_KO[m.id]||String(m.id).replace(/_/g,' ');
-const detailWhy=(code)=>DETAIL_WHY[code]||('사유 '+code);
+// P2 (비공개 전용): no 비공개 구역 to point to; the same reasons say 로그인 뒤 비공개 자료 instead.
+const detailWhy=(code)=>{const t=DETAIL_WHY[code];return t?pz(t,t.replace('비공개 구역 전용','로그인 뒤 비공개 자료 전용')):('사유 '+code);};
 // Display only: the part's raw value in its own unit (a ratio is shown as a percentage; nothing is recomputed).
 function metricText(m,v){
  if(Array.isArray(v))return v.length?v.join(', '):'없음';
@@ -2707,7 +2708,7 @@ function askCard(company){
 }
 function placeholder(tabId){
  const t=ST.TABS.find(x=>x.id===tabId);
- const line=tabId==='technical'?'기술적 분석은 비공개 구역 전용입니다 (가격에서 나온 값).':'0단계 뼈대에는 이 탭의 내용이 없습니다 · 준비 중';
+ const line=tabId==='technical'?pz('기술적 분석은 비공개 구역 전용입니다 (가격에서 나온 값).','기술적 분석은 로그인 뒤 비공개 자료에서 봅니다 (가격에서 나온 값).'):'0단계 뼈대에는 이 탭의 내용이 없습니다 · 준비 중';
  return card('placeholder',{label:t.ko},head(t.ko+' · '+ST.title(M,V.path)),h('p',{class:'pending',dataset:{notReady:''}},line));
 }
 /* ---------- 비공개 구역 (private hookup, docs/scope/PRIVATE_HOOKUP_CONTRACT_20261206.md) ----------

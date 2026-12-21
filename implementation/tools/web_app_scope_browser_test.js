@@ -1629,10 +1629,21 @@ async function privOnlyWalk(browser, server) {
     ok((await bandText(a.page)).includes('실제 기업과 숫자가 아님'), L('예시: the band says it is not real'));
     await invariants(a.page, L('example'));
     // An example company left open, then the sign-in: the live edition must still come up (Codex r4992891107).
+    // 전체 시장 before any company, with the side filter on wide screens (Codex #810): no line points to a 비공개 구역.
+    if (width >= 1024) await a.page.locator('[data-filter=side] [data-unusable=technical]').waitFor();
+    same(await a.page.evaluate(() => document.body.innerText.split('\n').filter((x) => /비공개 구역/.test(x))), [], L('예시: 전체 시장 and its filter point to no 비공개 구역'));
     await a.page.fill('[data-k=search]', 'a'); await a.page.waitForSelector('[data-hit]');
     await a.page.click('[data-hit]');
     await a.page.waitForFunction(() => /\/c\//.test(location.hash));
     ok(/example/.test(await a.page.evaluate(() => decodeURIComponent(location.hash))), L('예시: an example company is open (its id in the address)'));
+    // P2 has no 비공개 구역 to point to: the example screens say 로그인 뒤 비공개 자료 instead (live check 12/21).
+    const exZone = [];
+    for (const t of ['leaderboard', 'qgv', 'technical']) {
+      await a.page.click(`[data-k=tab-${t}]`); await a.page.waitForFunction((k) => (document.querySelector('.sc-tab-on') || {}).dataset?.k === 'tab-' + k, t);
+      exZone.push(...(await a.page.evaluate(() => document.body.innerText.split('\n').filter((x) => /비공개 구역/.test(x)))));
+    }
+    same(exZone, [], L('예시: no line points to a 비공개 구역 on the company home, QGV or technical tab'));
+    await a.page.click('[data-k=tab-leaderboard]');
     await a.page.click('[data-k=gate-back]');
     await a.page.locator('[data-gate]').waitFor();
     same(await a.page.$$eval('[data-rank-table], [data-band]', (l) => l.length), 0, L('back to the sign-in card'));
