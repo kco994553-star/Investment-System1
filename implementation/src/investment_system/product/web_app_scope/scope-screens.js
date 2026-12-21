@@ -137,13 +137,21 @@ function priceLate(day){
 function vSource(){
  const s=M&&M.data&&M.data.source?M.data.source:{},since=s.price_source_since;
  if(s.price_source==='KIS_CLOSE')return typeof since==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(since)?'V 가격 KIS 정규장 종가 ('+since+'부터)'+(priceLate(s.edition_day)?' · 가격 갱신 지연 (기준일 '+s.edition_day+')':''):'V 가격 출처 정보 없음';
- return s.price_source==='BASELINE_20261111'?'11/11 기준본 · KIS 종가 판 준비 중':'V 가격 출처 정보 없음';
+ return s.price_source==='BASELINE_20261111'?'2026-11-11 기준본 · KIS 공식 판 준비 중':'V 가격 출처 정보 없음';
 }
+// D-1220-4 (대표 승인 조건): while the 11/11 baseline is the official edition, the band, the company's V line and every place a
+// newer KIS price shows say that the official scores are priced on the baseline day, not on the latest price. KIS editions: nothing.
+const baseline=()=>!!(M&&M.live&&M.data&&M.data.source&&M.data.source.price_source==='BASELINE_20261111');
+function baselineNote(){
+ if(!baseline())return'';const ed=M.data.source.edition_day;
+ return' · 공식 평가 가격 기준일 '+M.population.evaluation_day+' · 최신 가격 기준일과 다름'+(typeof ed==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(ed)?' · 판 작성일 '+ed:'');
+}
+const baselineBeside=()=>baseline()?' · 공식 평가는 '+M.population.evaluation_day+' 가격 기준':'';
 const classified=()=>!!(M&&M.rows.some(r=>r.classification_status!=='unpublished'));
 function band(){
  const p=M.population;
  if(M.live&&privOnly())return h('p',{class:'sc-band sc-band-live',role:'note',dataset:{band:'private'}},h('b',null,'비공개 공식 판'),' · ',p.name,' · 기준일 ',p.evaluation_day,
-  ' · ',h('span',{dataset:{bandSource:''}},vSource()),
+  ' · ',h('span',{dataset:{bandSource:''}},vSource()+baselineNote()),
   connected()?(classified()?'':' · 섹터·하위 산업은 분류 게시 전'):newsLive()?' · 뉴스·공시는 수집 범위 기업만':macroLive()?(MW.state==='ready'?' · 매크로는 월말 경고등 '+MW.doc.indicators.length+'개('+MW.doc.as_of_month+')와 근거선':' · 매크로는 경고등 3개와 근거선'):promptTab()?' · 프롬프트는 고정본 (기업 자료와 무관)':V.tab==='technical'&&privSignedIn()?' · 기술적 분석은 비공개 가격':' · 이 탭은 아직 연결 전 (예시 자료)');
  if(M.live){
   const v=M.data.v_status;
@@ -583,7 +591,7 @@ function summary(r){
 function companyCard(r){
  return card('company',{label:r.display_name},h('div',{class:'sc-card-head sc-co-head'},h('h2',{class:'sc-title'},r.display_name),ex(),favButton(r)),...(s=>[s[0],...axesBlock(r),slot('one-line','한 줄 사업 설명'),...s.slice(1)])(summary(r)),
   privSignedIn()?opCompanyBlock(r):reason('가격, 등락과 차트는 비공개 구역에만 있습니다.'),
-  h('p',{class:'reason',dataset:{vSource:''}},M.live&&privOnly()?'V 출처: 비공개 공식 판 · '+vSource()+' · 가격 기준일 '+M.population.evaluation_day:M.live?'V 출처: 공식 게시본 · '+M.data.v_status.label+' · 가격 기준일 '+M.population.evaluation_day:'V 출처: 예시 자료'));
+  h('p',{class:'reason',dataset:{vSource:''}},M.live&&privOnly()?'V 출처: 비공개 공식 판 · '+vSource()+' · 가격 기준일 '+M.population.evaluation_day+baselineNote():M.live?'V 출처: 공식 게시본 · '+M.data.v_status.label+' · 가격 기준일 '+M.population.evaluation_day:'V 출처: 예시 자료'));
 }
 /* 기업 성격 두 축 · 꼬리표 (owner decisions 107 · 112–115 · 119; 위임 판단 4 · 7). The published part IS2ScopeParts.displayAxes reads
    the public classification file once (the part names the file; this bundle names no data file) and refuses it whole unless
@@ -855,7 +863,7 @@ function personalText(r){
  const sel=own(snap.personal,V.myV)?snap.personal[V.myV]:null;
  if(!sel||sel.official!==false||!sel.rows)return'NA · 이 조합은 비공개 자료에 아직 없습니다';
  if(!own(sel.rows,r.company_id))return'NA · '+PRIV_DETAIL_WHY.OUTSIDE_SCOPE;
- const x=sel.rows[r.company_id],late=res.state==='STALE'?' · 갱신 지연':'',day=' · 가격 기준일 '+snap.priceDay;
+ const x=sel.rows[r.company_id],late=res.state==='STALE'?' · 갱신 지연':'',day=' · 가격 기준일 '+snap.priceDay+baselineBeside();
  const loss=Number.isInteger(x.loss_years_5fy)?' · 최근 5개 회계연도 적자 '+x.loss_years_5fy+'회':'';
  // The two results stand apart: the total can exist while this V has none (the producer weighs the axes that are available).
  const total=Number.isFinite(x.personal_total)?' · 개인 종합 '+val1(x.personal_total):' · 개인 종합 NA',gate=x.gate===true?' · 가치 함정 관문 걸림':'';
@@ -1956,7 +1964,7 @@ function techCard(r){
  const x=PRICES[r.company_id],m=techModel(x),pat=V.techSub==='pat';
  const why=x.state==='LOADING'?'가격을 읽는 중입니다':!priceHeld(x)?'가격을 읽지 못했습니다 · '+(privWhy(x.reason)||x.state):!m||!m.bars.length?'받은 일봉이 없습니다':null;
  const last=m&&m.bars.length?m.bars[m.bars.length-1]:null;
- const headline=why||('일봉 '+m.bars.length+'개 · '+m.bars[0].day+' ~ '+last.day+' · 마지막 종가 '+fx(last.c)+(m.currency?' '+m.currency:'')+' · 가격 기준 '+(m.basis==='SPLIT_ADJUSTED'?'분할 조정':'미조정')+(x.state==='STALE'?' · 갱신 지연':''));
+ const headline=why||('일봉 '+m.bars.length+'개 · '+m.bars[0].day+' ~ '+last.day+' · 마지막 종가 '+fx(last.c)+(m.currency?' '+m.currency:'')+' · 가격 기준 '+(m.basis==='SPLIT_ADJUSTED'?'분할 조정':'미조정')+(x.state==='STALE'?' · 갱신 지연':'')+baselineBeside());
  const title='기술적 분석 · '+r.display_name;
  return card('tech',{label:title},privHead(title,'KIS 일봉'),
   h('div',{class:'sc-tech-fixed',dataset:{techFixed:''}},

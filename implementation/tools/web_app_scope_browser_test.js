@@ -1457,8 +1457,8 @@ async function stateWalk(browser, server) {
     await f.context.close();
   }
   // The band's price source: the 11/11 baseline, a current KIS edition, a late KIS edition (its own day kept).
-  for (const [src, day, want] of [[{ price_source: 'BASELINE_20261111', price_source_since: null }, null, /11\/11 기준본 · KIS 종가 판 준비 중/],
-    [{ price_source: 'KIS_CLOSE', price_source_since: '2026-12-01' }, today, /V 가격 KIS 정규장 종가 \(2026-12-01부터\)(?! · 가격 갱신 지연)/],
+  for (const [src, day, want] of [[{ price_source: 'BASELINE_20261111', price_source_since: null }, null, /2026-11-11 기준본 · KIS 공식 판 준비 중 · 공식 평가 가격 기준일 \d{4}-\d{2}-\d{2} · 최신 가격 기준일과 다름/],
+    [{ price_source: 'KIS_CLOSE', price_source_since: '2026-12-01' }, today, /V 가격 KIS 정규장 종가 \(2026-12-01부터\)(?! · 가격 갱신 지연)(?![\s\S]*(기준본|최신 가격 기준일과 다름))/],
     [{ price_source: 'KIS_CLOSE', price_source_since: '2026-11-20' }, '2026-11-20', /V 가격 KIS 정규장 종가 \(2026-11-20부터\) · 가격 갱신 지연 \(기준일 2026-11-20\)/]]) {
     const f = await privOpen(browser, server, 390, { signedIn: true, src, day });
     await f.page.locator('[data-band=private]').waitFor();
@@ -1549,6 +1549,11 @@ async function flowWalk(browser, server) {
       await f.page.click(`[data-k=tab-${t}]`);
       await f.page.waitForFunction((k) => (document.querySelector('.sc-tab-on') || {}).dataset?.k === 'tab-' + k, t);
       await f.page.waitForTimeout(150);
+      if (t === 'technical' && width === 390) {
+        await f.page.waitForFunction(() => { const e = document.querySelector('[data-card=tech] .sc-tech-head'); return e && !e.textContent.includes('읽는 중'); });
+        const head = await f.page.$eval('[data-card=tech] .sc-tech-head', (e) => e.textContent);
+        ok(head.startsWith('일봉 ') && / · 공식 평가는 \d{4}-\d{2}-\d{2} 가격 기준$/.test(head), L('technical: the KIS bars line says the official scores are priced on the baseline day (D-1220-4) — ' + head.slice(0, 140)));
+      }
       const st = await state(); rows.push([t, st]);
       same([st.company, st.inView, st.wide <= 0, st.y], [home.company, true, true, 0], L(t + ': the company stays, the picked tab is in view, no sideways scroll, the page starts at the top'));
     }
@@ -1636,7 +1641,7 @@ async function privOnlyWalk(browser, server) {
     await a.page.locator('[data-band=private]').waitFor();
     await a.page.locator('[data-rank-table]').waitFor();
     const t0 = await bandText(a.page);
-    ok(t0.startsWith('비공개 공식 판') && t0.includes('기준일 ' + DAY) && t0.includes('11/11 기준본 · KIS 종가 판 준비 중'), L('band before the first private edition — ' + t0));
+    ok(t0.startsWith('비공개 공식 판') && t0.includes('기준일 ' + DAY) && t0.includes('2026-11-11 기준본 · KIS 공식 판 준비 중 · 공식 평가 가격 기준일 ' + DAY + ' · 최신 가격 기준일과 다름'), L('band before the first private edition (D-1220-4: baseline, KIS edition pending, the official price day apart from the latest) — ' + t0));
     same([await a.page.$$eval('.sc-zone', (l) => l.length), await a.page.$$eval('[data-prt]', (l) => l.length), await a.page.evaluate(() => window.__loads), data(a.seen) >= 1],
       [0, 0, 2, true], L('signed in: no zone switch, the edition table (not the operating-pack one), the reader asked once more'));
     await invariants(a.page, L('signed in'));
@@ -1652,7 +1657,7 @@ async function privOnlyWalk(browser, server) {
     await a.page.locator('[data-fin-values]').waitFor();
     same([await a.page.$eval('[data-fin-values]', (e) => e.textContent), await a.page.$$eval('[data-fin-restated]', (l) => l.length), a.seen.filter((u) => u.includes(FIN_FIX.FILE)).length],
       ['FY2023 $800 · FY2024 $905 (정정됨) · FY2025 $1,000', 1, 0], L('① reads the charts document: the restated year marked, the public financial file never asked'));
-    ok((await a.page.$eval('[data-card=company] [data-v-source]', (e) => e.textContent)).startsWith('V 출처: 비공개 공식 판 · 11/11 기준본'), L('the company V line names the source'));
+    ok((await a.page.$eval('[data-card=company] [data-v-source]', (e) => e.textContent)).startsWith('V 출처: 비공개 공식 판 · 2026-11-11 기준본 · KIS 공식 판 준비 중 · 가격 기준일 ' + DAY + ' · 공식 평가 가격 기준일 ' + DAY + ' · 최신 가격 기준일과 다름'), L('the company V line names the source and the baseline price day (D-1220-4)'));
     await a.page.click('[data-k=tab-qgv]'); await a.page.click('[data-k=tab-leaderboard]'); await a.page.locator('[data-co-routes]').waitFor();
     same((await a.page.evaluate(() => window.__co)).length, 3, L('opened again: nothing asked again'));
     await a.page.evaluate(() => { window.__coAns = { relations: 'PRIVATE_ASSET_INVALID', disclosures: 'PRIVATE_COMPANY_NOT_FOUND' }; });
@@ -1687,8 +1692,9 @@ async function privOnlyWalk(browser, server) {
       bands.push(await bandText(c.page));
       await c.context.close();
     }
-    ok(bands[0].includes('11/11 기준본 · KIS 종가 판 준비 중') && !bands[0].includes('KIS 정규장'), L('before: the baseline'));
+    ok(bands[0].includes('2026-11-11 기준본 · KIS 공식 판 준비 중') && bands[0].includes('최신 가격 기준일과 다름') && !bands[0].includes('KIS 정규장'), L('before: the baseline'));
     ok(bands[1].includes('기준일 ' + D1) && bands[1].includes('V 가격 KIS 정규장 종가 (' + D1 + '부터)'), L('first private edition: KIS close from its day — ' + bands[1]));
+    ok(!/기준본|최신 가격 기준일과 다름|공식 평가는/.test(bands[1] + bands[2]), L('KIS editions: no baseline wording (D-1220-4 applies to the baseline only)'));
     same(bands[2].replace('기준일 ' + D2, '기준일 ' + D1), bands[1], L('a later edition: only the basis day moves, the switch day stays'));
     // 8. Values under [data-ram-price] only: two price series for the same company give the same elements and attributes.
     const shapes = [];
@@ -3329,7 +3335,7 @@ async function e2eWalk(browser, server, width) {
   for (let i = 0; i < 3 && !(await page.$('[data-band=private]')); i++) { const b = await page.$('[data-k=gate-login]'); if (b) await b.click(); await page.waitForTimeout(400); }
   await page.locator('[data-band=private]').waitFor();
   const band = await page.$eval('[data-band]', (e) => e.textContent);
-  ok(/11\/11 기준본/.test(band) && band.includes(DAY), L('signed in: the official edition, its day and the 11/11 baseline source — ' + band.slice(0, 120)));
+  ok(/2026-11-11 기준본 · KIS 공식 판 준비 중/.test(band) && band.includes('최신 가격 기준일과 다름') && band.includes(DAY), L('signed in: the official edition, its day and the 11/11 baseline source — ' + band.slice(0, 120)));
   ok(await page.$('[data-rank-table]') !== null, L('the official leaderboard is up'));
   await page.fill('[data-k=search]', 'ABNB'); await page.locator(`[data-hit="${KEY}"]`).waitFor(); await page.click(`[data-hit="${KEY}"]`);
   await page.locator('[data-fin-values]').waitFor();
