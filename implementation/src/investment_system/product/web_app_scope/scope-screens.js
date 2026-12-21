@@ -445,7 +445,7 @@ function filterPanel(inSheet){
   inSheet?null:h('h2',{class:'sc-title'},'필터'),
   h('div',{class:'sc-f2'},qgvBuilder(),
    h('fieldset',{class:'sc-group',dataset:{group:'technical'}},h('legend',null,'기술적 분석'),
-    h('p',{class:'pending',dataset:{unusable:'technical'}},privSignedIn()?'기술적 분석 조건은 아직 연결 전입니다 · 운영 기업 전체의 일일 지표가 비공개 자료에 실리면 켭니다 · 한 기업의 값은 기술적 분석 탭':'기술적 분석 조건은 비공개 구역 전용입니다 (가격에서 나온 값)'),
+    h('p',{class:'pending',dataset:{unusable:'technical'}},privSignedIn()?'기술적 분석 조건은 아직 연결 전입니다 · 운영 기업 전체의 일일 지표가 비공개 자료에 실리면 켭니다 · 한 기업의 값은 기술적 분석 탭':pz('기술적 분석 조건은 비공개 구역 전용입니다 (가격에서 나온 값)','기술적 분석 조건은 로그인 뒤 비공개 자료에서 봅니다 (가격에서 나온 값)')),
     // 시안 (owner 12/6): the technical column is split into 지표 | 패턴; in the public zone both lists are shown locked.
     seg('기술적 분석 종류',null,segBtn('f-tech-ind','지표',V.techSub!=='pat',()=>{V.techSub='ind';render();}),segBtn('f-tech-pat','패턴',V.techSub==='pat',()=>{V.techSub='pat';render();})),
     ...(V.techSub==='pat'?TECH_PAT:TECH_IND).map(([title,items],gi)=>h('div',{class:'sc-sub',dataset:{techLocked:V.techSub==='pat'?'pat':'ind'}},h('p',{class:'sc-sub-title'},title),
