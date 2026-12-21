@@ -1633,6 +1633,14 @@ async function privOnlyWalk(browser, server) {
     await a.page.click('[data-hit]');
     await a.page.waitForFunction(() => /\/c\//.test(location.hash));
     ok(/example/.test(await a.page.evaluate(() => decodeURIComponent(location.hash))), L('예시: an example company is open (its id in the address)'));
+    // P2 has no 비공개 구역 to point to: the example screens say 로그인 뒤 비공개 자료 instead (live check 12/21).
+    const exZone = [];
+    for (const t of ['leaderboard', 'qgv', 'technical']) {
+      await a.page.click(`[data-k=tab-${t}]`); await a.page.waitForFunction((k) => (document.querySelector('.sc-tab-on') || {}).dataset?.k === 'tab-' + k, t);
+      exZone.push(...(await a.page.evaluate(() => document.body.innerText.split('\n').filter((x) => /비공개 구역/.test(x)))));
+    }
+    same(exZone, [], L('예시: no line points to a 비공개 구역 on the company home, QGV or technical tab'));
+    await a.page.click('[data-k=tab-leaderboard]');
     await a.page.click('[data-k=gate-back]');
     await a.page.locator('[data-gate]').waitFor();
     same(await a.page.$$eval('[data-rank-table], [data-band]', (l) => l.length), 0, L('back to the sign-in card'));
