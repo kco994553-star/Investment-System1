@@ -28,7 +28,7 @@ const { ROOT } = require('./web_app_reuse');
 const PART_SRC = (name) => fs.readFileSync(path.join(ROOT, 'implementation/src/investment_system/product/web_app_scope_parts', name), 'utf8');
 
 const OWN = new Set(['app-scope.html', 'app.css', 'app-scope.css', 'core.js', 'parts.js', 'qgv-v2.js', 'type-config-defaults.js',
-  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js', 'macro-evidence.js', 'screen-prompts-live.js', 'macro-cycle-ring.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js', 'app-config.js', 'kis-private.js', 'chart-bars.js', 'chart-indicators.js', 'pattern-config-defaults.js', 'pattern-engine.js', 'scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js', 'scope-part-private-hookup.js', 'scope-part-stat-radar-values.js', 'scope-part-event-price-response.js', 'scope-part-private-market-phase.js', 'scope-part-technical.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
+  'dcf-parameters-defaults.js', 'forward-validation.js', 'qgv-official.js', 'entity-search.js', 'sec-disclosures.js', 'news-signals.js', 'public-screens.js', 'macro-lights.js', 'macro-evidence.js', 'screen-prompts-live.js', 'macro-cycle-ring.js', 'action.js', 'data.js', 'store.js', 'sec-qgv2.js', 'app-config.js', 'kis-private.js', 'chart-bars.js', 'chart-indicators.js', 'pattern-config-defaults.js', 'pattern-engine.js', 'scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js', 'scope-part-private-hookup.js', 'scope-part-stat-radar-values.js', 'scope-part-event-price-response.js', 'scope-part-private-market-phase.js', 'scope-part-private-live.js', 'scope-part-technical.js', 'app-scope.js', 'jua-regular-ksx1001.woff2']);
 const OFFICIAL_FILE = 'qgv-official.json', NAMES_FILE = 'company-names-ko.json', SEC_FILE = 'sec-disclosures.json', NEWS_FILE = 'news-signals.json',
   MACRO_FILE = 'macro-evidence.json', LIGHTS_FILE = 'macro-screen.json',
   DATA = new Set([OFFICIAL_FILE, NAMES_FILE, SEC_FILE, NEWS_FILE, MACRO_FILE, LIGHTS_FILE, 'sec-disclosures-operating.json', 'operating-display-axes.json', 'company-financial-charts.json']);
@@ -51,7 +51,9 @@ const SCOPE_FILES = ['app-scope.html', 'app-scope.js', 'app-scope.css'];
 // Screen parts published beside the three files (build_scope_preview.PUBLISHED_PARTS, DC-118; PUBLISHED_UNLOADED_PARTS, owner 12/6).
 const PART_FILES = ['scope-part-qgv-detail.js', 'scope-part-operating-disclosures.js', 'scope-part-private-hookup.js',
   // owner 12/7: published before the page loads them (PUBLISHED_UNLOADED_PARTS, PUBLISHED_BUNDLED_PARTS)
-  'scope-part-stat-radar-values.js', 'scope-part-event-price-response.js', 'scope-part-technical.js', 'scope-part-private-market-phase.js'];
+  'scope-part-stat-radar-values.js', 'scope-part-event-price-response.js', 'scope-part-technical.js', 'scope-part-private-market-phase.js',
+  // #806 (D-1216-6 P2): the private reader; #807 loads it (tag after the market-phase part, installed by the public reader's loader)
+  'scope-part-private-live.js'];
 const YELLOW = /rgba?\(255, 228, 92/;
 // 기업 성격 두 축 (Codex part displayAxes, #757): a synthetic, shape-valid file of exactly 504 rows. `rows` names the cases;
 // every other row is the plain one. Padding ids only fill the count.
@@ -1415,29 +1417,183 @@ function qcDoc() {
    price source (Codex: before the switch, the first private edition, a later one: only the basis day moves); a company's three
    files are read when it is opened, once per session, with the fixed failure words; values only under [data-ram-price] keep the
    same elements; signing out (here or elsewhere) empties the page and it starts again at the sign-in card. */
-async function privOnlyWalk(browser, server) {
-  phase = 'private-only';
-  const KEY = 'NASDAQ:ABNB', DAY = require(path.join(ROOT, 'implementation/src/investment_system/product/web_app_scope/scope-public-live.js')).fromOfficial(O.PUB, {}).population.evaluation_day;
+/* 12/20 지시 1·2: the sign-in card's states after a refused official read, and recovery in the same session (stand-in reader).
+   A refused edition is never shown, nothing older or made-up stands in; 다시 읽기 asks once however often it is pressed; a company
+   file that failed is asked again alone, the others stay; a late answer for one company never shows under another. */
+async function stateWalk(browser, server) {
+  phase = 'states';
+  const KEY = 'NASDAQ:ABNB', L = (m) => `states: ${m}`, today = new Date().toISOString().slice(0, 10);
+  const gate = async (code) => {
+    const f = await privOpen(browser, server, 390, { signedIn: true, loadAns: code });
+    await f.page.locator('[data-gate-why]').waitFor();
+    const st = await f.page.evaluate(() => [document.querySelector('[data-gate] b').textContent, document.querySelector('[data-gate-why]').textContent,
+      document.querySelectorAll('[data-band], [role=tablist], [data-rank-table], [data-ram-price]').length]);
+    return [f, st];
+  };
+  for (const [code, word] of [['PRIVATE_NOT_READY', '로그인됨 · 공식 자료 준비 중'], ['PRIVATE_VALIDATOR_MISSING', '자료 형식 검증 실패 · 화면에 올리지 않았습니다'],
+    ['OFFICIAL_INVALID', '자료 형식 검증 실패 · 화면에 올리지 않았습니다'], ['TOKEN_EXPIRED', '권한 만료 · 다시 로그인해 주세요'], ['NETWORK_UNAVAILABLE', '연결 오류 · 다시 읽기를 눌러 주세요']]) {
+    const [f, st] = await gate(code);
+    same([st[0], st[1].endsWith('(' + code + ')'), st[2]], [word, true, 0], L(code + ': the card says ' + word + ' with the code, nothing of an edition (old, example or refused) is on the page'));
+    if (code === 'NETWORK_UNAVAILABLE') {
+      // The server answers again: 다시 읽기 pressed three times asks once, the edition comes up, the failure line goes.
+      const n0 = await f.page.evaluate(() => { window.__loadAns = null; return window.__loads; });
+      await f.page.evaluate(() => { const b = document.querySelector('[data-k=gate-reload]'); b.click(); b.click(); b.click(); });
+      await f.page.locator('[data-band=private]').waitFor();
+      same([await f.page.evaluate(() => window.__loads) - n0, await f.page.$$eval('[data-gate-why], [data-gate]', (l) => l.length)], [1, 0], L('recovery: three presses ask once, the edition comes up, the failure line is gone'));
+    }
+    same(f.errors, [], L(code + ': no console or page error'));
+    await f.context.close();
+  }
+  // The sign-in card in a failure state at the five widths: no sideways scroll, buttons ≥ 44px on touch screens, nothing under the header.
+  for (const width of [360, 390, 412, 768, 1440]) {
+    const f = await privOpen(browser, server, width, { signedIn: true, loadAns: 'NETWORK_UNAVAILABLE' });
+    await f.page.locator('[data-gate-why]').waitFor();
+    const m = await f.page.evaluate(() => {
+      const card = document.querySelector('[data-gate]').getBoundingClientRect(), head = document.querySelector('header, .sc-top, .sc-head');
+      return { wide: document.documentElement.scrollWidth - window.innerWidth, btn: Math.min(...[...document.querySelectorAll('[data-gate] button')].map((b) => b.getBoundingClientRect().height)),
+        under: head ? head.getBoundingClientRect().bottom > card.top + 1 : false };
+    });
+    same([m.wide <= 0, width >= 1024 || m.btn >= 44, m.under], [true, true, false], L(`${width}: the failure card fits, its buttons are touch-sized (${m.btn}px), nothing overlaps it`));
+    await f.context.close();
+  }
+  // The band's price source: the 11/11 baseline, a current KIS edition, a late KIS edition (its own day kept).
+  for (const [src, day, want] of [[{ price_source: 'BASELINE_20261111', price_source_since: null }, null, /2026-11-11 기준본 · KIS 공식 판 준비 중 · 공식 평가 가격 기준일 \d{4}-\d{2}-\d{2} · 최신 가격 기준일과 다름/],
+    [{ price_source: 'KIS_CLOSE', price_source_since: '2026-12-01' }, today, /V 가격 KIS 정규장 종가 \(2026-12-01부터\)(?! · 가격 갱신 지연)(?![\s\S]*(기준본|최신 가격 기준일과 다름))/],
+    [{ price_source: 'KIS_CLOSE', price_source_since: '2026-11-20' }, '2026-11-20', /V 가격 KIS 정규장 종가 \(2026-11-20부터\) · 가격 갱신 지연 \(기준일 2026-11-20\)/]]) {
+    const f = await privOpen(browser, server, 390, { signedIn: true, src, day });
+    await f.page.locator('[data-band=private]').waitFor();
+    const t = await f.page.$eval('[data-band]', (e) => e.textContent);
+    ok(want.test(t), L('band: ' + want.source + ' — ' + t.slice(0, 160)));
+    await f.context.close();
+  }
+  // A company file that failed comes back alone; the late answer of a company left behind never shows under the next.
+  const f = await privOpen(browser, server, 390, { signedIn: true, ans: { charts: 'NETWORK_UNAVAILABLE' } });
+  await f.page.locator('[data-band=private]').waitFor();
+  await f.page.fill('[data-k=search]', 'ABNB'); await f.page.locator(`[data-hit="${KEY}"]`).waitFor(); await f.page.click(`[data-hit="${KEY}"]`);
+  await f.page.waitForFunction(() => (document.querySelector('[data-co-route=charts]') || {}).textContent === '읽지 못함');
+  same(await f.page.evaluate(() => [[...document.querySelectorAll('[data-co-route]')].map((x) => x.dataset.coRoute + ' ' + x.textContent), document.querySelectorAll('[data-fin-why]').length]),
+    [['charts 읽지 못함', 'relations 읽음', 'disclosures 읽음'], 1], L('company: only the charts file failed, its reason said once for ①②④'));
+  await f.page.evaluate((charts) => { window.__coAns = {}; window.__coDocs = { charts }; window.__co = []; }, { key: 'ABNB', edition_day: today, charts: FIN_FIX.payloadV2One(O.PUB.rows[KEY].cik) });
+  await f.page.evaluate(() => { const b = document.querySelector('[data-k=co-reload]'); for (let i = 0; i < 4; i++) b.click(); });
+  await f.page.locator('[data-fin-values]').waitFor();
+  same([await f.page.evaluate(() => window.__co), await f.page.$$eval('[data-fin-why], [data-k=co-reload]', (l) => l.length)], [['charts ABNB'], 0],
+    L('company: 다시 읽기 pressed four times asks the charts file once, the others stay, the chart is up and the failure line gone'));
+  await f.page.evaluate(() => { window.__coDelay = 600; });
+  await f.page.fill('[data-k=search]', 'A'); await f.page.waitForSelector('[data-hit]');
+  await f.page.fill('[data-k=search]', 'A');
+  const next = await f.page.$$eval('[data-hit]', (l, k) => (l.find((x) => x.dataset.hit !== k && /^[A-Z]+:/.test(x.dataset.hit)) || {}).dataset?.hit || null, KEY);
+  ok(!!next, L('company switch: a second company to open'));
+  await f.page.click(`[data-hit="${next}"]`);
+  await f.page.waitForFunction(() => !/ABNB/.test([...document.querySelectorAll('.sc-crumbs li')].pop()?.textContent || 'ABNB'));
+  await f.page.waitForFunction(() => document.querySelectorAll('[data-co-route]').length === 3 && [...document.querySelectorAll('[data-co-route]')].every((x) => x.textContent !== '읽는 중'), null, { timeout: 5000 });
+  same(await f.page.$$eval('[data-fin-values]', (l) => l.length), 0, L('company switch: the next company never shows the first one\'s chart (its own file names another issuer and is refused)'));
+  same(f.errors, [], L('company: no console or page error'));
+  await f.context.close();
+  // A charts answer whose body does not read (charts:null) is a failed read with 다시 읽기, never 읽음 with an empty chart;
+  // the corrected answer then replaces it in the same session (Codex #807).
+  const g = await privOpen(browser, server, 390, { signedIn: true });
+  await g.page.locator('[data-band=private]').waitFor();
+  await g.page.evaluate((day) => { window.__coDocs = { charts: { key: 'ABNB', edition_day: day, charts: null } }; }, today);
+  await g.page.fill('[data-k=search]', 'ABNB'); await g.page.locator(`[data-hit="${KEY}"]`).waitFor(); await g.page.click(`[data-hit="${KEY}"]`);
+  await g.page.waitForFunction(() => (document.querySelector('[data-co-route=charts]') || {}).textContent === '읽지 못함');
+  same(await g.page.evaluate(() => [document.querySelectorAll('[data-k=co-reload]').length, (document.querySelector('[data-fin-why]') || {}).textContent]), [1, '① · ② · ④ 재무 자료를 읽지 못했습니다'],
+    L('charts:null: a failed read with 다시 읽기, said once'));
+  same(await g.page.evaluate(() => window.__inv || []), ['charts ABNB'], L('charts:null: the refused answer is dropped in the reader for that key only'));
+  await g.page.evaluate((charts) => { window.__coDocs = { charts }; window.__co = []; }, { key: 'ABNB', edition_day: today, charts: FIN_FIX.payloadV2One(O.PUB.rows[KEY].cik) });
+  await g.page.click('[data-k=co-reload]');
+  await g.page.locator('[data-fin-values]').waitFor();
+  same([await g.page.evaluate(() => window.__co), await g.page.$$eval('[data-fin-why], [data-k=co-reload]', (l) => l.length)], [['charts ABNB'], 0], L('charts:null then a good answer: asked again once, the chart is up'));
+  same(g.errors, [], L('charts:null: no console or page error'));
+  await g.context.close();
+  // A body naming another issuer than the company's own CIK: a failed read, dropped in the reader, 다시 읽기 offered (Codex #807).
+  const m = await privOpen(browser, server, 390, { signedIn: true });
+  await m.page.locator('[data-band=private]').waitFor();
+  await m.page.evaluate((charts) => { window.__coDocs = { charts }; }, { key: 'ABNB', edition_day: today, charts: FIN_FIX.payloadV2One('0000320193') });
+  await m.page.fill('[data-k=search]', 'ABNB'); await m.page.locator(`[data-hit="${KEY}"]`).waitFor(); await m.page.click(`[data-hit="${KEY}"]`);
+  await m.page.waitForFunction(() => (document.querySelector('[data-co-route=charts]') || {}).textContent === '읽지 못함');
+  same(await m.page.evaluate(() => [document.querySelectorAll('[data-k=co-reload]').length, window.__inv || []]), [1, ['charts ABNB']], L('another issuer: a failed read, dropped in the reader, 다시 읽기 offered'));
+  await m.context.close();
+}
+/* 사용자 흐름 (12/20 지시 A3): signed in on the stand-in reader, at the five widths: search → company home → QGV → 기술적 분석 →
+   매크로 → 뉴스·공시 → back to the company home with the browser's back. The company and the picked tab stay, the picked tab is in
+   view, a tab change starts at the top of the page, the page never scrolls sideways, and the tab and search targets are at least
+   44px tall on touch screens. */
+async function flowWalk(browser, server) {
+  phase = 'user flow';
+  const KEY = 'NASDAQ:ABNB', TABS = ['qgv', 'technical', 'macro', 'news'], FLOW = [];
+  for (const width of [360, 390, 412, 768, 1440]) {
+    const L = (m) => `${width} flow: ${m}`, touch = width < 1024;
+    const f = await privOpen(browser, server, width, { signedIn: true });
+    await f.page.locator('[data-band=private]').waitFor();
+    await f.page.fill('[data-k=search]', 'ABNB');
+    await f.page.locator(`[data-hit="${KEY}"]`).waitFor();
+    const hit = await f.page.$eval(`[data-hit="${KEY}"]`, (e) => e.getBoundingClientRect().height);
+    await f.page.click(`[data-hit="${KEY}"]`);
+    await f.page.locator('[data-card=company]').waitFor();
+    const state = () => f.page.evaluate(() => {
+      const on = document.querySelector('.sc-tab-on'), row = document.querySelector('.sc-tabs-row'), r = on ? on.getBoundingClientRect() : null, rr = row ? row.getBoundingClientRect() : null;
+      const crumbs = [...document.querySelectorAll('.sc-crumbs li')].map((x) => x.textContent.trim());
+      const texts = [...document.querySelectorAll('#scope-app p, #scope-app li, #scope-app small')].map((x) => x.textContent.trim()).filter((t) => t.length > 12);
+      const counts = {}; for (const t of texts) counts[t] = (counts[t] || 0) + 1;
+      return { tab: on ? on.dataset.k : null, company: crumbs[crumbs.length - 1] || null, inView: !!(r && rr && r.left >= rr.left - 1 && r.right <= rr.right + 1),
+        y: Math.round(window.scrollY), wide: document.documentElement.scrollWidth - window.innerWidth,
+        tabH: Math.min(...[...document.querySelectorAll('.sc-tabs-row [data-k^=tab-]')].map((x) => x.getBoundingClientRect().height)),
+        searchH: (document.querySelector('[data-k=search]') || { getBoundingClientRect: () => ({ height: 0 }) }).getBoundingClientRect().height,
+        repeats: Object.entries(counts).filter(([, n]) => n >= 3).map(([t, n]) => n + '× ' + t.slice(0, 40)), lates: document.querySelectorAll('[data-ram-price]').length };
+    });
+    const home = await state();
+    same([home.tab, home.wide <= 0], ['tab-leaderboard', true], L('company home: 기업 홈 tab on, no sideways scroll'));
+    const rows = [['home', home]];
+    for (const t of TABS) {
+      await f.page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await f.page.click(`[data-k=tab-${t}]`);
+      await f.page.waitForFunction((k) => (document.querySelector('.sc-tab-on') || {}).dataset?.k === 'tab-' + k, t);
+      await f.page.waitForTimeout(150);
+      if (t === 'technical' && width === 390) {
+        await f.page.waitForFunction(() => { const e = document.querySelector('[data-card=tech] .sc-tech-head'); return e && !e.textContent.includes('읽는 중'); });
+        const head = await f.page.$eval('[data-card=tech] .sc-tech-head', (e) => e.textContent);
+        ok(head.startsWith('일봉 ') && / · 공식 평가는 \d{4}-\d{2}-\d{2} 가격 기준$/.test(head), L('technical: the KIS bars line says the official scores are priced on the baseline day (D-1220-4) — ' + head.slice(0, 140)));
+      }
+      const st = await state(); rows.push([t, st]);
+      same([st.company, st.inView, st.wide <= 0, st.y], [home.company, true, true, 0], L(t + ': the company stays, the picked tab is in view, no sideways scroll, the page starts at the top'));
+    }
+    for (const t of [...TABS].reverse().slice(1).concat(['leaderboard'])) {
+      await f.page.goBack();
+      await f.page.waitForFunction((k) => (document.querySelector('.sc-tab-on') || {}).dataset?.k === 'tab-' + k, t);
+    }
+    const back = await state(); rows.push(['back', back]);
+    same([back.tab, back.company, back.y > 0], ['tab-leaderboard', home.company, true], L('back four times: the company home again, the same company, where it was left (scrolled down before the first tab)'));
+    if (touch) ok(hit >= 44 && home.tabH >= 44 && home.searchH >= 44, L(`touch targets ≥ 44px (hit ${hit}, tab ${home.tabH}, search ${home.searchH})`));
+    same(f.errors, [], L('no console or page error'));
+    FLOW.push([width, rows.map(([k, x]) => [k, x.y, x.repeats])]);
+    await f.context.close();
+  }
+  if (process.env.FLOW_OUT) require('fs').writeFileSync(process.env.FLOW_OUT, JSON.stringify(FLOW, null, 1));
+}
+// The private-only page on the stand-in reader (privOnlyWalk, flowWalk).
+function privOpen(browser, server, width, opts = {}) {
   const withPrices = (scale) => (pack) => { const one = Object.values(pack.sections.company_prices)[0];
     pack.sections.company_prices = { ABNB: { ...one, symbol: 'ABNB', bars: one.bars.map((b) => Object.fromEntries(Object.entries(b).map(([k, v]) => [k, ['open', 'high', 'low', 'close'].includes(k) ? String(Math.round(Number(v) * scale)) : v]))) } }; };
-  const open = async (width, { signedIn = false, src = { price_source: 'BASELINE_20261111', price_source_since: null }, day = null, ans = {}, scale = 1, loadMode = null } = {}) => {
+  return (async (width, { signedIn = false, src = { price_source: 'BASELINE_20261111', price_source_since: null }, day = null, ans = {}, scale = 1, loadMode = null, loadAns = null } = {}) => {
     const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 1024 }), page = await context.newPage(), seen = [], errors = [];
     await page.addInitScript(trap);
-    await page.addInitScript(({ src, day, ans, loadMode }) => {
-      const S = window.IS2Scope = window.IS2Scope || {}; let live; window.__loads = 0; window.__co = []; window.__coAns = ans; window.__loadMode = loadMode;
+    await page.addInitScript(({ src, day, ans, loadMode, loadAns }) => {
+      const S = window.IS2Scope = window.IS2Scope || {}; let live; window.__loads = 0; window.__co = []; window.__coAns = ans; window.__loadMode = loadMode; window.__loadAns = loadAns;
       const sig = () => (typeof window.__session === 'function' ? window.__session() : null);
       Object.defineProperty(S, 'live', { configurable: true, enumerable: true, get() { return live; }, set(api) {
         // __loadMode: 'reject' answers with a refused promise, 'throw' throws before any promise (Codex #799 7778723106).
         const load = (g) => { if (sig() !== null && window.__loadMode === 'throw') { window.__loads++; throw new Error('synthetic'); } return read(g); };
         const read = async (g) => { window.__loads++; if (sig() === null) return { ok: false, reason: 'AUTH_REQUIRED' };
           if (window.__loadMode === 'reject') throw new Error('synthetic');
+          if (window.__loadAns) return { ok: false, reason: window.__loadAns };
           const r = await api.load(g); if (!r || !r.ok) return r;
           const d = r.data; return { ...r, data: { ...d, population: day ? { ...d.population, evaluation_day: day } : d.population, source: { ...d.source, edition_day: day || d.population.evaluation_day, ...src } } }; };
         // __attr: the macro file as macro-evidence/2 with its notice (the site's reader takes v2 once #800 is in).
         const loadMacro = async (g) => { const r = await api.loadMacro(g); return r && r.ok && window.__attr ? { ...r, payload: { ...r.payload, attributions: window.__attr } } : r; };
         live = Object.freeze(Object.assign({}, api, { load, signal: sig, loadMacro,
-          async loadCompany(kind, key) { window.__co.push(kind + ' ' + key); const a = window.__coAns[kind]; return a ? { ok: false, reason: a } : { ok: true, doc: { synthetic: true } }; } })); } });
-    }, { src, day, ans, loadMode });
+          invalidate(kind, key) { (window.__inv = window.__inv || []).push(kind + ' ' + key); return { ok: true }; },
+            async loadCompany(kind, key) { window.__co.push(kind + ' ' + key); if (window.__coDelay) await new Promise((r) => setTimeout(r, window.__coDelay)); const a = window.__coAns[kind]; return a ? { ok: false, reason: a } : { ok: true, doc: (window.__coDocs || {})[kind] || { synthetic: true } }; } })); } });
+    }, { src, day, ans, loadMode, loadAns });
     // A page loaded again (after a sign-out) starts signed out, as a real reload does.
     const copy = hookupCopy({ signedIn, edit: withPrices(scale) }), later = hookupCopy({ signedIn: false, edit: withPrices(scale) });
     let served = 0;
@@ -1449,7 +1605,12 @@ async function privOnlyWalk(browser, server) {
     page.on('pageerror', (x) => errors.push(String(x)));
     await page.goto(server.base + 'app-scope.html');
     return { context, page, seen, errors };
-  };
+  })(width, opts);
+}
+async function privOnlyWalk(browser, server) {
+  phase = 'private-only';
+  const KEY = 'NASDAQ:ABNB', DAY = require(path.join(ROOT, 'implementation/src/investment_system/product/web_app_scope/scope-public-live.js')).fromOfficial(O.PUB, {}).population.evaluation_day;
+  const open = (width, opts) => privOpen(browser, server, width, opts);
   const data = (seen) => seen.filter((u) => DATA.has(new URL(u).pathname.split('/').pop())).length;
   const bandText = (page) => page.$eval('[data-band]', (e) => e.textContent);
   for (const width of [390, 1440]) {
@@ -1480,18 +1641,23 @@ async function privOnlyWalk(browser, server) {
     await a.page.locator('[data-band=private]').waitFor();
     await a.page.locator('[data-rank-table]').waitFor();
     const t0 = await bandText(a.page);
-    ok(t0.startsWith('비공개 공식 판') && t0.includes('기준일 ' + DAY) && t0.includes('11/11 기준본 · KIS 종가 판 준비 중'), L('band before the first private edition — ' + t0));
+    ok(t0.startsWith('비공개 공식 판') && t0.includes('기준일 ' + DAY) && t0.includes('2026-11-11 기준본 · KIS 공식 판 준비 중 · 공식 평가 가격 기준일 ' + DAY + ' · 최신 가격 기준일과 다름'), L('band before the first private edition (D-1220-4: baseline, KIS edition pending, the official price day apart from the latest) — ' + t0));
     same([await a.page.$$eval('.sc-zone', (l) => l.length), await a.page.$$eval('[data-prt]', (l) => l.length), await a.page.evaluate(() => window.__loads), data(a.seen) >= 1],
       [0, 0, 2, true], L('signed in: no zone switch, the edition table (not the operating-pack one), the reader asked once more'));
     await invariants(a.page, L('signed in'));
     // 4. A company: its three files once per session, the fixed words, 다시 읽기 on a press only.
-    await a.page.evaluate(() => { window.__coAns = { relations: 'PRIVATE_NOT_READY', disclosures: 'PRIVATE_COMPANY_NOT_FOUND' }; });
+    await a.page.evaluate((charts) => { window.__coAns = { relations: 'PRIVATE_NOT_READY', disclosures: 'PRIVATE_COMPANY_NOT_FOUND' }; window.__coDocs = { charts }; },
+      { key: 'ABNB', edition_day: DAY, charts: FIN_FIX.payloadV2One(O.PUB.rows[KEY].cik) });
     await a.page.fill('[data-k=search]', 'ABNB'); await a.page.locator(`[data-hit="${KEY}"]`).click();
     await a.page.waitForFunction(() => { const e = document.querySelector('[data-co-routes]'); return !!e && !e.textContent.includes('읽는 중'); });
     const words = () => a.page.$$eval('[data-co-route]', (l) => l.map((x) => x.dataset.coRoute + ' ' + x.textContent));
     same(await words(), ['charts 읽음', 'relations 준비 중', 'disclosures 이 기업은 자료 범위 밖'], L('company files: 읽음 · 준비 중 · 범위 밖'));
     same(await a.page.evaluate(() => window.__co), ['charts ABNB', 'relations ABNB', 'disclosures ABNB'], L('each file asked once with the company key'));
-    ok((await a.page.$eval('[data-card=company] [data-v-source]', (e) => e.textContent)).startsWith('V 출처: 비공개 공식 판 · 11/11 기준본'), L('the company V line names the source'));
+    // 핵심 차트 ①②④ from the company's own charts document (schema 2, one issuer), never the public file.
+    await a.page.locator('[data-fin-values]').waitFor();
+    same([await a.page.$eval('[data-fin-values]', (e) => e.textContent), await a.page.$$eval('[data-fin-restated]', (l) => l.length), a.seen.filter((u) => u.includes(FIN_FIX.FILE)).length],
+      ['FY2023 $800 · FY2024 $905 (정정됨) · FY2025 $1,000', 1, 0], L('① reads the charts document: the restated year marked, the public financial file never asked'));
+    ok((await a.page.$eval('[data-card=company] [data-v-source]', (e) => e.textContent)).startsWith('V 출처: 비공개 공식 판 · 2026-11-11 기준본 · KIS 공식 판 준비 중 · 가격 기준일 ' + DAY + ' · 공식 평가 가격 기준일 ' + DAY + ' · 최신 가격 기준일과 다름'), L('the company V line names the source and the baseline price day (D-1220-4)'));
     await a.page.click('[data-k=tab-qgv]'); await a.page.click('[data-k=tab-leaderboard]'); await a.page.locator('[data-co-routes]').waitFor();
     same((await a.page.evaluate(() => window.__co)).length, 3, L('opened again: nothing asked again'));
     await a.page.evaluate(() => { window.__coAns = { relations: 'PRIVATE_ASSET_INVALID', disclosures: 'PRIVATE_COMPANY_NOT_FOUND' }; });
@@ -1526,8 +1692,9 @@ async function privOnlyWalk(browser, server) {
       bands.push(await bandText(c.page));
       await c.context.close();
     }
-    ok(bands[0].includes('11/11 기준본 · KIS 종가 판 준비 중') && !bands[0].includes('KIS 정규장'), L('before: the baseline'));
+    ok(bands[0].includes('2026-11-11 기준본 · KIS 공식 판 준비 중') && bands[0].includes('최신 가격 기준일과 다름') && !bands[0].includes('KIS 정규장'), L('before: the baseline'));
     ok(bands[1].includes('기준일 ' + D1) && bands[1].includes('V 가격 KIS 정규장 종가 (' + D1 + '부터)'), L('first private edition: KIS close from its day — ' + bands[1]));
+    ok(!/기준본|최신 가격 기준일과 다름|공식 평가는/.test(bands[1] + bands[2]), L('KIS editions: no baseline wording (D-1220-4 applies to the baseline only)'));
     same(bands[2].replace('기준일 ' + D2, '기준일 ' + D1), bands[1], L('a later edition: only the basis day moves, the switch day stays'));
     // 8. Values under [data-ram-price] only: two price series for the same company give the same elements and attributes.
     const shapes = [];
@@ -3126,6 +3293,76 @@ async function newsEdges(browser, server, width, height) {
 // LOCKED · SUPPLIER_NOT_CONFIGURED with no button.
 const GIS_STUB = `window.google={accounts:{oauth2:{initTokenClient(o){return{requestAccessToken(){window.__gisAsked=(window.__gisAsked||0)+1;`
   + `setTimeout(()=>o.callback({access_token:['stub','sign','in'].join('-'),expires_in:3600,scope:'openid email'}),0);}};}}}};`;
+/* P2 끝단 (12/20 지시 4, 합성): the page with the real #806 reader (loaded by this page since #807) over the real hookup and kis-private.js, a stand-in
+   Google sign-in and a stand-in Worker. Nothing reaches the Worker before the sign-in; after it the flow runs on the reader. */
+async function e2eWalk(browser, server, width) {
+  phase = 'p2 e2e ' + width;
+  const WORKER = 'https://private-investment-history.kco994553.' + 'workers' + '.dev', PRIV = 'priv' + 'ate-', L = (m) => `${width} p2 e2e: ${m}`;
+  const KEY = 'NASDAQ:ABNB', DAY = require(path.join(ROOT, 'implementation/src/investment_system/product/web_app_scope/scope-public-live.js')).fromOfficial(O.PUB, {}).population.evaluation_day;
+  const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 1024, realReader: true }), page = await context.newPage();
+  await page.addInitScript(trap);
+  const seen = [], worker = [], errors = [];
+  page.on('request', (r) => seen.push(r.url()));
+  page.on('console', (m) => { if ((m.type() === 'error' && !notFound(m.text())) || /Content Security Policy/i.test(m.text())) errors.push(m.text()); });
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await context.route('https://accounts.google.com/**', (r) => {
+    const u = r.request().url();
+    if (u === 'https://accounts.google.com/gsi/style') return r.fulfill({ status: 200, contentType: 'text/css', body: '' });
+    if (u === 'https://accounts.google.com/gsi/client') return r.fulfill({ status: 200, contentType: 'text/javascript', body: GIS_STUB });
+    return r.abort();
+  });
+  await context.route('https://oauth2.googleapis.com/**', (r) => r.abort());
+  const cors = { 'access-control-allow-origin': server.origin, 'access-control-allow-headers': 'authorization', 'access-control-allow-methods': 'GET', 'cache-control': 'no-store' };
+  const ok200 = (r, body) => r.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify(body) });
+  const err = (r, status, code) => r.fulfill({ status, headers: cors, contentType: 'application/json', body: JSON.stringify({ error: { code } }) });
+  await context.route(WORKER + '/**', (r) => {
+    const q = r.request(), u = new URL(q.url());
+    if (q.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors, body: '' });
+    worker.push(u.pathname + u.search);
+    const kind = u.pathname.split('/').pop(), co = u.searchParams.get('company');
+    if (u.pathname === '/private/qgv') return ok200(r, { schema: PRIV + 'qgv/1', edition_day: DAY, price_source: 'BASELINE_20261111', price_source_since: null, publication: O.PUB });
+    if (kind === 'charts' && co === 'ABNB') return ok200(r, { schema: PRIV + 'charts/1', edition_day: DAY, key: 'ABNB', charts: FIN_FIX.payloadV2One(O.PUB.rows[KEY].cik) });
+    if (kind === 'charts' && co) return err(r, 404, 'PRIVATE_COMPANY_NOT_FOUND');
+    if (u.pathname.startsWith('/private/')) return err(r, 404, 'PRIVATE_NOT_READY');
+    return err(r, 404, 'ROUTE_NOT_FOUND');
+  });
+  await O.routeOfficial(context);
+  await context.route('**/' + MACRO_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: MACRO_TEXT }));
+  await page.goto(server.base + 'app-scope.html');
+  await page.locator('[data-gate]').waitFor();
+  await page.waitForTimeout(300);
+  same([worker.length, await page.evaluate(() => typeof (window.IS2Scope.live || {}).loadCompany)], [0, 'function'], L('the reader is installed; nothing asked of the Worker before the sign-in'));
+  for (let i = 0; i < 3 && !(await page.$('[data-band=private]')); i++) { const b = await page.$('[data-k=gate-login]'); if (b) await b.click(); await page.waitForTimeout(400); }
+  await page.locator('[data-band=private]').waitFor();
+  const band = await page.$eval('[data-band]', (e) => e.textContent);
+  ok(/2026-11-11 기준본 · KIS 공식 판 준비 중/.test(band) && band.includes('최신 가격 기준일과 다름') && band.includes(DAY), L('signed in: the official edition, its day and the 11/11 baseline source — ' + band.slice(0, 120)));
+  ok(await page.$('[data-rank-table]') !== null, L('the official leaderboard is up'));
+  await page.fill('[data-k=search]', 'ABNB'); await page.locator(`[data-hit="${KEY}"]`).waitFor(); await page.click(`[data-hit="${KEY}"]`);
+  await page.locator('[data-fin-values]').waitFor();
+  same(await page.$eval('[data-fin-values]', (e) => e.textContent), 'FY2023 $800 · FY2024 $905 (정정됨) · FY2025 $1,000', L('company home: ① from the charts route through the reader'));
+  for (const t of ['qgv', 'technical', 'macro', 'news']) {
+    await page.click(`[data-k=tab-${t}]`);
+    await page.waitForFunction((k) => (document.querySelector('.sc-tab-on') || {}).dataset?.k === 'tab-' + k, t);
+  }
+  for (let i = 0; i < 4; i++) await page.goBack();
+  await page.waitForFunction(() => (document.querySelector('.sc-tab-on') || {}).dataset?.k === 'tab-leaderboard');
+  await page.fill('[data-k=search]', 'A'); await page.waitForSelector('[data-hit]');
+  const next = await page.$$eval('[data-hit]', (l, k) => (l.find((x) => x.dataset.hit !== k) || {}).dataset?.hit || null, KEY);
+  await page.click(`[data-hit="${next}"]`);
+  await page.waitForFunction(() => !/ABNB/.test([...document.querySelectorAll('.sc-crumbs li')].pop()?.textContent || 'ABNB'));
+  await page.waitForFunction(() => document.querySelectorAll('[data-co-route]').length === 3 && [...document.querySelectorAll('[data-co-route]')].every((x) => x.textContent !== '읽는 중'));
+  same(await page.$$eval('[data-fin-values]', (l) => l.length), 0, L('another company: no chart of the first one'));
+  const asked = worker.filter((p) => p.startsWith('/private/'));
+  same([asked.filter((p) => p === '/private/qgv').length, asked.filter((p) => p === '/private/charts?company=ABNB').length], [1, 1], L('the edition and ABNB\'s charts asked once each — ' + asked.join(' ')));
+  const off = seen.filter((u) => !u.startsWith(server.origin + '/') && !u.startsWith(WORKER) && !u.startsWith('https://accounts.google.com/'));
+  same(off, [], L('no request off the site but the Worker and the sign-in'));
+  // Sign-out: the page drops everything and starts at the sign-in card again.
+  const out = await page.$('[data-k=priv-logout]');
+  if (out) { await out.click(); await page.locator('[data-gate]').waitFor({ timeout: 10000 }); same(await page.$$eval('[data-ram-price], [data-rank-table], [data-fin-values]', (l) => l.length), 0, L('signed out: nothing of the session left')); }
+  else ok(false, L('a sign-out button in the signed-in screen'));
+  same(errors, [], L('no console or page error'));
+  await context.close();
+}
 async function loginWalk(browser, server) {
   const WORKER = 'https://private-investment-history.kco994553.' + 'workers' + '.dev';
   const SECTIONS = ['operating_pack', 'market_snapshot', 'valuation_rows', 'stat_radar', 'peer_comparisons', 'quotes', 'technical_indicators', 'pattern_rows', 'holdings'];
@@ -3218,6 +3455,15 @@ async function loginWalk(browser, server) {
   const out = buildPages();
   const server = await site.start({ out });
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined });
+  // P2 (#807): the page now loads the real private reader. The walks written for the reader-less page and the stand-in reader
+  // (everything but e2eWalk) get the reader file as an empty script, which is also the page's state when the owner client
+  // cannot be made; e2eWalk opens its contexts with { realReader: true } and runs the real file.
+  const newContext = browser.newContext.bind(browser);
+  browser.newContext = async (opts = {}) => {
+    const { realReader, ...rest } = opts, c = await newContext(rest);
+    if (!realReader) await c.route('**/scope-part-private-live.js', (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: '' }));
+    return c;
+  };
   try {
     for (const [w, h] of [[390, 844], [1440, 1000]]) await walk(browser, server, w, h);
     await narrowPager(browser, server);
@@ -3234,6 +3480,9 @@ async function loginWalk(browser, server) {
     await qgvCmpWalk(browser, server);
     await classWalk(browser, server);
     await privOnlyWalk(browser, server);
+    await flowWalk(browser, server);
+    await stateWalk(browser, server);
+    for (const w of [360, 390, 412, 768, 1440]) await e2eWalk(browser, server, w);
     await uxWalk(browser, server);
     await chWalk(browser, server);
     await finWalk(browser, server);

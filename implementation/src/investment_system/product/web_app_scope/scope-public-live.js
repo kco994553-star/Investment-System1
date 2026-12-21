@@ -13,7 +13,7 @@
    - The public V shows its own freshness: 갱신 지연 when more completed New York sessions than the reader's FRESH_SESSIONS follow
      the price basis day (QgvOfficial.sessionsAfter, the same rule the old screens use).
    Pure parts are node-requirable: IS2Scope.live. */
-(function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else{const S=root.IS2Scope=root.IS2Scope||{};S.live=api;}})(typeof globalThis==='object'?globalThis:this,function(){
+(function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else{const S=root.IS2Scope=root.IS2Scope||{};S.live=api;const P=root.IS2ScopeParts;if(P&&P.privateLive&&typeof P.privateLive.install==='function')P.privateLive.install(root);}})(typeof globalThis==='object'?globalThis:this,function(){
 'use strict';
 const FACTORS=Object.freeze(['q_profitability','q_moat_proxy','q_earnings_quality','q_financial_safety','q_capital_allocation',
  'g_revenue_growth','g_per_share_growth','g_growth_efficiency','g_consistency','g_recent_acceleration',

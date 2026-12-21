@@ -59,6 +59,14 @@ function payloadGap(ciks, year) {
   doc.issuers[0].trends.rows = doc.issuers[0].trends.rows.filter((r) => !(r.metric === 'revenue' && r.fiscal_period.end.startsWith(String(year))));
   return doc;
 }
+// The private charts route's answer (#797): the same schema-2 document for one issuer only.
+// With the #808 population block (#809): the issuer count before the cut and the four roster header fields.
+function payloadV2One(cik) {
+  const doc = payloadV2(cik), n = doc.issuers.length;
+  doc.issuers = doc.issuers.slice(0, 1);
+  doc.population = { population_id: doc.population_id, population_version: doc.population_version, roster_day: doc.roster_day, roster_sha256: doc.roster_sha256, member_count: n };
+  return doc;
+}
 // 52/53-week years (Codex #805): three revenue years, the last two ending in the same calendar year; all three must be drawn.
 function payload52(ciks) {
   const doc = payload(ciks), rev = (start, end, value) => ({ ...fy('revenue', 2024, value, 'million'), fiscal_period: { start, end } });
@@ -66,4 +74,4 @@ function payload52(ciks) {
     .concat([rev('2021-01-04', '2022-01-02', 1000), rev('2022-01-03', '2023-01-01', 1100), rev('2023-01-02', '2023-12-31', 1300)]);
   return doc;
 }
-module.exports = { FILE, payload, payloadV2, payloadGap, payload52 };
+module.exports = { FILE, payload, payloadV2, payloadV2One, payloadGap, payload52 };

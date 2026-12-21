@@ -51,13 +51,17 @@ PUBLISHED_PARTS = (('scope-part-qgv-detail.js', 'qgv-detail.js'), ('scope-part-o
                    ('scope-part-stat-radar-values.js', 'stat-radar-values.js'),
                    ('scope-part-event-price-response.js', 'event-price-response.js'),
                    # loaded from the private zone's 주식시장 위치 · 순환매 card on the 매크로 tab
-                   ('scope-part-private-market-phase.js', 'private-market-phase.js'))
+                   ('scope-part-private-market-phase.js', 'private-market-phase.js'),
+                   ('scope-part-private-live.js', 'private-live.js'))
 # Parts published and pinned before the page loads them (the #707 step; owner 12/6 "기반을 만들어"): the consultant's screen PR
 # adds each script tag (after sec-disclosures.js, which part B reads as SecDisclosures) and moves the pair into PUBLISHED_PARTS.
 # The private hookup (docs/scope/PRIVATE_HOOKUP_CONTRACT_20261206.md, DC-109 P2) is published and pinned the same way before the
 # page loads it; its synthetic pack module (private-pack-synthetic.js, tests only) is never published.
 # Owner 12/7 (#437 7481684342 / 7482170412, consultant agreed): two more parts the same way, one entry each.
-PUBLISHED_UNLOADED_PARTS = ()
+# The private reader (D-1216-6 P2, #806; option 1 of #437 7888771171 / 7888842908): published and pinned here first; the screen PR
+# (#807) adds its script tag after scope-part-private-market-phase.js, calls IS2ScopeParts.privateLive.install(window) once the
+# public reader is ready and before the screen starts, and moves the pair into PUBLISHED_PARTS. It names no route or private schema.
+PUBLISHED_UNLOADED_PARTS = ()  # #807 loads the private reader (its tag after scope-part-private-market-phase.js)
 # The chart family as ONE published file (the 200-entry cap, owner 12/6): the parts-folder sources joined in this fixed order,
 # each byte for byte, after one line that sets IS2ScopeParts.indicatorSettings to indicator-settings.json (chart-sensitivity
 # reads it when it installs). The page needs PatternEngine and PatternConfigDefaults (REUSED_SCRIPTS) before this file.

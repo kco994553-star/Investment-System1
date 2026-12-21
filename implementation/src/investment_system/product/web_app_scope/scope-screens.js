@@ -125,17 +125,33 @@ function zone(z){
 function openCompany(id){go(ST.companyPath(M,M.byId.get(id)));}
 
 /* ---------- top: band, zone, tabs, path ---------- */
+// 가격 갱신 지연 (위임 판단 16): a KIS edition is late when more than two weekdays have gone by after its day (a holiday or a
+// weekend alone never makes it late). Said beside the source; the edition itself is still the one shown, with its day.
+function priceLate(day){
+ if(typeof day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(day))return false;
+ const t=Date.parse(day+'T00:00:00Z'),now=Date.now();if(!Number.isFinite(t))return false;
+ let n=0;for(let d=t+864e5;d<now-864e5;d+=864e5){const w=new Date(d).getUTCDay();if(w&&w<6)n++;}
+ return n>2;
+}
 // V's price source (D-1216-6-5): the band and the company's V line say it; the switch day stays the same in later editions.
 function vSource(){
  const s=M&&M.data&&M.data.source?M.data.source:{},since=s.price_source_since;
- if(s.price_source==='KIS_CLOSE')return typeof since==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(since)?'V 가격 KIS 정규장 종가 ('+since+'부터)':'V 가격 출처 정보 없음';
- return s.price_source==='BASELINE_20261111'?'11/11 기준본 · KIS 종가 판 준비 중':'V 가격 출처 정보 없음';
+ if(s.price_source==='KIS_CLOSE')return typeof since==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(since)?'V 가격 KIS 정규장 종가 ('+since+'부터)'+(priceLate(s.edition_day)?' · 가격 갱신 지연 (기준일 '+s.edition_day+')':''):'V 가격 출처 정보 없음';
+ return s.price_source==='BASELINE_20261111'?'2026-11-11 기준본 · KIS 공식 판 준비 중':'V 가격 출처 정보 없음';
 }
+// D-1220-4 (대표 승인 조건): while the 11/11 baseline is the official edition, the band, the company's V line and every place a
+// newer KIS price shows say that the official scores are priced on the baseline day, not on the latest price. KIS editions: nothing.
+const baseline=()=>!!(M&&M.live&&M.data&&M.data.source&&M.data.source.price_source==='BASELINE_20261111');
+function baselineNote(){
+ if(!baseline())return'';const ed=M.data.source.edition_day;
+ return' · 공식 평가 가격 기준일 '+M.population.evaluation_day+' · 최신 가격 기준일과 다름'+(typeof ed==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(ed)?' · 판 작성일 '+ed:'');
+}
+const baselineBeside=()=>baseline()?' · 공식 평가는 '+M.population.evaluation_day+' 가격 기준':'';
 const classified=()=>!!(M&&M.rows.some(r=>r.classification_status!=='unpublished'));
 function band(){
  const p=M.population;
  if(M.live&&privOnly())return h('p',{class:'sc-band sc-band-live',role:'note',dataset:{band:'private'}},h('b',null,'비공개 공식 판'),' · ',p.name,' · 기준일 ',p.evaluation_day,
-  ' · ',h('span',{dataset:{bandSource:''}},vSource()),
+  ' · ',h('span',{dataset:{bandSource:''}},vSource()+baselineNote()),
   connected()?(classified()?'':' · 섹터·하위 산업은 분류 게시 전'):newsLive()?' · 뉴스·공시는 수집 범위 기업만':macroLive()?(MW.state==='ready'?' · 매크로는 월말 경고등 '+MW.doc.indicators.length+'개('+MW.doc.as_of_month+')와 근거선':' · 매크로는 경고등 3개와 근거선'):promptTab()?' · 프롬프트는 고정본 (기업 자료와 무관)':V.tab==='technical'&&privSignedIn()?' · 기술적 분석은 비공개 가격':' · 이 탭은 아직 연결 전 (예시 자료)');
  if(M.live){
   const v=M.data.v_status;
@@ -575,7 +591,7 @@ function summary(r){
 function companyCard(r){
  return card('company',{label:r.display_name},h('div',{class:'sc-card-head sc-co-head'},h('h2',{class:'sc-title'},r.display_name),ex(),favButton(r)),...(s=>[s[0],...axesBlock(r),slot('one-line','한 줄 사업 설명'),...s.slice(1)])(summary(r)),
   privSignedIn()?opCompanyBlock(r):reason('가격, 등락과 차트는 비공개 구역에만 있습니다.'),
-  h('p',{class:'reason',dataset:{vSource:''}},M.live&&privOnly()?'V 출처: 비공개 공식 판 · '+vSource()+' · 가격 기준일 '+M.population.evaluation_day:M.live?'V 출처: 공식 게시본 · '+M.data.v_status.label+' · 가격 기준일 '+M.population.evaluation_day:'V 출처: 예시 자료'));
+  h('p',{class:'reason',dataset:{vSource:''}},M.live&&privOnly()?'V 출처: 비공개 공식 판 · '+vSource()+' · 가격 기준일 '+M.population.evaluation_day+baselineNote():M.live?'V 출처: 공식 게시본 · '+M.data.v_status.label+' · 가격 기준일 '+M.population.evaluation_day:'V 출처: 예시 자료'));
 }
 /* 기업 성격 두 축 · 꼬리표 (owner decisions 107 · 112–115 · 119; 위임 판단 4 · 7). The published part IS2ScopeParts.displayAxes reads
    the public classification file once (the part names the file; this bundle names no data file) and refuses it whole unless
@@ -847,7 +863,7 @@ function personalText(r){
  const sel=own(snap.personal,V.myV)?snap.personal[V.myV]:null;
  if(!sel||sel.official!==false||!sel.rows)return'NA · 이 조합은 비공개 자료에 아직 없습니다';
  if(!own(sel.rows,r.company_id))return'NA · '+PRIV_DETAIL_WHY.OUTSIDE_SCOPE;
- const x=sel.rows[r.company_id],late=res.state==='STALE'?' · 갱신 지연':'',day=' · 가격 기준일 '+snap.priceDay;
+ const x=sel.rows[r.company_id],late=res.state==='STALE'?' · 갱신 지연':'',day=' · 가격 기준일 '+snap.priceDay+baselineBeside();
  const loss=Number.isInteger(x.loss_years_5fy)?' · 최근 5개 회계연도 적자 '+x.loss_years_5fy+'회':'';
  // The two results stand apart: the total can exist while this V has none (the producer weighs the axes that are available).
  const total=Number.isFinite(x.personal_total)?' · 개인 종합 '+val1(x.personal_total):' · 개인 종합 NA',gate=x.gate===true?' · 가치 함정 관문 걸림':'';
@@ -956,8 +972,19 @@ function askFin(){
  Part.load({fetch:W.fetch.bind(W)}).then(done,()=>done(null));
 }
 // What the part says for this company, or a sentence why there is nothing to draw.
+// 비공개 전용 (P2): the company's own chart document comes through the reader (charts route). The reader checks and returns the
+// route's envelope (#806); the screen takes its charts field (one issuer, schema 2) and nothing else (위임 판단 15). It is read
+// by the same part, so the checks and the drawing are the public file's. A refused document is said once, never drawn.
+function finPriv(r){
+ const x=CO['charts|'+r.company_id];
+ if(!x||x.state==='loading')return{why:'읽는 중'};
+ if(x.state!=='ready')return{why:x.reason==='PRIVATE_COMPANY_NOT_FOUND'?'이 기업은 재무 자료 범위 밖입니다':x.reason==='PRIVATE_NOT_READY'?'준비 중 · 재무 자료 게시 전':'재무 자료를 읽지 못했습니다'};
+ if(!x.fin||!x.co)return{why:'재무 자료를 읽지 못했습니다'};
+ return{x:x.co,cik:x.co.issuer_id||x.fin.issuers[0].issuer_id,doc:x.fin};
+}
 function finOf(r){
  if(!M||!M.live)return{why:'예시 자료에는 재무 차트가 없습니다'};
+ if(privOnly())return finPriv(r);
  if(FIN.state==='idle'||FIN.state==='loading')return{why:'읽는 중'};
  if(FIN.state!=='ready')return{why:'준비 중 · 재무 자료 게시 전'};
  const cik=(M.data&&M.data.ciks||{})[r.company_id]||null;
@@ -965,7 +992,7 @@ function finOf(r){
  const x=W.IS2ScopeParts.companyFinancialCharts.company(FIN.doc,cik);
  if(x.status==='OUT_OF_SCOPE')return{why:'이 기업은 재무 자료 범위 밖입니다'};
  if(x.status!=='READY')return{why:'재무 자료를 읽지 못했습니다'};
- return{x,cik};
+ return{x,cik,doc:FIN.doc};
 }
 const finNum=(v,d)=>(v<0?'−':'')+Math.abs(v).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
 function finVal(v,unit,cur){
@@ -1021,7 +1048,7 @@ function finTrend(r){
 function finGrowth(r){
  const f=finOf(r);if(!f.x)return[h('p',{class:'pending sc-cc-wait'},'\u2014')];
  const g=f.x.growth;if(g.status!=='READY')return[h('p',{class:'pending sc-cc-wait'},'준비 중 · '+finWhy(g.reason))];
- const m=V.finComp||'revenue',api=W.IS2ScopeParts.companyFinancialCharts,annual=api.annualGrowth(FIN.doc,f.cik),row=(annual.rows||[]).find(x=>x.metric===m),cagr=g.rows.find(x=>x.metric===m);
+ const m=V.finComp||'revenue',api=W.IS2ScopeParts.companyFinancialCharts,annual=api.annualGrowth(f.doc,f.cik),row=(annual.rows||[]).find(x=>x.metric===m),cagr=g.rows.find(x=>x.metric===m);
  const pct=(v)=>v===null||v===undefined?null:(v>=0?'+':'−')+Math.abs(v).toFixed(1)+'%';
  const legend=['company','subindustry','sector','market'].map(sc=>{
   const own=sc==='company',c=own?{value:cagr.value,reason:cagr.reason,n:null,key:'x'}:cagr.comparisons[sc],line=row&&row.status==='READY'?row.lines.find(x=>x.scope===sc):null;
@@ -1937,7 +1964,7 @@ function techCard(r){
  const x=PRICES[r.company_id],m=techModel(x),pat=V.techSub==='pat';
  const why=x.state==='LOADING'?'가격을 읽는 중입니다':!priceHeld(x)?'가격을 읽지 못했습니다 · '+(privWhy(x.reason)||x.state):!m||!m.bars.length?'받은 일봉이 없습니다':null;
  const last=m&&m.bars.length?m.bars[m.bars.length-1]:null;
- const headline=why||('일봉 '+m.bars.length+'개 · '+m.bars[0].day+' ~ '+last.day+' · 마지막 종가 '+fx(last.c)+(m.currency?' '+m.currency:'')+' · 가격 기준 '+(m.basis==='SPLIT_ADJUSTED'?'분할 조정':'미조정')+(x.state==='STALE'?' · 갱신 지연':''));
+ const headline=why||('일봉 '+m.bars.length+'개 · '+m.bars[0].day+' ~ '+last.day+' · 마지막 종가 '+fx(last.c)+(m.currency?' '+m.currency:'')+' · 가격 기준 '+(m.basis==='SPLIT_ADJUSTED'?'분할 조정':'미조정')+(x.state==='STALE'?' · 갱신 지연':'')+baselineBeside());
  const title='기술적 분석 · '+r.display_name;
  return card('tech',{label:title},privHead(title,'KIS 일봉'),
   h('div',{class:'sc-tech-fixed',dataset:{techFixed:''}},
@@ -2738,6 +2765,20 @@ const PRIV_WHY={PUBLIC_AUDIENCE:'공개 화면',SUPPLIER_NOT_CONFIGURED:'로그�
 const LOGIN_NOTE={LOGIN_READY:'준비 끝 · 「구글 로그인 창 열기」를 누르면 로그인 창이 열립니다',LOGIN_WORKING:'진행 중 · 구글 로그인 창이 열리면 계정을 고르세요'};
 const PRIV_STATE={LOCKED:'잠김',NOT_SIGNED_IN:'로그인 필요',LOADING:'읽는 중',AVAILABLE:'읽음',STALE:'갱신 지연',FAILED:'읽지 못함'};
 const privWhy=(code)=>code?(PRIV_WHY[code]||'사유 코드')+' ('+code+')':null;
+Object.assign(PRIV_WHY,{OFFICIAL_INVALID:'공식 판 형식이 맞지 않아 받지 않았습니다',PRIVATE_DOC_INVALID:'형식이 맞지 않아 받지 않았습니다',
+ PRIVATE_PRICE_SOURCE_MISMATCH:'가격 출처 표시가 맞지 않아 받지 않았습니다',PRIVATE_VALIDATOR_MISSING:'KIS 공식 판 확인 장치가 아직 없어 받지 않았습니다',
+ PRIVATE_EDITION_CHANGED:'읽는 사이 기준판이 바뀌었습니다',LIVE_READER_MISSING:'판독기를 불러오지 못했습니다',LIVE_PAYLOAD_INVALID:'형식이 맞지 않아 받지 않았습니다'});
+/* The sign-in card's headline after a refused read (12/20 지시 1): one of a few plain states, the code stays on the line below.
+   A refused official edition is never shown as one, and nothing older or made-up is put up in its place: the card stays. */
+function gateFail(code){
+ if(code==='PRIVATE_NOT_READY'||code==='NOT_PUBLISHED'||code==='ROUTE_NOT_FOUND')return'로그인됨 · 공식 자료 준비 중';
+ if(/^TOKEN_|EXPIRED/.test(code))return'권한 만료 · 다시 로그인해 주세요';
+ if(code==='AUTH_FORBIDDEN')return'허용되지 않은 계정 · 허용된 계정으로 다시 로그인해 주세요';
+ if(code==='AUTH_UNAVAILABLE'||code==='NETWORK_UNAVAILABLE'||code==='RATE_LIMITED'||/^UPSTREAM_/.test(code))return'연결 오류 · 다시 읽기를 눌러 주세요';
+ if(/INVALID|MISMATCH|VALIDATOR_MISSING|EDITION_CHANGED|READER_MISSING/.test(code))return'자료 형식 검증 실패 · 화면에 올리지 않았습니다';
+ return'읽지 못함';
+}
+const gateExpired=(code)=>!!code&&/^(권한 만료|허용되지 않은)/.test(gateFail(code));
 function privSync(P){
  const holds=(id)=>{const r=PV.results[id];if(!r||(r.state!=='AVAILABLE'&&r.state!=='STALE'))return true;let k=null;try{k=P.peek(id);}catch(_){k=null;}
   if(!k||(k.state!=='AVAILABLE'&&k.state!=='STALE'))return false;PV.results[id]={state:k.state,reason:k.reason,asOf:k.asOf};return true;};
@@ -2830,7 +2871,7 @@ function privateZone(){
    first time: Google's sign-in file, then its window; never on its own). After it the reader is asked once for the session. */
 function gateScreen(){
  const P=privateView(),gate=P?privGate(P):null,signed=gate==='IN',locked=gate==='LOCKED';
- const word=!P||locked?'로그인 연결 전':AUTH.busy?'읽는 중':signed&&AUTH.reason?'읽지 못함':signed?'로그인 확인 필요':'로그인 필요';
+ const word=!P||locked?'로그인 연결 전':AUTH.busy?'로그인됨 · 공식 자료 읽는 중':AUTH.reason&&(signed||gateExpired(AUTH.reason))?gateFail(AUTH.reason):signed?'로그인 확인 필요':'로그인 필요';
  const gis=!!(W.google&&W.google.accounts&&W.google.accounts.oauth2),ready=PV.login==='LOGIN_READY'||gis;
  const login=()=>{privReset('LOGIN_WORKING');render();Promise.resolve().then(()=>P.connect()).then((r)=>{privReset(r&&r.prepared===true?'LOGIN_READY':null);render();},
   (e)=>{const c=e&&typeof e.message==='string'&&/^[A-Z][A-Z0-9_]{1,63}$/.test(e.message)?e.message:'LOGIN_UNAVAILABLE';privReset(c);render();});};
@@ -2838,11 +2879,11 @@ function gateScreen(){
   h('section',{class:'sk sc-login',dataset:{login:'',gate:''},'aria-label':'로그인'},h('span',{class:'chip'},'비공개'),h('p',{class:'sc-login-text'},h('b',null,word)),
    h('p',{class:'reason'},'투자 자료는 모두 소유자 전용입니다 · 로그인 전에는 아무 자료도 읽지 않습니다 · 값은 이 화면의 메모리에만 있고 로그아웃하면 지워집니다'),
    !P?h('p',{class:'reason',dataset:{privMissing:''}},'비공개 연결점을 불러오지 못했습니다'):locked?h('p',{class:'pending'},privWhy('SUPPLIER_NOT_CONFIGURED')):null,
-   signed&&AUTH.reason&&!AUTH.busy?h('p',{class:'pending',role:'status',dataset:{gateWhy:''}},privWhy(AUTH.reason)):null,
+   AUTH.reason&&!AUTH.busy&&(signed||gateExpired(AUTH.reason))?h('p',{class:'pending',role:'status',dataset:{gateWhy:''}},privWhy(AUTH.reason)):null,
    PV.login?h('p',{class:'pending',dataset:{privLogin:PV.login},role:'status'},LOGIN_NOTE[PV.login]||privWhy(PV.login)):null,
    h('div',{class:'sc-row'},
     P&&!locked&&!signed?btn('gate-login',ready?'구글 로그인 창 열기':'로그인',login,{class:'btn solid sc-btn'}):null,
-    signed&&!AUTH.busy?btn('gate-reload','다시 읽기',()=>{askLoad(true);render();}):null,
+    signed&&!AUTH.busy?btn('gate-reload','다시 읽기',()=>{if(AUTH.busy)return;askLoad(true);render();}):null,
     signed?btn('gate-logout','로그아웃',()=>{try{P.disconnect();}catch(_){/* nothing to end */}render();}):null,
     btn('gate-example','예시 화면 보기',()=>{M=EXAMPLE;V.path=ST.parseHash(M,'').path;AUTH.mode='example';V.zone='public';fromHash();focusKey('gate-back');})),
    P&&!locked&&!signed?h('p',{class:'reason',dataset:{privLoginHow:ready?'one':'two'}},ready?'누르면 구글 로그인 창이 열립니다 · 자동 로그인은 없습니다':'두 번 누릅니다: 첫 번째는 구글 로그인 파일을 불러오고, 두 번째에 로그인 창이 열립니다 · 자동 로그인은 없습니다'):null,
@@ -2872,13 +2913,28 @@ function authWatch(){
 }
 // One company's three private files: each read once per session when the company is opened; a failure is asked again only on
 // a press. The words: 준비 중 · 이 기업은 자료 범위 밖 · 읽지 못함.
+// A charts answer is read by the part as it arrives: a body that does not read (charts:null, another schema, not one issuer) is a
+// failed read with 다시 읽기, never a 읽음 with an empty chart (Codex #807). The parsed document is kept with it.
+function coAccept(kind,doc,r,key){
+ if(kind!=='charts')return{state:'ready',reason:null,doc};
+ // Every refusal of a body the reader kept drops that one answer in the reader (#806 invalidate), so 다시 읽기 asks the server again.
+ const refuse=()=>{try{if(S.live&&typeof S.live.invalidate==='function')S.live.invalidate(kind,key);}catch(_){}return{state:'failed',reason:'PRIVATE_DOC_INVALID',doc:null};};
+ // A company with no CIK of its own in the edition has no SEC charts here: said as out of range, not retried (Codex #807).
+ const own=(M&&M.data&&M.data.ciks||{})[r.company_id]||null;
+ if(!own)return{state:'failed',reason:'PRIVATE_COMPANY_NOT_FOUND',doc:null};
+ const Part=W.IS2ScopeParts&&W.IS2ScopeParts.companyFinancialCharts,body=doc&&typeof doc==='object'?doc.charts:null;
+ let d=null;try{d=Part&&typeof Part.parse==='function'&&body&&typeof body==='object'?Part.parse(JSON.parse(JSON.stringify(body))):null;}catch(_){d=null;}
+ if(!d||!Array.isArray(d.issuers)||d.issuers.length!==1||d.issuers[0].issuer_id!==own)return refuse();
+ let c=null;try{c=Part.company(d,own);}catch(_){c=null;}
+ return c&&c.status==='READY'?{state:'ready',reason:null,doc,fin:d,co:c}:refuse();
+}
 function askCompany(kind,r){
  const key=priceSymbol(r),k=kind+'|'+r.company_id;
  if(CO[k])return;
  if(!key){CO[k]={state:'failed',reason:'REQUEST_INVALID',doc:null};return;}
  const now={state:'loading',reason:null,doc:null},mine=CO,id=r.company_id;CO[k]=now;
  let q;try{q=Promise.resolve(S.live.loadCompany(kind,key,liveG()));}catch(e){q=Promise.reject(e);}
- q.then(x=>x&&x.ok&&x.doc?{state:'ready',reason:null,doc:x.doc}:{state:'failed',reason:x&&typeof x.reason==='string'?x.reason:'PRIVATE_READ_FAILED',doc:null},()=>({state:'failed',reason:'PRIVATE_READ_FAILED',doc:null}))
+ q.then(x=>x&&x.ok&&x.doc?coAccept(kind,x.doc,r,key):{state:'failed',reason:x&&typeof x.reason==='string'?x.reason:'PRIVATE_READ_FAILED',doc:null},()=>({state:'failed',reason:'PRIVATE_READ_FAILED',doc:null}))
   .then(x=>{if(CO!==mine||mine[k]!==now)return;mine[k]=x;if(V.path.company===id)render();});
 }
 const coWord=(x)=>!x||x.state==='loading'?'읽는 중':x.state==='ready'?'읽음':x.reason==='PRIVATE_NOT_READY'?'준비 중':x.reason==='PRIVATE_COMPANY_NOT_FOUND'?'이 기업은 자료 범위 밖':'읽지 못함';
@@ -2886,7 +2942,7 @@ function coRoutes(r){
  const xs=CO_KINDS.map(([k,ko])=>[k,ko,CO[k+'|'+r.company_id]]),again=xs.filter(([,,x])=>x&&x.state==='failed'&&x.reason!=='PRIVATE_COMPANY_NOT_FOUND');
  return h('div',{class:'sc-co-routes',dataset:{coRoutes:''}},h('p',{class:'reason'},'이 기업의 비공개 자료 · ',
   ...xs.map(([k,ko,x],i)=>[i?' · ':'',ko,' ',h('span',{dataset:{coRoute:k}},coWord(x))])),
-  again.length?btn('co-reload','다시 읽기',()=>{for(const[k]of again)delete CO[k+'|'+r.company_id];render();}):null);
+  again.length?btn('co-reload','다시 읽기',()=>{for(const[k]of again){const c=CO[k+'|'+r.company_id];if(c&&c.state==='failed')delete CO[k+'|'+r.company_id];}render();}):null);
 }
 function layout(center,left,right){
  if(!PC.matches)return h('div',{class:'sc-layout'},h('div',{class:'sc-center'},...center));
@@ -2965,7 +3021,7 @@ function render(){
  if(newsLive()){askNews();if(opLive())askOperating();}
  if(macroLive()){askMacro();askLights();}
  // Company home on the real data: the two one-line summaries (each file once per visit).
- if(M&&M.live&&(V.zone==='public'||privSignedIn())&&V.tab==='leaderboard'&&V.path.company!==null&&S.live){if(typeof S.live.loadLights==='function')askLights();askAxes();askFin();if(typeof S.live.loadNews==='function')askNews();if(opLive())askOperating();}
+ if(M&&M.live&&(V.zone==='public'||privSignedIn())&&V.tab==='leaderboard'&&V.path.company!==null&&S.live){if(typeof S.live.loadLights==='function')askLights();askAxes();if(!privOnly())askFin();if(typeof S.live.loadNews==='function')askNews();if(opLive())askOperating();}
  if(M&&M.live&&V.tab==='macro'){askMonthly();askCycles();askEconomy();askChain();}
  // 관계망: the company home's small picture and the 뉴스·공시 tab's big one share one read per visit.
  if(M&&M.live&&(V.zone==='public'||privSignedIn())&&((V.path.company!==null&&(V.tab==='leaderboard'||V.tab==='news'))||(V.tab==='news'&&scope().kind==='market')))askRel();
@@ -2999,7 +3055,11 @@ function fitPager(){
  const tap=n.querySelector('button').offsetWidth||44,slots=Math.max(3,Math.min(7,Math.floor((n.clientWidth-2*tap-26)/tap)));
  if(slots!==V.pageSlots){V.pageSlots=slots;render();}
 }
-function fromHash(){if(!M)return;const r=ST.parseHash(M,location.hash);V.tab=r.tab;const before=scope();V.path=r.path;if(!sameScope(before,scope())){V.conditions=V.conditions.filter(c=>c.kind!=='sector'&&c.kind!=='industry');V.more=PAGE;V.opMore=30;}V.preview=null;render();}
+// Where each view was left (12/20 flow walk): a view opened by a tab, a link or a company starts at the top; one come back to
+// (the browser's back, or its tab again) starts where it was left. Positions only; nothing of the page's data.
+let LAST_HASH=location.hash;const HASH_Y=Object.create(null);
+function fromHash(){if(!M)return;const prev=LAST_HASH,now=location.hash;HASH_Y[prev]=W.scrollY;LAST_HASH=now;fromHashAt();if(prev!==now)W.scrollTo(0,HASH_Y[now]||0);}
+function fromHashAt(){const r=ST.parseHash(M,location.hash);V.tab=r.tab;const before=scope();V.path=r.path;if(!sameScope(before,scope())){V.conditions=V.conditions.filter(c=>c.kind!=='sector'&&c.kind!=='industry');V.more=PAGE;V.opMore=30;}V.preview=null;render();}
 W.addEventListener('hashchange',fromHash);
 PC.addEventListener('change',()=>{V.sheet=false;V.preview=null;render();});
 W.addEventListener('resize',fitPager);W.addEventListener('resize',fitTop);
