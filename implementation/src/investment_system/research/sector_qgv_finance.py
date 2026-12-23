@@ -92,12 +92,16 @@ def _against_market(row, record, pools, config, valuation_date):
 def check_price_clearance(snapshot, reference, receipt):
     """Bind the final reconciliation and price population to the two frozen inputs."""
     import re
+
+    def valid_digest(value):
+        return isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value) is not None
+
     if (not isinstance(receipt, dict) or receipt.get("status") != "FINAL_RECONCILED"
             or receipt.get("valuation_date") != snapshot["valuation_date"]
             or receipt.get("reference_sha256") != digest(reference)
             or receipt.get("display_sha256") != digest(snapshot)
-            or not re.fullmatch(r"[a-f0-9]{64}", str(receipt.get("final_reconciliation_sha256", "")))
-            or not re.fullmatch(r"[a-f0-9]{64}", str(receipt.get("market_prices_sha256", "")))):
+            or not valid_digest(receipt.get("final_reconciliation_sha256"))
+            or not valid_digest(receipt.get("market_prices_sha256"))):
         raise ValueError("FINAL_MARKET_PRICE_RECEIPT_REQUIRED")
 
 
@@ -235,6 +239,15 @@ def financial_cohort(snapshot, cohort, request_id, *, expected_count, reference=
                 # Input failures precede peer size, then the total's official gate.
                 primary[axis] = next((r for r in causes if r not in
                                       ("PEER_SAMPLE_SMALL", "GATE_UNKNOWN")), causes[0])
+                # A missing display observation can also have too few reference issuers.
+                # Retain the primary input reason and never diagnose deferred price axes.
+                if (all_sectors and not reasons.get(key) and row["status"] != "MAPPING_UNRESOLVED"
+                        and "PRICE_PHASE_PENDING" not in causes and "PEER_SAMPLE_SMALL" not in causes):
+                    axes = ("Q", "G", "V") if axis == "total" else (axis,)
+                    counts = (row["factors"][factor].get("valid_n")
+                              for part in axes for factor in row["missing_factors"][part])
+                    if any(count is not None and count < MIN_SAMPLE for count in counts):
+                        causes.append("PEER_SAMPLE_SMALL")
                 diagnostics[axis] = causes
         weights = {}
         if row["status"] != "MAPPING_UNRESOLVED":
