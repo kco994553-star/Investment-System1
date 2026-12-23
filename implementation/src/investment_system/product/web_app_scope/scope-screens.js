@@ -951,12 +951,18 @@ function newsBrief(){
  const inN=news&&(Object.hasOwn(news.sources.GDELT||{},key)||Object.hasOwn(news.sources.IR||{},key));
  const sN=!news?'unread':!inN?'outside':got(news.sources.GDELT)||got(news.sources.IR)?'known':'pending';
  if(sD==='outside'&&sN==='outside'){
-  // Outside the 19-company news set, but the operating filing list (③ and the 뉴스 tab read it) covers every operating
-  // company: the line says what that list says, never 「범위 밖」 beside filings shown on the same page.
-  if(opLive()&&OP.state!=='failed'){
+  // Outside the 19-company news set, but the operating filing list (③ and the 뉴스 tab read it) covers the operating
+  // companies: the line says what that list says. 「범위 밖」 is kept for a company the list was read for and does not hold; a
+  // list that could not be read, or a company it cannot answer for (no issuer link, no receipt), is 확인 불가 with its reason.
+  if(opLive()){
+   const unknown=(why)=>'공시 확인 불가 ('+why+') · 뉴스 범위 밖';
+   if(OP.state==='failed')return unknown('목록 읽기 실패');
    if(OP.state!=='ready')return'공시 목록을 읽는 중입니다 · 뉴스 범위 밖';
-   let o=null;try{o=OP.api.select(OP.data,c.company_id,20);}catch(_){o=null;}
-   if(o&&o.state!=='OUT_OF_SCOPE'&&o.state!=='UNAVAILABLE')return'공시 '+(o.count===null?'확인 불가':o.count+'건 (최근 90일'+(o.state==='STALE'||o.state==='SOURCE_FAILED'?' · '+OP_STATE[o.state]:'')+')')+' · 뉴스 범위 밖';
+   let o=null;try{o=OP.api.select(OP.data,c.company_id,20);}catch(_){return unknown('목록 읽기 실패');}
+   if(o.state!=='OUT_OF_SCOPE'){
+    if(o.count===null)return unknown(OP_STATE[o.state]||'이유 확인 불가');
+    return'공시 '+o.count+'건 (최근 90일'+(o.state==='LIVE'?'':' · '+(OP_STATE[o.state]||'상태 확인 불가'))+') · 뉴스 범위 밖';
+   }
   }
   return'이 기업은 아직 수집 범위 밖입니다 · 소식이 없다는 뜻이 아닙니다';
  }

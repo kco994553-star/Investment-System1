@@ -3376,7 +3376,7 @@ async function e2eWalk(browser, server, width) {
   await page.fill('[data-k=search]', 'ABNB'); await page.click(`[data-hit="${KEY}"]`);
   await page.waitForFunction(() => { const e = document.querySelector('[data-analysis=news]'); return !!e && /ABNB/.test([...document.querySelectorAll('.sc-crumbs li')].pop()?.textContent || '') && !e.textContent.includes('읽는 중'); });
   const line = await page.$eval('[data-analysis=news]', (e) => e.textContent), shown = await page.$$eval('[data-ev]', (l) => l.length);
-  ok(shown > 0 && /공시 \d+건 \(최근 90일/.test(line) && line.includes('뉴스 범위 밖') && !line.includes('아직 수집 범위 밖'), L('company home: the news line counts the filings shown on the same page — ' + shown + ' / ' + line));
+  ok(shown > 0 && line.includes('공시 ' + OPDOC.issuers[0][4] + '건 (최근 90일)') && line.includes('뉴스 범위 밖') && !line.includes('아직 수집 범위 밖'), L('company home: the news line counts the filings shown on the same page — ' + shown + ' / ' + line));
   await page.click('[data-k=tab-qgv]');
   await page.locator('[data-detail-count]').waitFor();
   const un = await page.$$eval('[data-detail-unpublished]', (l) => l.map((e) => [e.dataset.detailUnpublished, e.textContent]));
@@ -3399,6 +3399,30 @@ async function e2eWalk(browser, server, width) {
   else ok(false, L('a sign-out button in the signed-in screen'));
   same(errors, [], L('no console or page error'));
   await context.close();
+}
+/* The company home's news line against every state of the operating filing list (Codex on #812, 7989801041): the count is the
+   roster's own number, a list that cannot answer is 확인 불가 with its reason, and 범위 밖 is said only when the list was read and
+   does not hold the company. The place of the company in the synthetic roster picks its state (operating_disclosures_fixture). */
+async function newsLineWalk(browser, server) {
+  phase = 'news line';
+  const KEY = 'NASDAQ:ABNB', rest = Object.keys(O.PUB.rows).filter((k) => !k.startsWith('TARGET:') && k !== KEY).sort(), at = (i) => [...rest.slice(0, i), KEY, ...rest.slice(i)];
+  const N = (i) => OP_FIX.payload(at(i)).issuers.find((r) => r[0] === String(900000 + i).padStart(10, '0'))[4];
+  const cases = [['live', at(0), `공시 ${N(0)}건 (최근 90일) · 뉴스 범위 밖`], ['late', at(1), `공시 ${N(1)}건 (최근 90일 · 수령 지연) · 뉴스 범위 밖`], ['none filed', at(2), '공시 0건 (최근 90일) · 뉴스 범위 밖'],
+    ['not received', at(3), '공시 확인 불가 (아직 수령 전) · 뉴스 범위 밖'], ['no issuer link', at(4), '공시 확인 불가 (발행사 연결 전) · 뉴스 범위 밖'], ['source failed', at(5), '공시 확인 불가 (원천 읽기 실패) · 뉴스 범위 밖'],
+    ['list 404', null, '공시 확인 불가 (목록 읽기 실패) · 뉴스 범위 밖'], ['outside the list', rest, '이 기업은 아직 수집 범위 밖입니다 · 소식이 없다는 뜻이 아닙니다']];
+  for (const [name, keys, want] of cases) {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true }), page = await context.newPage();
+    await O.routeOfficial(context);
+    await context.route('**/' + OP_FIX.FILE + '*', (r) => keys ? r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(OP_FIX.payload(keys)) }) : r.fulfill({ status: 404, body: '' }));
+    await page.goto(server.base + 'app-scope.html');
+    await page.locator('[data-band=live]').waitFor();
+    await page.fill('[data-k=search]', 'ABNB'); await page.click(`[data-hit="${KEY}"]`);
+    await page.waitForFunction(() => { const e = document.querySelector('[data-analysis=news]'); return !!e && !e.textContent.includes('읽는 중'); });
+    const got = await page.$eval('[data-analysis=news]', (e) => e.textContent);
+    ok(got.includes(want), `news line (${name}): ${want} — ${got}`);
+    same(await page.$$eval('[data-ev-failed]', (l) => l.length), keys ? 0 : 1, `news line (${name}): the event list agrees on a failed read`);
+    await context.close();
+  }
 }
 /* The one-press sign-in keeps the second press as the fallback: when the browser no longer counts the press (userActivation) no
    window is asked for, and when it holds the window back the button asks again. Stand-in sign-in; the Worker is never reached. */
@@ -3528,6 +3552,7 @@ async function loginWalk(browser, server) {
     await privateZone(browser, server);
     await loginWalk(browser, server);
     await pressWalk(browser, server);
+    await newsLineWalk(browser, server);
     await privateDetail(browser, server);
     await rosterPin(browser, server);
     await axesWalk(browser, server);
