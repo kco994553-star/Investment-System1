@@ -1,11 +1,11 @@
 # Main 전체 인수인계 (2026-12-23)
 
-대표 지시(2026-12-23)에 따라 투자시스템 개발을 GPT와 OpenAI Codex 중심으로 옮긴다. 이 문서는 기존 Main(Claude Code)의 일을 새 Codex Main이 이어받는 데 필요한 것만 모은다. 기준 시각은 2026-12-23 11:00 UTC다.
+대표 지시(2026-12-23)에 따라 투자시스템 개발을 GPT와 OpenAI Codex 중심으로 옮긴다. 이 문서는 기존 Main(Claude Code)의 일을 새 Codex Main이 이어받는 데 필요한 것만 모은다. 기준 시각은 2026-12-23 12:15 UTC다.
 
 - 먼저 읽을 것: [START_HERE](../START_HERE.md) → [방향 전환 대장](SPEC/DIRECTION_CHANGES.md) → [WORKING_RULES](../WORKING_RULES.md) → 이 문서. 작업 규칙은 그 문서들이 정본이며 여기서 되풀이하지 않는다.
 - [CURRENT_HANDOFF](../CURRENT_HANDOFF.md)는 11/28까지의 상태다. 그 뒤의 현재 상태는 이 문서가 우선한다.
 - 비밀값은 적지 않았다. 설정 이름과 위치만 있다.
-- **역할과 권한은 아직 바뀌지 않았다.** 7절은 제안이며 대표 승인 뒤에 START_HERE 4절에 반영한다.
+- 7절의 권한안은 제안이다. 역할 문서의 변경은 #815에서 한다.
 
 ## 1. 지금 멈추면 안 되는 것
 
@@ -23,11 +23,22 @@
 Claude 예약 작업의 내용은 GitHub에 없으므로 부록 A에 옮겼다. 작업은 지금도 켜져 있고, 이번 인수인계에서 바꾸거나 새로 만든 것은 없다.
 
 ### KIS 일일 수집을 넘기는 순서
-같은 날짜의 두 번째 일일 실행은 호출 장부가 거절한다. 그래도 두 주체를 함께 켜 두지 않는다.
-1. Codex가 2절의 점검 다섯 가지를 읽기 전용으로 하루 해 보고, Claude 쪽 결과와 맞춘다.
-2. Codex 쪽에서 비공개 저장소의 워크플로를 실행할 수 있는지 권한을 확인한다. **시험 삼아 실행하지 않는다.** 실행하면 실제 수집이다.
-3. 대표가 전환일을 승인한다. 그날 04:05 전에 Claude 예약을 끄고 Codex 쪽 시작 수단을 켠다. 예약은 만든 세션만 고치는 규칙이므로 끄는 일은 기존 Main이 한다.
-4. 첫 실행이 성공하고 장부와 기준일이 맞으면 전환을 마친다. 문제가 생기면 그날은 다시 돌리지 않고 원인을 보고한다.
+**시작 주체는 언제나 하나다.** 장부의 중복 거절은 마지막 방어일 뿐이다. 장부의 `locked`는 단계 잠금으로도 쓰여 그것만으로 모든 실행을 막지 않는다.
+
+| 정할 것 | 지금 | 전환 뒤 |
+|---|---|---|
+| 시작 주체 | 기존 Main의 Claude 예약 | Codex Main(시작 수단 미정) |
+| 예약 시각 | 04:05 UTC | 같음 |
+| 기존 예약을 끄는 사람 | 기존 Main. 만든 세션만 고친다 | — |
+| 종료 확인자 | — | 대표와 Codex Main. 기존 예약이 꺼진 화면이나 조회 결과를 #437에 남긴다 |
+| 응답이 없거나 불확실할 때 | 다시 보내지 않음 | 다시 보내지 않음 |
+
+1. Codex가 3.1절 점검을 읽기 전용으로 하루 해 보고 Claude 쪽 결과와 맞춘다.
+2. Codex 쪽의 워크플로 실행 권한을 확인한다. **시험 삼아 실행하지 않는다.** 실행하면 실제 수집이다.
+3. 대표가 전환일을 승인한다.
+4. 전환일 전날 마지막 실행이 끝난 뒤 기존 예약을 끄고 증빙을 남긴다. **증빙이 없으면 새 주체는 보내지 않는다.** 그날은 기존 주체가 맡거나 쉰다.
+5. 새 주체는 3.1절 점검을 모두 통과했을 때 한 번만 보낸다. 응답을 잃었으면 실행 목록만 조회하고 다시 보내지 않는다.
+6. 첫 실행의 결과, 장부, 기준일이 맞으면 전환을 마친다. 문제가 생기면 그날은 다시 돌리지 않는다.
 
 대체 수단은 대표가 폰에서 누르는 것이다: 비공개 저장소 → Actions → `kis-stock-publish` → Run workflow → `main`, `job=publish`, `mode=daily`, `diagnose_only=no`. GitHub cron은 늦게 시작한 기록(7~9시간)이 있어 허용 창을 놓치므로 권하지 않는다.
 
@@ -50,7 +61,8 @@ Claude 예약 작업의 내용은 GitHub에 없으므로 부록 A에 옮겼다. 
 
 | PR | head | 상태 | 다음 |
 |---|---|---|---|
-| 비공개 #69 KIS 공식 V 생산기 | `24191a36` | CI 통과, **Codex 차단 3건** | 4.2절대로 수정 |
+| 비공개 #69 KIS 공식 V 생산기 | `8d2528a2` | **Codex Main이 인수해 수정 중.** 차단 3건 중 1건 일부가 남음 | 4.2절 |
+| #815 역할 이관 문서 | `7f6b66c4` | Codex Main의 WIP | 검토 뒤 대표 확인 |
 | #812 로그인 뒤 화면 결함 8건 | `7e29e42f` | **Codex 독립 검토 수정 요청 1건**(공시 조회 실패를 「수집 범위 밖」으로 표시), CI 진행 중 | 수정 → 재검토 0건 → 병합·게시(DC-116) |
 | #811 연구 결함 수정 | `410616df` | Main 검토 0건, CI 통과 | 대표 결정 D-1221-1 |
 | #813 화면 인계 문서 | 이 문서와 짝 | 자문 세션의 Draft, 문서만 | 화면 쪽 인수는 이 PR의 `docs/FRONTEND_HANDOVER.md`를 따른다 |
@@ -88,16 +100,23 @@ Claude 예약 작업의 내용은 GitHub에 없으므로 부록 A에 옮겼다. 
 실행 전에 모두 확인하고, 하나라도 어긋나면 시작하지 않는다.
 1. 비공개 `main`이 마지막 승인 SHA와 같다(지금 `975b255f`).
 2. 직전 `kis-stock-publish`가 성공했다.
-3. `kis-ledger`의 `kis-call-ledger.json`에서 `locked`가 false, `review_required`가 null이다.
-4. 진행 중이거나 대기 중인 다른 KIS 실행이 없다. KIS 열쇠를 쓰는 워크플로는 `kis-stock-publish`, `kis-daily-collect`, `kis-recent-pages`, `kis-year-pages`, `kis-auth-check` 다섯 개다.
-5. 04:05~04:30 UTC 사이다.
+3. `kis-ledger`의 `kis-call-ledger.json`에서 `locked`가 false, `review_required`가 null이고, `daily`에 **오늘 날짜 항목이 없다.**
+4. 오늘 `kis-stock-publish` 일일 실행이 **시도된 적이 없다**(성공, 실패, 취소, 재시도 모두 포함).
+5. KIS 열쇠를 쓰는 다섯 워크플로 `kis-stock-publish`, `kis-daily-collect`, `kis-recent-pages`, `kis-year-pages`, `kis-auth-check`에 끝나지 않은 실행이 없다. `queued`, `in_progress`, `waiting`, `pending`, `requested`를 모두 보고, 목록은 끝 쪽까지 넘긴다.
+6. 실행을 보내는 시각이 04:05~04:30 UTC 사이다.
+
+조회가 하나라도 실패하거나 결과가 불완전하면 **보내지 않는다.** 4번과 5번의 일부는 부록 A의 기존 지시문에는 없고, 전환 절차를 위해 더한 것이다.
 
 ```
 P=repos/kco994553-star/investment-system1-kis-private
 gh api $P/commits/main --jq .sha
 gh api "$P/actions/workflows/kis-stock-publish.yml/runs?per_page=2" --jq '.workflow_runs[]|[.id,.conclusion]'
 gh api "$P/contents/kis-call-ledger.json?ref=kis-ledger" -H 'Accept: application/vnd.github.raw' | jq '{locked,review_required}'
-gh api "$P/actions/runs?status=in_progress" --jq '.workflow_runs[].path'   # queued, waiting도 확인
+gh api "$P/contents/kis-call-ledger.json?ref=kis-ledger" -H 'Accept: application/vnd.github.raw' | jq --arg d "$(date -u +%F)" '.daily|tostring|contains($d)'  # false여야 함
+gh api "$P/actions/workflows/kis-stock-publish.yml/runs?created=$(date -u +%F)&per_page=100" --jq '.workflow_runs[]|[.id,.status,.conclusion,.run_attempt]'  # 비어 있어야 함
+for s in queued in_progress waiting pending requested; do
+  gh api "$P/actions/runs?status=$s&per_page=100&page=1" --jq '[.total_count,(.workflow_runs[].path)]'  # 100건을 넘으면 다음 쪽도
+done
 # 실제 수집을 시작하는 명령. 전환 승인 전에는 실행하지 않는다.
 gh api -X POST $P/actions/workflows/kis-stock-publish.yml/dispatches -f ref=main \
   -f 'inputs[job]=publish' -f 'inputs[mode]=daily' -f 'inputs[diagnose_only]=no'
@@ -107,7 +126,13 @@ gh api -X POST $P/actions/workflows/kis-stock-publish.yml/dispatches -f ref=main
 - **실패하면 다시 실행하지 않는다.** 단계와 사유를 보고하고 새 승인을 받는다.
 - 517은 운영 504와 ETF 15를 합친 요청 519 중 받은 수다.
 - 비공개 `main`을 바꾸면 1번 기준 SHA도 같은 단계에서 옮긴다. KIS 워크플로 5개와 `tools/`가 한 줄이라도 바뀌면 대표 승인이 필요하다(DC-111).
-- **기한이 있는 결함:** 허용 창은 뉴욕 표준시 기준이다. 서머타임이 시작되는 2027-03-14부터는 수집할 수 있는 창이 없다. 그 전에 저장 규칙을 고쳐야 한다(비공개 `docs/KIS_STOCK_PUBLISH.md`의 Window 항목).
+- **시각은 네 가지가 다르다.**
+  - 보내도 되는 시각: 04:05~04:30 UTC. 운영 규칙이며 코드가 막아 주지 않는다.
+  - 코드가 막는 시각: 작업의 기준 시각이 04:00 UTC 전이면 `daily_outside_window`로 멈춘다.
+  - KIS 단계의 마감: 작업 기준 시각에서 90분 뒤.
+  - 봉 확정: 고정 공개 코드(`44b12708`)의 `latest_finalized_session`이 확정한 거래일까지만 저장하고, 그 뒤의 봉은 유보한다.
+- 보낸 뒤 실제 시작이 04:30 UTC를 넘겼을 때의 중단 절차는 아직 없다. 전환 전에 정한다.
+- **서머타임:** 2027-03-15부터 04:05 UTC는 뉴욕에서 이미 다음 날이다. 비공개 `docs/KIS_STOCK_PUBLISH.md`의 「수집할 수 있는 창이 없다」는 설명은 유보 처리가 들어가기 전의 것이다. Codex의 합성 시험에서는 유보가 맞게 동작했다. 실제 공급으로는 확인하지 않았으므로 첫 평일인 3/16 전에 합성 일봉과 거래일 달력으로 한 번 더 확인한다.
 
 ### 3.2 비공개 조립과 운영 팩
 - 조립은 비공개 `private-assembly.yml`을 `main`에서 직접 실행한다. 최신 공개 입력 릴리스 `public-inputs-YYYYMMDD`를 받아 QGV 기준본, 매크로, 기업별 공시를 만들고 검증한 뒤 `data`의 색인을 바꾼다.
@@ -173,11 +198,11 @@ gh api -X POST $P/actions/workflows/kis-stock-publish.yml/dispatches -f ref=main
 - **구현:** 비공개 #69. `KIS_SINCE = None`이라 전환되지 않았다. 화면은 2026-11-11 기준본이다.
 - **검증:** 로컬 12/22 자료로 V 346, QGV 345, 순위 344(기준본 357, 356, 355). 화면 검증기 통과.
 - **파일:** 비공개 `assembly/kis_qgv_edition.py`, `private_assembly.py`, `validate_kis_edition.mjs`, 공개 `web_assets/qgv-official.js`의 `validateKis`, `docs/PRIVATE_ROUTES_CONTRACT_P1.md` 4절.
-- **막는 결함(Codex 검토, #69 댓글 `7988773157`):**
+- **막는 결함(Codex 검토 `7988773157`, head `24191a36` 기준).** `8d2528a2`에서 고쳤고, 재검토(`7991966538`)에서 3번의 일부인 자산 번호 손상 검사만 남았다:
   1. 마감 근거가 봉의 수신 시각뿐이다. 지정 일일 실행의 성공·저장·검증 시각을 묶어 05:45 UTC 시점으로 고정하고, 월말가에도 같은 마감을 적용해야 한다.
   2. 전환 뒤 그림자 실행을 요청하면 `active`로 처리된다. 그림자를 우선하거나 거절해야 한다.
   3. 기존 색인이 `{}`처럼 손상돼도 새 판으로 게시할 수 있다. 파일 없음과 구분해 멈춰야 한다.
-- **다음:** 세 결함 수정 → 작성자가 아닌 쪽의 재검토 0건 → 대표 승인·병합 → 시험 실행 → 전환일 승인. 판의 날짜는 QGV, 매크로, 공시가 모두 같아야 한다. 13건의 분할 점검은 규칙을 풀지 말고 근거부터 확인한다.
+- **다음:** 남은 결함 수정 → 작성자가 아닌 쪽의 재검토 0건 → 대표 승인·병합 → 시험 실행 → 전환일 승인. 판의 날짜는 QGV, 매크로, 공시가 모두 같아야 한다. 13건의 분할 점검은 규칙을 풀지 말고 근거부터 확인한다.
 
 ### 4.3 운영 팩 no_input
 - **구현:** 팩 생산기와 게시 작업은 있다. 입력 묶음과 명부 고정 파일을 만드는 조립기는 없다.
@@ -214,7 +239,7 @@ gh api -X POST $P/actions/workflows/kis-stock-publish.yml/dispatches -f ref=main
 
 | 항목 | 상태 | 다음 |
 |---|---|---|
-| KIS 서머타임 창 없음 | 2027-03-14부터 수집 불가 | 저장 규칙 수정 계획을 1월에 확정 |
+| KIS 서머타임 전환 | 코드는 처리하도록 돼 있고 합성 시험 통과. 실제 공급은 미확인, 비공개 문서는 옛 설명 | 2027-03-16 전 재확인과 문서 정정 |
 | DC-67~120 결정이 기본 가지에 없음 | #640 Draft와 START_HERE 일부에만 있음 | `DIRECTION_CHANGES`로 옮기는 문서 PR |
 | 비공개 조립에 예약이 없음 | 매크로·공시가 직접 실행할 때만 갱신 | 예약 승인 요청 |
 | IEX 원천 거절(HTTP 403) | 공식 QGV가 11/11에 머묾 | KIS 전환으로 해결 |
@@ -284,12 +309,12 @@ cd ../raw && python -m pytest -q tests
 ## 6. Codex가 바로 할 수 있는 일과 준비가 필요한 일
 
 **바로 가능(저장소 읽기·쓰기만 있으면 됨)**
-1. 비공개 #69의 차단 3건 수정
+1. 비공개 #69의 남은 차단 1건 수정(진행 중)
 2. 재무 차트 생산 단계 PR 준비(병합은 D-1223-3 뒤)
 3. 분류 확정 기록 초안, 관계망 생산기 설계
 4. 발행사 미연결 6건 확인
 5. #640 결정을 기본 가지 문서로 옮기는 PR
-6. 서머타임 수집 창 수정 설계
+6. 서머타임 전환 전후 확인과 비공개 문서 정정
 7. #811, #812 검토 마무리
 
 **환경 설정이 필요**
@@ -318,20 +343,27 @@ cd ../raw && python -m pytest -q tests
 | **GPT 자문** | 방향, 명세, 사용성 검토 | 코드 수정, 병합·게시 |
 | **기존 Main(Claude)** | 전환 완료 때까지 예약 작업 유지와 질의 응답 | 새 기능 개발 |
 
-- 승인되면 START_HERE 4절과 DC-42·101·116·118의 담당을 같은 문서 PR에서 고친다. 자문 세션은 화면 담당이 Codex Frontend로 바뀌었다고 #437에 전했으나, 이 대화에서 대표에게 직접 확인하지는 않았다.
+- Codex Main은 12/23 11:57 UTC에 인수를 알렸고(#437 `7991638057`), 역할 문서 변경은 #815에서 진행한다. 기존 Main은 START_HERE와 비공개 #69를 더 고치지 않는다.
 - **가장 큰 변화는 검토 구조다.** 지금은 Claude가 만들면 Codex가, Codex가 만들면 Claude가 검토한다. 양쪽이 모두 Codex가 되면 같은 작업이 만들고 검토하게 된다. 만든 작업과 다른 작업이 정확한 head SHA를 검토하고 차단 0건일 때만 병합하는 규칙을 유지한다.
-- **GitHub 권한 제안:** 저장소 3곳의 Contents·Pull requests·Actions 읽기/쓰기, Checks 읽기. Secrets, Environments, Administration 권한은 주지 않는다. 워크플로 파일 쓰기 권한은 필요하지만 변경마다 대표 승인을 받는다.
+- **GitHub 권한 제안(역할별):** Secrets, Environments, Administration은 누구에게도 주지 않는다.
+
+| 역할 | Contents | Pull requests | Actions | Workflows 파일 |
+|---|---|---|---|---|
+| Codex Main | 쓰기 | 쓰기 | 쓰기(실행) | 쓰기. 변경마다 대표 승인 |
+| Codex Frontend | 쓰기(작업 가지) | 쓰기 | 읽기 | 없음 |
+| 독립 검토 | 읽기 | 쓰기(댓글) | **읽기만** | 없음 |
+
 - 지금 모든 병합과 실행은 대표 계정 이름으로 남는다. Codex도 같은 계정을 쓰면 주체를 구분할 수 없으므로 PR과 댓글 첫 줄에 역할을 적는다.
 - 전환 완료 조건: Codex가 일일 수집, 조립, PR 병합, 게시를 각각 한 번 이상 성공하고 대표가 확인한다. 그때까지 기존 환경, 가지, 예약, 인증 설정을 지우지 않는다.
 
 ## 부록 A. Claude 예약 작업의 내용
 
 **KIS 일일 수집 (매일 04:05 UTC, 대표 상시 승인 11/29)**
-3.1절의 다섯 점검 → 새 실행 한 번 → 결과를 #437과 대표에게 한 줄로 보고(기준일, 받은 봉, 거절, 호출, 운영 팩 결과). 점검이 실패하거나 실행이 실패하면 재실행하지 않고 새 승인을 요청한다. 실행 요청이 권한 검사에 거절되면 우회하지 않고 대표가 폰에서 누를 순서를 #437에 올린다. `kis-year-pages`는 시작하지 않는다.
+다섯 점검(비공개 `main` SHA, 직전 실행 성공, 장부 `locked`·`review_required`, 진행 중인 다른 KIS 실행 없음, 시각) → 새 실행 한 번 → 결과를 #437과 대표에게 한 줄로 보고(기준일, 받은 봉, 거절, 호출, 운영 팩 결과). 점검이 실패하거나 실행이 실패하면 재실행하지 않고 새 승인을 요청한다. 실행 요청이 권한 검사에 거절되면 우회하지 않고 대표가 폰에서 누를 순서를 #437에 올린다. `kis-year-pages`는 시작하지 않는다.
 
 **PR 확인 (매시 11분, 04시 제외)**
 1. 새 head의 충돌과 CI를 확인하고 필요한 독립 검토를 한다.
-2. 병합 조건: 해당 head의 차단 0건, CI 통과, 충돌 없음, 병합 SHA = 검토 SHA. 워크플로, 가드, Worker 경로, 방법론, 가중치 변경은 대표 승인도 필요하다(DC-101).
+2. 병합 조건: 해당 head의 차단 0건, CI 통과, 충돌 없음, 병합 직전 PR head = 검토 SHA. 병합으로 새로 생기는 커밋 SHA는 따로 기록한다. 워크플로, 가드, Worker 경로, 방법론, 가중치 변경은 대표 승인도 필요하다(DC-101).
 3. 화면 PR은 허용 파일만 바뀌었는지 본다(DC-116). 부품 PR은 자문 검토 0건이면 병합하고 게시하지 않는다(DC-118).
 4. 게시는 회차마다 한 번으로 묶는다. 03:11 회차는 03:55 전에 끝낸다. KIS·SEC 수집은 건드리지 않는다.
 5. #437의 요청과 승인 대기 목록을 처리하고, 바뀐 것이 있을 때만 한 줄 보고한다.
