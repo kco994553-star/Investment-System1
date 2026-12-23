@@ -27,13 +27,13 @@
 - **1차 목표는 기능 계층 1~5의 기반**(DC-59, 2026-11-21): 1 홈·기업 검색, 2 QGV, 3 기술적 분석, 4 매크로, 5 뉴스·공시·관계망. 6~9는 지금 기능 유지, 새 확장은 뒤로. 기반 = 자료가 들어오고, 계산되고, 값이 확인되는 데까지. **화면 구조·동선·화면 사이 이동은 새로 설계하거나 만들지 않는다**(오너가 나중에 정함). 확인은 자료 파일이나 지금의 최소 화면으로 한다. 지금 하는 일(5년 조회본 게시, 매일 자동 수집)이 계속 최우선이다. 진행도는 구현 / 실자료 연결 / 배포 / 실환경 확인으로 나눈다([FUNCTION_STATUS 1-4절](docs/SPEC/FUNCTION_STATUS.md#1-4-기반-1~5-진행도-2026-11-21-dc-59)).
 - **프론트엔드는 기능 단위 최소 구현, 나중에 전면 재작성**(DC-56, 2026-11-15): 전체 전환 조건 채우기·미리보기 다듬기·화면 모양 위주 시험은 멈춘다. #536·#538 묶음 화면은 병합하지 않고 엔진·자료 형식·계약만 가져온다. 화면 글은 필요한 글만(설명 한 줄 이내), 운영·진단 정보는 설정의 상태 화면으로, 방어용 설명 없이 투자 자문 아님 고지는 맨 아래 한 번, 날짜 YYYY-MM-DD.
 - **이름표: 섹터 = 공통 10섹터, 업종군 = SIC 묶음**(DC-48, 기본 가지 정식 기록 2026-11-22). 「섹터」는 책 기준 투자시스템 공통 10섹터(`investment-system-common-10-sector/1`: 경기소비재·필수소비재·에너지·금융·헬스케어·산업재·정보기술·소재·통신서비스·유틸리티)만 가리킨다. SIC 10업종군은 「업종군」(원천 분류)이라 부르고 섹터의 하위 코드로 쓰지 않는다. GICS 11섹터·섹터 ETF 목록은 별도 이름이다. 화면은 분류를 추론하지 않는다.
-- **화면 구조는 오너가 11/27 스케치와 시안으로 정하는 중이다.** 세부 결정은 자문 세션이 화면 명세로 전달한다. 명세가 병합되기 전에는 화면 구조를 새로 만들지 않는다(DC 번호는 명세가 올 때 매긴다).
+- **화면 구조는 오너가 11/27 스케치와 시안으로 정하는 중이다.** GPT 총괄이 대표 결정을 정리하고 Frontend가 화면 명세에 반영한다. 명세가 병합되기 전에는 화면 구조를 새로 만들지 않는다(DC 번호는 명세가 올 때 매긴다).
 - **2026-11-22 이후 결정은 DC-61~66**(방향 전환 대장): KIS 일봉 마감 규칙(DC-61), 하루 호출 상한 단계(DC-62), 비공개 전체 시장 확장·단일 세대 게시(DC-63), Worker 소속 판정·옛 경로 4개 제거(DC-64, 배포됨), 공통 하위 산업과 전체 시장 배정(DC-65, Draft 승인 대기), 이력 다시 쓰기 원칙(DC-66).
 - 화면 점수는 **QGV v2만**(DC-03).
 - **TARGET v0(카탈로그 19, `actual-catalog.json`)은 QGV와 전혀 무관하다.** 사용자가 QGV 없이 고른 목록이다(DC-04). QGV 화면·점수·순위·후보·공개 데이터의 "TARGET"에 v0을 쓰지 않는다. 공개 TARGET은 **확정된 TARGET v1만**이다(DC-24, 사용자 2026-10-27: "이유를 계속 잊는 것 같다").
 - 기능 번호는 **명세 v1.0의 1~9**만 쓴다. 메뉴 번호(0 검색, 1 QGV…)로 보고하지 않는다(DC-08).
 - 새 프론트엔드는 **시안(같은 아티팩트) 배치대로 새로 작성** 중이다. 무채색 미니멀 지시는 대체됐다(DC-07). 시각 양식은 **혼잡스 영상 기준(DC-25, [VISUAL_STYLE](implementation/docs/frontend_v2/VISUAL_STYLE.md))**: 흰 바탕 선화, 제목 Jua·본문 기기 고딕, 그림자 없음. 색은 6가지에 뜻 하나씩, 메뉴별 색 없음(DC-26).
-- 역할(**DC-42, 2026-11-01 — 역할 확대**, DC-40의 "Main 엔진·입력 / Codex 실행·대사" 분담을 대체): **Main(Claude Code)**은 기능 계층 1~9의 모든 프론트엔드·UI/UX·차트·화면 연결(9 Lab 화면 포함), 인증·권한·Secret·워크플로·운영 인프라·공용 가드, 결정 기록·DC 번호·최종 통합, 승인 범위의 병합·배포. **Codex**는 계산·데이터·연구 구현(수집·변환 로직, PIT·증권 신원·입력 연결, 백테스트·전진검증 계산·결과 산출, 책 조사·규칙표·연구 문서, Notion). 명시적으로 인수한 공통 계산 모듈은 Codex가 직접 고친다. 별도 구현 담당은 없다. 이전 분담(DC-35·DC-40) 원문은 DIRECTION_CHANGES에만 남고 현행 규칙이 아니다.
+- **담당 변경(2026-12-23, D-20261223-MAIN)**. Codex Main이 공통 계약·생산·운영·최종 통합을 맡고 Codex Frontend가 화면과 화면 시험을 맡는다. 별도 Codex Review & Research가 최신 head를 독립 검토한다. GPT 총괄은 방향·기획·진행과 대표 결정을 지원한다. 기존 예약은 전환일 승인까지 유지한다. [담당표](#main-20261223)를 따른다.
 
 ## 3. 매 작업 규칙
 
@@ -43,14 +43,18 @@
 - 원시 가격·개인 자료·토큰·이메일은 저장소·Pages·로그에 넣지 않는다. 병합·배포는 사용자 승인 범위에서만 한다.
 - 사용자는 폰만 쓴다. 사용자에게 시키는 절차는 폰 브라우저에서 할 수 있어야 한다. 보고는 한국어로 묶어서 한다.
 
-## 4. 파일 담당표 (2026-11-01, DC-42 — 역할 확대. DC-40 표를 대체)
+<a id="main-20261223"></a>
+## 4. 파일 담당표 (대표 지시 2026-12-23, D-20261223-MAIN)
 
-개발 흐름은 둘이다: Main(Claude Code) · Codex. 인계 기록: [#437 인계 3](https://github.com/kco994553-star/Investment-System1/pull/437#issuecomment-6557255668)(PR·가지·전체 SHA·파일·명령·입력 위치·알려진 결손).
+DC-42·101·116·118의 담당 명칭과 분담을 아래와 같이 갱신한다. 파일 보호·승인 조건은 유지한다.
 
-| 담당 | 파일 | 할 수 있는 것 |
-| --- | --- | --- |
-| **Main** | **프론트엔드·UI/UX·차트·화면 연결 전부**: `implementation/src/investment_system/product/web_app/` 전부(화면 파일 `screen-*.js`, Lab 화면 포함), 옛 화면 `web_assets/`, 화면 시험(`implementation/tools/*_browser_test.js`·`*_node_test.js`). **운영 인프라**: `.github/workflows/` 전부, `implementation/worker/`, `private_area/`, Secret·권한·실행 기반. **공용 가드·CI 목록**: `spec_direction_guard.py`·`autonomy_gate_a_guard.py`·Pages 가드·`public_price_boundary.py`·`ci_*_tests.txt`. **정본·결정 기록**: START_HERE·WORKING_RULES·CURRENT_HANDOFF·`docs/SPEC`·USER_DECISIONS_PENDING·결정 문서. **화면 입력 계약**: lab-backtest-v1, 연구 인계 계약, 기업 목록 공통 접근 계약. **Codex가 아직 인수하지 않은 운영 계산·자료 모듈**(`qgv/`·`providers/`·`validation/`·`universe/`·`pit/`·`ingestion/` 등. 인수는 모듈별로 4.1절에 적는다. 그 전까지 운영 유지·장애 복구는 Main, 예: #456) | 바꾸고 병합한다(병합·배포는 오너 승인 범위에서). 독립 화면은 하위 에이전트로 병렬 구현할 수 있다 |
-| **Codex** | **연구·계산·자료 구현**(수집·변환, PIT·증권 신원, 백테스트·전진검증 계산, 책 조사·규칙표): `implementation/src/investment_system/research/` 전부(`exp_deciles/` 엔진, `exp_deciles/adapters/` 입력 어댑터, `pit_filings.py`), `implementation/tools/exp_stock_indicator_deciles.py`, `implementation/tests/research/` 전부, `implementation/tests/test_research_pit_filings.py`. **1회용 수집·변환·진단 도구**: `implementation/tools/measure_once/` 중 `sec_once_collect.py`·`sec_once_ticker_mismatch.py`·`fv3_pit_ticker_measure.py`·`alpaca_sample_once.py`와 그 시험 `implementation/tests/test_{sec_once_collect,sec_once_ticker_mismatch,fv3_pit_ticker_measure,alpaca_sample_once}.py`. **연구·수집 문서**: `implementation/docs/lab/EXP_STOCK_INDICATOR_DECILES_V1.md`·`SEC_ONCE_COLLECTION_PLAN_20261101.md`·`ALPACA_SAMPLE_PLAN_20261101.md`. 기존 연구 가지(`research/*`), 책 원문 조사·규칙표(#443), Notion | 계산·자료·연구 코드와 문서 PR까지. 병합·워크플로·Secret·공용 가드·DC 번호 부여·결정 기록 직접 수정은 안 한다. 결과 원본 경로는 제안하고 Main이 확인한다 |
+| 담당 | 범위 |
+| --- | --- |
+| GPT 총괄 | 방향, 기획, 진행 관리, 사용자 경험 평가, 대표 의사결정 지원 |
+| Codex Main | 공통 아키텍처, KIS 수집과 자료 수명주기, QGV와 공식 평가 생산, 생산기·조립기·판독기 계약, Worker·서버 인증, Actions, 장애 대응·복구, 결정 기록, 세션 조율과 최종 통합. 승인 범위 내 병합·게시·배포 |
+| Codex Frontend | 화면 코드·부품·CSS·차트·모바일·반응형·브라우저 시험. 화면 PR과 시험 근거를 남긴다 |
+| Codex Review & Research | 독립 코드 검토, 계산 검산, 데이터 대사, 백테스트와 투자 연구. 검토 중인 변경은 작성자에게 돌려보낸다 |
+| 기존 Main | 전환일까지 기존 예약 유지와 인계 지원. 인수된 파일을 병행 수정하지 않는다 |
 
 ### 4.1 공통 파일의 수정 담당 (파일별)
 
@@ -65,19 +69,18 @@
 | 운영 모듈 인수 기록 | Main | Codex가 #437 또는 자기 PR에 모듈 인수를 적으면 Main이 이 표에 줄을 더한다. 인수 전에는 Main이 유지한다 |
 
 - **넘긴 파일은 Main이 병행 수정하지 않는다.** Main은 Codex 소유 연구 코드·결과 원본·동결 결과를 고치거나 숫자를 다시 계산하지 않는다. Codex 문서도 직접 고치지 않고, 바꿀 곳은 PR 댓글로 남긴다.
-- **화면 연결:** 화면에 필요한 스키마·상태값·예시 데이터는 Codex가 PR로 내고, 새 화면 코드는 자문 세션이 그것으로 만든다(DC-116). 화면 부품은 Codex가 `web_app_scope_parts/`에 만들고, 자문 세션이 검토해 화면에 연결한다(DC-118). 화면이 읽을 자료의 이름과 계약(공개 파일 판독기, `kis-private.js`의 팩 판독기, 계정 저장 경로)은 Main이 정하고, 바뀌면 #437에 한 줄로 알린다. 비공개 연구 결과는 공개 화면에 자동 게시하지 않는다. 실자료 백테스트·회원 DB 완성은 공개 웹의 선행 조건이 아니다.
-- **다른 흐름(Codex)의 PR이 DC 번호·`DIRECTION_CHANGES`·`USER_DECISIONS_PENDING` 같은 결정 기록을 직접 바꾸면, Main이 번호를 다시 매겨 자기 PR에 반영한다**(그 PR의 해당 변경은 병합하지 않는다).
-- 외부 개발 책임자는 늘리지 않는다. DC-32의 "화면 세션(Frontend)"은 시행 전에 대체됐다. 새 화면 코드는 DC-116에 따라 자문 세션이 맡는다(아래 4.2).
+- 공통 파일과 자료 계약은 수정 전에 #437에서 담당과 범위를 맞춘다. Main이 계약 변경을 알리고 Frontend가 화면에 연결한다. 비공개 연구 결과는 공개 화면에 자동 게시하지 않는다.
+- **Main 외 세션의 PR이 DC 번호·`DIRECTION_CHANGES`·`USER_DECISIONS_PENDING` 같은 결정 기록을 직접 바꾸면, Main이 번호를 다시 매겨 자기 PR에 반영한다**(그 PR의 해당 변경은 병합하지 않는다).
+- 4.1절 표의 연구 담당 Codex는 Review & Research를 가리킨다. 인계가 명시된 운영 모듈은 Main이 맡는다. 작성자는 자신의 변경을 독립 승인하지 않는다.
 - Codex PR 병합 조건: canonical과 동기화, 필수 CI 6개 녹색, **담당 파일만 바뀜**(Main이 파일 목록으로 확인), 오너 승인. 병합은 Main이 한다.
 - 이 역할 변경은 병합·배포·SEC/Alpaca 실행·결제·권한 확대 승인이 아니다.
 
-### 4.2 세션과 저장소 (2026-11-28)
+### 4.2 세션과 저장소
 
-- **자문 세션**: 오너의 claude.ai 프로젝트에서 검토 의견과 지시문을 낸다. 지시문에 「자문 세션」이라고 적힌 것은 이 세션이다(오너 2026-11-28).
-  - 화면(DC-116, 오너 2026-12-05): `implementation/src/investment_system/product/web_app_scope/`와 그 화면의 시험(`web_app_scope_*`), 빌드 목록(`build_scope_preview.py`의 `SOURCES`), 화면 세 파일의 가드 고정 해시 갱신을 고친다. PR만 올리고 병합·게시는 하지 않는다. 그 밖의 파일은 고치지 않는다.
-  - 화면 부품 검토(DC-118, 오너 2026-12-05): Codex의 부품 PR을 검토하고, 차단과 권고를 PR 댓글로 남긴다. 부품을 화면에 붙이는 일은 화면 PR에서 한다.
-- **Codex(화면 부품, DC-118, 오너 2026-12-05)**: `implementation/src/investment_system/product/web_app_scope_parts/`와 그 부품의 시험(`implementation/tools/web_app_scope_parts_*`)만 고친다. 부품은 그 자체로는 게시되지 않는다. 화면 PR이 빌드 목록에 넣을 때 함께 게시된다. 빌드가 부품 폴더를 읽게 하는 변경이 필요하면 Main이 맡는다.
-- **Main**: 자료 운영, Worker, 비공개 저장소, 가드 규칙과 CSP, 병합·게시, 기록, 요약, Codex PR 검토. 화면 PR은 Codex 검토 0건 + 자동 점검 통과 + 검토한 SHA 그대로일 때 병합한다(DC-101). 부품 PR은 자문 세션 검토 차단 0건 + 자동 점검 통과 + 검토한 SHA 그대로일 때 병합한다(DC-118). 병합은 1시간 확인에서 처리하고, 게시는 밀린 PR을 묶어 한 번에 한다. 부품 PR만 병합한 회차는 게시하지 않고 다음 화면 PR과 함께 게시한다.
+- Frontend는 `web_app_scope/`, `web_app_scope_parts/`와 화면 시험을 맡는다. 빌드 목록과 고정 해시 등 공통 파일은 기존 변경 범위를 확인하고 Main과 먼저 조율한다. 부품은 화면 빌드 목록에 포함될 때 게시한다. 가드 규칙·CSP·빌드 방식은 Main 담당이다.
+- Main은 PR별 최신 head SHA에서 독립 검토 차단 0건, 필수 CI 통과, 충돌 없음, 필요한 대표 승인 충족을 확인한다. 검토 후 SHA가 바뀌면 변경 범위를 재검토한다. 승인받은 SHA가 바뀌면 재승인을 받는다.
+- 기존 부품 단독 병합 회차의 게시 보류와 화면 게시 묶음 규칙을 유지한다. Worker 배포, 가드, 워크플로, 권한 경계, 방법론·가중치, KIS 고정 파일의 별도 승인 절차도 유지한다.
+- 기존 일일 수집·매시 확인·저녁 요약은 전환일 승인 전까지 기존 예약이 담당한다. 수집 주체를 겹치지 않는다. 같은 날짜 중복 실행과 자동 재시도는 금지한다.
 - **비공개 저장소는 둘이다.** `investment-system1-kis-private`는 KIS 수집·게시(워크플로·장부·조회본 릴리스, `data`·`kis-ledger` 가지)이고, `investment-system1-raw`는 Codex의 비공개 실행기와 결과다. 두 곳의 자료는 공개 저장소·Pages·공개 로그로 옮기지 않는다.
 
 이전 담당표(DC-40·DC-35)는 현행 규칙이 아니다. 원문은 [DIRECTION_CHANGES](docs/SPEC/DIRECTION_CHANGES.md) DC-35·DC-40 줄과 git 이력에 있다.
