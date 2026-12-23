@@ -2,7 +2,7 @@
 
 ## 2026-12-23 담당 변경
 
-담당은 [START_HERE 4절](START_HERE.md#main-20261223)과 D-20261223-MAIN을 따른다. 아래 과거 SHA와 PR 현황은 작업 시작 시 원격에서 다시 확인한다. 인수 기록은 [#437](https://github.com/kco994553-star/Investment-System1/pull/437#issuecomment-7991638057), 인계 문서는 #814·#813, 결정 기록은 #640에 있다. 기존 예약은 유지한다.
+담당은 [START_HERE 4절](START_HERE.md#main-20261223)과 D-20261223-MAIN을 따른다. 아래 과거 SHA와 PR 현황은 작업 시작 시 원격에서 다시 확인한다. 인수 기록은 [#437](https://github.com/kco994553-star/Investment-System1/pull/437#issuecomment-7991638057), Main 인계 문서는 [docs/MAIN_HANDOVER.md (#814)](https://github.com/kco994553-star/Investment-System1/pull/814/files), 화면 인계 문서는 #813, 결정 기록은 #640에 있다. 기존 예약은 유지한다.
 
 ## 2026-11-28 현재 상태 (이 블록이 아래 옛 블록보다 우선한다)
 
