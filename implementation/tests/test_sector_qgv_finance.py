@@ -254,6 +254,11 @@ def test_market_general_qg_same_sector_and_type_only():
                      display_sha256=digest(data), reference_sha256=digest(reference),
                      final_reconciliation_sha256="b"*64, market_prices_sha256="c"*64)
     assert run("QGV", price_clearance=clearance)["coverage"]["V"]["valid"] == 2
+    for field in ("final_reconciliation_sha256", "market_prices_sha256"):
+        digits = "1" * 64
+        assert run("QGV", price_clearance={**clearance, field: digits})["coverage"]["V"]["valid"] == 2
+        with pytest.raises(ValueError, match="FINAL_MARKET_PRICE_RECEIPT_REQUIRED"):
+            run("QGV", price_clearance={**clearance, field: int(digits)})
     reference["rows"][0]["issuer_id"] = reference["rows"][1]["issuer_id"]
     with pytest.raises(ValueError, match="ONE_ROW_PER_ISSUER"):
         run()
@@ -436,3 +441,78 @@ def test_shared_issuer_conflicts_and_strict20(expanded):
     peer["template_status"] = "CONFIRMED"
     with pytest.raises(ValueError, match="REFERENCE_CLASSIFICATION_CONFLICT"):
         run()
+
+
+@pytest.mark.parametrize("n", [19, 20])
+@pytest.mark.parametrize("phase,axis_id,factor", [
+    ("QG", "Q", "roa_ttm"), ("QG", "G", "common_bps_cagr_3y"),
+    ("QGV", "Q", "roa_ttm"), ("QGV", "G", "common_bps_cagr_3y"), ("QGV", "V", "common_bp"),
+])
+def test_missing_display_input_and_same_factor_peer_shortage(n, phase, axis_id, factor):
+    data, cohort = fixture(n=2)
+    data["rows"][0]["observations"].pop(factor)
+    cohort.update(snapshot_hash=digest(data), display_count=2, display_members_sha256=digest(sorted(data["members"])))
+    ref, _ = fixture(n=21)
+    ref["universe_id"] = "market"
+    for i, row in enumerate(ref["rows"]):
+        row["template_status"] = "CONFIRMED"
+        if i >= n:
+            row["observations"].pop(factor)
+    pin = {k: ref[k] for k in ("universe_id", "universe_version", "valuation_date", "as_of")}
+    receipt = dict(status="FINAL_RECONCILED", valuation_date=data["valuation_date"],
+                   display_sha256=digest(data), reference_sha256=digest(ref),
+                   final_reconciliation_sha256="a"*64, market_prices_sha256="b"*64)
+    out = financial_cohort(data, cohort, "market", expected_count=2, reference=ref, all_sectors=True,
+                           reference_contract=dict(pin, sha256=digest(ref)), phase=phase,
+                           price_clearance=receipt if phase == "QGV" else None)
+    if phase == "QG":
+        for pending in ("V", "total"):
+            assert out["coverage"][pending]["diagnostics"] == {"PRICE_PHASE_PENDING": 2}
+    for axis in ([axis_id, "total"] if phase == "QGV" else [axis_id]):
+        assert out["rows"][0]["primary_reason"][axis] == "MISSING_INPUT"
+        assert out["coverage"][axis]["diagnostics"] == ({"MISSING_INPUT": 1, "PEER_SAMPLE_SMALL": 2}
+                                                        if n == 19 else {"MISSING_INPUT": 1})
+
+
+@pytest.mark.parametrize("field", ["final_reconciliation_sha256", "market_prices_sha256"])
+@pytest.mark.parametrize("bad", [None, True, 1.0, 10**63, [], {}, "a"*63, "b"*65, "A"*64, "f"*64+"\n"])
+def test_price_receipt_requires_exact_lowercase_string(field, bad):
+    from investment_system.research.sector_qgv_finance import check_price_clearance
+
+    data, _ = fixture(n=2)
+    reference, _ = fixture(n=20)
+    receipt = dict(status="FINAL_RECONCILED", valuation_date=data["valuation_date"],
+                   display_sha256=digest(data), reference_sha256=digest(reference),
+                   final_reconciliation_sha256="1"*64, market_prices_sha256="f"*64)
+    check_price_clearance(data, reference, receipt)
+    with pytest.raises(ValueError, match="FINAL_MARKET_PRICE_RECEIPT_REQUIRED"):
+        check_price_clearance(data, reference, {**receipt, field: bad})
+
+
+@pytest.mark.parametrize("phase", ["QG", "QGV"])
+def test_multiple_short_factors_count_once_and_skip_pending_classification(phase):
+    data, cohort = fixture(n=2)
+    ref, _ = fixture(n=20)
+    ref["universe_id"] = "market"
+    for peer in ref["rows"]:
+        peer["template_status"] = "CONFIRMED"
+    ref["rows"][1].update(template_status="PENDING", assignment_reason="TYPE_UNCONFIRMED")
+    cohort["rows"][1].update(accounting_template=None, reason="TYPE_UNCONFIRMED")
+    data["rows"][0]["observations"] = {}
+    cohort.update(snapshot_hash=digest(data), display_count=2, display_members_sha256=digest(sorted(data["members"])))
+    pin = {k: ref[k] for k in ("universe_id", "universe_version", "valuation_date", "as_of")}
+    receipt = dict(status="FINAL_RECONCILED", valuation_date=data["valuation_date"],
+                   display_sha256=digest(data), reference_sha256=digest(ref),
+                   final_reconciliation_sha256="a"*64, market_prices_sha256="b"*64)
+    out = financial_cohort(data, cohort, "market", expected_count=2, reference=ref, all_sectors=True,
+                           reference_contract=dict(pin, sha256=digest(ref)), phase=phase,
+                           price_clearance=receipt if phase == "QGV" else None)
+    first, held = out["rows"]
+    for axis in ("Q", "G", "V", "total"):
+        assert held["diagnostics"][axis] == ["TYPE_UNCONFIRMED"]
+        if phase == "QG" and axis in ("V", "total"):
+            assert first["diagnostics"][axis] == ["PRICE_PHASE_PENDING"]
+        else:
+            assert first["primary_reason"][axis] == "MISSING_INPUT"
+            assert first["diagnostics"][axis].count("PEER_SAMPLE_SMALL") == 1
+            assert out["coverage"][axis]["diagnostics"]["PEER_SAMPLE_SMALL"] == 1
