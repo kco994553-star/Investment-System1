@@ -46,6 +46,7 @@ legend{padding:0}
 /* top: zone switch and search on one line, then the tabs; PC puts all three on one line */
 .sc-top{position:sticky;top:0;z-index:6;background:var(--bg);border-bottom:2px solid var(--ink);display:grid;
  grid-template-columns:auto minmax(0,1fr);grid-template-areas:"zone search" "tabs tabs";gap:8px 10px;padding-top:8px;align-items:center}
+.sc-top-nozone{grid-template-columns:minmax(0,1fr);grid-template-areas:"search" "tabs"}
 .sc-zone{grid-area:zone;display:inline-flex;border:2px solid var(--ink);border-radius:999px;overflow:hidden}
 .sc-zone button{padding:0 12px;min-height:var(--tap);min-width:var(--tap);font-size:14px;font-weight:700;white-space:nowrap}
 .sc-zone button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
@@ -273,6 +274,7 @@ td:first-child .sc-na{text-align:left}
  :root{--gut:24px}
  .sc-top{grid-template-columns:auto minmax(0,1fr) 260px;grid-template-areas:"zone tabs search";padding-top:8px;padding-bottom:8px}
  .sc-tabs-row{padding-bottom:0}
+ .sc-top-nozone{grid-template-columns:minmax(0,1fr) 260px;grid-template-areas:"tabs search"}
  .sc-main{padding-bottom:32px}
  .sc-layout.sc-pc{grid-template-columns:230px minmax(0,1fr) 340px;align-items:start}
  .sc-layout.sc-pc.sc-no-right{grid-template-columns:230px minmax(0,1fr)}

@@ -75,7 +75,7 @@ const newsLive=()=>!!(M&&M.live&&V.tab==='news'&&S.live&&typeof S.live.loadNews=
 const promptLib=()=>{const P=W.IS2&&W.IS2.promptsLive;if(!P||typeof P.library!=='function'||typeof P.check!=='function')return null;try{const l=P.library();return l&&l.ok?l:null;}catch(_){return null;}};
 const promptTab=()=>V.tab==='prompts';
 const macroLive=()=>!!(M&&M.live&&V.tab==='macro'&&S.live&&typeof S.live.loadMacro==='function');
-const ex=()=>promptTab()?h('span',{class:'sc-ex sc-basis',dataset:{basisChip:'',promptChip:''}},promptLib()?'고정본 '+promptLib().prompts.length+'개':'읽지 못함'):macroLive()?h('span',{class:'sc-ex sc-basis',dataset:{basisChip:'',macroChip:MACRO.state}},macroBasis()):newsLive()?h('span',{class:'sc-ex sc-basis',dataset:{basisChip:'',newsChip:NEWS.state}},newsBasis()):connected()?h('span',{class:'sc-ex sc-basis',dataset:{basisChip:''}},'기준일 '+M.population.evaluation_day):h('span',{class:'sc-ex',dataset:{exampleChip:''}},'예시 자료');
+const ex=()=>promptTab()?h('span',{class:'sc-ex sc-basis',dataset:{basisChip:'',promptChip:''}},promptLib()?'고정본 '+promptLib().prompts.length+'개':'읽지 못함'):macroLive()?h('span',{class:'sc-ex sc-basis',dataset:{basisChip:'',macroChip:MACRO.state}},macroBasis()):newsLive()?h('span',{class:'sc-ex sc-basis',dataset:{basisChip:'',newsChip:NEWS.state}},newsBasis()):connected()?h('span',{class:'sc-ex sc-basis',dataset:{basisChip:''}},'기준일 '+M.population.evaluation_day):M&&M.live&&privOnly()?h('span',{class:'sc-ex sc-basis',dataset:{waitChip:''}},'연결 전'):h('span',{class:'sc-ex',dataset:{exampleChip:''}},'예시 자료');
 // The row's own NA reason code from the publication (real data only); the example data has none.
 const why=(r,k)=>r&&r['reason_'+k]?'사유 '+r['reason_'+k]:undefined;
 /* NA (spec §7): grey 「NA」, never 0, and its reason readable by touch and keyboard, not only by a hover title. The button
@@ -152,7 +152,7 @@ function band(){
  const p=M.population;
  if(M.live&&privOnly())return h('p',{class:'sc-band sc-band-live',role:'note',dataset:{band:'private'}},h('b',null,'비공개 공식 판'),' · ',p.name,' · 기준일 ',p.evaluation_day,
   ' · ',h('span',{dataset:{bandSource:''}},vSource()+baselineNote()),
-  connected()?(classified()?'':' · 섹터·하위 산업은 분류 게시 전'):newsLive()?' · 뉴스·공시는 수집 범위 기업만':macroLive()?(MW.state==='ready'?' · 매크로는 월말 경고등 '+MW.doc.indicators.length+'개('+MW.doc.as_of_month+')와 근거선':' · 매크로는 경고등 3개와 근거선'):promptTab()?' · 프롬프트는 고정본 (기업 자료와 무관)':V.tab==='technical'&&privSignedIn()?' · 기술적 분석은 비공개 가격':' · 이 탭은 아직 연결 전 (예시 자료)');
+  connected()?(classified()?'':' · 섹터·하위 산업은 분류 게시 전'):newsLive()?' · 뉴스·공시는 수집 범위 기업만':macroLive()?(MW.state==='ready'?' · 매크로는 월말 경고등 '+MW.doc.indicators.length+'개('+MW.doc.as_of_month+')와 근거선':' · 매크로는 경고등 3개와 근거선'):promptTab()?' · 프롬프트는 고정본 (기업 자료와 무관)':V.tab==='technical'&&privSignedIn()?' · 기술적 분석은 비공개 가격':' · 이 탭은 아직 연결 전');
  if(M.live){
   const v=M.data.v_status;
   return h('p',{class:'sc-band sc-band-live',role:'note',dataset:{band:'live'}},h('b',null,'공식 게시본'),' · ',p.name,' · 기준일 ',p.evaluation_day,
@@ -227,7 +227,7 @@ function search(){
  return box;
 }
 function top(){
- return h('header',{class:'sc-top'},
+ return h('header',{class:'sc-top'+(privOnly()?' sc-top-nozone':'')},
   privOnly()?null:seg('구역','sc-zone',segBtn('zone-public','공개',V.zone==='public',()=>zone('public')),segBtn('zone-private','비공개',V.zone==='private',()=>zone('private'))),
   search(),
   h('nav',{class:'sc-tabs','aria-label':'탭'},h('div',{class:'sc-tabs-row',role:'tablist'},
@@ -434,7 +434,7 @@ function classGroup(){
   h('div',{class:'sc-sub'},h('p',{class:'sc-sub-title'},'보고 유형'),
    h('div',{class:'sc-row'},...['domestic','foreign','other','','*'].map(g=>chip('f-form-'+(g===''?'none':g==='*'?'uncollected':g),[FORM_KO[g],' ',h('span',{class:'sc-n'},String(ft.get(g)||0))],has('form','groups',g),()=>toggleList('form','groups',g))))),
   h('div',{class:'sc-sub'},h('p',{class:'sc-sub-title'},'기업 조건'),
-   h('div',{class:'sc-row'},off('f-holdings','보유 종목만 · 쓸 수 없음 · 예시 자료','0단계 예시 화면은 보유 장부를 열지 않습니다'),flag('favorite',['★ 즐겨찾기만 ',h('span',{class:'sc-n'},String(rows.filter(r=>V.favs.has(r.company_id)).length))]),flag('v_available','V 산출 기업만'),flag('inc_ne_hq','설립지와 본사가 다름'))));
+   h('div',{class:'sc-row'},M.live&&privOnly()?off('f-holdings','보유 종목만 · 연결 전','보유 자료가 아직 연결되지 않았습니다'):off('f-holdings','보유 종목만 · 쓸 수 없음 · 예시 자료','0단계 예시 화면은 보유 장부를 열지 않습니다'),flag('favorite',['★ 즐겨찾기만 ',h('span',{class:'sc-n'},String(rows.filter(r=>V.favs.has(r.company_id)).length))]),flag('v_available','V 산출 기업만'),flag('inc_ne_hq','설립지와 본사가 다름'))));
 }
 // The 시안's technical filter lists (owner 12/6): names only, every chip locked in the public zone.
 const TECH_IND=[['추세',['이동평균선 위치','MACD 막대']],['모멘텀',['RSI','3개월 모멘텀','6개월 모멘텀','12개월 모멘텀']],['변동성 · 유동성',['변동성','볼린저 위치','유동성']],['상대강도 · 거래량',['지수 대비 상대강도','거래량 배수']]];
@@ -893,12 +893,13 @@ function qgvDetailCard(r){
  if(!inv||inv.state!=='IN_SCOPE')return card('qgv-detail',{label:title},head(title),h('p',{class:'pending',dataset:{detailState:'outside'}},'이 기업은 공식 게시본의 운영 범위 밖입니다.'));
  const FO=Object.keys(FACTOR_KO),order=id=>FO.includes(id)?FO.indexOf(id):FO.length;
  const axisOf=id=>id==='shareholder_return'?'v':id[0],AX_KO={q:'Q 품질',g:'G 성장',v:'V 가치'};
- let shown=0,privRows=0;
+ let shown=0,privRows=0,unpub=0,unwhy=null;// one file supplies every raw metric, so its failure has one reason
  const factorBlock=(f)=>{
   const items=f.options.filter(m=>m.applicable||m.role==='PERSONAL_MULTIPLE');shown+=items.length;
   return h('div',{class:'sc-qd-factor',dataset:{detailFactor:f.id}},
    h('p',{class:'sc-qd-fhead'},h('b',null,FACTOR_KO[f.id]||(f.id==='shareholder_return'?'주주 환원':f.id)),h('span',{class:'sc-qd-score'},f.score===null||f.score===undefined?na(f.reason?detailWhy(f.reason):'점수 없음'):['점수 ',h('b',null,num(f.score))])),
    ...items.map(m=>{
+    if(/^SOURCE_/.test(m.reason||'')&&(m.value===null||m.value===undefined)){unpub++;unwhy=m.reason;}
     const pd=privMetric(r,f.id,m),pv=pd&&pd.state==='IN_SCOPE'?pd.metric:null;if(pd)privRows++;
     const id=f.id+'|'+m.id,open=V.detailOpen===id,has=pd?!!pv&&pv.value!==null:m.value!==null&&m.value!==undefined,numeric=has&&Number.isFinite(pd?pv.value:m.value);
     return h('div',{class:'sc-qd-row'+(m.officialInput?' use':''),dataset:{detailMetric:m.id,metricRole:m.role}},
@@ -916,6 +917,7 @@ function qgvDetailCard(r){
  const blocks=['q','g','v'].map(a=>h('div',{class:'sc-qd-axis',dataset:{detailAxis:a}},h('h3',{class:'sc-qd-ax'},AX_KO[a]),...inv.factors.filter(f=>axisOf(f.id)===a).sort((x,y)=>order(x.id)-order(y.id)).map(factorBlock)));
  return card('qgv-detail',{label:title},head(title),
   h('p',{class:'reason',dataset:{detailCount:String(shown)}},'원지표 '+shown+'개 · 점수는 공식 게시본 값이고, 원지표는 SEC 재무 자료에서 읽은 값입니다 · 「상세」를 누르면 시장·섹터·하위 산업의 분포, 중앙값, 평균이 나옵니다'),
+  unpub?h('p',{class:'pending',dataset:{detailUnpublished:String(unpub)}},'재무 원지표 '+unpub+'줄 NA · 이유: '+detailWhy(unwhy)+' · 점수는 공식 값 그대로입니다'):null,
   ...blocks,
   privRows?h('p',{class:'reason',dataset:{privDetailNote:''}},'V의 평가 입력과 멀티플 '+privRows+'줄은 비공개 자료에서 읽은 값입니다 · 이 화면의 메모리에만 있고 새로 고치면 사라집니다 · 공식 점수와 순위는 바뀌지 않습니다')
   :reason(pz('V의 평가 입력과 멀티플은 가격에서 나온 값이라 공개 구역에는 없습니다 · 섹터와 하위 산업 비교는 공개 분류가 게시되면 나옵니다 · 여기 값은 QGV 점수를 바꾸지 않습니다',
@@ -948,7 +950,16 @@ function newsBrief(){
  const sD=!sec?'unread':!Object.hasOwn(sec.companies,key)?'outside':got(sec.companies)?'known':'pending';
  const inN=news&&(Object.hasOwn(news.sources.GDELT||{},key)||Object.hasOwn(news.sources.IR||{},key));
  const sN=!news?'unread':!inN?'outside':got(news.sources.GDELT)||got(news.sources.IR)?'known':'pending';
- if(sD==='outside'&&sN==='outside')return'이 기업은 아직 수집 범위 밖입니다 · 소식이 없다는 뜻이 아닙니다';
+ if(sD==='outside'&&sN==='outside'){
+  // Outside the 19-company news set, but the operating filing list (③ and the 뉴스 tab read it) covers every operating
+  // company: the line says what that list says, never 「범위 밖」 beside filings shown on the same page.
+  if(opLive()&&OP.state!=='failed'){
+   if(OP.state!=='ready')return'공시 목록을 읽는 중입니다 · 뉴스 범위 밖';
+   let o=null;try{o=OP.api.select(OP.data,c.company_id,20);}catch(_){o=null;}
+   if(o&&o.state!=='OUT_OF_SCOPE'&&o.state!=='UNAVAILABLE')return'공시 '+(o.count===null?'확인 불가':o.count+'건 (최근 90일'+(o.state==='STALE'||o.state==='SOURCE_FAILED'?' · '+OP_STATE[o.state]:'')+')')+' · 뉴스 범위 밖';
+  }
+  return'이 기업은 아직 수집 범위 밖입니다 · 소식이 없다는 뜻이 아닙니다';
+ }
  const all=N.timeline({sec,news},{companyIds:[key]}).filter(r=>r.channel==='NEWS'||r.source==='SEC'),nD=all.filter(r=>r.channel==='DISCLOSURE').length;
  const word=(st,n)=>st==='known'?n+'건':st==='outside'?'범위 밖':'확인 불가';
  return'공시 '+word(sD,nD)+' · 뉴스 '+word(sN,all.length-nD)+(all.length?' · 가장 최근 '+utc(all[0].time).slice(0,10):'');
@@ -1978,7 +1989,7 @@ function techCard(r){
    :h('div',{class:'sc-row',dataset:{techSwitch:'lines'}},...TECH_LINES.map(([k,ko])=>chip('tech-line-'+k.toLowerCase().replace(/_/g,'-'),ko,V.techLines.has(k),()=>{V.techLines.has(k)?V.techLines.delete(k):V.techLines.add(k);render();}))),
   h('div',{class:'sc-tech-list',dataset:{techList:pat?'pat':'ind'}},
    ...(pat?TECH_PAT_ROWS:TECH_ROWS).map(([id,name,what])=>h('div',{class:'sc-tech-row',dataset:{techRow:id}},h('b',null,name),h('span',{class:'sc-tech-what'},what),
-    h('p',{class:'sc-tech-val'},ram(pat?techPatText(m,id,why,x):techIndText(m,id,why))),
+    h('p',{class:'sc-tech-val'},ram(why?'\u2014':pat?techPatText(m,id,why,x):techIndText(m,id,why))),
     pat?seg(name+' 민감도','sc-tech-sens',...TECH_SENS.map(([k,ko])=>segBtn('tech-sens-'+id+'-'+k,ko,V.techSens[id]===k,()=>{V.techSens={...V.techSens,[id]:k};render();}))):null)),
    pat?null:h('div',{class:'sc-tech-row',dataset:{techDaily:''}},h('b',null,'일일 지표 · 순위'),h('span',{class:'sc-tech-what'},'생산 쪽에서 운영 기업 전체를 같은 날 같은 기준으로 계산한 값'),h('p',{class:'sc-tech-val'},ram(techDailyText(P,r)))),// (its own section: shown whether or not the chart's prices arrived)
    h('p',{class:'sc-sub-title'},pat?'기준 대기 · 계산은 준비됐고 세부 기준 숫자를 정하는 중':'아래 지표는 생산 쪽 계산이 비공개 자료에 실리는 대로 위 「일일 지표」 줄에 값과 순위로 나옵니다'),
@@ -2146,7 +2157,7 @@ function newsCard(){
  const stateD=!sec?'unread':!company?(anyD?'known':'pending'):!secIds.has(key)?'outside':got(sec.companies,key)?'known':'pending';
  const stateN=!news?'unread':!company?(anyN?'known':'pending'):!newsIds.has(key)?'outside':got(news.sources.GDELT,key)||got(news.sources.IR,key)?'known':'pending';
  const WHY={unread:'파일을 읽지 못함',pending:company?'이 기업은 수집 전':'수집된 기업 없음',outside:'이 기업은 수집 범위 밖'};
- if(company&&stateD==='outside'&&stateN==='outside')return box(cover,h('p',{class:'pending',dataset:{newsOutside:''}},'이 기업은 아직 수집 범위 밖입니다 · 소식이 없다는 뜻이 아닙니다'));
+ if(company&&stateD==='outside'&&stateN==='outside')return box(cover,h('p',{class:'pending',dataset:{newsOutside:''}},opLive()?'이 기업은 아직 뉴스 수집 범위 밖입니다 · 소식이 없다는 뜻이 아닙니다 · 공시는 아래 「공시 목록」에서 봅니다':'이 기업은 아직 수집 범위 밖입니다 · 소식이 없다는 뜻이 아닙니다'));
  const all=N.timeline({sec,news},{companyIds:ids}).filter(r=>r.channel==='NEWS'||r.source==='SEC');
  const nD=all.filter(r=>r.channel==='DISCLOSURE').length,nN=all.length-nD;
  const rows=all.filter(r=>V.newsKind==='all'||(V.newsKind==='disclosure')===(r.channel==='DISCLOSURE'));
@@ -2708,7 +2719,7 @@ function askCard(company){
 }
 function placeholder(tabId){
  const t=ST.TABS.find(x=>x.id===tabId);
- const line=tabId==='technical'?pz('기술적 분석은 비공개 구역 전용입니다 (가격에서 나온 값).','기술적 분석은 로그인 뒤 비공개 자료에서 봅니다 (가격에서 나온 값).'):'0단계 뼈대에는 이 탭의 내용이 없습니다 · 준비 중';
+ const line=tabId==='technical'?pz('기술적 분석은 비공개 구역 전용입니다 (가격에서 나온 값).','기술적 분석은 로그인 뒤 비공개 자료에서 봅니다 (가격에서 나온 값).'):M.live&&privOnly()?'준비 중 · 보유와 비중은 아직 연결 전입니다 · 보유가 없다는 뜻이 아닙니다':'0단계 뼈대에는 이 탭의 내용이 없습니다 · 준비 중';
  return card('placeholder',{label:t.ko},head(t.ko+' · '+ST.title(M,V.path)),h('p',{class:'pending',dataset:{notReady:''}},line));
 }
 /* ---------- 비공개 구역 (private hookup, docs/scope/PRIVATE_HOOKUP_CONTRACT_20261206.md) ----------
@@ -2817,7 +2828,7 @@ function privateStrip(P){
  return h('section',{class:'sc-priv-strip',dataset:{privStrip:P.priceSource||''},'aria-label':'비공개 자료'},
   h('span',{class:'chip'},'비공개'),h('span',{class:'sc-priv-strip-text'},privSourceText(P)+' · '+sum),
   btn('priv-board',V.privBoard?'상태 접기':'상태 보기',()=>{V.privBoard=!V.privBoard;render();},{'aria-expanded':String(!!V.privBoard)}),
-  btn('priv-logout','연결 끊기',()=>privEnd(P)));
+  btn('priv-logout',pz('연결 끊기','로그아웃'),()=>privEnd(P)));
 }
 function privateBoard(P){
  const rs=PRIV_SECTIONS.map(([id,ko])=>[id,ko,PV.results[id]||{state:'LOADING',reason:null,asOf:null}]);
@@ -2852,7 +2863,7 @@ function privateZone(){
  // press opens the window at once, so the button and the hint say one press then (Codex #762).
  const gis=!!(W.google&&W.google.accounts&&W.google.accounts.oauth2),ready=PV.login==='LOGIN_READY'||gis;
  const act=signedOut?btn('priv-login',ready?'구글 로그인 창 열기':'로그인',()=>{privReset('LOGIN_WORKING');render();Promise.resolve().then(()=>P.connect()).then((r)=>{privReset(r&&r.prepared===true?'LOGIN_READY':null);render();},(e)=>{const c=e&&typeof e.message==='string'&&/^[A-Z][A-Z0-9_]{1,63}$/.test(e.message)?e.message:'LOGIN_UNAVAILABLE';privReset(c);render();});},{class:'btn solid sc-btn'})
-  :open?h('div',{class:'sc-row'},btn('priv-reload','다시 읽기',()=>{privReset();render();}),btn('priv-logout','연결 끊기',()=>{try{P.disconnect();}catch(_){/* nothing to end */}privReset();render();})):null;
+  :open?h('div',{class:'sc-row'},btn('priv-reload','다시 읽기',()=>{privReset();render();}),btn('priv-logout',pz('연결 끊기','로그아웃'),()=>{try{P.disconnect();}catch(_){/* nothing to end */}privReset();render();})):null;
  const row=([id,ko,r])=>h('li',{class:'sc-priv-row',dataset:{privSection:id,privState:r.state}},
   h('span',{class:'sc-priv-name'},ko),
   h('span',{class:'sc-badge'+(r.state==='AVAILABLE'?' sc-badge-d':r.state==='STALE'?' sc-badge-late':'')},PRIV_STATE[r.state]||r.state),
@@ -2874,7 +2885,14 @@ function gateScreen(){
  const P=privateView(),gate=P?privGate(P):null,signed=gate==='IN',locked=gate==='LOCKED';
  const word=!P||locked?'로그인 연결 전':AUTH.busy?'로그인됨 · 공식 자료 읽는 중':AUTH.reason&&(signed||gateExpired(AUTH.reason))?gateFail(AUTH.reason):signed?'로그인 확인 필요':'로그인 필요';
  const gis=!!(W.google&&W.google.accounts&&W.google.accounts.oauth2),ready=PV.login==='LOGIN_READY'||gis;
- const login=()=>{privReset('LOGIN_WORKING');render();Promise.resolve().then(()=>P.connect()).then((r)=>{privReset(r&&r.prepared===true?'LOGIN_READY':null);render();},
+ const login=()=>{privReset('LOGIN_WORKING');render();Promise.resolve().then(()=>P.connect()).then((r)=>{
+   if(!(r&&r.prepared===true)){privReset(null);render();return;}
+   // Google's sign-in file is here. While the browser still counts this as the same press (userActivation) the window opens
+   // now; otherwise, or when the browser held the window back, the button asks for the second press as before. connect()
+   // makes the same check itself, so nothing ever opens without a press.
+   const u=W.navigator&&W.navigator.userActivation,again=()=>{privReset('LOGIN_READY');render();};
+   if(!u||u.isActive!==true){again();return;}
+   Promise.resolve().then(()=>P.connect()).then(()=>{privReset(null);render();},(e)=>{if(e&&e.message==='LOGIN_REFUSED'){privReset('LOGIN_REFUSED');render();}else again();});},
   (e)=>{const c=e&&typeof e.message==='string'&&/^[A-Z][A-Z0-9_]{1,63}$/.test(e.message)?e.message:'LOGIN_UNAVAILABLE';privReset(c);render();});};
  return h('div',{class:'sc-layout'},h('div',{class:'sc-center'},
   h('section',{class:'sk sc-login',dataset:{login:'',gate:''},'aria-label':'로그인'},h('span',{class:'chip'},'비공개'),h('p',{class:'sc-login-text'},h('b',null,word)),
@@ -2887,7 +2905,7 @@ function gateScreen(){
     signed&&!AUTH.busy?btn('gate-reload','다시 읽기',()=>{if(AUTH.busy)return;askLoad(true);render();}):null,
     signed?btn('gate-logout','로그아웃',()=>{try{P.disconnect();}catch(_){/* nothing to end */}render();}):null,
     btn('gate-example','예시 화면 보기',()=>{M=EXAMPLE;V.path=ST.parseHash(M,'').path;AUTH.mode='example';V.zone='public';fromHash();focusKey('gate-back');})),
-   P&&!locked&&!signed?h('p',{class:'reason',dataset:{privLoginHow:ready?'one':'two'}},ready?'누르면 구글 로그인 창이 열립니다 · 자동 로그인은 없습니다':'두 번 누릅니다: 첫 번째는 구글 로그인 파일을 불러오고, 두 번째에 로그인 창이 열립니다 · 자동 로그인은 없습니다'):null,
+   P&&!locked&&!signed?h('p',{class:'reason',dataset:{privLoginHow:ready?'one':'two'}},ready?'누르면 구글 로그인 창이 열립니다 · 자동 로그인은 없습니다':'누르면 구글 로그인 창이 열립니다 · 창이 바로 열리지 않으면 바뀐 단추를 한 번 더 누르세요 · 자동 로그인은 없습니다'):null,
    h('p',{class:'reason'},'예시 화면은 실제 기업과 숫자가 아닌 묶음 안의 예시 자료만 보여 줍니다'))));
 }
 // The reader is asked once per session number; a later answer of an older session is dropped.
