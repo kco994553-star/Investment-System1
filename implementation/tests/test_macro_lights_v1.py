@@ -275,6 +275,29 @@ def tamper_cases():
     return [flip, gap, yoy, run, sha, extra, key, state, config, asof, null, source]
 
 
+@pytest.mark.parametrize('lit', [True, False])
+@pytest.mark.parametrize('delay', [0, 3])
+@pytest.mark.parametrize('name', ['employment', 'inflation', 'curve'])
+def test_lit_rejects_numeric_boolean_aliases(tmp_path, name, delay, lit):
+    inputs = {} if lit else dict(
+        bls_body=bls(unrate=[4.0] * 15, cpi={(2025, 9): '100.0', (2026, 9): '101.0'}),
+        curves=curve_years('2026-11-01'),
+    )
+    out = macro(tmp_path, manifest(tmp_path, **inputs), NOW + timedelta(days=delay))
+    row = out['data']['macro_lights_v1']['lights'][name]
+    assert row['lit'] is lit
+    assert row['state'] == ('STALE' if delay else 'LIVE')
+    require_public_screen('macro-screen.json', out)
+    if shutil.which('node'):
+        assert node_validate(out) == 0
+    for value in (int(lit), float(lit)):
+        row['lit'] = value
+        with pytest.raises(ValueError, match='PUBLIC_SCREEN_INVALID'):
+            require_public_screen('macro-screen.json', out)
+    if shutil.which('node'):
+        assert node_validate(out) != 0
+
+
 @pytest.mark.parametrize('change', tamper_cases())
 def test_python_validator_rejects_incoherent_lights_block(tmp_path, change):
     out = macro(tmp_path, manifest(tmp_path))

@@ -195,7 +195,8 @@ def require_block(block, sources, cut, ttl_seconds, states, clock):
         row = block["lights"][name]
         _need(isinstance(row, dict) and set(row) == set(ROW_KEYS))
         _need(all(row[k] == v for k, v in META[name].items()))
-        _need(row["state"] in ("LIVE", "STALE", "NOT_AVAILABLE") and row["lit"] in (True, False, None))
+        _need(row["state"] in ("LIVE", "STALE", "NOT_AVAILABLE"))
+        _need(row["lit"] is None or type(row["lit"]) is bool)
         _need(isinstance(row["inputs"], list) and len(row["inputs"]) <= (MAX_CURVE_BODIES if name == "curve" else 1))
         stamps = []
         for item in row["inputs"]:
