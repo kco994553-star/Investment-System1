@@ -5,7 +5,7 @@ evidence is supplied by the caller and retained, never inferred from a ticker or
 """
 from calendar import monthrange
 from datetime import date, timedelta
-from decimal import Decimal, InvalidOperation, localcontext
+from decimal import Context, Decimal, InvalidOperation, ROUND_HALF_EVEN, localcontext
 import hashlib
 import json
 from pathlib import Path
@@ -126,8 +126,7 @@ def measure(rows, *, signal_day, symbol, series_id, evidence, liquidity_rows=Non
               if p is not None and p > 0 and not any(
                   not q.startswith(irrelevant_to_close) for q in by_day[day].get('quality_reasons', []))}
     metrics = {}
-    with localcontext() as ctx:
-        ctx.prec = SETTINGS['price_decimal_precision']
+    with localcontext(Context(prec=SETTINGS['price_decimal_precision'], rounding=ROUND_HALF_EVEN)):
         for months, anchor in anchors.items():
             wanted = sessions(anchor, end)
             observed = sum(d in prices for d in wanted)
@@ -170,8 +169,7 @@ def measure(rows, *, signal_day, symbol, series_id, evidence, liquidity_rows=Non
                 raise ValueError('CONFLICTING_DAY')
             liquidity_days[key]=row
         liquidity_rows=list(liquidity_days.values())
-    with localcontext() as ctx:
-        ctx.prec = SETTINGS['liquidity_decimal_precision']
+    with localcontext(Context(prec=SETTINGS['liquidity_decimal_precision'], rounding=ROUND_HALF_EVEN)):
         liquid = liquidity.summarize(list(by_day.values()) if liquidity_rows is None else liquidity_rows, signal_day=signal_day, symbol=symbol)
     reasons = []
     if not _identity(evidence):
