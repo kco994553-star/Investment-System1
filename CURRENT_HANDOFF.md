@@ -1,5 +1,13 @@
 # 현재 인수인계 — 2026-11-01
 
+## 2026-12-24 통합 기록 (07:42 UTC)
+
+- 공개 기본 가지에서 #812의 독립 검토 SHA `9add70ae1b138a489c66142be13153f2821005a2`를 `6643d17b2457d6c80e243d1293bc2b8aee5cef1a`로 병합했다. 직전 기본 가지는 `403b19b1`이다. 화면·CSS·시험 및 화면 해시 두 줄을 변경했다. 가드 규칙 변경은 없다.
+- [독립 재검토](https://github.com/kco994553-star/Investment-System1/pull/812#issuecomment-7995191358) 차단 0건, 병합 전 검사 성공 7건과 조건부 생략 2건을 확인했다. 병합본 로컬 빌드 191개, 가드 2종, CSS와 JS 해시 일치를 확인했다.
+- Pages에는 아직 #812가 게시되지 않았다. 마지막 정상 화면 코드는 `403b19b1`이다. 실제 로그인 점검 11항목은 미확인이다. 화면 게시 전 대표 확인이 필요하다.
+- 12/24 [공개 입력 실행](https://github.com/kco994553-star/Investment-System1/actions/runs/51492462591)은 수집 성공 후 브라우저 검증 실패로 게시와 날짜별 릴리스를 생략했다. 이전 자료를 보존한다.
+- 인수 관련 열린 PR은 #813, #814, #815이며 결정 대장은 #640에서 관리 중이다. #811 연구 가지 병합과 공식 판 시험, 재무 차트 공개 생산은 각각 대표 결정 대기다. 다음 작업은 운영 연속성 확인과 게시 전후 검증이다.
+
 ## 2026-12-23 담당 변경
 
 담당은 [START_HERE 4절](START_HERE.md#main-20261223)과 D-20261223-MAIN을 따른다. 아래 과거 SHA와 PR 현황은 작업 시작 시 원격에서 다시 확인한다. 인수 기록은 [#437](https://github.com/kco994553-star/Investment-System1/pull/437#issuecomment-7991638057), Main 인계 문서는 [docs/MAIN_HANDOVER.md (#814)](https://github.com/kco994553-star/Investment-System1/pull/814/files), 화면 인계 문서는 #813, 결정 기록은 #640에 있다. 기존 예약은 유지한다.
@@ -68,7 +76,7 @@
 
 | PR·작업 | 담당 | 시작 (UTC) | 상태·다음 |
 | --- | --- | --- | --- |
-| [인수 조율 #437](https://github.com/kco994553-star/Investment-System1/pull/437#issuecomment-7991638057) | Codex Main | 12/23 11:56 | 담당 기록 정리 및 환경 재현, 별도 검토 대기 |
+| [인수 조율 #437](https://github.com/kco994553-star/Investment-System1/pull/437#issuecomment-7991638057) | Codex Main | 12/23 11:56 | 환경 재현 완료, #815 문서 보완분 재검토 대기 |
 | [#456](https://github.com/kco994553-star/Investment-System1/pull/456) 중앙 V 기준일: IEX 목록의 비거래일 파일 건너뛰기 | Main | 11/01 03:10 | **병합됨**(11/03 08:43 UTC, 오너 승인 머리 `a922d6eb` 한정, 병합 SHA `fb0ffcab67e44c9d681211a579aeab6a09a86f31`). 병합 직전 머리·파일 3개·변경 내용이 승인 때와 같음을 확인(조회). 병합 뒤 `private-boundary-push` [41605364088](https://github.com/kco994553-star/Investment-System1/actions/runs/41605364088) 성공, 배포 없음(조회). **실게시 검증은 별도:** 병합 뒤 첫 정기 실행에서 실행 ID·선택 IEX 파일 날짜와 기대 거래일·공개 `attempt_state`·실제 `qgv-official.json` 기준일을 함께 확인(4·6절). 11/03 08:47 UTC IEX 목록의 마지막 TOPS 1.6 파일은 `20261031`(토요일 3,178,963 bytes)이고 `20261102`는 아직 없음(조회, 목록만) |
 | [#457](https://github.com/kco994553-star/Investment-System1/pull/457) 결정 기록 11/01 2차·보완, DC-41, 연구 설정 10절(이 문서도 여기서 갱신) | Main | 11/01 03:00 | CI 성공(조회). 오너 승인 뒤 병합. 결정 대기 `EXP-CALC-ALIGN`(`EXP-SCORING-POP`은 11/01 4차 C2로 결정, DC-43) **DC-42 역할 확대**(정본 4개·START_HERE 4.1절 공통 파일 규칙)와 새 결정 대기 `EXP-T-OPEN-DEF`(체결가 시가의 뜻)도 이 PR |
 | [#455](https://github.com/kco994553-star/Investment-System1/pull/455) 자료층 브라우저 시험 경합 고침(시험만) | Main | 11/01 03:15 | CI 성공(조회). 오너 검토 뒤 병합(11/01 결정 12) |
