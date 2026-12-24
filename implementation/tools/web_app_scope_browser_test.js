@@ -603,6 +603,14 @@ async function privateDetail(browser, server) {
           const c = p; return { day, open: o.toFixed(2), high: (Math.max(o, c) + 1).toFixed(2), low: (Math.min(o, c) - 1).toFixed(2), close: c.toFixed(2), volume: '1000' }; });
         pack.sections.company_prices = { ABNB: { ...one, symbol: 'ABNB', bars } }; };
       const tech = async (edit, key = KEY) => { const c = await open(width, pinned.publication_id, edit);
+        await c.page.addInitScript(() => {
+          const draw = CanvasRenderingContext2D.prototype.fillText;
+          window.__ticks = [];
+          CanvasRenderingContext2D.prototype.fillText = function (text, x, y, ...rest) {
+            if (this.canvas.matches('[data-tech-chart]')) window.__ticks.push({ text, x, y, w: this.measureText(text).width });
+            return draw.call(this, text, x, y, ...rest);
+          };
+        });
         await c.page.goto(server.base + 'app-scope.html'); await c.page.locator('[data-band=live]').waitFor();
         await c.page.click('[data-k=zone-private]'); await c.page.waitForFunction(() => { const e = document.querySelector('[data-priv-strip]'); return !!e && !e.textContent.includes('읽는 중'); });
         await c.page.fill('[data-k=search]', key.split(':')[1]); await c.page.locator(`[data-hit="${key}"]`).click(); await c.page.locator('[data-card=company]').waitFor();
@@ -613,6 +621,16 @@ async function privateDetail(browser, server) {
         return { ink, head: c.querySelector('.sc-tech-head').textContent, rows: [...c.querySelectorAll('[data-tech-row]')].map((r) => [r.dataset.techRow, r.querySelector('.sc-tech-val').textContent, r.querySelector('.sc-tech-val').textContent === r.querySelector('[data-ram-price]').textContent]),
           wait: c.querySelectorAll('[data-tech-wait] span').length, shape: [c, ...c.querySelectorAll('*')].map((e) => e.tagName + ' ' + [...e.attributes].map((a) => a.name + '=' + a.value).sort().join(' ')) }; });
       const a2 = await tech(longBars(false)), ind = await look(a2.page);
+      const axes = async (page) => page.evaluate(() => {
+        const last = window.__ticks.map(t => t.text).lastIndexOf('USD');
+        const labels = window.__ticks.slice(last + 1);
+        const dates = labels.slice(3);
+        return [last >= 0, labels.slice(0, 3).every((t, i) => Number.isFinite(Number(t.text)) && (!i || Number(t.text) < Number(labels[i-1].text))),
+          dates.length >= 2 && dates.every((t, i) => /^\d{4}-\d{2}-\d{2}$/.test(t.text) && t.x + t.w <= 720 && (!i || t.x > dates[i-1].x + dates[i-1].w)),
+          dates[0]?.text, dates.at(-1)?.text];
+      });
+      const sample = hookupCopy({edit:longBars(false)}).pack.sections.company_prices.ABNB.bars;
+      same(await axes(a2.page), [true,true,true,sample.at(-126).day,sample.at(-1).day], L('tech: currency, price scale and non-overlapping dates for six months'));
       ok(ind.ink > 1500 && ind.head.startsWith('일봉 300개 · ') && ind.head.includes(' · 가격 기준 미조정'), L('tech: candles drawn, the headline names the bars — ' + ind.ink));
       same([ind.rows.map((r) => r[0]), ind.rows.every((r) => r[2]), ind.wait], [['ma', 'rsi', 'macd', 'boll', 'atr'], true, 15], L('tech 지표: five rows as RAM text, fifteen waiting'));
       ok(/^5일 \d/.test(ind.rows[0][1]) && /120일 \d/.test(ind.rows[0][1]) && /^\d/.test(ind.rows[1][1]) && ind.rows[2][1].startsWith('MACD ') && ind.rows[3][1].startsWith('상단 ') && /^\d/.test(ind.rows[4][1]), L('tech 지표: every row has its value — ' + ind.rows.map((r) => r[1].slice(0, 18)).join(' | ')));
@@ -676,6 +694,7 @@ async function privateDetail(browser, server) {
       ok((await look(a2.page)).ink !== bare.ink, L('tech: another range draws another picture'));
       // 차트 패턴: three families with what the engine found, seventeen waiting
       await a2.page.click('[data-k=tech-range-all]'); await a2.page.click('[data-k=tech-pat]');
+      same(await axes(a2.page), [true,true,true,sample[0].day,sample.at(-1).day], L('tech: the whole range uses the actual first and last trading days'));
       const pat = await look(a2.page);
       same([pat.rows.map((r) => r[0]), pat.rows.every((r) => r[2]), pat.wait], [['zone', 'box', 'dbl'], true, 17], L('tech 패턴: three rows as RAM text, seventeen waiting'));
       ok(/^\d+개 · /.test(pat.rows[0][1]) && pat.rows[1][1].includes('확인선 ') && pat.rows[2][1].includes('이중 ') && pat.rows.every((r) => r[1].includes('가격 연속성 미확인')), L('tech 패턴: zones, a box and a double are found, continuity said to be unconfirmed — ' + pat.rows.map((r) => r[1].slice(0, 24)).join(' | ')));

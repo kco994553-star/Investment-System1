@@ -2029,7 +2029,7 @@ function drawTechChart(c){
  const g=c.getContext&&c.getContext('2d');if(!g)return;
  const Wd=c.width,Ht=c.height,id=V.path.company,x=id!==null?PRICES[id]:null,m=x?techModel(x):null,css=W.getComputedStyle(root),tok=(n,d)=>css.getPropertyValue(n).trim()||d;
  const ink=tok('--ink','#161616'),hair=tok('--hair','#D6D6D6'),dash=tok('--dash','#808080'),bg=tok('--bg','#ffffff'),soft=tok('--soft','#F4F4F4');
- g.clearRect(0,0,Wd,Ht);g.setLineDash([]);g.lineWidth=1;g.strokeStyle=hair;g.beginPath();g.moveTo(8,Ht-16.5);g.lineTo(Wd-8,Ht-16.5);g.stroke();
+ g.clearRect(0,0,Wd,Ht);g.setLineDash([]);g.lineWidth=1;
  if(!m||m.bars.length<2){canvasNote(g,Wd,Ht,'차트 없음 · 아래 문장 참고');return;}
  const span=(TECH_RANGES.find(t=>t[0]===V.techRange)||TECH_RANGES[1])[1],from=span?Math.max(0,m.bars.length-span):0,view=m.bars.slice(from),n=view.length;
  // Only the candle needs the whole bar: the price range and the lines are made from whatever is there (closes, line values).
@@ -2042,7 +2042,31 @@ function drawTechChart(c){
  for(const[vals]of lines)for(const v of vals)if(Number.isFinite(v)){lo=Math.min(lo,v);hi=Math.max(hi,v);}
  if(!Number.isFinite(lo)||!Number.isFinite(hi))return;
  const pad=(hi-lo)*.04||1;lo-=pad;hi+=pad;
- const L=10,R=Wd-10,T=8,B=Ht-22,step=(R-L)/n,X=i=>L+step*(i+.5),Y=v=>B-(B-T)*(v-lo)/(hi-lo),at=(day)=>{const i=view.findIndex(b=>b.day>=day);return i<0?null:i;};
+ // Axes share the candle coordinates. Keep all prices and trading days in canvas pixels.
+ const font=Math.min(32,Math.max(16,Math.ceil(12*Wd/(c.clientWidth||Wd))));
+ const digits=Math.max(2,Math.min(8,Math.ceil(-Math.log10((hi-lo)/4))));
+ const ticks=[hi,(hi+lo)/2,lo].map(v=>fx(v,digits));
+ g.save();g.font=font+'px sans-serif';
+ const measure=t=>g.measureText(t).width;
+ const gutter=Math.min(Wd*.34,Math.ceil(Math.max(...ticks.map(measure),measure(m.currency||'')))+22);
+ const L=12,R=Wd-gutter,T=font*1.8,B=Ht-font*1.7,step=(R-L)/n,X=i=>L+step*(i+.5),Y=v=>B-(B-T)*(v-lo)/(hi-lo),at=(day)=>{const i=view.findIndex(b=>b.day>=day);return i<0?null:i;};
+ g.fillStyle=tok('--muted','#5C5C5C');g.textAlign='right';g.textBaseline='middle';
+ if(m.currency)g.fillText(m.currency,Wd-10,font*.65,gutter-18);
+ ticks.forEach((label,i)=>{
+  const y=Math.round(T+(B-T)*i/2)+.5;
+  g.strokeStyle=hair;g.beginPath();g.moveTo(L,y);g.lineTo(R,y);g.stroke();
+  g.fillText(label,Wd-10,y,gutter-18);
+ });
+ // Use actual bar dates, never interpolated calendar dates across a market closure.
+ const dayWidth=measure('0000-00-00'),count=Math.min(n,Math.max(2,Math.min(4,Math.floor((Wd-20)/(dayWidth+font)))));
+ let end=0;
+ for(let j=0;j<count;j++){
+  const i=Math.round(j*(n-1)/(count-1)),day=view[i].day;
+  const x=Math.min(Wd-10-dayWidth,Math.max(10,X(i)-dayWidth/2));
+  if(x<end)continue;
+  g.textAlign='left';g.fillText(day,x,Ht-font*.72);end=x+dayWidth+8;
+ }
+ g.restore();
  // marks under the candles: zones as bands, a box as its two edges, a double as its two points and the middle line
  if(V.techSub==='pat'){
   if(V.techMarks.has('zone'))for(const{f}of techObjects(m,'zone',techSource(x,m,'zone').src)){const y1=Y(f.detail.high),y2=Y(f.detail.low);if(y2<T||y1>B)continue;g.fillStyle=soft;g.fillRect(L,Math.max(T,y1),R-L,Math.max(2,Math.min(B,y2)-Math.max(T,y1)));g.strokeStyle=dash;g.setLineDash([4,3]);g.strokeRect(L+.5,Math.round(Math.max(T,y1))+.5,R-L-1,Math.max(2,Math.round(Math.min(B,y2)-Math.max(T,y1))));g.setLineDash([]);}
@@ -3109,6 +3133,7 @@ function fromHash(){if(!M)return;const prev=LAST_HASH,now=location.hash;HASH_Y[p
 function fromHashAt(){const r=ST.parseHash(M,location.hash);V.tab=r.tab;const before=scope();V.path=r.path;if(!sameScope(before,scope())){V.conditions=V.conditions.filter(c=>c.kind!=='sector'&&c.kind!=='industry');V.more=PAGE;V.opMore=30;}V.preview=null;render();}
 W.addEventListener('hashchange',fromHash);
 PC.addEventListener('change',()=>{V.sheet=false;V.preview=null;render();});
+W.addEventListener('resize',()=>{const c=root.querySelector('canvas[data-tech-chart]');if(c)drawTechChart(c);});
 W.addEventListener('resize',fitPager);W.addEventListener('resize',fitTop);
 function start(res,s){
  if(privOnly()){
