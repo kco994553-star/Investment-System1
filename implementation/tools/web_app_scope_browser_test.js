@@ -370,6 +370,16 @@ async function privateZone(browser, server) {
 // 개인 V · 배수 in the private zone: the price-derived rows of a company's QGV detail take their value from the private snapshot
 // (hookup section valuation_rows) through the detail part's privateDetail. The synthetic pack is edited in the test to the
 // screen's own publication and companies. Scores and public rows are unchanged; private numbers are [data-ram-price] text only.
+async function checkEmptyRows(page, key, count) {
+  const toggle = page.locator('[data-k=rows-' + key + ']'), rows = page.locator('#sc-rows-' + key);
+  const state = async () => [await toggle.getAttribute('aria-expanded'), await rows.isVisible(), await page.locator('[data-card=' + key + '] .reason').first().isVisible()];
+  same(await state(), ['false', false, true], key + ' folds empty rows but keeps the reason');
+  await toggle.press('Enter');
+  same(await state(), ['true', true, true], key + ' expands by keyboard');
+  same(await rows.locator(key === 'phase' ? '[data-phase-sector]' : '[data-radar-axis]').count(), count, key + ' keeps the list');
+  await toggle.click();
+  same(await state(), ['false', false, true], key + ' collapses again');
+}
 async function privateDetail(browser, server) {
   const crypto = require('node:crypto'), impl = path.join(__dirname, '..');
   const template = JSON.parse(fs.readFileSync(path.join(impl, 'tests/fixtures/sec_qgv2_vectors_v1.json'), 'utf8')).base;
@@ -798,6 +808,7 @@ async function privateDetail(browser, server) {
       await c.page.click('[data-k=tab-leaderboard]');
       same(await c.page.$$eval('[data-card=radar], [data-radar-chart]', (l) => l.length), 0, L('공개: no radar card'));
       await home(c, KEY);
+      ok(await c.page.locator('[data-radar-axes]').isVisible(), L('populated radar stays open'));
       const r0 = await look(c.page);
       same([r0.lines.length, r0.axes.length, r0.ram], [4, 6, true], L('radar: four legend lines and six axis rows, all RAM text'));
       same(r0.axes[0], '기업 10 · 시장 49 (유효 6) · 섹터 41 (유효 5) · 하위 산업 NA · 중앙값 게시 전', L('radar: the Q row as the record gives it'));
@@ -811,6 +822,7 @@ async function privateDetail(browser, server) {
       const rOut = await look(c.page);
       same([rOut.ink < r0.ink / 2, rOut.said.startsWith('레이더를 읽지 못했습니다 · 범위 밖'), [...rOut.lines, ...rOut.axes].every((t) => t === '—'), rOut.shape], [true, true, true, r0.shape],
         L('radar: a company outside the private file — said once, a dash in each of the ten lines, only the grid, the same elements'));
+      await checkEmptyRows(c.page, 'radar', 6);
       // #746 review: a comparison line with one valid axis is still seen (a ring at that vertex), unlike one with none
       { const lone = (q) => (pack) => { const rec = pack.sections.stat_radar.companies[keys[0]], cell = (v) => (v === null ? { value: null, reason: 'PRICE_PHASE_PENDING', n: 6 } : { value: v, reason: null, n: 6 });
           for (const [i, a] of ['q', 'g', 'v', 'price_stability', 'drawdown_defense', 'relative_strength'].entries()) { rec.axes[a] = { value: null, reason: 'PRICE_PHASE_PENDING' }; rec.comparisons.market.axes[a] = cell(i === 0 ? q : null); rec.comparisons.market.median.axes[a] = cell(i === 0 ? q : null); rec.comparisons.sector.axes[a] = { value: null, reason: 'PRICE_PHASE_PENDING', n: 5 }; rec.comparisons.sector.median.axes[a] = { value: null, reason: 'PRICE_PHASE_PENDING', n: 5 }; } };
@@ -844,8 +856,10 @@ async function privateDetail(browser, server) {
       same(await c.page.evaluate((d) => [window.__storage, [...document.querySelectorAll('[data-card=phase] *')].flatMap((e) => [...e.attributes].map((x) => x.value)).filter((v) => v.includes(d)).length], day), [0, 0], L('phase: nothing stored, nothing of the snapshot in an attribute'));
       await invariants(c.page, L('phase'));
       // without the section: every line says so, the same elements and attributes
+      ok(await c.page.locator('[data-phase-sectors]').isVisible(), L('populated sectors stay open'));
       const none = await macro((pack) => { delete pack.sections.market_snapshot; }), pn = await look(none.page);
       const said = await none.page.$eval('[data-card=phase] .reason', (e) => e.textContent);
+      await checkEmptyRows(none.page, 'phase', 10);
       same([said.startsWith('시장 위치를 읽지 못했습니다'), [...Object.values(pn.lines), ...Object.values(pn.sectors)].every((t) => t === '\u2014'), pn.shape], [true, true, ph.shape], L('phase: the section is not published — said once, a dash in each line and sector row (2026-12-18 review: no repeated notice), the same elements and attributes — ' + JSON.stringify(Object.values(pn.lines).map((t) => t.slice(0, 40))) + ' ' + pn.shape.filter((x, i) => x !== ph.shape[i]).slice(0, 3).join(' | ')));
       // #747 review: the card does not hang on the public publication — with the public file missing (404) and a good private
       // pack it is still shown; the public macro cards keep their own condition (the tab's placeholder stands in)
@@ -1734,6 +1748,24 @@ async function privOnlyWalk(browser, server) {
       await c.page.locator('[data-band=private]').waitFor();
       const expected = day === D1 ? bands[1].replace('부터)', '부터) · 가격 갱신 지연 (기준일 ' + D1 + ')') : bands[2];
       same(await bandText(c.page), expected, L('price delay depends on the edition day, not the switch day: ' + day));
+      await c.context.close();
+    }
+    // Weekdays, not exchange sessions. KST midnight is still the previous UTC afternoon.
+    if (width === 390) for (const [day, now, late] of [
+      [D1, '2026-12-24T00:00:00+09:00', false],
+      [D1, '2026-12-23T23:59:59.999Z', false],
+      [D1, '2026-12-24T00:00:00Z', true],
+      [D1, '2026-12-24T09:00:00+09:00', true],
+      ['2026-12-23', '2026-12-28T12:00:00Z', false], // Thu + Fri (Christmas), weekend excluded
+      ['2026-12-23', '2026-12-29T00:00:00Z', true],
+      ['2026-12-30', '2027-01-04T12:00:00Z', false], // Thu + Fri (New Year's Day)
+      ['2026-12-30', '2027-01-05T00:00:00Z', true],
+    ]) {
+      const c = await open(width, { signedIn: true, src: { price_source: 'KIS_CLOSE', price_source_since: D1 }, day, now });
+      await c.page.locator('[data-band=private]').waitFor();
+      const band = await bandText(c.page);
+      ok(band.includes('기준일 ' + day) && band.includes('KIS 정규장 종가') && band.includes('가격 갱신 지연') === late,
+        L('completed UTC weekdays from ' + day + ' at ' + now));
       await c.context.close();
     }
     // 8. Values under [data-ram-price] only: two price series for the same company give the same elements and attributes.

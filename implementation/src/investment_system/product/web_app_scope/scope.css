@@ -569,3 +569,10 @@ button.sc-ch-row{cursor:pointer}
 .sc-rs-list li{display:flex;justify-content:space-between;gap:10px;font-size:15px;min-width:0}
 .sc-rs-list li span{min-width:0;overflow-wrap:anywhere}
 .sc-fin-years{display:block;opacity:.8;overflow-wrap:anywhere}
+
+/* Without :has support, keep the original rows visible. */
+.sc-rows-toggle.btn{display:none}
+@supports selector(:has(*)){
+ .sc-rows-toggle.btn:has(>span:not(:empty)){display:inline-flex;min-height:44px}
+ .sc-rows-toggle[aria-expanded="false"]:has(>span:not(:empty))+div{display:none}
+}

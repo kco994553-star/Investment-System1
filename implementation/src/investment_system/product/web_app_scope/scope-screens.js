@@ -130,7 +130,8 @@ function openCompany(id){go(ST.companyPath(M,M.byId.get(id)));}
 function priceLate(day){
  if(typeof day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(day))return false;
  const t=Date.parse(day+'T00:00:00Z'),now=Date.now();if(!Number.isFinite(t))return false;
- let n=0;for(let d=t+864e5;d<now-864e5;d+=864e5){const w=new Date(d).getUTCDay();if(w&&w<6)n++;}
+ // Count a UTC weekday as soon as its following midnight is reached, including that exact instant.
+ let n=0;for(let d=t+864e5;d<=now-864e5;d+=864e5){const w=new Date(d).getUTCDay();if(w&&w<6)n++;}
  return n>2;
 }
 // V's price source (D-1216-6-5): the band and the company's V line say it; the switch day stays the same in later editions.
@@ -1462,6 +1463,9 @@ const RADAR_AXES=[['q','Q 품질'],['g','G 성장'],['v','V 가치'],['price_sta
 const RADAR_LINES=[['company','기업'],['market','시장'],['sector','섹터'],['subindustry','하위 산업']];
 const RADAR_WHY={PEER_COUNT_LT_5:'비교 기업 5곳 미만',INDUSTRY_UNASSIGNED:'하위 산업 미배정',SECTOR_UNASSIGNED:'섹터 미배정',MEDIAN_NOT_PUBLISHED:'중앙값 게시 전',MARKET_COMPARISON_PENDING:'시장 비교 게시 전',
  TYPE_UNCONFIRMED:'유형 미확정',PRICE_PHASE_PENDING:'가격 축 생산 전',NOT_IN_PACK:'비공개 자료에 이 기업이 없습니다',RADAR_VIEW_INVALID:'형식이 맞지 않아 받지 않았습니다',RADAR_READ_FAILED:'읽지 못했습니다',RADAR_PART_MISSING:'레이더 부품을 읽지 못했습니다'};
+const missingLabel=(state,reason)=>state==='OUT_OF_SCOPE'||reason==='PRIVATE_COMPANY_NOT_FOUND'?'범위 밖'
+ :state==='NOT_COLLECTED'||reason==='NOT_PUBLISHED'?'자료 없음 · 아직 게시 전'
+ :['PRIVATE_NOT_READY','ROUTE_NOT_FOUND','READER_PENDING'].includes(reason)?'준비 중':'조회 실패';
 const radarWhy=(code)=>RADAR_WHY[code]||privWhy(code)||'사유 없음';
 function askRadar(P,r){
  const id=r.company_id,sec=PV.results.stat_radar,under=sec?sec.state:null,was=RADAR[id];
@@ -1474,21 +1478,37 @@ function askRadar(P,r){
   .then(o=>{if(RADAR!==mine||mine[id]!==now)return;now.out=o&&typeof o.state==='string'?o:{state:'UNAVAILABLE',reason:'RADAR_VIEW_INVALID'};if(V.zone==='private'&&V.path.company===id)render();});
 }
 const radarOk=(o)=>!!o&&(o.state==='LIVE'||o.state==='STALE')&&Array.isArray(o.lines);
+// Keep the same elements and attributes across private responses. Only a user action
+// changes aria-expanded. The reason for missing data always stays outside the fold.
+function emptyRows(key,label,waiting,...rows){
+ const id='sc-rows-'+key;
+ // A later response can redraw the page while the reader is viewing the list.
+ const previous=root.querySelector('[data-k="rows-'+key+'"]');
+ const expanded=previous&&previous.getAttribute('aria-expanded')==='true';
+ const toggle=btn('rows-'+key,ram(waiting?label+(expanded?' 접기':' 펼치기'):''),e=>{
+  const b=e.currentTarget,open=b.getAttribute('aria-expanded')!=='true';
+  b.setAttribute('aria-expanded',String(open));
+  b.firstChild.textContent=label+(open?' 접기':' 펼치기');
+ },{class:'btn sc-btn sc-rows-toggle','aria-expanded':String(!!expanded),'aria-controls':id});
+ return h('div',null,toggle,h('div',{id},...rows));
+}
 function radarCard(r){
  const P=privSignedIn();if(!P)return null;
  askRadar(P,r);
- const o=RADAR[r.company_id].out,ok=radarOk(o),wait=!o?'비공개 자료를 읽는 중입니다':ok?null:'레이더를 읽지 못했습니다 · '+({NOT_COLLECTED:'아직 수집 전',OUT_OF_SCOPE:'범위 밖',UNAVAILABLE:'받지 못함'}[o.state]||o.state)+(o.reason?' · '+radarWhy(o.reason):'');
+ const o=RADAR[r.company_id].out,ok=radarOk(o),wait=!o?'비공개 자료를 읽는 중입니다':ok?null:'레이더를 읽지 못했습니다 · '+missingLabel(o.state,o.reason)+(o.reason?' · '+radarWhy(o.reason):'');
  const line=(scope)=>ok?o.lines.find(l=>l.scope===scope)||null:null;
  const cell=(l,i)=>{if(!l||!l.axes)return'NA'+(l&&l.reason?' · '+radarWhy(l.reason):'');const c=l.axes[i];return c.value!==null?fx(c.value,0)+(c.n!==undefined?' (유효 '+c.n+')':''):'NA · '+radarWhy(c.reason)+(c.n!==undefined?' ('+c.n+'곳)':'');};
  // The wait or failure sentence is said once (above the legend); the ten lines below keep their places with a dash.
  const legend=(scope,ko,mark)=>{const l=line(scope);return wait?'—':(mark+' '+ko+(l&&l.name?' · '+l.name:'')+(scope!=='company'&&l&&l.members!==null?' · 비교 기업 '+l.members+'곳 · 중앙값':'')+(l&&!l.axes?' · NA · '+radarWhy(l.reason):''));};
  const title='스탯 레이더 · '+r.display_name;
  return card('radar',{label:title},privHead(title,'스탯'),
-  h('canvas',{class:'sc-priv-chart sc-radar-chart',width:'440',height:'400',dataset:{radarChart:''},role:'img','aria-label':'비공개 스탯 레이더 · 값은 아래 줄에 있습니다'}),
   h('p',{class:'reason'},ram(wait||('평가일 '+o.asOf+(o.state==='STALE'?' · 갱신 지연':'')+' · 점수는 0~100 표시 점수 · 가격에서 나온 축 포함'))),
+  emptyRows('radar','레이더 6개 축',wait,
+  h('canvas',{class:'sc-priv-chart sc-radar-chart',width:'440',height:'400',dataset:{radarChart:''},role:'img','aria-label':'비공개 스탯 레이더 · 값은 아래 줄에 있습니다'}),
   h('div',{class:'sc-radar-legend',dataset:{radarLegend:''}},...RADAR_LINES.map(([scope,ko],i)=>h('p',{class:'sc-radar-line',dataset:{radarLine:scope}},ram(legend(scope,ko,['━━','╌╌','┈┈','─ ·'][i]))))),
   h('div',{class:'sc-tech-list',dataset:{radarAxes:''}},...RADAR_AXES.map(([id,ko],i)=>h('div',{class:'sc-tech-row',dataset:{radarAxis:id}},h('b',null,ko),
    h('p',{class:'sc-tech-val'},ram(wait?'—':RADAR_LINES.map(([scope,name])=>name+' '+cell(line(scope),i)).join(' · ')))))),
+  ),
   h('p',{class:'reason'},'기업과 세 비교군(시장 · 섹터 · 하위 산업)의 중앙값입니다 · 공식 점수와 순위는 그대로이고 여기서 다시 계산하지 않습니다'));
 }
 function drawRadar(c){
@@ -1533,7 +1553,7 @@ const phaseWhy=(c)=>PHASE_WHY[c]||c||'사유 없음';
 const PHASE_MEMO=new WeakMap();
 function phaseModel(P){
  let res=null;try{res=P.peek('market_snapshot');}catch(_){res=null;}
- if(!res||(res.state!=='AVAILABLE'&&res.state!=='STALE')){const kept=PV.results.market_snapshot;return{wait:kept&&kept.state==='LOADING'?'비공개 자료를 읽는 중입니다':'시장 위치를 읽지 못했습니다'+(kept&&kept.reason?' · '+(privWhy(kept.reason)||kept.reason):'')};}
+ if(!res||(res.state!=='AVAILABLE'&&res.state!=='STALE')){const kept=PV.results.market_snapshot;return{wait:kept&&kept.state==='LOADING'?'비공개 자료를 읽는 중입니다':'시장 위치를 읽지 못했습니다 · '+missingLabel(kept&&kept.state,kept&&kept.reason)+(kept&&kept.reason?' · '+(privWhy(kept.reason)||kept.reason):'')};}
  const Part=W.IS2ScopeParts&&W.IS2ScopeParts.privateMarketPhase;
  if(!Part||typeof Part.calculate!=='function')return{wait:'시장 위치 계산 부품을 읽지 못했습니다'};
  let out=PHASE_MEMO.get(res.value);
@@ -1625,11 +1645,13 @@ function phaseCard(){
  const title='주식시장 위치 · 순환매';
  return card('phase',{label:title},privHead(title,'시장 위치'),
   h('p',{class:'reason'},ram(wait||('기준일 '+o.session_day+(m.late?' · 갱신 지연':'')+' · 정보가 갱신되면 바뀌는 값입니다'))),
+  emptyRows('phase','시장 위치와 섹터 '+PHASE_SECTORS.length+'개',wait,
   h('p',{class:'sc-phase-line',dataset:{phaseLine:'market'}},ram(position)),
   h('p',{class:'sc-phase-line',dataset:{phaseLine:'rotation'}},ram(rotation)),
   h('p',{class:'sc-phase-line',dataset:{phaseLine:'history'}},ram(history)),
   h('p',{class:'sc-phase-line',dataset:{phaseLine:'rules'}},ram(rules)),
   h('div',{class:'sc-tech-list',dataset:{phaseSectors:''}},...PHASE_SECTORS.map(([id,ko,g])=>h('div',{class:'sc-tech-row',dataset:{phaseSector:id}},h('b',null,ko),h('span',{class:'sc-tech-what'},CYCLE_GROUP_KO[g]+' 묶음'),h('p',{class:'sc-tech-val'},ram(sector(id)))))),
+  ),
   h('p',{class:'reason'},'연구 기준 · 검증 전 · 200일 평균과 오른 기업 비율로 본 위치이고 전망이 아닙니다 · 확정 기준(네 후보)은 오너 선택 전이라 모두 ◇ 잠정으로 적습니다'));
 }
 // 기업 홈의 한 줄 (private zone): the same model as the 매크로 tab's card, said in one line; the detail stays on that tab.
