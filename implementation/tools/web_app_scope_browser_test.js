@@ -753,7 +753,7 @@ async function privateDetail(browser, server) {
       same([short.rows[1][1], short.shape], ['NA · 봉이 모자랍니다', (await look(a2.page)).shape], L('tech 지표: five bars — NA with the reason, the same elements and attributes as a year of bars'));
       const out = await tech(longBars(false), OUTSIDE), gone = await look(out.page);
       // (the card's own label carries the company name, which is public: compared from the second element on)
-      same([gone.ink, gone.head.startsWith('가격을 읽지 못했습니다'), gone.rows.every((r) => r[1] === gone.head), gone.shape.slice(1)], [0, true, true, short.shape.slice(1)], L('tech: no prices for this company — said in every row, no picture, the same elements'));
+      same([gone.ink, gone.head.startsWith('가격을 읽지 못했습니다'), gone.rows.every((r) => r[1] === '\u2014'), gone.shape.slice(1)], [0, true, true, short.shape.slice(1)], L('tech: no prices for this company — said once under the chart, a dash in every row, no picture, the same elements'));
       // the session ends with the tab open: everything leaves without any action; the public zone has no such card
       await a2.page.evaluate(() => window.__endSession());
       await a2.page.waitForFunction(() => document.querySelectorAll('[data-card=tech], canvas, [data-ram-price]').length === 0 && !!document.querySelector('[data-login]'), null, { timeout: 5000 });
@@ -3339,12 +3339,17 @@ async function e2eWalk(browser, server, width) {
   });
   await O.routeOfficial(context);
   await context.route('**/' + MACRO_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: MACRO_TEXT }));
+  // The operating filing list knows every operating company; the 19-company news set does not know this one.
+  const OPKEYS = Object.keys(O.PUB.rows).filter((k) => !k.startsWith('TARGET:')).sort((a, b) => (b === KEY) - (a === KEY) || (a < b ? -1 : 1)), OPDOC = OP_FIX.payload(OPKEYS);
+  await context.route('**/' + OP_FIX.FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(OPDOC) }));
   await page.goto(server.base + 'app-scope.html');
   await page.locator('[data-gate]').waitFor();
   await page.waitForTimeout(300);
   same([worker.length, await page.evaluate(() => typeof (window.IS2Scope.live || {}).loadCompany)], [0, 'function'], L('the reader is installed; nothing asked of the Worker before the sign-in'));
-  for (let i = 0; i < 3 && !(await page.$('[data-band=private]')); i++) { const b = await page.$('[data-k=gate-login]'); if (b) await b.click(); await page.waitForTimeout(400); }
-  await page.locator('[data-band=private]').waitFor();
+  ok(!/두 번 누릅니다/.test(await page.$eval('[data-gate]', (e) => e.textContent)), L('the gate does not ask for two presses up front'));
+  await page.click('[data-k=gate-login]');
+  await page.locator('[data-band=private]').waitFor({ timeout: 10000 });
+  ok(true, L('one press signs in: Google\'s file is loaded and the window opened within the same press'));
   const band = await page.$eval('[data-band]', (e) => e.textContent);
   ok(/2026-11-11 기준본 · KIS 공식 판 준비 중/.test(band) && band.includes('최신 가격 기준일과 다름') && band.includes(DAY), L('signed in: the official edition, its day and the 11/11 baseline source — ' + band.slice(0, 120)));
   ok(await page.$('[data-rank-table]') !== null, L('the official leaderboard is up'));
@@ -3367,12 +3372,78 @@ async function e2eWalk(browser, server, width) {
   same([asked.filter((p) => p === '/private/qgv').length, asked.filter((p) => p === '/private/charts?company=ABNB').length], [1, 1], L('the edition and ABNB\'s charts asked once each — ' + asked.join(' ')));
   const off = seen.filter((u) => !u.startsWith(server.origin + '/') && !u.startsWith(WORKER) && !u.startsWith('https://accounts.google.com/'));
   same(off, [], L('no request off the site but the Worker and the sign-in'));
+  // Live review 12/23: what the signed-in screens say when a supply is missing.
+  await page.fill('[data-k=search]', 'ABNB'); await page.click(`[data-hit="${KEY}"]`);
+  await page.waitForFunction(() => { const e = document.querySelector('[data-analysis=news]'); return !!e && /ABNB/.test([...document.querySelectorAll('.sc-crumbs li')].pop()?.textContent || '') && !e.textContent.includes('읽는 중'); });
+  const line = await page.$eval('[data-analysis=news]', (e) => e.textContent), shown = await page.$$eval('[data-ev]', (l) => l.length);
+  ok(shown > 0 && line.includes('공시 ' + OPDOC.issuers[0][4] + '건 (최근 90일)') && line.includes('뉴스 범위 밖') && !line.includes('아직 수집 범위 밖'), L('company home: the news line counts the filings shown on the same page — ' + shown + ' / ' + line));
+  await page.click('[data-k=tab-qgv]');
+  await page.locator('[data-detail-count]').waitFor();
+  const un = await page.$$eval('[data-detail-unpublished]', (l) => l.map((e) => [e.dataset.detailUnpublished, e.textContent]));
+  ok(un.length === 1 && Number(un[0][0]) > 0 && un[0][1].includes('원지표 파일 게시 전'), L('QGV: why the raw metrics are NA is said once in plain sight — ' + JSON.stringify(un)));
+  await page.click('[data-k=tab-technical]');
+  await page.waitForFunction(() => (document.querySelector('.sc-tech-head') || {}).textContent?.startsWith('가격을 읽지 못했습니다'));
+  same(await page.$eval('[data-card=tech]', (c) => [(c.textContent.match(/가격을 읽지 못했습니다/g) || []).length, [...c.querySelectorAll('[data-tech-row] .sc-tech-val')].every((e) => e.textContent === '\u2014')]), [1, true], L('technical: the price failure said once, a dash in the rows'));
+  await page.click('[data-k=tab-portfolio]');
+  await page.waitForFunction(() => (document.querySelector('.sc-tab-on') || {}).dataset?.k === 'tab-portfolio');
+  const pf = await page.$eval('#scope-app', (e) => e.textContent);
+  ok(!/예시|0단계|뼈대/.test(pf) && pf.includes('보유가 없다는 뜻이 아닙니다'), L('portfolio: a signed-in screen is not called an example, and an empty tab is not 보유 없음'));
+  await page.click('[data-k=tab-leaderboard]');
+  const edge = await page.evaluate(() => { const x = (q) => { const e = document.querySelector(q); return e ? Math.round(e.getBoundingClientRect().left) : null; }; return [x('.sc-search'), x('.sc-tabs')]; });
+  if (width >= 1024) { await page.click('.sc-crumbs li:first-child button'); await page.locator('[data-k=f-holdings]').waitFor(); ok(/연결 전/.test(await page.$eval('[data-k=f-holdings]', (e) => e.textContent)) && !/예시 자료/.test(await page.$eval('[data-filter=side]', (e) => e.textContent)), L('the filter does not call a signed-in list an example')); }
+  if (width < 1024) same(edge[0], edge[1], L('no zone switch: the search starts at the edge the tabs start at'));
+  same(await page.$eval('[data-k=priv-logout]', (e) => e.textContent), '로그아웃', L('the sign-out button has one name'));
   // Sign-out: the page drops everything and starts at the sign-in card again.
   const out = await page.$('[data-k=priv-logout]');
-  if (out) { await out.click(); await page.locator('[data-gate]').waitFor({ timeout: 10000 }); same(await page.$$eval('[data-ram-price], [data-rank-table], [data-fin-values]', (l) => l.length), 0, L('signed out: nothing of the session left')); }
+  if (out) { await page.click('[data-k=priv-logout]'); await page.locator('[data-gate]').waitFor({ timeout: 10000 }); same(await page.$$eval('[data-ram-price], [data-rank-table], [data-fin-values]', (l) => l.length), 0, L('signed out: nothing of the session left')); }
   else ok(false, L('a sign-out button in the signed-in screen'));
   same(errors, [], L('no console or page error'));
   await context.close();
+}
+/* The company home's news line against every state of the operating filing list (Codex on #812, 7989801041): the count is the
+   roster's own number, a list that cannot answer is 확인 불가 with its reason, and 범위 밖 is said only when the list was read and
+   does not hold the company. The place of the company in the synthetic roster picks its state (operating_disclosures_fixture). */
+async function newsLineWalk(browser, server) {
+  phase = 'news line';
+  const KEY = 'NASDAQ:ABNB', rest = Object.keys(O.PUB.rows).filter((k) => !k.startsWith('TARGET:') && k !== KEY).sort(), at = (i) => [...rest.slice(0, i), KEY, ...rest.slice(i)];
+  const N = (i) => OP_FIX.payload(at(i)).issuers.find((r) => r[0] === String(900000 + i).padStart(10, '0'))[4];
+  const cases = [['live', at(0), `공시 ${N(0)}건 (최근 90일) · 뉴스 범위 밖`], ['late', at(1), `공시 ${N(1)}건 (최근 90일 · 수령 지연) · 뉴스 범위 밖`], ['none filed', at(2), '공시 0건 (최근 90일) · 뉴스 범위 밖'],
+    ['not received', at(3), '공시 확인 불가 (아직 수령 전) · 뉴스 범위 밖'], ['no issuer link', at(4), '공시 확인 불가 (발행사 연결 전) · 뉴스 범위 밖'], ['source failed', at(5), '공시 확인 불가 (원천 읽기 실패) · 뉴스 범위 밖'],
+    ['list 404', null, '공시 확인 불가 (목록 읽기 실패) · 뉴스 범위 밖'], ['outside the list', rest, '이 기업은 아직 수집 범위 밖입니다 · 소식이 없다는 뜻이 아닙니다']];
+  for (const [name, keys, want] of cases) {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true }), page = await context.newPage();
+    await O.routeOfficial(context);
+    await context.route('**/' + OP_FIX.FILE + '*', (r) => keys ? r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(OP_FIX.payload(keys)) }) : r.fulfill({ status: 404, body: '' }));
+    await page.goto(server.base + 'app-scope.html');
+    await page.locator('[data-band=live]').waitFor();
+    await page.fill('[data-k=search]', 'ABNB'); await page.click(`[data-hit="${KEY}"]`);
+    await page.waitForFunction(() => { const e = document.querySelector('[data-analysis=news]'); return !!e && !e.textContent.includes('읽는 중'); });
+    const got = await page.$eval('[data-analysis=news]', (e) => e.textContent);
+    ok(got.includes(want), `news line (${name}): ${want} — ${got}`);
+    same(await page.$$eval('[data-ev-failed]', (l) => l.length), keys ? 0 : 1, `news line (${name}): the event list agrees on a failed read`);
+    await context.close();
+  }
+}
+/* The one-press sign-in keeps the second press as the fallback: when the browser no longer counts the press (userActivation) no
+   window is asked for, and when it holds the window back the button asks again. Stand-in sign-in; the Worker is never reached. */
+async function pressWalk(browser, server) {
+  phase = 'p2 one press';
+  for (const mode of ['stale', 'blocked']) {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, realReader: true }), page = await context.newPage(), L = (m) => `one press (${mode}): ${m}`;
+    if (mode === 'stale') await page.addInitScript(() => { let n = 0; Object.defineProperty(navigator, 'userActivation', { get: () => ({ isActive: window.__gisLoaded !== true || window.__second === true, hasBeenActive: ++n > 0 }) }); });
+    await context.route('https://accounts.google.com/**', (r) => r.request().url().endsWith('/gsi/client') ? r.fulfill({ status: 200, contentType: 'text/javascript',
+      body: `window.__gisLoaded=true;window.google={accounts:{oauth2:{initTokenClient(o){return{requestAccessToken(){window.__gisAsked=(window.__gisAsked||0)+1;setTimeout(()=>o.error_callback({type:'popup_failed_to_open'}),0);}};}}}};` }) : r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+    await context.route(/workers/, (r) => r.abort());
+    await page.goto(server.base + 'app-scope.html');
+    await page.click('[data-k=gate-login]');
+    await page.locator('[data-priv-login=LOGIN_READY]').waitFor({ timeout: 10000 });
+    same([await page.evaluate(() => window.__gisAsked || 0), await page.$eval('[data-k=gate-login]', (b) => b.textContent)], [mode === 'stale' ? 0 : 1, '구글 로그인 창 열기'], L('the button asks for the second press'));
+    await page.evaluate(() => { window.__second = true; });
+    await page.click('[data-k=gate-login]');
+    await page.waitForFunction((n) => window.__gisAsked === n, mode === 'stale' ? 1 : 2);
+    ok(true, L('the second press asks for the window once'));
+    await context.close();
+  }
 }
 async function loginWalk(browser, server) {
   const WORKER = 'https://private-investment-history.kco994553.' + 'workers' + '.dev';
@@ -3480,6 +3551,8 @@ async function loginWalk(browser, server) {
     await narrowPager(browser, server);
     await privateZone(browser, server);
     await loginWalk(browser, server);
+    await pressWalk(browser, server);
+    await newsLineWalk(browser, server);
     await privateDetail(browser, server);
     await rosterPin(browser, server);
     await axesWalk(browser, server);
