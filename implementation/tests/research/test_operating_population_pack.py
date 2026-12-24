@@ -276,3 +276,25 @@ def test_cli_publishes_complete_bytes_and_preserves_previous_on_bad_input(tmp_pa
     assert json.loads(result.stdout)['json_bytes'] == len(gzip.decompress(original))
     assert subprocess.run([*command, 'wrong-pin'], capture_output=True).returncode != 0
     assert output.read_bytes() == original
+
+
+@pytest.mark.parametrize('duplicate', [False, True])
+@pytest.mark.parametrize('incomplete', [False, True])
+def test_index_requires_unique_complete_representatives_without_losing_companies(duplicate, incomplete):
+    bundle = synthetic()
+    bundle['sector'] = None
+    roster = list(bundle['generation']['companies'].values())
+    if duplicate:
+        roster[-1]['issuer_id'] = roster[1]['issuer_id']
+        bundle['classification']['rows'][-1]['issuer_id'] = roster[1]['issuer_id']
+        bundle['common']['rank_classification']['sha256'] = pack.digest(bundle['classification'])
+    if incomplete:
+        roster[2]['security_id'] = None
+    result = build(bundle)
+    assert len(companies(result)) == 4
+    group = result['group_index']
+    if duplicate or incomplete:
+        assert group['rows'] == [] and group['series_revision'] is None
+        assert group['null_reason'] == 'REPRESENTATIVE_IDENTITY_INCOMPLETE'
+    else:
+        assert group['rows'] and group['null_reason'] is None
