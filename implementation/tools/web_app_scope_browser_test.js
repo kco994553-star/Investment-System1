@@ -370,6 +370,16 @@ async function privateZone(browser, server) {
 // 개인 V · 배수 in the private zone: the price-derived rows of a company's QGV detail take their value from the private snapshot
 // (hookup section valuation_rows) through the detail part's privateDetail. The synthetic pack is edited in the test to the
 // screen's own publication and companies. Scores and public rows are unchanged; private numbers are [data-ram-price] text only.
+async function checkEmptyRows(page, key, count) {
+  const toggle = page.locator('[data-k=rows-' + key + ']'), rows = page.locator('#sc-rows-' + key);
+  const state = async () => [await toggle.getAttribute('aria-expanded'), await rows.isVisible(), await page.locator('[data-card=' + key + '] .reason').first().isVisible()];
+  same(await state(), ['false', false, true], key + ' folds empty rows but keeps the reason');
+  await toggle.press('Enter');
+  same(await state(), ['true', true, true], key + ' expands by keyboard');
+  same(await rows.locator(key === 'phase' ? '[data-phase-sector]' : '[data-radar-axis]').count(), count, key + ' keeps the list');
+  await toggle.click();
+  same(await state(), ['false', false, true], key + ' collapses again');
+}
 async function privateDetail(browser, server) {
   const crypto = require('node:crypto'), impl = path.join(__dirname, '..');
   const template = JSON.parse(fs.readFileSync(path.join(impl, 'tests/fixtures/sec_qgv2_vectors_v1.json'), 'utf8')).base;
@@ -593,6 +603,14 @@ async function privateDetail(browser, server) {
           const c = p; return { day, open: o.toFixed(2), high: (Math.max(o, c) + 1).toFixed(2), low: (Math.min(o, c) - 1).toFixed(2), close: c.toFixed(2), volume: '1000' }; });
         pack.sections.company_prices = { ABNB: { ...one, symbol: 'ABNB', bars } }; };
       const tech = async (edit, key = KEY) => { const c = await open(width, pinned.publication_id, edit);
+        await c.page.addInitScript(() => {
+          const draw = CanvasRenderingContext2D.prototype.fillText;
+          window.__ticks = [];
+          CanvasRenderingContext2D.prototype.fillText = function (text, x, y, ...rest) {
+            if (this.canvas.matches('[data-tech-chart]')) window.__ticks.push({ text, x, y, w: this.measureText(text).width });
+            return draw.call(this, text, x, y, ...rest);
+          };
+        });
         await c.page.goto(server.base + 'app-scope.html'); await c.page.locator('[data-band=live]').waitFor();
         await c.page.click('[data-k=zone-private]'); await c.page.waitForFunction(() => { const e = document.querySelector('[data-priv-strip]'); return !!e && !e.textContent.includes('읽는 중'); });
         await c.page.fill('[data-k=search]', key.split(':')[1]); await c.page.locator(`[data-hit="${key}"]`).click(); await c.page.locator('[data-card=company]').waitFor();
@@ -603,6 +621,16 @@ async function privateDetail(browser, server) {
         return { ink, head: c.querySelector('.sc-tech-head').textContent, rows: [...c.querySelectorAll('[data-tech-row]')].map((r) => [r.dataset.techRow, r.querySelector('.sc-tech-val').textContent, r.querySelector('.sc-tech-val').textContent === r.querySelector('[data-ram-price]').textContent]),
           wait: c.querySelectorAll('[data-tech-wait] span').length, shape: [c, ...c.querySelectorAll('*')].map((e) => e.tagName + ' ' + [...e.attributes].map((a) => a.name + '=' + a.value).sort().join(' ')) }; });
       const a2 = await tech(longBars(false)), ind = await look(a2.page);
+      const axes = async (page) => page.evaluate(() => {
+        const last = window.__ticks.map(t => t.text).lastIndexOf('USD');
+        const labels = window.__ticks.slice(last + 1);
+        const dates = labels.slice(3);
+        return [last >= 0, labels.slice(0, 3).every((t, i) => Number.isFinite(Number(t.text)) && (!i || Number(t.text) < Number(labels[i-1].text))),
+          dates.length >= 2 && dates.every((t, i) => /^\d{4}-\d{2}-\d{2}$/.test(t.text) && t.x + t.w <= 720 && (!i || t.x > dates[i-1].x + dates[i-1].w)),
+          dates[0]?.text, dates.at(-1)?.text];
+      });
+      const sample = hookupCopy({edit:longBars(false)}).pack.sections.company_prices.ABNB.bars;
+      same(await axes(a2.page), [true,true,true,sample.at(-126).day,sample.at(-1).day], L('tech: currency, price scale and non-overlapping dates for six months'));
       ok(ind.ink > 1500 && ind.head.startsWith('일봉 300개 · ') && ind.head.includes(' · 가격 기준 미조정'), L('tech: candles drawn, the headline names the bars — ' + ind.ink));
       same([ind.rows.map((r) => r[0]), ind.rows.every((r) => r[2]), ind.wait], [['ma', 'rsi', 'macd', 'boll', 'atr'], true, 15], L('tech 지표: five rows as RAM text, fifteen waiting'));
       ok(/^5일 \d/.test(ind.rows[0][1]) && /120일 \d/.test(ind.rows[0][1]) && /^\d/.test(ind.rows[1][1]) && ind.rows[2][1].startsWith('MACD ') && ind.rows[3][1].startsWith('상단 ') && /^\d/.test(ind.rows[4][1]), L('tech 지표: every row has its value — ' + ind.rows.map((r) => r[1].slice(0, 18)).join(' | ')));
@@ -666,6 +694,7 @@ async function privateDetail(browser, server) {
       ok((await look(a2.page)).ink !== bare.ink, L('tech: another range draws another picture'));
       // 차트 패턴: three families with what the engine found, seventeen waiting
       await a2.page.click('[data-k=tech-range-all]'); await a2.page.click('[data-k=tech-pat]');
+      same(await axes(a2.page), [true,true,true,sample[0].day,sample.at(-1).day], L('tech: the whole range uses the actual first and last trading days'));
       const pat = await look(a2.page);
       same([pat.rows.map((r) => r[0]), pat.rows.every((r) => r[2]), pat.wait], [['zone', 'box', 'dbl'], true, 17], L('tech 패턴: three rows as RAM text, seventeen waiting'));
       ok(/^\d+개 · /.test(pat.rows[0][1]) && pat.rows[1][1].includes('확인선 ') && pat.rows[2][1].includes('이중 ') && pat.rows.every((r) => r[1].includes('가격 연속성 미확인')), L('tech 패턴: zones, a box and a double are found, continuity said to be unconfirmed — ' + pat.rows.map((r) => r[1].slice(0, 24)).join(' | ')));
@@ -779,6 +808,7 @@ async function privateDetail(browser, server) {
       await c.page.click('[data-k=tab-leaderboard]');
       same(await c.page.$$eval('[data-card=radar], [data-radar-chart]', (l) => l.length), 0, L('공개: no radar card'));
       await home(c, KEY);
+      ok(await c.page.locator('[data-radar-axes]').isVisible(), L('populated radar stays open'));
       const r0 = await look(c.page);
       same([r0.lines.length, r0.axes.length, r0.ram], [4, 6, true], L('radar: four legend lines and six axis rows, all RAM text'));
       same(r0.axes[0], '기업 10 · 시장 49 (유효 6) · 섹터 41 (유효 5) · 하위 산업 NA · 중앙값 게시 전', L('radar: the Q row as the record gives it'));
@@ -792,6 +822,7 @@ async function privateDetail(browser, server) {
       const rOut = await look(c.page);
       same([rOut.ink < r0.ink / 2, rOut.said.startsWith('레이더를 읽지 못했습니다 · 범위 밖'), [...rOut.lines, ...rOut.axes].every((t) => t === '—'), rOut.shape], [true, true, true, r0.shape],
         L('radar: a company outside the private file — said once, a dash in each of the ten lines, only the grid, the same elements'));
+      await checkEmptyRows(c.page, 'radar', 6);
       // #746 review: a comparison line with one valid axis is still seen (a ring at that vertex), unlike one with none
       { const lone = (q) => (pack) => { const rec = pack.sections.stat_radar.companies[keys[0]], cell = (v) => (v === null ? { value: null, reason: 'PRICE_PHASE_PENDING', n: 6 } : { value: v, reason: null, n: 6 });
           for (const [i, a] of ['q', 'g', 'v', 'price_stability', 'drawdown_defense', 'relative_strength'].entries()) { rec.axes[a] = { value: null, reason: 'PRICE_PHASE_PENDING' }; rec.comparisons.market.axes[a] = cell(i === 0 ? q : null); rec.comparisons.market.median.axes[a] = cell(i === 0 ? q : null); rec.comparisons.sector.axes[a] = { value: null, reason: 'PRICE_PHASE_PENDING', n: 5 }; rec.comparisons.sector.median.axes[a] = { value: null, reason: 'PRICE_PHASE_PENDING', n: 5 }; } };
@@ -825,8 +856,10 @@ async function privateDetail(browser, server) {
       same(await c.page.evaluate((d) => [window.__storage, [...document.querySelectorAll('[data-card=phase] *')].flatMap((e) => [...e.attributes].map((x) => x.value)).filter((v) => v.includes(d)).length], day), [0, 0], L('phase: nothing stored, nothing of the snapshot in an attribute'));
       await invariants(c.page, L('phase'));
       // without the section: every line says so, the same elements and attributes
+      ok(await c.page.locator('[data-phase-sectors]').isVisible(), L('populated sectors stay open'));
       const none = await macro((pack) => { delete pack.sections.market_snapshot; }), pn = await look(none.page);
       const said = await none.page.$eval('[data-card=phase] .reason', (e) => e.textContent);
+      await checkEmptyRows(none.page, 'phase', 10);
       same([said.startsWith('시장 위치를 읽지 못했습니다'), [...Object.values(pn.lines), ...Object.values(pn.sectors)].every((t) => t === '\u2014'), pn.shape], [true, true, ph.shape], L('phase: the section is not published — said once, a dash in each line and sector row (2026-12-18 review: no repeated notice), the same elements and attributes — ' + JSON.stringify(Object.values(pn.lines).map((t) => t.slice(0, 40))) + ' ' + pn.shape.filter((x, i) => x !== ph.shape[i]).slice(0, 3).join(' | ')));
       // #747 review: the card does not hang on the public publication — with the public file missing (404) and a good private
       // pack it is still shown; the public macro cards keep their own condition (the tab's placeholder stands in)
@@ -1749,6 +1782,24 @@ async function privOnlyWalk(browser, server) {
       await c.page.locator('[data-band=private]').waitFor();
       const expected = day === D1 ? bands[1].replace('부터)', '부터) · 가격 갱신 지연 (기준일 ' + D1 + ')') : bands[2];
       same(await bandText(c.page), expected, L('price delay depends on the edition day, not the switch day: ' + day));
+      await c.context.close();
+    }
+    // Weekdays, not exchange sessions. KST midnight is still the previous UTC afternoon.
+    if (width === 390) for (const [day, now, late] of [
+      [D1, '2026-12-24T00:00:00+09:00', false],
+      [D1, '2026-12-23T23:59:59.999Z', false],
+      [D1, '2026-12-24T00:00:00Z', true],
+      [D1, '2026-12-24T09:00:00+09:00', true],
+      ['2026-12-23', '2026-12-28T12:00:00Z', false], // Thu + Fri (Christmas), weekend excluded
+      ['2026-12-23', '2026-12-29T00:00:00Z', true],
+      ['2026-12-30', '2027-01-04T12:00:00Z', false], // Thu + Fri (New Year's Day)
+      ['2026-12-30', '2027-01-05T00:00:00Z', true],
+    ]) {
+      const c = await open(width, { signedIn: true, src: { price_source: 'KIS_CLOSE', price_source_since: D1 }, day, now });
+      await c.page.locator('[data-band=private]').waitFor();
+      const band = await bandText(c.page);
+      ok(band.includes('기준일 ' + day) && band.includes('KIS 정규장 종가') && band.includes('가격 갱신 지연') === late,
+        L('completed UTC weekdays from ' + day + ' at ' + now));
       await c.context.close();
     }
     // 8. Values under [data-ram-price] only: two price series for the same company give the same elements and attributes.
