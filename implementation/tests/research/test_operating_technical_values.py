@@ -74,3 +74,38 @@ def test_missing_value_requires_a_missing_metric_state(original, state):
     metric['state'] = state
     with pytest.raises(ValueError, match='TECHNICAL_METRIC_CONTRACT'):
         project(document)
+
+
+@pytest.fixture(scope='module')
+def technical_cases():
+    fixture = runpy.run_path(str(Path(__file__).parents[2] / 'tools/kis_contract_fixture.py'))
+    return fixture['handoff_fixtures']()
+
+
+@pytest.mark.parametrize('case', ['normal', 'split'])
+@pytest.mark.parametrize('rounding', ['ROUND_CEILING', 'ROUND_UP', 'ROUND_DOWN', 'ROUND_FLOOR',
+                                      'ROUND_HALF_EVEN', 'ROUND_HALF_DOWN', 'ROUND_HALF_UP', 'ROUND_05UP'])
+def test_technical_rounding_is_local(technical_cases, case, rounding):
+    from decimal import localcontext
+    from investment_system.research.technical_handoff import prepare_technical
+
+    expected = technical_cases[case + '-result.json']['measures']
+    with localcontext() as caller:
+        caller.rounding = rounding
+        actual = prepare_technical(**technical_cases[case + '-job.json']['arguments'])['measures']
+        assert caller.rounding == rounding
+    assert digest(actual) == digest(expected)
+    assert project(actual) == project(expected)
+
+
+@pytest.mark.parametrize('case', ['normal', 'split'])
+def test_technical_inexact_trap_is_local(technical_cases, case):
+    from decimal import Inexact, getcontext, localcontext
+    from investment_system.research.private_technical_board import measure_contract
+
+    with localcontext() as caller:
+        caller.traps[Inexact] = True
+        caller.clear_flags()
+        actual = measure_contract(**technical_cases[case + '-job.json']['arguments'])
+        assert getcontext() is caller and caller.traps[Inexact] and not caller.flags[Inexact]
+    assert actual == technical_cases[case + '-result.json']['measures']
