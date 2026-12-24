@@ -275,7 +275,12 @@ async function scores(page) {
     for (const hash of routes) {
       phase = 'A fresh ' + hash;
       const at0 = rec.log.length, an0 = answered.length;
-      await page.goto(s.base + hash); await page.reload(); await page.locator('main[data-route]').waitFor(); await loaded(); await drawn(hash, true, an0); await settle();
+      const failuresBefore = failed.length;
+      // A hash jump starts reads in the old document. Reloading can strand them across the commit.
+      // Start from a blank document so only the fresh route initiates reads. Phase D still tests reload.
+      await page.goto('about:blank');
+      await page.goto(s.base + hash); await page.locator('main[data-route]').waitFor(); await loaded(); await drawn(hash, true, an0); await settle();
+      assert.equal(failed.length, failuresBefore, hash + ': fresh navigation must not abort requests (HTTP 404 is an answer)');
       assert.deepEqual(opens(hash, dataNames(since(at0))), [], hash + ': opening the route in a fresh load reads no data file its screen did not ask for');
     }
     for (const hash of routes) {

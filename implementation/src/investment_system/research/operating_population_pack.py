@@ -136,7 +136,10 @@ def index_table(index_source, roster, history, evaluation, cutoff, selected):
     days = [s.isoformat() for s in reversed(sessions)]
     closes = index_source['closes']
     require(bool(index_source['close_basis']), 'CLOSE_BASIS')
-    if all(issuer and security for issuer, security in reps.values()):
+    # Multiple listings belong in the company table. Without a unique issuer representative,
+    # withhold the entire index instead of picking a listing by iteration order.
+    if (all(issuer and security for issuer, security in reps.values())
+            and len({issuer for issuer, _ in reps.values()}) == len(reps)):
         group = screen_group_index(history, reps, evaluation, cutoff, days, closes,
                                    close_basis=index_source['close_basis'])
         group['null_reason'] = None if group['rows'] else 'NO_USABLE_CLOSE'
