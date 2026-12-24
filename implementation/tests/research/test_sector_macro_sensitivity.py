@@ -71,3 +71,29 @@ def test_zero_correlation_has_no_direction():
         obs['change'] = (1, -1, -1, 1)[i % 4]
     result = run(macro, sectors)
     assert (result['coefficient'], result['direction'], result['magnitude']) == (0, 'ZERO', 'LOW')
+
+
+@pytest.mark.parametrize('vector,lower,at', [
+    ((3, -3, 9, -9, 3, -3, 1, -1), 'LOW', 'MEDIUM'),
+    ((6, -6, 8, -8), 'MEDIUM', 'HIGH'),
+])
+@pytest.mark.parametrize('sign', [-1, 1])
+def test_inclusive_magnitude_boundaries_and_neighbors(vector, lower, at, sign):
+    from math import inf, nextafter
+
+    macro, sectors = inputs()
+    for i, obs in enumerate(macro[-20:]):
+        obs['change'] = sign * (1, -1)[i] if i < 2 else 0
+
+    def classify(values):
+        for i, row in enumerate(sectors[-20:]):
+            for member in row['members'].values():
+                member['growth_pp'] = values[i] if i < len(values) else 0
+        return run(macro, sectors)['magnitude']
+
+    # Centered sums of squares 2 and 200, absolute dot product 6 or 12.
+    for k in range(1, 101):
+        assert classify([v * k / 100 for v in vector]) == at
+    for toward, expected in [(-inf, lower), (inf, at)]:
+        first = nextafter(vector[0], toward)
+        assert classify([first, -first, *vector[2:]]) == expected

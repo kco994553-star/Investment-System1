@@ -1,9 +1,25 @@
 """Draft D contract: retrospective association on pinned public quarterly inputs."""
 from datetime import date, timezone
+from fractions import Fraction
 from statistics import correlation
 import re
 
 from .scope_cycle_history import finite, group_history, instant, period_key
+
+
+def _magnitude(changes, growth):
+    """Compare squared Pearson correlation at the inclusive decimal cutoffs."""
+    # For centered sums, multiply through by n so the common factor cancels.
+    x = [Fraction(str(v)) for v in changes]
+    y = [Fraction(str(v)) for v in growth]
+    n = len(x)
+    xx = n * sum(v * v for v in x) - sum(x) ** 2
+    yy = n * sum(v * v for v in y) - sum(y) ** 2
+    xy = n * sum(a * b for a, b in zip(x, y)) - sum(x) * sum(y)
+    scaled = 100 * xy ** 2
+    if scaled >= 36 * xx * yy:
+        return 'HIGH'
+    return 'MEDIUM' if scaled >= 9 * xx * yy else 'LOW'
 
 
 def sector_sensitivity(indicator, sector, macro_rows, sector_quarters, *, as_of):
@@ -56,5 +72,5 @@ def sector_sensitivity(indicator, sector, macro_rows, sector_quarters, *, as_of)
         return result
     r = correlation(changes, growth)
     result.update(coefficient=r, direction='POSITIVE' if r > 0 else 'NEGATIVE' if r < 0 else 'ZERO',
-                  magnitude='HIGH' if abs(r) >= 0.6 else 'MEDIUM' if abs(r) >= 0.3 else 'LOW')
+                  magnitude=_magnitude(changes, growth))
     return result
