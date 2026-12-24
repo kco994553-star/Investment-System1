@@ -1576,6 +1576,7 @@ function privOpen(browser, server, width, opts = {}) {
     pack.sections.company_prices = { ABNB: { ...one, symbol: 'ABNB', bars: one.bars.map((b) => Object.fromEntries(Object.entries(b).map(([k, v]) => [k, ['open', 'high', 'low', 'close'].includes(k) ? String(Math.round(Number(v) * scale)) : v]))) } }; };
   return (async (width, { signedIn = false, src = { price_source: 'BASELINE_20261111', price_source_since: null }, day = null, ans = {}, scale = 1, loadMode = null, loadAns = null } = {}) => {
     const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 1024 }), page = await context.newPage(), seen = [], errors = [];
+    if (opts.now) await page.clock.setFixedTime(new Date(opts.now));
     await page.addInitScript(trap);
     await page.addInitScript(({ src, day, ans, loadMode, loadAns }) => {
       const S = window.IS2Scope = window.IS2Scope || {}; let live; window.__loads = 0; window.__co = []; window.__coAns = ans; window.__loadMode = loadMode; window.__loadAns = loadAns;
@@ -1698,7 +1699,8 @@ async function privOnlyWalk(browser, server) {
     // 7. V's price source over three editions (Codex): before the switch, the first private edition, a later one.
     const D1 = '2026-12-18', D2 = '2026-12-21', bands = [];
     for (const [src, day] of [[{ price_source: 'BASELINE_20261111', price_source_since: null }, null], [{ price_source: 'KIS_CLOSE', price_source_since: D1 }, D1], [{ price_source: 'KIS_CLOSE', price_source_since: D1 }, D2]]) {
-      const c = await open(width, { signedIn: true, src, day });
+      // Keep both editions current regardless of the day CI runs. Staleness has its own boundary check below.
+      const c = await open(width, { signedIn: true, src, day, now: D2 + 'T12:00:00Z' });
       await c.page.locator('[data-band=private]').waitFor();
       bands.push(await bandText(c.page));
       await c.context.close();
@@ -1707,6 +1709,14 @@ async function privOnlyWalk(browser, server) {
     ok(bands[1].includes('기준일 ' + D1) && bands[1].includes('V 가격 KIS 정규장 종가 (' + D1 + '부터)'), L('first private edition: KIS close from its day — ' + bands[1]));
     ok(!/기준본|최신 가격 기준일과 다름|공식 평가는/.test(bands[1] + bands[2]), L('KIS editions: no baseline wording (D-1220-4 applies to the baseline only)'));
     same(bands[2].replace('기준일 ' + D2, '기준일 ' + D1), bands[1], L('a later edition: only the basis day moves, the switch day stays'));
+    // Thursday noon UTC: three completed weekdays since Friday, two since Monday.
+    for (const day of [D1, D2]) {
+      const c = await open(width, { signedIn: true, src: { price_source: 'KIS_CLOSE', price_source_since: D1 }, day, now: '2026-12-24T12:00:00Z' });
+      await c.page.locator('[data-band=private]').waitFor();
+      const expected = day === D1 ? bands[1].replace('부터)', '부터) · 가격 갱신 지연 (기준일 ' + D1 + ')') : bands[2];
+      same(await bandText(c.page), expected, L('price delay depends on the edition day, not the switch day: ' + day));
+      await c.context.close();
+    }
     // 8. Values under [data-ram-price] only: two price series for the same company give the same elements and attributes.
     const shapes = [];
     for (const scale of [1, 1.37]) {
