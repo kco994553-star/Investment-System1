@@ -1,16 +1,22 @@
 # 현재 인수인계 — 2026-11-01
 
+## 2026-12-24 독립 운영 결정 D-20261224-OPS
+
+- Codex Main이 단독 운영·통합을 담당한다. 이전 세션에 의존하지 않는다. 기존 예약 상태가 불명이라 신규 실행은 보류했다. 아래 시점별 기록에 우선한다.
+- #811은 #505 연구 가지에만 병합했다. #812 병합본의 화면 게시 1회 승인으로 [실행](https://github.com/kco994553-star/Investment-System1/actions/runs/51541949594)을 요청했다. 결과는 원격에서 확인하며 중복 요청하지 않는다.
+- 공식 판 시험은 조건부 승인이다. 운영 전환, 재무 차트 공개 생산, Worker 배포, 공개 자료 제거는 승인되지 않았다.
+
 ## 2026-12-24 통합 기록 (07:42 UTC)
 
 - 공개 기본 가지에서 #812의 독립 검토 SHA `9add70ae1b138a489c66142be13153f2821005a2`를 `6643d17b2457d6c80e243d1293bc2b8aee5cef1a`로 병합했다. 직전 기본 가지는 `403b19b1`이다. 화면·CSS·시험 및 화면 해시 두 줄을 변경했다. 가드 규칙 변경은 없다.
-- [독립 재검토](https://github.com/kco994553-star/Investment-System1/pull/812#issuecomment-7995191358) 차단 0건, 병합 전 검사 성공 7건과 조건부 생략 2건을 확인했다. 병합본 로컬 빌드 191개, 가드 2종, CSS와 JS 해시 일치를 확인했다.
+- [독립 재검토](https://github.com/kco994553-star/Investment-System1/pull/812#issuecomment-7995191358) 차단 0건, 병합 전 검사 성공 7건(워크플로 6개와 별도 boundary 검사)과 조건부 생략 2건을 확인했다. 병합본 로컬 빌드 191개, 가드 2종, CSS와 JS 해시 일치를 확인했다.
 - Pages에는 아직 #812가 게시되지 않았다. 마지막 정상 화면 코드는 `403b19b1`이다. 실제 로그인 점검 11항목은 미확인이다. 화면 게시 전 대표 확인이 필요하다.
 - 12/24 [공개 입력 실행](https://github.com/kco994553-star/Investment-System1/actions/runs/51492462591)은 수집 성공 후 브라우저 검증 실패로 게시와 날짜별 릴리스를 생략했다. 이전 자료를 보존한다.
 - 인수 관련 열린 PR은 #813, #814, #815이며 결정 대장은 #640에서 관리 중이다. #811 연구 가지 병합과 공식 판 시험, 재무 차트 공개 생산은 각각 대표 결정 대기다. 다음 작업은 운영 연속성 확인과 게시 전후 검증이다.
 
 ## 2026-12-23 담당 변경
 
-담당은 [START_HERE 4절](START_HERE.md#main-20261223)과 D-20261223-MAIN을 따른다. 아래 과거 SHA와 PR 현황은 작업 시작 시 원격에서 다시 확인한다. 인수 기록은 [#437](https://github.com/kco994553-star/Investment-System1/pull/437#issuecomment-7991638057), Main 인계 문서는 [docs/MAIN_HANDOVER.md (#814)](https://github.com/kco994553-star/Investment-System1/pull/814/files), 화면 인계 문서는 #813, 결정 기록은 #640에 있다. 기존 예약은 유지한다.
+담당은 [START_HERE 4절](START_HERE.md#main-20261223)과 D-20261223-MAIN을 따른다. 아래 과거 SHA와 PR 현황은 작업 시작 시 원격에서 다시 확인한다. 인수 기록은 [#437](https://github.com/kco994553-star/Investment-System1/pull/437#issuecomment-7991638057), Main 인계 문서는 [docs/MAIN_HANDOVER.md (#814)](https://github.com/kco994553-star/Investment-System1/pull/814/files), 화면 인계 문서는 #813, 결정 기록은 #640에 있다. 예약 관련 지시는 위 D-20261224-OPS로 대체한다.
 
 ## 2026-11-28 현재 상태 (이 블록이 아래 옛 블록보다 우선한다)
 
