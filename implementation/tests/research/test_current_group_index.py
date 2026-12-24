@@ -71,3 +71,26 @@ def test_composition_pin_tracks_groups_known_at_the_cutoff():
     assert {row[0] for row in confirmed["rows"]} == {"market", "sector", "industry"}
     assert before["composition_sha256"] != confirmed["composition_sha256"]
     assert confirmed["composition_sha256"] == later["composition_sha256"]
+
+
+@pytest.mark.parametrize("precision,rounding", [(34, "ROUND_HALF_EVEN"), (28, "ROUND_DOWN")])
+def test_screen_index_is_independent_of_caller_decimal_context(precision, rounding):
+    from datetime import date, timedelta
+    from decimal import Context, ROUND_HALF_EVEN, localcontext
+    from investment_system.research.current_group_index import screen_group_index
+
+    start = date(2026, 8, 3)
+    days = [(start + timedelta(days=i)).isoformat() for i in range(84) if i % 7 < 5]
+    prices = {"a": {day: None if i == 29 else 100 + i for i, day in enumerate(days)}}
+
+    def compute():
+        return screen_group_index(public_history([], []), {"a": ["one", "a"]},
+                                  days[-1], days[-1] + "T20:00:00Z", days, prices, close_basis="test/1")
+
+    with localcontext(Context(prec=28, rounding=ROUND_HALF_EVEN)):
+        baseline = compute()
+    with localcontext(Context(prec=precision, rounding=rounding)) as caller:
+        result = compute()
+        assert (caller.prec, caller.rounding) == (precision, rounding)
+    assert result["series_revision"] == baseline["series_revision"]
+    assert result == baseline

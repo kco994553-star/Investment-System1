@@ -1,5 +1,5 @@
 """Private display-only index, rebalanced equally across available issuer pairs."""
-from decimal import Decimal
+from decimal import Context, Decimal, ROUND_HALF_EVEN, localcontext
 from math import isfinite
 
 from ._private_artifacts import digest
@@ -28,7 +28,11 @@ def screen_group_index(history, representatives, composition_date, known_at, ses
     """Produce the current-composition index table for the last 60 supplied trading sessions."""
     if list(sessions) != sorted(set(sessions)):
         raise ValueError("INDEX_BASIS_OR_CALENDAR")
-    return _index(history, representatives, composition_date, known_at, sessions[-60:], closes, close_basis, screen=True)
+    # Decimal strings are part of the revision digest. Preserve the original
+    # Python defaults even when a caller uses a different arithmetic context.
+    with localcontext(Context(prec=28, rounding=ROUND_HALF_EVEN)):
+        return _index(history, representatives, composition_date, known_at, sessions[-60:],
+                      closes, close_basis, screen=True)
 
 
 def _decimal(value):
