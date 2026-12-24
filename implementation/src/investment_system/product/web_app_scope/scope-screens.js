@@ -130,7 +130,8 @@ function openCompany(id){go(ST.companyPath(M,M.byId.get(id)));}
 function priceLate(day){
  if(typeof day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(day))return false;
  const t=Date.parse(day+'T00:00:00Z'),now=Date.now();if(!Number.isFinite(t))return false;
- let n=0;for(let d=t+864e5;d<now-864e5;d+=864e5){const w=new Date(d).getUTCDay();if(w&&w<6)n++;}
+ // Count a UTC weekday as soon as its following midnight is reached, including that exact instant.
+ let n=0;for(let d=t+864e5;d<=now-864e5;d+=864e5){const w=new Date(d).getUTCDay();if(w&&w<6)n++;}
  return n>2;
 }
 // V's price source (D-1216-6-5): the band and the company's V line say it; the switch day stays the same in later editions.
