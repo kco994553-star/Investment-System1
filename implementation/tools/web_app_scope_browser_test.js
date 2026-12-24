@@ -1576,6 +1576,7 @@ function privOpen(browser, server, width, opts = {}) {
     pack.sections.company_prices = { ABNB: { ...one, symbol: 'ABNB', bars: one.bars.map((b) => Object.fromEntries(Object.entries(b).map(([k, v]) => [k, ['open', 'high', 'low', 'close'].includes(k) ? String(Math.round(Number(v) * scale)) : v]))) } }; };
   return (async (width, { signedIn = false, src = { price_source: 'BASELINE_20261111', price_source_since: null }, day = null, ans = {}, scale = 1, loadMode = null, loadAns = null } = {}) => {
     const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 1024 }), page = await context.newPage(), seen = [], errors = [];
+    if (opts.now) await page.clock.setFixedTime(new Date(opts.now));
     await page.addInitScript(trap);
     await page.addInitScript(({ src, day, ans, loadMode, loadAns }) => {
       const S = window.IS2Scope = window.IS2Scope || {}; let live; window.__loads = 0; window.__co = []; window.__coAns = ans; window.__loadMode = loadMode; window.__loadAns = loadAns;
@@ -1698,7 +1699,8 @@ async function privOnlyWalk(browser, server) {
     // 7. V's price source over three editions (Codex): before the switch, the first private edition, a later one.
     const D1 = '2026-12-18', D2 = '2026-12-21', bands = [];
     for (const [src, day] of [[{ price_source: 'BASELINE_20261111', price_source_since: null }, null], [{ price_source: 'KIS_CLOSE', price_source_since: D1 }, D1], [{ price_source: 'KIS_CLOSE', price_source_since: D1 }, D2]]) {
-      const c = await open(width, { signedIn: true, src, day });
+      // Keep both editions current regardless of the day CI runs. Staleness has its own boundary check below.
+      const c = await open(width, { signedIn: true, src, day, now: D2 + 'T12:00:00Z' });
       await c.page.locator('[data-band=private]').waitFor();
       bands.push(await bandText(c.page));
       await c.context.close();
@@ -1707,6 +1709,14 @@ async function privOnlyWalk(browser, server) {
     ok(bands[1].includes('기준일 ' + D1) && bands[1].includes('V 가격 KIS 정규장 종가 (' + D1 + '부터)'), L('first private edition: KIS close from its day — ' + bands[1]));
     ok(!/기준본|최신 가격 기준일과 다름|공식 평가는/.test(bands[1] + bands[2]), L('KIS editions: no baseline wording (D-1220-4 applies to the baseline only)'));
     same(bands[2].replace('기준일 ' + D2, '기준일 ' + D1), bands[1], L('a later edition: only the basis day moves, the switch day stays'));
+    // Thursday noon UTC: three completed weekdays since Friday, two since Monday.
+    for (const day of [D1, D2]) {
+      const c = await open(width, { signedIn: true, src: { price_source: 'KIS_CLOSE', price_source_since: D1 }, day, now: '2026-12-24T12:00:00Z' });
+      await c.page.locator('[data-band=private]').waitFor();
+      const expected = day === D1 ? bands[1].replace('부터)', '부터) · 가격 갱신 지연 (기준일 ' + D1 + ')') : bands[2];
+      same(await bandText(c.page), expected, L('price delay depends on the edition day, not the switch day: ' + day));
+      await c.context.close();
+    }
     // 8. Values under [data-ram-price] only: two price series for the same company give the same elements and attributes.
     const shapes = [];
     for (const scale of [1, 1.37]) {
@@ -3341,7 +3351,10 @@ async function e2eWalk(browser, server, width) {
   await context.route('**/' + MACRO_FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: MACRO_TEXT }));
   // The operating filing list knows every operating company; the 19-company news set does not know this one.
   const OPKEYS = Object.keys(O.PUB.rows).filter((k) => !k.startsWith('TARGET:')).sort((a, b) => (b === KEY) - (a === KEY) || (a < b ? -1 : 1)), OPDOC = OP_FIX.payload(OPKEYS);
-  await context.route('**/' + OP_FIX.FILE + '*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(OPDOC) }));
+  // Exercise the signed-in failure and retry on mobile. Other widths start with a successful read.
+  let failList = width === 390;
+  await context.route('**/' + OP_FIX.FILE + '*', (r) => failList ? r.fulfill({ status: 404, body: '' })
+    : r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(OPDOC) }));
   await page.goto(server.base + 'app-scope.html');
   await page.locator('[data-gate]').waitFor();
   await page.waitForTimeout(300);
@@ -3356,6 +3369,19 @@ async function e2eWalk(browser, server, width) {
   await page.fill('[data-k=search]', 'ABNB'); await page.locator(`[data-hit="${KEY}"]`).waitFor(); await page.click(`[data-hit="${KEY}"]`);
   await page.locator('[data-fin-values]').waitFor();
   same(await page.$eval('[data-fin-values]', (e) => e.textContent), 'FY2023 $800 · FY2024 $905 (정정됨) · FY2025 $1,000', L('company home: ① from the charts route through the reader'));
+  if (failList) {
+    await page.locator('[data-ev-failed]').waitFor();
+    const brief = page.locator('[data-analysis=news]');
+    await brief.filter({ hasText: '공시 확인 불가 (목록 읽기 실패) · 뉴스 범위 밖' }).waitFor({ timeout: 5000 });
+    ok(!(await brief.textContent()).includes('아직 수집 범위 밖'), L('a failed read is not outside coverage'));
+    failList = false;
+    await page.click('[data-k=ev-retry]');
+    await page.locator('[data-ev-count]').waitFor();
+    same(await page.locator('[data-ev-failed]').count(), 0, L('retry clears the event error'));
+  }
+  const eligible = OPDOC.issuers[0][OPDOC.issuer_columns.indexOf('eligible_count')];
+  await page.locator('[data-analysis=news]').filter({ hasText: '공시 ' + eligible + '건 (최근 90일) · 뉴스 범위 밖' }).waitFor();
+  same(await page.locator('[data-ev]').count(), 5, L('the preview is limited to five events, independent of eligible_count'));
   for (const t of ['qgv', 'technical', 'macro', 'news']) {
     await page.click(`[data-k=tab-${t}]`);
     await page.waitForFunction((k) => (document.querySelector('.sc-tab-on') || {}).dataset?.k === 'tab-' + k, t);
@@ -3376,7 +3402,7 @@ async function e2eWalk(browser, server, width) {
   await page.fill('[data-k=search]', 'ABNB'); await page.click(`[data-hit="${KEY}"]`);
   await page.waitForFunction(() => { const e = document.querySelector('[data-analysis=news]'); return !!e && /ABNB/.test([...document.querySelectorAll('.sc-crumbs li')].pop()?.textContent || '') && !e.textContent.includes('읽는 중'); });
   const line = await page.$eval('[data-analysis=news]', (e) => e.textContent), shown = await page.$$eval('[data-ev]', (l) => l.length);
-  ok(shown > 0 && line.includes('공시 ' + OPDOC.issuers[0][4] + '건 (최근 90일)') && line.includes('뉴스 범위 밖') && !line.includes('아직 수집 범위 밖'), L('company home: the news line counts the filings shown on the same page — ' + shown + ' / ' + line));
+  ok(shown === 5 && line.includes('공시 ' + eligible + '건 (최근 90일)') && line.includes('뉴스 범위 밖') && !line.includes('아직 수집 범위 밖'), L('company home: the news line counts the filings shown on the same page — ' + shown + ' / ' + line));
   await page.click('[data-k=tab-qgv]');
   await page.locator('[data-detail-count]').waitFor();
   const un = await page.$$eval('[data-detail-unpublished]', (l) => l.map((e) => [e.dataset.detailUnpublished, e.textContent]));
@@ -3421,15 +3447,17 @@ async function newsLineWalk(browser, server) {
     const got = await page.$eval('[data-analysis=news]', (e) => e.textContent);
     ok(got.includes(want), `news line (${name}): ${want} — ${got}`);
     same(await page.$$eval('[data-ev-failed]', (l) => l.length), keys ? 0 : 1, `news line (${name}): the event list agrees on a failed read`);
+    if (name === 'no issuer link') same(await page.getAttribute('[data-ev-unknown]', 'data-ev-unknown'), 'UNAVAILABLE', 'unlinked issuer is unknown');
+    if (name === 'none filed') same(await page.locator('[data-ev-empty]').count(), 1, 'a successful zero is empty');
     await context.close();
   }
 }
 /* The one-press sign-in keeps the second press as the fallback: when the browser no longer counts the press (userActivation) no
    window is asked for, and when it holds the window back the button asks again. Stand-in sign-in; the Worker is never reached. */
-async function pressWalk(browser, server) {
+async function pressWalk(browser, server, width) {
   phase = 'p2 one press';
   for (const mode of ['stale', 'blocked']) {
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, realReader: true }), page = await context.newPage(), L = (m) => `one press (${mode}): ${m}`;
+    const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: width < 1024, realReader: true }), page = await context.newPage(), L = (m) => `${width} one press (${mode}): ${m}`;
     if (mode === 'stale') await page.addInitScript(() => { let n = 0; Object.defineProperty(navigator, 'userActivation', { get: () => ({ isActive: window.__gisLoaded !== true || window.__second === true, hasBeenActive: ++n > 0 }) }); });
     await context.route('https://accounts.google.com/**', (r) => r.request().url().endsWith('/gsi/client') ? r.fulfill({ status: 200, contentType: 'text/javascript',
       body: `window.__gisLoaded=true;window.google={accounts:{oauth2:{initTokenClient(o){return{requestAccessToken(){window.__gisAsked=(window.__gisAsked||0)+1;setTimeout(()=>o.error_callback({type:'popup_failed_to_open'}),0);}};}}}};` }) : r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
@@ -3551,7 +3579,6 @@ async function loginWalk(browser, server) {
     await narrowPager(browser, server);
     await privateZone(browser, server);
     await loginWalk(browser, server);
-    await pressWalk(browser, server);
     await newsLineWalk(browser, server);
     await privateDetail(browser, server);
     await rosterPin(browser, server);
@@ -3566,7 +3593,10 @@ async function loginWalk(browser, server) {
     await privOnlyWalk(browser, server);
     await flowWalk(browser, server);
     await stateWalk(browser, server);
-    for (const w of [360, 390, 412, 768, 1440]) await e2eWalk(browser, server, w);
+    for (const w of [360, 390, 412, 768, 1440]) {
+      await pressWalk(browser, server, w);
+      await e2eWalk(browser, server, w);
+    }
     await uxWalk(browser, server);
     await chWalk(browser, server);
     await finWalk(browser, server);
