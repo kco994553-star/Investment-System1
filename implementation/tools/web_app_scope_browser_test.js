@@ -1731,6 +1731,24 @@ async function privOnlyWalk(browser, server) {
       same(await bandText(c.page), expected, L('price delay depends on the edition day, not the switch day: ' + day));
       await c.context.close();
     }
+    // Weekdays, not exchange sessions. KST midnight is still the previous UTC afternoon.
+    if (width === 390) for (const [day, now, late] of [
+      [D1, '2026-12-24T00:00:00+09:00', false],
+      [D1, '2026-12-23T23:59:59.999Z', false],
+      [D1, '2026-12-24T00:00:00Z', true],
+      [D1, '2026-12-24T09:00:00+09:00', true],
+      ['2026-12-23', '2026-12-28T12:00:00Z', false], // Thu + Fri (Christmas), weekend excluded
+      ['2026-12-23', '2026-12-29T00:00:00Z', true],
+      ['2026-12-30', '2027-01-04T12:00:00Z', false], // Thu + Fri (New Year's Day)
+      ['2026-12-30', '2027-01-05T00:00:00Z', true],
+    ]) {
+      const c = await open(width, { signedIn: true, src: { price_source: 'KIS_CLOSE', price_source_since: D1 }, day, now });
+      await c.page.locator('[data-band=private]').waitFor();
+      const band = await bandText(c.page);
+      ok(band.includes('기준일 ' + day) && band.includes('KIS 정규장 종가') && band.includes('가격 갱신 지연') === late,
+        L('completed UTC weekdays from ' + day + ' at ' + now));
+      await c.context.close();
+    }
     // 8. Values under [data-ram-price] only: two price series for the same company give the same elements and attributes.
     const shapes = [];
     for (const scale of [1, 1.37]) {
