@@ -151,7 +151,7 @@ const baselineBeside=()=>baseline()?' · 공식 평가는 '+M.population.evaluat
 const classified=()=>!!(M&&M.rows.some(r=>r.classification_status!=='unpublished'));
 function band(){
  const p=M.population;
- if(M.live&&privOnly())return h('p',{class:'sc-band sc-band-live',role:'note',dataset:{band:'private'}},h('b',null,'비공개 공식 판'),' · ',p.name,' · 기준일 ',p.evaluation_day,
+ if(M.live&&privOnly())return h('p',{class:'sc-band sc-band-live',role:'note',dataset:{band:'private'}},h('b',null,'비공개 공식 판'),' · ',p.name,baseline()?'':' · 기준일 '+p.evaluation_day,
   ' · ',h('span',{dataset:{bandSource:''}},vSource()+baselineNote()),
   connected()?(classified()?'':' · 섹터·하위 산업은 분류 게시 전'):newsLive()?' · 뉴스·공시는 수집 범위 기업만':macroLive()?(MW.state==='ready'?' · 매크로는 월말 경고등 '+MW.doc.indicators.length+'개('+MW.doc.as_of_month+')와 근거선':' · 매크로는 경고등 3개와 근거선'):promptTab()?' · 프롬프트는 고정본 (기업 자료와 무관)':V.tab==='technical'&&privSignedIn()?' · 기술적 분석은 비공개 가격':' · 이 탭은 아직 연결 전');
  if(M.live){
@@ -2878,7 +2878,7 @@ function privateStrip(P){
  const rs=PRIV_SECTIONS.map(([id])=>PV.results[id]||{state:'LOADING'}),n=(st)=>rs.filter(r=>r.state===st).length;
  const sum=[['AVAILABLE','읽음'],['STALE','갱신 지연'],['FAILED','읽지 못함'],['LOADING','읽는 중']].filter(([st])=>n(st)).map(([st,ko])=>ko+' '+n(st)).join(' · ');
  return h('section',{class:'sc-priv-strip',dataset:{privStrip:P.priceSource||''},'aria-label':'비공개 자료'},
-  h('span',{class:'chip'},'비공개'),h('span',{class:'sc-priv-strip-text'},privSourceText(P)+' · '+sum),
+  h('span',{class:'chip'},'비공개'),h('span',{class:'sc-priv-strip-text'},privSourceText(P)+' · '+sum+(privOnly()&&!n('FAILED')&&!n('LOADING')?' · 조회 실패 0건':'')),
   btn('priv-board',V.privBoard?'상태 접기':'상태 보기',()=>{V.privBoard=!V.privBoard;render();},{'aria-expanded':String(!!V.privBoard)}),
   btn('priv-logout',pz('연결 끊기','로그아웃'),()=>privEnd(P)));
 }

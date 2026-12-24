@@ -576,3 +576,15 @@ button.sc-ch-row{cursor:pointer}
  .sc-rows-toggle.btn:has(>span:not(:empty)){display:inline-flex;min-height:44px}
  .sc-rows-toggle[aria-expanded="false"]:has(>span:not(:empty))+div{display:none}
 }
+
+/* Signed-in mobile header. Keep notices in flow and allow wrapping at larger text sizes. */
+@media(max-width:767px){
+ .sc-band[data-band="private"]{line-height:1.4;padding-block:4px;word-break:keep-all;overflow-wrap:anywhere}
+ .sc-top-nozone:has(+.sc-main[data-zone="private"]){padding-top:4px;row-gap:4px}
+ .sc-top-nozone:has(+.sc-main[data-zone="private"]) .sc-tabs-row{padding-bottom:4px}
+ .sc-top-nozone+.sc-main[data-zone="private"]{padding-top:6px;gap:6px}
+ .sc-top-nozone+.sc-main .sc-priv-strip{display:flex;flex-wrap:wrap;gap:4px;padding:4px 6px;margin-bottom:4px;border:1px solid var(--hair);border-radius:12px}
+ .sc-top-nozone+.sc-main .sc-priv-strip .chip{display:none}
+ .sc-top-nozone+.sc-main .sc-priv-strip-text{flex:1 1 9em;font-size:12.5px;line-height:1.4;overflow-wrap:anywhere}
+ .sc-top-nozone+.sc-main .sc-priv-strip button{font-size:14px;padding-inline:9px;white-space:normal;overflow-wrap:anywhere}
+}

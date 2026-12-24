@@ -1629,7 +1629,7 @@ function privOpen(browser, server, width, opts = {}) {
             async loadCompany(kind, key) { window.__co.push(kind + ' ' + key); if (window.__coDelay) await new Promise((r) => setTimeout(r, window.__coDelay)); const a = window.__coAns[kind]; return a ? { ok: false, reason: a } : { ok: true, doc: (window.__coDocs || {})[kind] || { synthetic: true } }; } })); } });
     }, { src, day, ans, loadMode, loadAns });
     // A page loaded again (after a sign-out) starts signed out, as a real reload does.
-    const copy = hookupCopy({ signedIn, edit: withPrices(scale) }), later = hookupCopy({ signedIn: false, edit: withPrices(scale) });
+    const copy = hookupCopy({ signedIn, drop: opts.drop, edit: withPrices(scale) }), later = hookupCopy({ signedIn: false, edit: withPrices(scale) });
     let served = 0;
     await context.route('**/scope-part-private-hookup.js*', (r) => r.fulfill({ status: 200, contentType: 'text/javascript; charset=utf-8', body: (served++ ? later : copy).body }));
     await O.routeOfficial(context);
@@ -1641,6 +1641,40 @@ function privOpen(browser, server, width, opts = {}) {
     return { context, page, seen, errors };
   })(width, opts);
 }
+async function mobileHeaderWalk(browser, server) {
+  const missing = await privOpen(browser, server, 390, { signedIn: true, drop: 'stat_radar' });
+  try {
+    const strip = missing.page.locator('[data-priv-strip]');
+    await strip.getByText(/읽지 못함 1/).waitFor();
+    ok(!(await strip.innerText()).includes('조회 실패 0건'), 'missing section is counted before opening status');
+  } finally { await missing.context.close(); }
+  for (const width of [360, 390, 412, 768, 1440]) {
+    const { page, context } = await privOpen(browser, server, width, { signedIn: true, day: '2026-11-11' });
+    try {
+      await page.locator('[data-rank-table]').waitFor();
+      const strip = page.locator('[data-priv-strip]');
+      await strip.getByText(/조회 실패 0건/).waitFor();
+      const notice = await page.locator('[data-band=private]').innerText();
+      ok(['공식 평가 가격 기준일 2026-11-11', '2026-11-11 기준본', 'KIS 공식 판 준비 중', '최신 가격 기준일과 다름'].every(t => notice.includes(t)), width + ' visible price notice');
+      ok((await strip.innerText()).includes('합성 자료 · 실제 값 아님'), width + ' source visible');
+      const logout = strip.locator('[data-k=priv-logout]');
+      ok(await logout.isVisible() && (await logout.boundingBox()).height >= (await page.evaluate(() => matchMedia('(min-width:1024px) and (pointer:fine)').matches ? 36 : 44)), width + ' logout target');
+      const y = (await page.locator('[data-priv-strip] + *').first().boundingBox()).y;
+      if (width === 390) ok(y > 0 && y <= 285, 'compact header on default synthetic viewport: ' + y);
+      await strip.locator('[data-k=priv-board]').click();
+      await page.locator('[data-priv-section]').first().waitFor();
+      await strip.locator('[data-k=priv-board]').click();
+      for (const size of ['default', '21px']) {
+        if (size === '21px') await page.locator('.sc-band,.sc-priv-strip-text,.sc-priv-strip button').evaluateAll(nodes => nodes.forEach(e => { e.style.fontSize = '21px'; }));
+        ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), width + ' header fits ' + size);
+      }
+      await logout.click();
+      await page.locator('[data-k=gate-login]').waitFor();
+      same(await page.locator('[data-priv-strip], [data-ram-price]').count(), 0, width + ' signed out');
+    } finally { await context.close(); }
+  }
+}
+
 async function privOnlyWalk(browser, server) {
   phase = 'private-only';
   const KEY = 'NASDAQ:ABNB', DAY = require(path.join(ROOT, 'implementation/src/investment_system/product/web_app_scope/scope-public-live.js')).fromOfficial(O.PUB, {}).population.evaluation_day;
@@ -3641,6 +3675,7 @@ async function loginWalk(browser, server) {
     await ecWalk(browser, server);
     await qgvCmpWalk(browser, server);
     await classWalk(browser, server);
+    await mobileHeaderWalk(browser, server);
     await privOnlyWalk(browser, server);
     await flowWalk(browser, server);
     await stateWalk(browser, server);
