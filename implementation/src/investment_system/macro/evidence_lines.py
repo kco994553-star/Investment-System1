@@ -263,6 +263,8 @@ def _series_step(sid: str, old: dict, capture: dict | None, now: datetime) -> tu
     else:
         acquired = capture["acquired_at"]
         last_success = parse_iso(old["last_success_at"]) if old.get("last_success_at") else None
+        if acquired.utcoffset() is None or acquired > now or (last_success is not None and acquired < last_success):
+            raise ValueError("MACRO_EVIDENCE_TIME")
         baseline = old.get("baseline_at") is None
         timing = _timing(capture, last_success)
         obs = {p: v for p, v in old["obs"]}
@@ -275,6 +277,9 @@ def _series_step(sid: str, old: dict, capture: dict | None, now: datetime) -> tu
         for period, value in sorted(capture["rows"].items()):
             if floor is not None and period_index(period, frequency) < floor:
                 continue
+            # Reusing a capture is safe only if its retained values agree.
+            if acquired == last_success and (period not in obs or obs[period] != value):
+                raise ValueError("MACRO_EVIDENCE_TIME")
             if period not in obs:
                 if not baseline:
                     history.setdefault(period, []).append({"v": value, "kind": "FIRST", **timing})
