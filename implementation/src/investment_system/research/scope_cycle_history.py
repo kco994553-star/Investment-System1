@@ -1,5 +1,6 @@
 """Offline research contract for already pinned monthly and quarterly observations."""
 from datetime import date, datetime
+from fractions import Fraction
 from itertools import groupby
 from math import isfinite
 from statistics import mean, median, pstdev, quantiles
@@ -178,12 +179,16 @@ def sensitivity(quarters):
         now, later = window[-2:]
         if not all(finite(x) for x in [*past, now['driver_change'], now['growth_pp'], later['growth_pp']]):
             continue
-        sigma = pstdev(past)
-        if sigma == 0:
+        # Compare |z| >= 1 without rounding the mean or population deviation.
+        # Both sides are scaled by the square of the baseline length.
+        values = [Fraction(str(v)) for v in past]
+        total = sum(values)
+        variance_scaled = len(values) * sum(v * v for v in values) - total ** 2
+        if variance_scaled == 0:
             continue
-        z = (now['driver_change']-mean(past))/sigma
-        if abs(z) >= 1:
-            pairs.append((later['growth_pp']-now['growth_pp'])*(1 if z>0 else -1))
+        delta = len(values) * Fraction(str(now['driver_change'])) - total
+        if delta ** 2 >= variance_scaled:
+            pairs.append((later['growth_pp'] - now['growth_pp']) * (1 if delta > 0 else -1))
     n = len(pairs)
     if n < 8:
         return dict(events=n, matching=None, effect_pp=None, grade=None, reason='FEWER_THAN_8_EVENTS')
