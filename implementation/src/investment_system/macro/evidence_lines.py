@@ -224,11 +224,20 @@ def _event_id(*parts) -> str:
     return hashlib.sha256("|".join(str(p) for p in parts).encode()).hexdigest()[:20]
 
 
+def _utc_instant(moment: datetime) -> datetime:
+    # Comparing local datetimes directly can collapse two folds of a repeated hour.
+    if moment.utcoffset() is None:
+        raise ValueError("MACRO_EVIDENCE_TIME")
+    return moment.astimezone(timezone.utc)
+
+
 def _timing(capture: dict, previous_success: datetime | None) -> dict:
     """{at, basis, rd} for a record found in this collection (MEV-9 rules 1, 3 and 4)."""
-    acquired = capture["acquired_at"]
+    acquired = _utc_instant(capture["acquired_at"])
     release = capture.get("release") or {}
     posted = release.get("at")
+    if isinstance(posted, datetime):
+        posted = _utc_instant(posted)
     result = {"at": iso(acquired), "basis": "COLLECTION_TIME", "rd": release.get("date")}
     if (isinstance(posted, datetime) and posted <= acquired
             and (previous_success is None or posted > previous_success)):
@@ -261,9 +270,9 @@ def _series_step(sid: str, old: dict, capture: dict | None, now: datetime) -> tu
     if capture is None or "rows" not in capture:
         row.update(state="NOT_AVAILABLE", reason=(capture or {}).get("reason", "SOURCE_NOT_COLLECTED"), acquired_at=None)
     else:
-        acquired = capture["acquired_at"]
+        acquired = _utc_instant(capture["acquired_at"])
         last_success = parse_iso(old["last_success_at"]) if old.get("last_success_at") else None
-        if acquired.utcoffset() is None or acquired > now or (last_success is not None and acquired < last_success):
+        if acquired > now or (last_success is not None and acquired < last_success):
             raise ValueError("MACRO_EVIDENCE_TIME")
         baseline = old.get("baseline_at") is None
         timing = _timing(capture, last_success)
@@ -342,6 +351,7 @@ def build(captures: dict, *, previous: dict | None, previous_state: str, now: da
     or {"reason": REASON}. Series absent from `captures` keep their previous data with SOURCE_NOT_COLLECTED.
     A series whose step raises or yields an invalid row keeps its previous data as NOT_AVAILABLE / SCHEMA_MISMATCH and
     adds nothing from this run; the other series are published (`failures` gets {"series", "type": class name})."""
+    now = _utc_instant(now)
     if previous is not None:
         require_macro_evidence(previous)
     prev_series = (previous or {}).get("series", {})
