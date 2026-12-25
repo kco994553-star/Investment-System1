@@ -1,9 +1,31 @@
 """Draft D contract: retrospective association on pinned public quarterly inputs."""
 from datetime import date, timezone
-from statistics import correlation
+from fractions import Fraction
+from statistics import correlation, median
 import re
 
 from .scope_cycle_history import finite, group_history, instant, period_key
+
+
+def _magnitude(changes, members, coefficient):
+    """Compare squared Pearson correlation at the inclusive decimal cutoffs."""
+    # For centered sums, multiply through by n so the common factor cancels.
+    x = [Fraction(str(v)) for v in changes]
+    # Convert before averaging the two middle issuers. The float median
+    # remains the input to the published coefficient and direction.
+    y = [median(Fraction(str(v)) for v in values) for values in members]
+    n = len(x)
+    xx = n * sum(v * v for v in x) - sum(x) ** 2
+    yy = n * sum(v * v for v in y) - sum(y) ** 2
+    if not xx or not yy:
+        # No exact correlation exists. Preserve the prior float classification
+        # if rounding alone made a constant input appear nonconstant.
+        return 'HIGH' if abs(coefficient) >= 0.6 else 'MEDIUM' if abs(coefficient) >= 0.3 else 'LOW'
+    xy = n * sum(a * b for a, b in zip(x, y)) - sum(x) * sum(y)
+    scaled = 100 * xy ** 2
+    if scaled >= 36 * xx * yy:
+        return 'HIGH'
+    return 'MEDIUM' if scaled >= 9 * xx * yy else 'LOW'
 
 
 def sector_sensitivity(indicator, sector, macro_rows, sector_quarters, *, as_of):
@@ -41,7 +63,7 @@ def sector_sensitivity(indicator, sector, macro_rows, sector_quarters, *, as_of)
                 and re.fullmatch('[0-9a-f]{64}', obs['source_hash'])
                 and instant(obs['available_at']) <= instant(row['cutoff'])
                 and row['value'] is not None):
-            pairs.append((row['day'], obs['change'], row['value']))
+            pairs.append((row['day'], obs['change'], row['value'], row['company_growth_pp'].values()))
 
     result = dict(schema='sector-macro-sensitivity/0.1-draft', indicator=indicator,
                   sector=sector, as_of=as_of, window_quarters=20, pairs=len(pairs),
@@ -50,11 +72,11 @@ def sector_sensitivity(indicator, sector, macro_rows, sector_quarters, *, as_of)
     if len(pairs) < 12:
         result['reason'] = 'INSUFFICIENT_PAIRS'
         return result
-    _, changes, growth = zip(*pairs)
+    _, changes, growth, members = zip(*pairs)
     if len(set(changes)) == 1 or len(set(growth)) == 1:
         result['reason'] = 'CONSTANT_SERIES'
         return result
     r = correlation(changes, growth)
     result.update(coefficient=r, direction='POSITIVE' if r > 0 else 'NEGATIVE' if r < 0 else 'ZERO',
-                  magnitude='HIGH' if abs(r) >= 0.6 else 'MEDIUM' if abs(r) >= 0.3 else 'LOW')
+                  magnitude=_magnitude(changes, members, r))
     return result

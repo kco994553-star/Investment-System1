@@ -71,3 +71,79 @@ def test_zero_correlation_has_no_direction():
         obs['change'] = (1, -1, -1, 1)[i % 4]
     result = run(macro, sectors)
     assert (result['coefficient'], result['direction'], result['magnitude']) == (0, 'ZERO', 'LOW')
+
+
+@pytest.mark.parametrize('vector,lower,at', [
+    ((3, -3, 9, -9, 3, -3, 1, -1), 'LOW', 'MEDIUM'),
+    ((6, -6, 8, -8), 'MEDIUM', 'HIGH'),
+])
+@pytest.mark.parametrize('sign', [-1, 1])
+def test_inclusive_magnitude_boundaries_and_neighbors(vector, lower, at, sign):
+    from math import inf, nextafter
+
+    macro, sectors = inputs()
+    for i, obs in enumerate(macro[-20:]):
+        obs['change'] = sign * (1, -1)[i] if i < 2 else 0
+
+    def classify(values):
+        for i, row in enumerate(sectors[-20:]):
+            for member in row['members'].values():
+                member['growth_pp'] = values[i] if i < len(values) else 0
+        return run(macro, sectors)['magnitude']
+
+    # Centered sums of squares 2 and 200, absolute dot product 6 or 12.
+    for k in range(1, 101):
+        assert classify([v * k / 100 for v in vector]) == at
+    for toward, expected in [(-inf, lower), (inf, at)]:
+        first = nextafter(vector[0], toward)
+        assert classify([first, -first, *vector[2:]]) == expected
+
+
+@pytest.mark.parametrize('vector,lower,at', [
+    ((3, -3, 9, -9, 3, -3, 1, -1), 'LOW', 'MEDIUM'),
+    ((6, -6, 8, -8), 'MEDIUM', 'HIGH'),
+])
+@pytest.mark.parametrize('sign', [-1, 1])
+def test_even_issuer_median_boundaries(vector, lower, at, sign):
+    from math import inf, nextafter
+    from statistics import correlation, median
+
+    macro, sectors = inputs()
+    changes = [sign, -sign] + [0] * 18
+    for obs, change in zip(macro[-20:], changes):
+        obs['change'] = change
+
+    def classify(k, toward=None):
+        growth = []
+        for i, row in enumerate(sectors[-20:]):
+            center = vector[i] * k if i < len(vector) else 0
+            values = [(center + j) / 100 for j in (-3, -2, -1, 1, 2, 3)]
+            if toward is not None and i < 2:
+                values[2] = nextafter(values[2], toward if i == 0 else -toward)
+            template = row['members']['A']
+            row['members'] = {key: dict(template, issuer=key, growth_pp=v)
+                              for key, v in zip('ABCDEF', values)}
+            growth.append(median(values))
+        result = run(macro, sectors)
+        assert result['coefficient'] == correlation(changes, growth)
+        assert result['direction'] == ('POSITIVE' if sign == 1 else 'NEGATIVE')
+        return result['magnitude']
+
+    assert classify(15) == at
+    for k in range(1, 101):
+        assert classify(k) == at
+    assert classify(15, -inf) == lower
+    assert classify(15, inf) == at
+
+
+def test_exact_constant_medians_keep_existing_float_classification():
+    macro, sectors = inputs()
+    for i, row in enumerate(sectors):
+        # Decimal midpoint 0.15 in both cases, but two distinct binary midpoints.
+        values = [0, 0, 0.14, 0.16, 1, 1] if i % 2 else [0, 0, 0.15, 0.15, 1, 1]
+        template = row['members']['A']
+        row['members'] = {key: dict(template, issuer=key, growth_pp=v)
+                          for key, v in zip('ABCDEF', values)}
+    result = run(macro, sectors)
+    assert abs(result['coefficient']) < 0.3
+    assert result['magnitude'] == 'LOW'
