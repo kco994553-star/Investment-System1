@@ -169,6 +169,14 @@ def monthly_history(kind, audience, packets):
 
 def sensitivity(quarters):
     """One scope and driver, pre-aligned at quarter close. Positive impulse is compared with next-quarter growth change."""
+    result = _exact_sensitivity(quarters)
+    # Round only at the output boundary, after grading the exact median.
+    if result['effect_pp'] is not None:
+        result['effect_pp'] = float(result['effect_pp'])
+    return result
+
+
+def _exact_sensitivity(quarters):
     pairs = []
     for i in range(8, len(quarters)-1):
         window = quarters[i-8:i+2]
@@ -188,7 +196,8 @@ def sensitivity(quarters):
             continue
         delta = len(values) * Fraction(str(now['driver_change'])) - total
         if delta ** 2 >= variance_scaled:
-            pairs.append((later['growth_pp'] - now['growth_pp']) * (1 if delta > 0 else -1))
+            change = Fraction(str(later['growth_pp'])) - Fraction(str(now['growth_pp']))
+            pairs.append(change if delta > 0 else -change)
     n = len(pairs)
     if n < 8:
         return dict(events=n, matching=None, effect_pp=None, grade=None, reason='FEWER_THAN_8_EVENTS')
