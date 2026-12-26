@@ -521,3 +521,32 @@ def test_workflows_add_the_stage_flag_one_producer_step_and_one_preserve_line():
     assert 'continue-on-error: true' in step and 'secrets.' not in step and 'pages_artifact_guard.py' in step
     assert pages.count('sec_operating_disclosures.py --preserve-only --out "$RUNNER_TEMP/public-cockpit"') == 1
     assert pages.index('sec_operating_disclosures.py --preserve-only') < pages.index('actions/upload-pages-artifact')
+
+
+@pytest.mark.parametrize("count", [20, 21, 23, 24])
+@pytest.mark.parametrize("failure", ["SEC_HTTP_404", "SEC_TRANSPORT_FAILED"])
+@pytest.mark.parametrize("order", [1, -1])
+@pytest.mark.parametrize("hours", [48, 49])
+def test_uncollected_window_recount_cannot_clear_source_failure(count, failure, order, hours):
+    issuer = cik(1)
+
+    def step(previous, at, *, failed=None, collected=None):
+        update = stage(collected=collected or {}, failed=failed, as_of=at)
+        return op.merge(previous, update, as_of=at)
+
+    events = many(1, count, NOW - timedelta(days=89, hours=11))[::order]
+    initial = step(None, NOW, collected={issuer: (NOW, events)})
+    failed = step(initial, NOW + timedelta(minutes=30), failed={issuer: failure})
+    midway = step(failed, NOW + timedelta(days=1))
+    end = NOW + timedelta(hours=hours)
+    direct = step(failed, end)
+    via_midway = step(midway, end)
+    assert direct['events'] == via_midway['events']
+    for snapshot in (midway, direct, via_midway):
+        row = next(r for r in snapshot['issuers'] if r[0] == issuer)
+        assert row[1:3] == ['SOURCE_FAILED', failure]
+    received = end + timedelta(hours=1)
+    recovered = step(via_midway, received, collected={issuer: (received, [])})
+    row = next(r for r in recovered['issuers'] if r[0] == issuer)
+    assert row[1:3] == ['LIVE', None]
+    assert row[4:] == [0, 0]

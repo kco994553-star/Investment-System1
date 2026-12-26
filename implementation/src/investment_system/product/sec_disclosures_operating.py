@@ -285,8 +285,10 @@ def merge(previous, stage, *, as_of: datetime) -> dict:
             state, reason = 'SOURCE_FAILED', 'WINDOW_RECOUNT_UNCONFIRMED'
         if failed is not None:
             state, reason = 'SOURCE_FAILED', failed
-        elif state is None and prior[1] == 'SOURCE_FAILED' and not (prior[2] == 'WINDOW_RECOUNT_UNCONFIRMED' and omitted == 0):
-            # A failure stays until the issuer is collected again; a recount doubt ends once no omitted filing is left.
+        elif prior[1] == 'SOURCE_FAILED' and (
+            prior[2] != 'WINDOW_RECOUNT_UNCONFIRMED' or omitted
+        ):
+            # A window recount must never replace a collection failure before the next receipt.
             state, reason = 'SOURCE_FAILED', prior[2]
         kept[cik] = rows
         issuers[cik] = [state, reason, prior[3], len(rows) + omitted, omitted]
