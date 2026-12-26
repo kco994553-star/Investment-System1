@@ -66,9 +66,9 @@ def _vintage_at(archive, cutoff):
     latest = [item for item in eligible if evidence.parse_iso(item.available_at) == timestamp]
     if len({item.sha256 for item in latest}) != 1:
         return None, "CONFLICTING_VINTAGES"
-    item = latest[0]
-    if hashlib.sha256(item.content).hexdigest() != item.sha256:
+    if any(hashlib.sha256(v.content).hexdigest() != v.sha256 for v in latest):
         return None, "DIGEST_MISMATCH"
+    item = latest[0]
     try:
         payload = evidence.require_macro_evidence(json.loads(item.content))
         generated = evidence.parse_iso(payload["generated_at"])
