@@ -28,7 +28,7 @@ def settings_for_basis(basis):
 
 
 def number(value):
-    if value is None or isinstance(value, (bool, float)):
+    if value is None or isinstance(value, (bool, float, list, tuple)):
         return None
     try:
         n = Decimal(value)
@@ -107,6 +107,11 @@ def measure(rows, *, signal_day, symbol, series_id, evidence, liquidity_rows=Non
         if not re.fullmatch('[0-9a-f]{64}', row.get('source_sha256', '')):
             raise ValueError('SOURCE_HASH_REQUIRED')
 
+    def check_duplicate(index, key, row):
+        fields = ('close', 'vwap', 'volume', 'quality_reasons')
+        if key in index and any(index[key].get(k) != row.get(k) for k in fields):
+            raise ValueError('CONFLICTING_DAY')
+
     by_day = {}
     for row in rows:
         day = date.fromisoformat(row['date'])
@@ -114,9 +119,7 @@ def measure(rows, *, signal_day, symbol, series_id, evidence, liquidity_rows=Non
             continue
         validate_source(row,day,evidence.get('price_basis','RAW'))
         key = day.isoformat()
-        fields = ('close', 'vwap', 'volume', 'quality_reasons')
-        if key in by_day and any(by_day[key].get(k) != row.get(k) for k in fields):
-            raise ValueError('CONFLICTING_DAY')
+        check_duplicate(by_day, key, row)
         by_day[key] = row
     prices = {day: number(r.get('close')) for day, r in by_day.items()}
     # A missing volume/open/high/low is not a missing close. Keep metrics independent;
@@ -165,8 +168,9 @@ def measure(rows, *, signal_day, symbol, series_id, evidence, liquidity_rows=Non
             if day<anchors[12] or day>end:continue
             validate_source(row,day,'RAW')
             key=day.isoformat()
-            if key in liquidity_days and any(liquidity_days[key].get(k)!=row.get(k) for k in ('close','vwap','volume','quality_reasons')):
-                raise ValueError('CONFLICTING_DAY')
+            check_duplicate(liquidity_days, key, row)
+            if evidence.get('price_basis', 'RAW') == 'RAW':
+                check_duplicate(by_day, key, row)
             liquidity_days[key]=row
         liquidity_rows=list(liquidity_days.values())
     with localcontext(Context(prec=SETTINGS['liquidity_decimal_precision'], rounding=ROUND_HALF_EVEN)):
