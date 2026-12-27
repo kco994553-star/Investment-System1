@@ -1,6 +1,7 @@
 """Synthetic evidence archive only. No collection, screen, keys or runtime clock."""
 import hashlib
 import json
+from itertools import permutations
 from dataclasses import replace
 from datetime import timedelta
 from fractions import Fraction
@@ -122,3 +123,22 @@ def test_month_confirmation_requires_adjacent_valid_months(monkeypatch):
     rows = econ.confirmed_economy([], cutoffs)
     assert [r["pending_months"] for r in rows] == [1, 0, 1, 0, 1, 1, 0]
     assert [r["confirmed"] for r in rows] == [None, "확장", "확장", "확장", "확장", "확장", "둔화"]
+
+
+@pytest.mark.parametrize("rising,phase", [(True, "확장"), (False, "침체")])
+@pytest.mark.parametrize("case", ["tampered", "identical", "conflicting", "future"])
+def test_latest_vintage_order_independence(rising, phase, case):
+    before = vintage("2027-03-30T09:00:00Z", not rising)
+    current = vintage("2027-06-30T09:00:00Z", rising)
+    altered = replace(current, content=current.content + b" ")
+    duplicate, reason = {
+        "tampered": (altered, "DIGEST_MISMATCH"),
+        "identical": (replace(current), None),
+        "conflicting": (vintage(current.available_at, not rising), "CONFLICTING_VINTAGES"),
+        "future": (replace(altered, available_at="2027-06-30T09:00:01Z"), None),
+    }[case]
+    for archive in permutations([before, current, duplicate]):
+        point = econ.economy_positions(archive, current.available_at)["points"][0]
+        assert point["phase"] == (None if reason else phase)
+        if reason:
+            assert point["reason"] == reason
