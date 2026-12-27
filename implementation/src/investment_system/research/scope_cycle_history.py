@@ -109,7 +109,8 @@ def group_history(quarters, *, direction_lag=1, baseline_window=8, confirm=False
             phase = out[-1]['phase'] if out and valid else None
             reason = 'PENDING_CONFIRMATION'
         exact_medians.append(current)
-        value = float(current) if enough else None
+        # Sector correlations and peak detection consume the original float median.
+        value = median(values.values()) if enough else None
         baseline = float(baseline) if valid else None
         direction = float(direction) if direction is not None else None
         out.append(dict(provisional=provisional, day=day, cutoff=q['cutoff'], roster_hash=q['roster_hash'], valid=eligible, total=total,

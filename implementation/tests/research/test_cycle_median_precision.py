@@ -1,6 +1,7 @@
 """Synthetic checks for level and lag ties across odd/even issuer counts."""
 from itertools import combinations
 import json
+from statistics import median
 
 import pytest
 
@@ -24,7 +25,9 @@ def last(groups, lag):
                              members=members))
     result = group_history(quarters, direction_lag=lag)
     json.dumps(result, allow_nan=False)
-    return result['history'][-1]
+    row = result['history'][-1]
+    assert row['value'] == median(groups[-1])
+    return row
 
 
 @pytest.mark.parametrize('low', list(combinations(range(8), 4)))
@@ -38,7 +41,7 @@ def test_prior_mean(low, lag, even, shift):
     if shift == 0:
         assert row['reason'] == 'ON_BOUNDARY'
         assert row['phase'] is row['provisional'] is None
-        assert row['value'] == row['baseline'] == 0.15
+        assert row['baseline'] == 0.15
     else:
         phases = ('RECOVERY', 'EXPANSION') if rising else ('CONTRACTION', 'SLOWDOWN')
         assert row['phase'] == phases[shift > 0]
