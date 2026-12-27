@@ -34,3 +34,25 @@ def test_raw_duplicates_across_price_and_liquidity_inputs(field, value):
             measure(prices, volumes)
     assert measure([dict(row, price_basis="SPLIT_ADJUSTED")], [other])["metrics"]
     assert measure([row], [dict(row, source_sha256="b" * 64)]) == measure([row], None)
+
+
+@pytest.mark.parametrize("field", ["close", "volume", "vwap"])
+@pytest.mark.parametrize("invalid", [True, 1.0])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("location", ["prices", "liquidity", "across"])
+def test_equal_raw_values_with_different_numeric_validity_conflict(field, invalid, reverse, location):
+    day = "2026-12-21"
+    valid = dict(returned_symbol="TEST", date=day, price_basis="RAW", source_sha256="a" * 64,
+                 source_timestamp=day + "T05:00:00Z", close=1, volume=1, vwap=1, quality_reasons=[])
+    # Python equality alone cannot distinguish 1 from True or 1.0.
+    first, second = valid, {**valid, field: invalid}
+    if reverse:
+        first, second = second, first
+    prices, volumes = {
+        "prices": ([first, second], None),
+        "liquidity": ([dict(valid, price_basis="SPLIT_ADJUSTED")], [first, second]),
+        "across": ([first], [second]),
+    }[location]
+    with pytest.raises(ValueError, match="^CONFLICTING_DAY$"):
+        tech.measure(prices, signal_day=day, symbol="TEST", series_id="test",
+                     evidence={"price_basis": prices[0]["price_basis"]}, liquidity_rows=volumes)

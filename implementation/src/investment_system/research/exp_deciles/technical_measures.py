@@ -108,9 +108,16 @@ def measure(rows, *, signal_day, symbol, series_id, evidence, liquidity_rows=Non
             raise ValueError('SOURCE_HASH_REQUIRED')
 
     def check_duplicate(index, key, row):
-        fields = ('close', 'vwap', 'volume', 'quality_reasons')
-        if key in index and any(index[key].get(k) != row.get(k) for k in fields):
+        if key not in index:
+            return
+        previous = index[key]
+        if previous.get('quality_reasons') != row.get('quality_reasons'):
             raise ValueError('CONFLICTING_DAY')
+        for field in ('close', 'vwap', 'volume'):
+            left, right = previous.get(field), row.get(field)
+            # Python treats 1, True and 1.0 as equal, but only the integer is a valid input.
+            if (number(left) is None) != (number(right) is None) or left != right:
+                raise ValueError('CONFLICTING_DAY')
 
     by_day = {}
     for row in rows:
