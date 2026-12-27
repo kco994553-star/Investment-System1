@@ -63,6 +63,7 @@ def finite(x):
 def group_history(quarters, *, direction_lag=1, baseline_window=8, confirm=False):
     """One scope per call; members are the effective roster, with nulls for missing inputs."""
     out = []
+    exact_medians = []
     if direction_lag not in (1, 2) or not 8 <= baseline_window <= 40:
         raise ValueError('INVALID_RESEARCH_WINDOW')
     for q in quarters:
@@ -81,14 +82,15 @@ def group_history(quarters, *, direction_lag=1, baseline_window=8, confirm=False
                 values[issuer] = obs['growth_pp']
         eligible, total = len(values), len(q['members'])
         enough = eligible >= 5 and eligible * 2 >= total
-        value = median(values.values()) if enough else None
+        # Keep decimal ties exact through both comparisons, including even samples.
+        current = median(Fraction(str(x)) for x in values.values()) if enough else None
         prior = []
         for offset, row in enumerate(reversed(out[-baseline_window:]), 1):
             if row['value'] is None or period_key(row['day'], 'QUARTER') != k-offset:
                 break
-            prior.append(row)
+            prior.append(exact_medians[-offset])
         valid = len(prior) >= 8
-        baseline = mean(r['value'] for r in prior) if valid else None
+        baseline = mean(prior) if valid else None
         phase = reason = None
         direction = None
         if not enough:
@@ -96,7 +98,7 @@ def group_history(quarters, *, direction_lag=1, baseline_window=8, confirm=False
         elif not valid:
             reason = 'BASELINE_HISTORY'
         else:
-            level, direction = value-baseline, value-prior[direction_lag-1]['value']
+            level, direction = current-baseline, current-prior[direction_lag-1]
             if level == 0 or direction == 0:
                 reason = 'ON_BOUNDARY'
             else:
@@ -106,6 +108,10 @@ def group_history(quarters, *, direction_lag=1, baseline_window=8, confirm=False
         if confirm and phase is not None and (not out or out[-1]['provisional'] != phase):
             phase = out[-1]['phase'] if out and valid else None
             reason = 'PENDING_CONFIRMATION'
+        exact_medians.append(current)
+        value = float(current) if enough else None
+        baseline = float(baseline) if valid else None
+        direction = float(direction) if direction is not None else None
         out.append(dict(provisional=provisional, day=day, cutoff=q['cutoff'], roster_hash=q['roster_hash'], valid=eligible, total=total,
                         value=value, baseline=baseline, direction=direction, phase=phase, reason=reason,
                         company_growth_pp=values))
