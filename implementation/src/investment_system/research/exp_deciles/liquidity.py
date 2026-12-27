@@ -8,7 +8,7 @@ from . import schedule
 
 
 def _number(value, *, positive=False):
-    if isinstance(value, (bool, float)) or value is None:
+    if isinstance(value, (bool, float, list, tuple)) or value is None:
         return None
     try:
         n = Decimal(value)
