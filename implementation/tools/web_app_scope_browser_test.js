@@ -1608,7 +1608,7 @@ function privOpen(browser, server, width, opts = {}) {
   const withPrices = (scale) => (pack) => { const one = Object.values(pack.sections.company_prices)[0];
     pack.sections.company_prices = { ABNB: { ...one, symbol: 'ABNB', bars: one.bars.map((b) => Object.fromEntries(Object.entries(b).map(([k, v]) => [k, ['open', 'high', 'low', 'close'].includes(k) ? String(Math.round(Number(v) * scale)) : v]))) } }; };
   return (async (width, { signedIn = false, src = { price_source: 'BASELINE_20261111', price_source_since: null }, day = null, ans = {}, scale = 1, loadMode = null, loadAns = null } = {}) => {
-    const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 1024 }), page = await context.newPage(), seen = [], errors = [];
+    const context = await browser.newContext({ viewport: { width, height: opts.height ?? 900 }, hasTouch: width < 1024 }), page = await context.newPage(), seen = [], errors = [];
     if (opts.now) await page.clock.setFixedTime(new Date(opts.now));
     await page.addInitScript(trap);
     await page.addInitScript(({ src, day, ans, loadMode, loadAns }) => {
@@ -1648,8 +1648,8 @@ async function mobileHeaderWalk(browser, server) {
     await strip.getByText(/읽지 못함 1/).waitFor();
     ok(!(await strip.innerText()).includes('조회 실패 0건'), 'missing section is counted before opening status');
   } finally { await missing.context.close(); }
-  for (const width of [360, 390, 412, 768, 1440]) {
-    const { page, context } = await privOpen(browser, server, width, { signedIn: true, day: '2026-11-11' });
+  for (const [width, height] of [[360, 900], [390, 900], [390, 782], [412, 900], [768, 900], [1440, 900]]) {
+    const { page, context } = await privOpen(browser, server, width, { signedIn: true, day: '2026-11-11', height });
     try {
       await page.locator('[data-rank-table]').waitFor();
       const strip = page.locator('[data-priv-strip]');
@@ -1661,6 +1661,21 @@ async function mobileHeaderWalk(browser, server) {
       ok(await logout.isVisible() && (await logout.boundingBox()).height >= (await page.evaluate(() => matchMedia('(min-width:1024px) and (pointer:fine)').matches ? 36 : 44)), width + ' logout target');
       const y = (await page.locator('[data-priv-strip] + *').first().boundingBox()).y;
       if (width === 390) ok(y > 0 && y <= 285, 'compact header on default synthetic viewport: ' + y);
+      if (width === 390 && height === 782) {
+        await page.evaluate(() => document.fonts.ready.then(() => null));
+        const view = await page.locator('.sc-fabbar').evaluate(bar => {
+          const top = document.querySelector('#scope-main').getBoundingClientRect().top;
+          const tools = bar.getBoundingClientRect();
+          return { width: innerWidth, height: innerHeight, top, toolsTop: tools.top, toolsBottom: tools.bottom,
+            fixed: getComputedStyle(bar).position === 'fixed', usable: tools.top - top,
+            overflow: document.documentElement.scrollWidth - innerWidth };
+        });
+        console.log('Synthetic signed-in viewport (CSS px)', view);
+        same([view.width, view.height, view.overflow], [390, 782, 0], 'signed-in viewport and horizontal overflow');
+        ok(view.fixed && view.toolsTop < view.height && Math.abs(view.toolsBottom - view.height) <= 1, 'fixed bottom tools');
+        // Allow font wrapping as in the header check above and a little variation around the 62px toolbar.
+        ok(view.top > 0 && view.top <= 285 && view.usable >= 430, 'visible main area above tools: ' + view.usable);
+      }
       await strip.locator('[data-k=priv-board]').click();
       await page.locator('[data-priv-section]').first().waitFor();
       await strip.locator('[data-k=priv-board]').click();
