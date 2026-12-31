@@ -2146,7 +2146,7 @@ function operatingCard(){
  const stateLine=h('p',{class:'sc-counts',dataset:{opCount:res.count===null?'':String(res.count)}},count,note?' · '+note:null,
   res.state==='STALE'?h('span',{class:'sc-badge sc-badge-late'},'수령 지연 기업 있음'):null,company&&res.acquiredAt?' · 마지막 수령 '+utc(res.acquiredAt):null);
  const row=(f)=>{
-  const c=byCik.get(f.issuer_cik);
+  const c=company&&cikOf(company.company_id)===f.issuer_cik?company:byCik.get(f.issuer_cik);
   return h('li',{class:'sc-news-row',dataset:{filing:f.eventId}},
    h('p',{class:'sc-news-meta'},h('span',{class:'sc-badge sc-badge-d'},'공시·확정'),' ',f.amended?h('span',{class:'sc-badge sc-badge-late'},'정정'):null,' ',h('time',null,utc(f.accepted_at))),
    h('p',{class:'sc-news-title'},c?btn('op-co-'+c.company_id,c.display_name,()=>openCompany(c.company_id),{class:'sc-news-co'}):h('span',{class:'sc-news-co-out'},'발행사 '+f.issuer_cik),' · ',f.form,' · ',opClass(f)),
