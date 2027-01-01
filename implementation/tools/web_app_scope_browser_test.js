@@ -3466,6 +3466,26 @@ async function e2eWalk(browser, server, width) {
   const band = await page.$eval('[data-band]', (e) => e.textContent);
   ok(/2026-11-11 기준본 · KIS 공식 판 준비 중/.test(band) && band.includes('최신 가격 기준일과 다름') && band.includes(DAY), L('signed in: the official edition, its day and the 11/11 baseline source — ' + band.slice(0, 120)));
   ok(await page.$('[data-rank-table]') !== null, L('the official leaderboard is up'));
+  // Real reader with local, synthetic responses. Keep the previous gate and end-of-session checks.
+  await page.emulateMedia({colorScheme: 'dark'});
+  await page.fill('[data-k=search]', 'a');
+  await page.locator('[data-k=q-more]').click();
+  ok(await page.locator('[data-hit]').count() > 8, L('additional search results are reachable'));
+  await page.keyboard.press('Escape');
+  ok(await page.locator('#sc-qres').isHidden(), L('one Escape closes the results'));
+  await page.click('[data-k=tab-prompts]');
+  const query = page.locator('[data-k=pr-search]');
+  await query.fill('zzzz-not-a-prompt');
+  await page.locator('[data-prompt-empty]').waitFor();
+  await query.fill('');
+  await page.locator('[data-prompt-list]').waitFor();
+  const domain = page.locator('[data-k^=pr-d-]:not([data-k=pr-d-all])').first();
+  await domain.click();
+  await domain.click();
+  same(await page.locator('[data-k=pr-d-all]').getAttribute('aria-pressed'), 'true', L('domain tap twice resets'));
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), L('dark prompt layout fits'));
+  await page.click('[data-k=tab-leaderboard]');
+  await page.emulateMedia({colorScheme: 'light'});
   await page.fill('[data-k=search]', 'ABNB'); await page.locator(`[data-hit="${KEY}"]`).waitFor(); await page.click(`[data-hit="${KEY}"]`);
   await page.locator('[data-fin-values]').waitFor();
   same(await page.$eval('[data-fin-values]', (e) => e.textContent), 'FY2023 $800 · FY2024 $905 (정정됨) · FY2025 $1,000', L('company home: ① from the charts route through the reader'));

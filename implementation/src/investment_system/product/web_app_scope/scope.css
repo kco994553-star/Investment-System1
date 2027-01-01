@@ -1,7 +1,7 @@
 /* app-scope.css: the scope screen's own style (owner 12/5, DC-106). The look follows the 11/29 screen 시안
    (docs/frontend_v2/SCREEN_SIYAN_20261129.html, not published): its colour variables, its body and display fonts, its spacing
    and its part shapes (2px ink lines, 16px cards, joined pill buttons, a yellow pill on the current tab only). It does not
-   load the old screen's app.css. Not ported: the 시안 dark colours (no dark screen), the 「시안 설정」 band and the example
+   load the old screen's app.css. Not ported: the 「시안 설정」 band and the example
    numbers. The display font (the self-hosted Jua subset, no outside host) is for card titles only; tabs, tables and
    buttons use the body font. Phone is one column; PC (1024 px and wider) has the scope cards on the left, the big card and
    the table in the middle and the filter card on the right. Touch targets are 44 px on a phone. */
@@ -588,3 +588,102 @@ button.sc-ch-row{cursor:pointer}
  .sc-top-nozone+.sc-main .sc-priv-strip-text{flex:1 1 9em;font-size:12.5px;line-height:1.4;overflow-wrap:anywhere}
  .sc-top-nozone+.sc-main .sc-priv-strip button{font-size:14px;padding-inline:9px;white-space:normal;overflow-wrap:anywhere}
 }
+
+
+/* V70. Chart scales, controls and line samples. Keep coarse-pointer tap areas. */
+:root{--tech-price:var(--ink);--tech-20:#082338;--tech-60:#382508;--tech-120:#8628af;--tech-band:#43677a;--tech-volume:#4476b7}
+@media(prefers-color-scheme:dark){
+ :root{--tech-price:#fff;--tech-20:#82ccff;--tech-60:#ffce75;--tech-120:#dfadff;--tech-band:#8de4c8;--tech-volume:#92cbff}
+}
+.sc-tech-tools,.sc-tech-ranges,.sc-tech-fixed .sc-seg.sc-tech-ranges{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.sc-tech-fixed .sc-seg.sc-tech-ranges{border:0;border-radius:0;overflow:visible;width:100%}
+.sc-tech-fixed .sc-seg.sc-tech-ranges button,.sc-tech-tools .chip,[data-tech-switch] .chip{flex:1 1 auto;justify-content:center;text-align:center;padding:1px 5px;border:1px solid var(--hair);border-radius:9px;font-size:13px}
+.sc-tech-fixed .sc-seg.sc-tech-ranges button[aria-pressed=true]{border-color:var(--ink)}
+.sc-tech-tools{margin-bottom:6px}
+[data-tech-switch=lines] .chip{flex:1 1 105px;gap:5px}
+[data-tech-switch=lines] .chip.on{color:var(--ink);background:var(--soft);border-color:var(--ink)}
+[data-tech-switch=lines] .chip.on:before{content:"";display:block;width:20px;border-top:3px solid var(--tech-20)}
+[data-tech-switch=lines] [data-k=tech-line-sma-60].chip.on:before{border-top:3px dashed var(--tech-60)}
+[data-tech-switch=lines] [data-k=tech-line-sma-120].chip.on:before{border-top:3px dotted var(--tech-120)}
+[data-tech-switch=lines] [data-k=tech-line-boll].chip.on:before{border-top:1px dashed var(--tech-band)}
+.sc-tech-tools .sc-seg button,.sc-tech-sens.sc-seg button{font-size:13px;padding-inline:6px;text-align:center}
+.sc-tech-tools .sc-seg{border-radius:10px;border-width:1px}
+.sc-tech-tools .sc-seg button+button{border-width:1px}
+.sc-tech-head{font-variant-numeric:tabular-nums;font-size:12px;line-height:1.45}
+.sc-tech-val{font-variant-numeric:tabular-nums}
+
+
+/* Company comparison: leave quote and derived numbers in protected RAM nodes. */
+.sc-co-scores td{font-size:16px;font-variant-numeric:tabular-nums}
+.sc-co-ranks{background:var(--soft);border-radius:10px;padding:9px 12px}
+.sc-co-ranks dd{font-weight:650}
+.sc-fin-guide li,.sc-value-box{padding:10px;border-radius:10px;background:var(--soft);overflow-wrap:anywhere}
+.sc-fin-guide li{display:grid;gap:6px}
+.sc-guide-pair,.sc-value-inputs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;font-variant-numeric:tabular-nums}
+.sc-guide-pair>span{padding:7px;border-radius:7px;background:var(--bg);font-size:13px;line-height:1.5}
+.sc-guide-pair strong{display:block;font-size:14px}
+.sc-value-box,.sc-value-inputs label{display:grid;gap:6px;min-width:0;font-size:13px}
+.sc-value-inputs input{width:100%;min-width:0;background:var(--bg);border:1px solid var(--dash);border-radius:8px;min-height:44px;padding:5px 7px;font-size:16px}
+.sc-value-box [data-ram-price],.sc-rev70 [data-ram-price]{white-space:pre-line;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.sc-value-box [data-ram-price]{font-weight:650;line-height:1.7}
+.sc-rev70{margin:8px 0;display:grid;gap:6px;min-width:0}
+.sc-rev70 details{font-size:13px}
+.sc-rev70 summary{cursor:pointer;padding:7px 0}
+.sc-rev70 canvas{display:block;width:100%;height:auto}
+.sc-fin-line{stroke-width:1.35;opacity:.85}
+.sc-fin-main{stroke-width:1.65;opacity:1}
+.sc-fin-line[stroke-dasharray="6 3"]{stroke:var(--q)}
+.sc-fin-line[stroke-dasharray="2 3"]{stroke:var(--g)}
+.sc-fin-line[stroke-dasharray="10 4"]{stroke:var(--v-ink)}
+.sc-fin-key[data-dash="6 3"]{color:var(--q)}
+.sc-fin-key[data-dash="2 3"]{color:var(--g)}
+.sc-fin-key[data-dash="10 4"]{color:var(--v-ink)}
+@media(prefers-color-scheme:dark){.sc-fin-main{stroke:#fff}}
+
+
+/* V70 macro — the canvas holds only pixels, never price-derived DOM geometry. */
+.sc-wave70{display:block;width:100%;height:auto;max-width:550px;margin:6px auto}
+.sc-key70{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px}
+.sc-key70 b:last-child{color:var(--q)}
+.sc-judge70{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:8px 0}
+.sc-judge70>span{border-radius:9px;padding:9px;background:var(--soft);font-size:13px}
+.sc-judge70 b{display:block;font-size:16px}
+.sc-ec-line{stroke-width:1.4}
+.sc-ec-band.sc-ec-0,.sc-ec-cell.sc-ec-2{background:var(--soft);fill:var(--soft)}
+.sc-ec-band.sc-ec-2,.sc-ec-cell.sc-ec-3{background:var(--hair);fill:var(--hair)}
+.sc-ec-band.sc-ec-3{fill:var(--muted);fill-opacity:.4}
+
+/* V70 · match OS contrast without persisting any preference. */
+:root{--panel:#fff;--edge:#c1cbdb;--font-d:var(--font-b)}
+@media(prefers-color-scheme:dark){
+ :root{color-scheme:dark;--bg:#0d1522;--panel:#172439;--soft:#21334b;--ink:#eef4ff;--muted:#bac9de;--dash:#8497b2;--hair:#354963;--edge:#405672;
+ --q:#87bcff;--q-bg:#203b60;--g:#71dcc7;--g-bg:#123c37;--v:#f6b862;--v-ink:#ffca83;--v-bg:#48331d;--mine:#d0aeff;--mine-bg:#2c213e;--prob:#ff9889;--prob-bg:#492628}
+ .sc-top,.sc-fabbar,.sc-sheet,.sc-band,.sc-qres,.sc-card,.sc-login,.sc-priv-strip,.sc-small{background:var(--panel)}
+ .scope-app input,.scope-app select,.scope-app textarea{background:var(--bg);color:var(--ink)}
+ .scope-app :is(.sc-chip,.sc-btn,.sc-tab,.sc-sort,.sc-pr-set,.sc-field input,.sc-qres,.sc-seg,.sc-seg button,.sc-small,.sc-fabbar,.sc-top,.sc-login,.sc-card,.sc-sheet,.pill,.sc-search input,.sc-priv-strip){border-color:var(--edge)}
+ .sc-chip[aria-pressed=true],.sc-seg button[aria-pressed=true],.sc-pr-set.on{color:var(--bg);background:var(--q)}
+}
+.sc-title,.sc-tab{font-weight:700;letter-spacing:-.025em}
+.sc-card,.sc-login,.sc-small,.sc-top,.sc-fabbar,.sc-qres,.sc-pr-set{border-width:1px;border-color:var(--edge)}
+.sc-qres{overflow-y:auto;max-height:min(55dvh,440px);overscroll-behavior:contain;scroll-padding-top:50px}
+.sc-qres .sc-hit-count{display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;background:var(--soft);font-size:13px;padding-left:12px;flex-wrap:wrap}
+.sc-hit-count button{width:auto;color:var(--q)}
+.sc-hit-label{display:grid;min-width:0;text-align:left}
+.sc-hit-label small{white-space:normal;word-break:keep-all;overflow-wrap:anywhere}
+.sc-welcome{display:flex;justify-content:space-between;align-items:center;width:100%;font-size:21px;letter-spacing:-.04em}
+.sc-login[data-gate]{margin:clamp(20px,8vh,88px) auto;width:min(100%,490px);background:var(--panel);border-style:solid;padding:clamp(14px,4vw,28px);gap:14px}
+.sc-login[data-gate] .sc-row{width:100%}
+.sc-login[data-gate] .sc-btn{justify-content:center;flex:auto}
+.sc-pr-query{border:1px solid var(--edge);background:var(--soft);padding:9px 12px;width:100%;min-height:44px;border-radius:10px;font-size:16px}
+.sc-pr-results{display:grid;gap:8px;min-width:0}
+.sc-pf-source{display:flex;align-items:center;justify-content:space-between;gap:5px;padding:10px 2px;border-bottom:1px solid var(--hair)}
+.sc-pf-source dd{color:var(--q)}
+.sc-stats{font-variant-numeric:tabular-nums}
+.sc-stats tbody tr:nth-child(even){background:var(--soft)}
+.sc-small-name{font-weight:700}
+.sc-spark-block{display:grid;color:var(--muted);font-size:12px;white-space:pre-line;font-variant-numeric:tabular-nums}
+.sc-spark70{display:block;max-width:100%;width:100%;height:auto}
+.sc-radar-line:nth-child(2){color:var(--q)}
+.sc-radar-line:nth-child(3){color:var(--g)}
+.sc-radar-line:nth-child(4){color:var(--v-ink)}
+.sc-pr-item,.sc-pr-set,.sc-qres button{border-color:var(--hair)}
