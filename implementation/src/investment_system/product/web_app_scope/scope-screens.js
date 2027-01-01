@@ -1148,37 +1148,120 @@ function finGuide(r){
 function valueBox70(){
  const P=privSignedIn(),id=V.path.company;
  if(!P||id===null)return reason(pz('가격을 쓰는 값이라 비공개 구역에만 나옵니다.','가격을 쓰는 값이라 로그인 뒤 사용할 수 있습니다.'));
+ // Session RAM only. A draft stays with its security, even for issuers with several share classes.
  const saved=PV.assumptions||(PV.assumptions=new Map());
- if(!saved.has(id))saved.set(id,{fair:'',target:''});
- const draft=saved.get(id),result=ram('');
- function input(k,label){
-  const field=h('input',{type:'text',maxlength:'15',inputmode:'decimal',autocomplete:'off',dataset:{k:'assume-'+k},
-   oninput:e=>{draft[k]=e.target.value;update();}});
-  field.value=draft[k];
-  return h('label',null,label,field);
+ const blank=()=>({fair:'',target:'',per:'',source:'',note:'',business:'',tech:'',why:''});
+ if(!saved.has(id))saved.set(id,{...blank(),history:[]});
+ const draft=saved.get(id),fields={},result=ram(''),estimate=ram(''),status=ram(''),entries=h('div',null);
+ const number=v=>/^\d+(?:\.\d+)?$/.test(v.trim())?Number(v):NaN;
+ const money=v=>'$'+finNum(v,2);
+ const fairOK=v=>/^\d{1,9}(?:\.\d{1,2})?$/.test(v.trim())&&number(v)>=0.1;
+ const goalOK=v=>/^\d{1,2}(?:\.\d)?$/.test(v.trim())&&number(v)<100;
+ const data=finOf(M.byId.get(id));
+ const fiscal=data.x&&data.x.trends.status==='READY'?data.x.trends.rows.filter(row=>row.frequency==='FY'&&row.metric==='diluted_eps')
+  .sort((a,b)=>b.fiscal_period.end.localeCompare(a.fiscal_period.end)):[];
+ const latest=fiscal[0];
+ // Only a disclosed, split-adjusted USD annual EPS. Never fall back to an older profitable year.
+ const eps=latest&&latest.currency==='USD'&&latest.unit==='USD/shares'&&latest.share_basis==='SPLIT_ADJUSTED'&&
+  (!fiscal[1]||fiscal[1].fiscal_period.end!==latest.fiscal_period.end)&&Number.isFinite(latest.value)&&latest.value>0?latest.value:null;
+ const source=()=>eps===null?'':latest.fiscal_period.end+' 연간 희석 EPS '+finNum(eps,4)+'달러 × 내 PER '+draft.per+'배';
+ const implied=()=>{
+  const v=eps*number(draft.per);
+  return eps!==null&&Number.isFinite(v)&&v>=0.1&&v<1e9&&fairOK(v.toFixed(2))?v.toFixed(2):null;
+ };
+ function input(k,label,memo=false){
+  const el=h(memo?'textarea':'input',{...(memo?{rows:k==='note'?3:2}:{type:'text',inputmode:'decimal'}),
+   maxlength:memo?'400':'15',autocomplete:'off',spellcheck:'false',dataset:{k:'assume-'+k},
+   oninput:e=>{
+    draft[k]=e.target.value;
+    if(k==='fair')draft.source='';
+    status.textContent='기록 전 변경 있음';update();
+   }});
+  fields[k]=el;el.value=draft[k];
+  return h('label',{class:memo?'sc-pr-field':null},label,el);
  }
+ const picks=[10,20,30].map(n=>chip('assume-pick-'+n,n+'%',false,()=>{
+  draft.target=number(draft.target)===n?'':String(n);
+  fields.target.value=draft.target;status.textContent='기록 전 변경 있음';update();
+ }));
  function update(){
-  const x=PRICES[id],number=v=>/^\d+(?:\.\d+)?$/.test(v.trim())?Number(v):NaN;
-  const fair=number(draft.fair),target=number(draft.target);
+  const x=PRICES[id],fair=number(draft.fair),target=number(draft.target),valid=goalOK(draft.target);
+  picks.forEach((el,i)=>el.setAttribute('aria-pressed',String(valid&&target===(i+1)*10)));
+  estimate.textContent=eps===null?'상대가치 보류 · '+(data.why||'최근 연간 희석 EPS가 양수이고 주식분할을 반영한 달러 자료여야 합니다.'):
+   latest.fiscal_period.end+' 연간 희석 EPS '+finNum(eps,4)+'달러'+(latest.restated?' (정정됨)':'')+' · 공시 자료 기준 '+data.x.as_of.slice(0,10)+'\n'+
+   (implied()?'상대가치 '+money(Number(implied())):'적용할 양수 PER을 입력하세요.');
   const lines=[];
-  if(!(fair>0)){result.textContent='주당 내재가치 추정액을 0보다 큰 숫자로 입력하세요.';return;}
-  const money=v=>'$'+finNum(v,2);
-  if(target>=0&&target<100)lines.push('재검토 가격 '+money(fair*(1-target/100)));
-  else if(draft.target.trim())lines.push('목표는 0% 이상 100% 미만으로 입력하세요.');
+  if(!fairOK(draft.fair)){result.textContent='주당 내재가치 추정액을 0보다 큰 숫자로 입력하세요. 최소 0.10달러 · 소수 둘째 자리까지';return;}
+  if(draft.source)lines.push('적용 가정 · '+draft.source);
+  // Integer cents and tenths of a percent avoid rounding a review threshold upward.
+  const limit=valid?Math.floor(Math.round(fair*100)*(1000-Math.round(target*10))/1000)/100:null;
+  if(valid)lines.push(limit>0?'재검토 가격 '+money(limit):'기준 가격이 1센트 미만입니다.');
+  else if(draft.target.trim())lines.push('목표는 0% 이상 100% 미만으로 입력하세요. 소수 첫째 자리까지');
   if(privSignedIn()&&priceHeld(x)&&priceStands(P,x)&&x.value&&x.value.currency==='USD'){
    const bars=x.value.bars||[],b=bars[bars.length-1],close=b&&Number(b.close);
    if(b&&close>0&&Number.isFinite(close)&&b.day===x.value.price_day){
     lines.push(b.day+' 종가 '+money(close)+baselineBeside());
     if(x.state==='STALE')lines.push('갱신 지연 · 안전마진 계산 보류');
-    else lines.push('안전마진 '+finNum((1-close/fair)*100,1)+'%');
+    else{
+     lines.push('안전마진 '+finNum((1-close/fair)*100,1)+'%');
+     if(limit>0)lines.push(close<=limit?'재검토 기준 도달 · 종가가 기준 이하입니다.':'재검토 가격보다 '+money(close-limit)+' 높습니다.');
+    }
    }else lines.push('가격 기준일의 유효한 종가 없음 · 계산 보류');
   }else lines.push('달러 종가 확인 전 · 안전마진 계산 보류');
   result.textContent=lines.join('\n');
  }
- update();
- return h('div',{class:'sc-value-box'},reason('개인 가정 · QGV 제외 · 자료 다시 읽기·새로고침·연결 종료 시 삭제'),
+ const labels={business:'기업',note:'안전마진',tech:'기술',why:'판단 근거'};
+ function history(){
+  entries.replaceChildren(...draft.history.map(({at,values:v},i)=>{
+   const lines=['가치 '+(v.fair?money(number(v.fair)):'미입력')+' · 목표 '+(v.target?v.target+'%':'미입력'),v.source||'직접 입력'];
+   for(const k of Object.keys(labels))if(v[k])lines.push(labels[k]+' · '+v[k]);
+   return h('details',null,h('summary',null,(i===0?'최근 · ':'')+at),ram(lines.join('\n')),
+    btn('assume-use-'+i,'이 가정 불러오기',()=>restore(v,'기록을 불러왔습니다. 현재 종가로 다시 계산합니다.')));
+  }));
+  if(!draft.history.length)entries.append(reason('이 종목에 기록한 판단이 없습니다.'));
+ }
+ function restore(values,message){
+  Object.assign(draft,values);
+  for(const [k,el] of Object.entries(fields))el.value=draft[k];
+  status.textContent=message;update();
+ }
+ function record(){
+  if(!privSignedIn()||PV.assumptions!==saved||id!==V.path.company)return;
+  const values=blank();
+  for(const k of Object.keys(values))values[k]=draft[k].trim();
+  if(values.fair&&!fairOK(values.fair)||values.target&&!goalOK(values.target)){
+   status.textContent='주당 가치와 목표 비율의 입력 범위를 확인하세요.';return;
+  }
+  if(!values.fair&&!values.target&&!Object.keys(labels).some(k=>values[k])){
+   status.textContent='가정이나 메모를 먼저 입력하세요.';return;
+  }
+  const prev=draft.history[0];
+  if(prev&&Object.keys(values).every(k=>prev.values[k]===values[k])){status.textContent='최근 판단과 같습니다.';return;}
+  draft.history.unshift({values,at:new Date().toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})+' KST'});
+  history();status.textContent='이번 접속에만 기록했습니다 · '+draft.history.length+'건';
+ }
+ update();history();
+ return h('div',{class:'sc-value-box'},reason('개인 가정 · QGV 제외 · 자료 다시 읽기·새로고침·연결 종료 시 가정과 이력 삭제'),
   h('div',{class:'sc-value-inputs'},input('fair','주당 내재가치 ($)'),input('target','목표 안전마진 (%)')),
-  h('div',{role:'status'},result),reason('안전마진 = (1 − 종가 ÷ 주당 내재가치) × 100%. 재검토 가격은 내재가치에서 목표 비율을 뺀 값입니다.'));
+  h('div',{class:'sc-row',role:'group','aria-label':'목표 안전마진 선택'},...picks),
+  h('div',{role:'status'},result),
+  h('details',null,h('summary',null,'공시 EPS × 내 PER로 비교하기'),
+   reason('시장 상대가치입니다. 과거·동종 PER과 현금흐름 모형은 검증된 입력 자료가 없어 자동 산출을 보류합니다.'),
+   h('div',{class:'sc-value-inputs'},input('per','내 PER (배)'),btn('assume-apply','가치에 적용',()=>{
+    const v=implied();if(!v){status.textContent='EPS와 PER을 확인하세요.';return;}
+    draft.fair=v;fields.fair.value=v;draft.source=source();status.textContent='비교값을 주당 가치에 적용했습니다.';update();
+   })),estimate),
+  h('details',null,h('summary',null,'계산 방법과 위험 점검'),
+   reason('안전마진 = (1 − 종가 ÷ 주당 내재가치) × 100%. 재검토 가격 = 내재가치 × (1 − 목표 비율). 센트 미만은 버립니다.'),
+   reason('실적 안정성, 부채 부담, 경기 민감도와 추정 오차를 확인해 목표를 선택하세요. 종가 도달 여부는 이 화면에서만 확인합니다.')),
+  h('details',{ontoggle:e=>{draft.open=e.target.open;},open:!!draft.open},h('summary',null,'통합 메모 · 판단 이력'),
+   input('note','안전마진 근거',true),input('business','기업 분석',true),input('tech','기술적 분석',true),input('why','변경 이유와 재검토 조건',true),
+   h('div',{class:'sc-row'},btn('assume-save','판단 기록',record),btn('assume-undo','되돌리기',()=>restore(draft.history[0]?.values||blank(),'마지막 기록으로 되돌렸습니다.'))),
+   h('strong',null,'이전 판단'),entries,
+   h('details',null,h('summary',null,'이 종목의 가정과 이력 삭제'),btn('assume-delete','모두 삭제 확인',e=>{
+    draft.history.length=0;restore(blank(),'이 종목의 기록을 삭제했습니다.');history();e.currentTarget.closest('details').open=false;
+   }))),
+  h('div',{'aria-live':'polite'},status));
 }
 // Standalone fiscal quarters only. No manufactured quarters, forward fills or return extrapolation.
 function revenue70(r,f){
@@ -1224,11 +1307,38 @@ function revenue70(r,f){
   h('details',null,h('summary',null,'분기 마감일별 매출 / 종가'),values),
   reason('분기 말까지 7일 이내 마지막 관측 종가 · 주식 분할 등의 영향 가능 · 매출은 해당 분기의 사후 공시값'+baselineBeside()));
 }
+// Compare only two reports already accepted by the current signed-in reader.
+// Fiscal end months must match. Never replace a missing quarter with an annual figure.
+function peerQuarter70(r){
+ if(!privOnly()||!privSignedIn())return null;
+ const id=r.company_id,ref=PV.comparison70,other=ref&&M.byId.get(ref);
+ const pin=btn('compare-pin',ref===id?'비교 기준 해제':other?'이 기업으로 기준 변경':'비교 기준으로 선택',()=>{
+  PV.comparison70=ref===id?null:id;render();
+ });
+ if(!other||id===ref)return h('div',null,pin,ref===id?reason('다른 기업을 검색하면 두 기업의 점수와 같은 달에 마감한 분기 실적을 비교합니다.'):null);
+ const grid=(labels,rows)=>h('div',{class:'tbl-wrap',dataset:{pairGrid:''}},h('table',{class:'sc-stats sc-co-scores'},
+  h('thead',null,h('tr',null,...labels.map(t=>h('th',{scope:'col'},t)))),
+  h('tbody',null,...rows.map(([name,a,b])=>h('tr',null,h('th',{scope:'row'},name),h('td',null,ram(a)),h('td',null,ram(b)))))));
+ const heads=['항목',codeOf(other),codeOf(r)],score=(c,k)=>c[k]!=null&&c[k]!==''&&Number.isFinite(Number(c[k]))?fx(Number(c[k]),1):'—';
+ const scores=grid(heads,['total','q','g','v'].map((k,i)=>[['종합','품질','성장','가치'][i],score(other,k),score(r,k)]));
+ const get=c=>(finOf(c).x?.trends?.rows||[]).filter(x=>x.frequency==='FQ'&&x.metric===(V.finTrend||'revenue'));
+ const a=get(other),b=get(r);
+ const match=x=>a.filter(y=>y.fiscal_period.end.slice(0,7)===x.fiscal_period.end.slice(0,7)&&y.scope===x.scope&&y.currency===x.currency&&y.unit===x.unit&&x.period_basis===y.period_basis);
+ const show=x=>x.value===null?'—':finVal(x.value,x.unit,x.currency);
+ const rows=b.slice().sort((x,y)=>y.fiscal_period.end.localeCompare(x.fiscal_period.end)).flatMap(x=>{
+  const hits=match(x);
+  return hits.length===1?[[x.fiscal_period.end.slice(0,7),show(hits[0]),show(x)]]:[];
+ });
+ return h('div',{class:'sc-fc'},h('h3',{class:'sc-fc-title'},'기업 비교 · '+other.display_name+' / '+r.display_name),
+  scores,h('p',{class:'reason'},'분기 마감월 · '+FIN_KO[V.finTrend||'revenue']+((V.finTrend==='roic')?' · 최근 4분기':'')+' · 아래 추세에서 지표 선택'),
+  rows.length?grid(['마감월',...heads.slice(1)],rows):reason('마감월·단위·통화·범위가 일치하는 분기가 없습니다.'),
+  h('div',{class:'sc-row'},pin,btn('compare-clear','비교 종료',()=>{PV.comparison70=null;render();})));
+}
 function coreCharts(company){
  const item=(k,no,title,q,body)=>h('div',{class:'sc-fc sc-cc',dataset:{coreChart:k}},h('h3',{class:'sc-fc-title'},no+' '+title),h('p',{class:'sc-fc-line'},q),...body);
  // A reason that holds for the whole company (no file, outside it, example data) is said once here; the frames show a dash.
  const f=finOf(company);
- return card('core',{label:'핵심 차트'},head('핵심 차트'),reason('실적 → 경쟁력 → 주가 반응 → 실적 기대'),revenue70(company,f),
+ return card('core',{label:'핵심 차트'},head('핵심 차트'),reason('실적 → 경쟁력 → 주가 반응 → 실적 기대'),peerQuarter70(company),revenue70(company,f),
   f.x?null:h('p',{class:'pending',dataset:{finWhy:''}},'① · ② · ④ '+f.why),
   h('div',{class:'sc-five'},
    item('fund','①','펀더멘털 추세','실적이 길게 좋아지고 있는가 · 매출, EPS, 영업이익률, FCF 마진, ROIC',finTrend(company)),
@@ -1631,11 +1741,25 @@ function radarCard(r){
  // The wait or failure sentence is said once (above the legend); the ten lines below keep their places with a dash.
  const legend=(scope,ko,mark)=>{const l=line(scope);return wait?'—':(mark+' '+ko+(l&&l.name?' · '+l.name:'')+(scope!=='company'&&l&&l.members!==null?' · 비교 기업 '+l.members+'곳 · 중앙값':'')+(l&&!l.axes?' · NA · '+radarWhy(l.reason):''));};
  const title='스탯 레이더 · '+r.display_name;
+ const peer=V.radarPeer||'sector',groups=RADAR_LINES.slice(1);
+ const numeric=(key,i)=>line(key)?.axes?.[i]?.value;
+ const detail=h('div',{class:'tbl-wrap'},h('table',{class:'sc-stats sc-co-scores'},
+  h('caption',null,'기업과 비교군 중앙값 · 점수 차이'),
+  h('thead',null,h('tr',null,...['항목','기업',groups.find(([k])=>k===peer)[1],'차이'].map(t=>h('th',{scope:'col'},t)))),
+  h('tbody',null,...RADAR_AXES.map(([,label],i)=>{
+   const own=numeric('company',i),ref=numeric(peer,i);
+   const value=n=>Number.isFinite(n)?fx(n,1):'—';
+   const delta=Number.isFinite(own)&&Number.isFinite(ref)?(own>ref?'+':'')+value(own-ref):'—';
+   return h('tr',null,h('th',{scope:'row'},label),...[value(own),value(ref),delta].map(t=>h('td',null,ram(t))));
+  }))));
+
  return card('radar',{label:title},privHead(title,'스탯'),
   h('p',{class:'reason'},ram(wait||('평가일 '+o.asOf+(o.state==='STALE'?' · 갱신 지연':'')+' · 점수는 0~100 표시 점수 · 가격에서 나온 축 포함'))),
   emptyRows('radar','레이더 6개 축',wait,
   h('canvas',{class:'sc-priv-chart sc-radar-chart',width:'440',height:'400',dataset:{radarChart:''},role:'img','aria-label':'비공개 스탯 레이더 · 값은 아래 줄에 있습니다'}),
   h('div',{class:'sc-radar-legend',dataset:{radarLegend:''}},...RADAR_LINES.map(([scope,ko],i)=>h('p',{class:'sc-radar-line',dataset:{radarLine:scope}},ram(legend(scope,ko,['━━','╌╌','┈┈','─ ·'][i]))))),
+  h('div',{class:'sc-row',role:'group','aria-label':'스탯 비교 기준'},...groups.map(([k,label])=>chip('radar-vs-'+k,label,peer===k,()=>{V.radarPeer=k;render();}))),
+  detail,
   h('div',{class:'sc-tech-list',dataset:{radarAxes:''}},...RADAR_AXES.map(([id,ko],i)=>h('div',{class:'sc-tech-row',dataset:{radarAxis:id}},h('b',null,ko),
    h('p',{class:'sc-tech-val'},ram(wait?'—':RADAR_LINES.map(([scope,name])=>name+' '+cell(line(scope),i)).join(' · ')))))),
   ),
@@ -1743,7 +1867,8 @@ function judgeCard(){
  const current=EC.state==='ready'?EC.doc.months[EC.doc.months.length-1]:null;
  return card('judge',{label:'내 판단',cls:'sc-judge'},judgeHead(),
   h('div',{class:'mine sc-judge-box'},
-   h('p',{class:'sc-judge-lead'},'이 기기에만 저장됩니다.'),
+   h('p',{class:'sc-judge-lead'},'저장 버튼을 누른 판단만 이 기기에 남습니다.'),
+   last.length?h('p',{class:'sub'},'최근 저장 · '+String(last[0].saved_at||'').slice(0,10)+' · '+judgeSpan(last[0])):null,
    h('div',{class:'sc-judge70','aria-live':'polite'},
     h('span',null,current?'경기 · '+current.month:'경기 국면',h('b',null,current?current.confirmed||'판정 없음':'자료 미연결')),
     h('span',null,'내 판단',h('b',null,j.phase?judgeWord(j.phase):'미선택'))),
@@ -1759,6 +1884,28 @@ function judgeCard(){
 }
 const macroCards=()=>privSignedIn()?[economyCard(),phaseCard(),macroLive()?(MW.state==='ready'?monthlyCard():lightsCard()):null,
  cycleCard(),sectorCycleCard(),chainCard(),sensCard(),macroLive()?macroCard():placeholder(V.tab),judgeCard()]:[economyCard(),cycleCard(),sectorCycleCard(),chainCard(),sensCard(),phaseCard(),...(macroLive()?[MW.state==='ready'?monthlyCard():lightsCard(),macroCard()]:[placeholder(V.tab)]),judgeCard()].filter(Boolean);
+// Compare only archived observations at the calendar's own month ends.
+// No reconstruction with today's roster, no substitutions for missing months.
+function rotationPast70(P,day,back){
+ if(!day||!back)return null;
+ const month=new Date(Date.UTC(+day.slice(0,4),+day.slice(5,7)-1-back,1)).toISOString().slice(0,7);
+ const missing={text:month+' 월말 · 보관된 판정 없음',market:null};
+ let section;
+ try{section=P.peek('market_snapshot');}catch(_){return missing;}
+ if(!section||!['AVAILABLE','STALE'].includes(section.state))return missing;
+ const v=section.value,hist=v&&v.history,snap=v&&v.snapshot;
+ if(!hist||!snap||!Array.isArray(snap.sessions)||snap.session_day!==day||!Array.isArray(hist.monthEnds))return missing;
+ const ends=hist.monthEnds.filter(d=>typeof d==='string'&&d.slice(0,7)===month&&snap.sessions.includes(d));
+ if(ends.length!==1)return missing;
+ const d=ends[0],r=hist.rotations?.[d],m=hist.observations?.[d];
+ const stamp=typeof r?.as_of==='string'?Date.parse(r.as_of):NaN;
+ const ok=r?.session_day===d&&Number.isFinite(stamp)&&r.as_of.slice(0,10)===d&&
+  new Date(stamp).toISOString().replace('.000Z','Z')===r.as_of;
+ const group=ok&&r.status==='ROTATING'&&Object.hasOwn(CYCLE_GROUP_KO,r.current)?CYCLE_GROUP_KO[r.current]:
+  ok&&r.status==='INDISTINCT'&&r.current===null?'뚜렷하지 않음':'자료 없음';
+ const market=m&&m.status==='ESTIMATED'&&Object.hasOwn(PHASE_KO,m.phase)&&Number.isFinite(m.distance_from_sma200_pct)?m:null;
+ return{text:d+' · 주도 '+group+' · 시장 '+(market?PHASE_KO[market.phase]:'자료 없음'),market,day:d};
+}
 function phaseCard(){
  const P=privSignedIn();if(!P)return null;
  const m=phaseModel(P),o=m.out||null,wait=m.wait||null,mk=o?o.market:null,rot=o?o.rotation:null,cf=o?o.confirmation:null;
@@ -1779,6 +1926,18 @@ function phaseCard(){
  const sector=(id)=>{if(wait)return DASH;const x=rot&&rot.sectors?rot.sectors[id]:null;if(!x||x.status!=='ESTIMATED')return'미산출 · '+phaseWhy(x&&x.reason);
   return(SECTOR_STATE_KO[x.state]||x.state)+' (한 달 전 '+(SECTOR_STATE_KO[x.previous_state]||'미산출')+') · 시장 대비 1개월 '+pp(x.excess_1m_pp)+' · 3개월 '+pp(x.excess_3m_pp);};
  const title='주식시장 위치 · 순환매';
+ const back=V.rotationBack||0,past=rotationPast70(P,o?.session_day,back);
+ const table=h('table',{class:'sc-compare sc-co-scores','aria-label':'섹터별 시장 대비 초과 수익률'},
+  h('thead',null,h('tr',null,...['섹터','현재','1개월','3개월'].map(t=>h('th',{scope:'col'},t)))),
+  h('tbody',null,...PHASE_SECTORS.map(([id,ko,g])=>{
+   const x=rot?.sectors?.[id],ok=x?.status==='ESTIMATED';
+   return h('tr',{dataset:{phaseSector:id}},
+    h('th',{scope:'row'},ko,h('span',{class:'sr-only'},' · '+CYCLE_GROUP_KO[g]+' 묶음'),
+     h('span',{class:'sr-only sc-tech-val'},ram(sector(id)))),
+    h('td',null,ram(ok?SECTOR_STATE_KO[x.state]||DASH : DASH)),
+    h('td',null,ram(ok?pp(x.excess_1m_pp):DASH)),
+    h('td',null,ram(ok?pp(x.excess_3m_pp):DASH)));
+  })));
  const separate=scope().kind!=='market'||EC.state!=='ready';
  return card('phase',{label:title},privHead(title,'시장 위치'),
   h('p',{class:'reason'},ram(wait||('기준일 '+o.session_day+(m.late?' · 갱신 지연':'')+' · 정보가 갱신되면 바뀌는 값입니다'))),
@@ -1786,9 +1945,15 @@ function phaseCard(){
   emptyRows('phase','시장 위치와 섹터 '+PHASE_SECTORS.length+'개',wait,
   h('p',{class:'sc-phase-line',dataset:{phaseLine:'market'}},ram(position)),
   h('p',{class:'sc-phase-line',dataset:{phaseLine:'rotation'}},ram(rotation)),
-  h('p',{class:'sc-phase-line',dataset:{phaseLine:'history'}},ram(history)),
-  h('p',{class:'sc-phase-line',dataset:{phaseLine:'rules'}},ram(rules)),
-  h('div',{class:'sc-tech-list',dataset:{phaseSectors:''}},...PHASE_SECTORS.map(([id,ko,g])=>h('div',{class:'sc-tech-row',dataset:{phaseSector:id}},h('b',null,ko),h('span',{class:'sc-tech-what'},CYCLE_GROUP_KO[g]+' 묶음'),h('p',{class:'sc-tech-val'},ram(sector(id)))))),
+  h('div',{class:'sc-row',role:'group','aria-label':'순환매 월말 비교'},
+   [0,3,6,12].map(n=>chip('rot-back-'+n,n?n+'개월 전':'지금',n===back,()=>{V.rotationBack=n;render();}))),
+  h('p',{class:'sub','aria-live':'polite'},ram(past?past.text:back?DASH:'지난 월말의 주도 묶음과 시장 국면을 비교할 수 있습니다.')),
+  h('div',{dataset:{phaseSectors:''}},h('h3',{class:'sc-rel-sec'},'최근 거래일 기준 · 시장 대비'),table),
+  h('details',{class:'sc-more-item'},h('summary',null,'한 달 전 상태와 미산출 사유'),
+   PHASE_SECTORS.map(([id,ko,g])=>h('p',{class:'sc-tech-val'},h('b',null,ko+' · '+CYCLE_GROUP_KO[g]+' 묶음 '),ram(sector(id))))),
+  h('details',{class:'sc-more-item'},h('summary',null,'주도 변화 이력과 확정 기준'),
+   h('p',{class:'sc-phase-line',dataset:{phaseLine:'history'}},ram(history)),
+   h('p',{class:'sc-phase-line',dataset:{phaseLine:'rules'}},ram(rules))),
   ),
   h('p',{class:'reason'},'연구 기준 · 검증 전 · 200일 평균과 오른 기업 비율로 본 위치이고 전망이 아닙니다 · 확정 기준(네 후보)은 오너 선택 전이라 모두 ◇ 잠정으로 적습니다'));
 }
@@ -2338,7 +2503,7 @@ function operatingCard(){
  const stateLine=h('p',{class:'sc-counts',dataset:{opCount:res.count===null?'':String(res.count)}},count,note?' · '+note:null,
   res.state==='STALE'?h('span',{class:'sc-badge sc-badge-late'},'수령 지연 기업 있음'):null,company&&res.acquiredAt?' · 마지막 수령 '+utc(res.acquiredAt):null);
  const row=(f)=>{
-  const c=byCik.get(f.issuer_cik);
+  const c=company&&cikOf(company.company_id)===f.issuer_cik?company:byCik.get(f.issuer_cik);
   return h('li',{class:'sc-news-row',dataset:{filing:f.eventId}},
    h('p',{class:'sc-news-meta'},h('span',{class:'sc-badge sc-badge-d'},'공시·확정'),' ',f.amended?h('span',{class:'sc-badge sc-badge-late'},'정정'):null,' ',h('time',null,utc(f.accepted_at))),
    h('p',{class:'sc-news-title'},c?btn('op-co-'+c.company_id,c.display_name,()=>openCompany(c.company_id),{class:'sc-news-co'}):h('span',{class:'sc-news-co-out'},'발행사 '+f.issuer_cik),' · ',f.form,' · ',opClass(f)),
@@ -2376,8 +2541,29 @@ function newsRow(row,byKey){
  }
  return null;
 }
+// The compact header uses the same readers and dates as the macro tab.
+function newsEconomy70(){
+ const rows=EC.state==='ready'?EC.doc.months:[],last=rows.at(-1),pick=Math.max(0,rows.length-1-V.ec.back);
+ let lights='';
+ if(MW.state==='ready'){
+  const d=MW.doc,i=d.months.length-1;
+  const phases=d.indicators.filter(x=>x.importance!=='background').map(x=>x.history[i]?.phase).filter(p=>MW_PHASE[p]);
+  const count=p=>phases.filter(x=>x===p).length;
+  lights=d.months[i]+' · '+(phases.length?'경고 '+count('WARNING')+' · 주의 '+count('CAUTION')+' / 판정 '+phases.length:'판정 없음');
+ }else if(LIGHTS.state==='ready')lights=macroBrief().split(' (')[0];
+ const summary='미국 경기'+(last?' · '+last.month+' '+(last.confirmed||'판정 없음'):'')+(lights?' · '+lights:'');
+ const fold=h('details',{class:'sc-more-item',open:!!V.newsEconomyOpen,
+  ontoggle:e=>{if(e.currentTarget.isConnected)V.newsEconomyOpen=e.currentTarget.open;}},
+  h('summary',null,summary),
+  macroMode70(),
+  V.ec.view==='direction'?macroWave70(rows,rows.length?pick:-1):[
+   last?ecChart(rows,pick):reason(EC.state==='loading'?'경기 이력을 읽고 있습니다.':'경기 월별 국면 자료 미연결'),
+   privSignedIn()?opIndexBlock({kind:'market'}):null],
+  btn('go-macro-70','매크로 상세 보기',()=>tab('macro')));
+ return fold;
+}
 function newsCard(){
- const title='뉴스·공시 · '+ST.title(M,V.path),box=(...kids)=>card('news',{label:'뉴스·공시'},head(title),...kids);
+ const title='뉴스·공시 · '+ST.title(M,V.path),box=(...kids)=>card('news',{label:'뉴스·공시'},head(title),newsEconomy70(),...kids);
  if(NEWS.state==='idle'||NEWS.state==='loading')return box(h('p',{class:'pending',role:'status',dataset:{newsLoading:''}},'공시와 뉴스를 읽는 중입니다'));
  if(NEWS.state==='failed')return box(h('p',{class:'pending',dataset:{newsFailed:NEWS.reason}},'공시와 뉴스를 읽지 못했습니다 ('+NEWS.reason+')'),
   btn('news-retry','다시 읽기',()=>{NEWS={state:'idle',reason:null,sec:null,news:null};render();}));
@@ -2437,7 +2623,7 @@ const LIGHT_STATE={NORMAL:'정상',WARNING:'경고',CRISIS:'위기'};
 function askLights(){
  if(LIGHTS.state!=='idle')return;
  LIGHTS={state:'loading',reason:null,value:null};
- const done=(r)=>{LIGHTS=r&&r.ok?{state:'ready',reason:null,value:r.value}:{state:'failed',reason:r&&r.reason?r.reason:'LIGHTS_UNAVAILABLE',value:null};if(V.tab==='macro'||(V.tab==='leaderboard'&&V.path.company!==null))render();};
+ const done=(r)=>{LIGHTS=r&&r.ok?{state:'ready',reason:null,value:r.value}:{state:'failed',reason:r&&r.reason?r.reason:'LIGHTS_UNAVAILABLE',value:null};if(V.tab==='macro'||V.tab==='news'||(V.tab==='leaderboard'&&V.path.company!==null))render();};
  S.live.loadLights({MacroLights:W.MacroLights,fetch:W.fetch.bind(W)}).then(done,()=>done(null));
 }
 /* ---------- 경고등 · 월별 (시안 v47 경고등; Codex contract #780 monthly-warning-card/1) ----------
@@ -2452,7 +2638,7 @@ const mwLive=()=>!!(M&&M.live&&S.live&&typeof S.live.loadMonthlyWarnings==='func
 function askMonthly(){
  if(MW.state!=='idle'||!mwLive())return;
  MW={state:'loading',reason:null,doc:null};
- const done=(r)=>{MW=r&&r.ok&&r.doc?{state:'ready',reason:null,doc:r.doc}:{state:'failed',reason:r&&r.reason?r.reason:'MONTHLY_UNAVAILABLE',doc:null};if(V.tab==='macro')render();};
+ const done=(r)=>{MW=r&&r.ok&&r.doc?{state:'ready',reason:null,doc:r.doc}:{state:'failed',reason:r&&r.reason?r.reason:'MONTHLY_UNAVAILABLE',doc:null};if(V.tab==='macro'||V.tab==='news')render();};
  S.live.loadMonthlyWarnings({Part:W.IS2ScopeParts.monthlyWarningCard,fetch:W.fetch.bind(W)}).then(done,()=>done(null));
 }
 const MW_PHASE={WARNING:['경고','●','warn'],CAUTION:['주의','◐','caution'],NORMAL:['정상','○','ok'],GOOD:['양호','○','ok']};
@@ -2691,7 +2877,7 @@ const ecLive=()=>!!(M&&M.live&&S.live&&typeof S.live.loadEconomyHistory==='funct
 function askEconomy(){
  if(EC.state!=='idle'||!ecLive())return;
  EC={state:'loading',reason:null,doc:null};
- const done=(r)=>{EC=r&&r.ok&&r.doc?{state:'ready',reason:null,doc:r.doc}:{state:'failed',reason:r&&r.reason?r.reason:'ECONOMY_UNAVAILABLE',doc:null};if(V.tab==='macro')render();};
+ const done=(r)=>{EC=r&&r.ok&&r.doc?{state:'ready',reason:null,doc:r.doc}:{state:'failed',reason:r&&r.reason?r.reason:'ECONOMY_UNAVAILABLE',doc:null};if(V.tab==='macro'||V.tab==='news')render();};
  S.live.loadEconomyHistory({Part:W.IS2ScopeParts.economyHistoryCard,fetch:W.fetch.bind(W)}).then(done,()=>done(null));
 }
 const ecNum=(x)=>x===null?'–':Number.isInteger(x)?String(x):x.toFixed(1);
@@ -2741,6 +2927,12 @@ function macroWave70(rows,pick){
  const P=privSignedIn(),model=P?phaseModel(P):null,out=model&&model.out;
  const market=out&&out.market,stage=market&&STAGE_KO[market.stage];
  const valid=market&&market.status==='ESTIMATED'&&PHASE_KO[market.phase]&&stage;
+ const back=rows.length?rows.length-1-pick:V.rotationBack||0;
+ const prior=rotationPast70(P,out?.session_day,back);
+ // A phase with no stage can be named, but has no exact position to mark.
+ const pastPoint=prior?.market&&Object.hasOwn(STAGE_KO,prior.market.stage)?prior.market:null;
+ const slotOf=m=>['BOTTOMING','RISING','TOPPING','FALLING'].indexOf(m.phase);
+ const wavePoint=m=>(slotOf(m)+({EARLY: -1, MIDDLE: 0, LATE: 1}[m.stage]||0)/3+4)%4/4;
  const canvas=h('canvas',{class:'sc-wave70',width:'720',height:'216',role:'img',
   'aria-label':'주기 내 위치 · 선 높이는 구분용이며 시간이나 수익률을 표시하지 않습니다'});
  const g=canvas.getContext('2d'),last=rows.length-1;
@@ -2761,7 +2953,7 @@ function macroWave70(rows,pick){
    const mark=(at,old)=>{
     if(at===null)return;
     g.save();g.translate(x(at),y(at,s));g.beginPath();
-    if(s){g.rotate(Math.PI/4);g.rect(-9,-9,18,18);}
+    if(s){g.rotate(Math.PI/4);const r=old?14:9;g.rect(-r,-r,2*r,2*r);}
     else g.arc(0,0,old?15:8,0,2*Math.PI);
     g.fillStyle=old?get('--bg'):ink;g.fill();
     g.strokeStyle=old?ink:get('--bg');g.stroke();g.restore();
@@ -2769,12 +2961,8 @@ function macroWave70(rows,pick){
    mark(previous,true);mark(u,false);
   };
   if(a!==null||b!==null)trace(false,a,pick===last?null:b);
-  if(valid){
-   const slot=['BOTTOMING','RISING','TOPPING','FALLING'].indexOf(market.phase);
-   const offset=['초입','중반','후반'].indexOf(stage)-1;
-   trace(true,(slot+offset/3+4)%4/4,null);
-  }
-  if(!valid&&a===null&&b===null)canvasNote(g,720,216,'표시할 국면 없음');
+  if(valid||pastPoint)trace(true,valid?wavePoint(market):null,pastPoint?wavePoint(pastPoint):null);
+  if(!valid&&!pastPoint&&a===null&&b===null)canvasNote(g,720,216,'표시할 국면 없음');
  }
  const word=r=>r.month+' '+(r.confirmed||'판정 없음');
  return h('div',{class:'sc-phase70'},
@@ -2783,8 +2971,9 @@ function macroWave70(rows,pick){
   h('p',{class:'sub'},current?((pick===last?'':'○ '+word(past)+' → ')+'● '+word(current)):'경기 월별 국면 자료 미연결'),
   P?h('p',{class:'sub'},ram(valid?'◆ '+out.session_day+' '+PHASE_KO[market.phase]+' '+stage+
    (out.confirmation&&out.confirmation.confirmed?' · 확정':' · 잠정')+(model.late?' · 갱신 지연':''):'◆ 시장 국면 미산출 · 상세 근거 참조')):null,
+  P&&back>0?h('p',{class:'sub'},ram(prior?.market?(pastPoint?'◇ ':'단계 미확인 · ')+prior.day+' '+PHASE_KO[prior.market.phase]+' · '+back+'개월 전 월말':'◇ 해당 월말 시장 국면 자료 없음')):null,
   reason('가로축은 주기 내 위치입니다. 경기 원은 확정 구간의 중앙에 놓습니다.'+
-   (P?' 선 높이는 구분용이며 시장은 최근 거래일만 표시합니다.':'')+' 예측이 아닙니다.'));
+   (P?' 선 높이는 구분용입니다. 시장은 최근 거래일 기준이며 빈 표식은 각 자료 기준월에서 같은 개월 수만큼 앞선 시점입니다.':'')+' 예측이 아닙니다.'));
 }
 function macroMarket70(){
  if(!privSignedIn())return null;
@@ -3029,11 +3218,17 @@ function promptCard(){
    const results=root.querySelector('.sc-pr-results');
    if(results)results.replaceWith(promptCard().querySelector('.sc-pr-results'));
   }});
+ const recommended=list.filter(p=>lib.starters.includes(p.prompt_id)).slice(0,3);
+ const quick=!f.starter&&!keywords.length&&recommended.length?h('details',{class:'sc-more-item'},
+  h('summary',null,'추천 질문 '+recommended.length+'개'),
+  h('ol',{class:'sc-pr-list'},...recommended.map((p,i)=>h('li',null,btn('pr-recommend-'+i,p.title,()=>{
+   V.pr.open=p.prompt_id;V.pr.checked=false;render();
+  },{class:'sc-pr-item'}))))):null;
  return box(note,query,
   h('div',{class:'sc-row',role:'group','aria-label':'대상'},pick('pr-s-all','전체',scope==='',()=>{V.pr.scope='';}),...(P.SCOPES||[]).map(([id,ko])=>pick('pr-s-'+id,ko,scope===id,()=>{V.pr.scope=scope===id?'':id;}))),
   h('div',{class:'sc-row',role:'group','aria-label':'분야'},pick('pr-d-all','모든 분야',V.pr.domain==='',()=>{V.pr.domain='';}),...(P.DOMAINS||[]).map(([id,ko])=>pick('pr-d-'+id,ko,V.pr.domain===id,()=>{V.pr.domain=V.pr.domain===id?'':id;})),
    pick('pr-starter','바로 쓰기 '+lib.starters.length,V.pr.starter,()=>{V.pr.starter=!V.pr.starter;})),
-  h('div',{class:'sc-pr-results'},h('p',{class:'reason',role:'status',dataset:{promptCount:String(list.length)}},lib.prompts.length+'개 중 '+list.length+'개'),
+  h('div',{class:'sc-pr-results'},quick,h('p',{class:'reason',role:'status',dataset:{promptCount:String(list.length)}},lib.prompts.length+'개 중 '+list.length+'개'),
   list.length?h('ol',{class:'sc-pr-list',dataset:{promptList:''}},...list.slice(0,V.pr.more).map((p,i)=>item(p,i,false))):h('p',{class:'pending',dataset:{promptEmpty:''}},'이 조건에 맞는 프롬프트가 없습니다'),
   list.length>V.pr.more?btn('pr-more','더 보기 ('+(list.length-V.pr.more)+'개 남음)',()=>{V.pr.more+=PROMPT_PAGE;render();}):null),sets);
 }
@@ -3052,6 +3247,81 @@ function askCard(company){
   btn('ask-open',lib?'→ 이 기업 질문 전체 ('+n+'개)':'→ 프롬프트 탭',()=>{askReset();tab('prompts');},{class:'sc-go'}),
   reason('묶음은 순서대로 이어 묻는 질문 세트입니다 · 쓰는 AI에 붙여 넣습니다 · 앱은 AI를 부르지 않습니다'));
 }
+// Session-only allocation worksheet. No inferred holdings, prices, FX or external writes.
+// Weights are integer hundredths of a percentage point. Scores come from the signed-in edition.
+function pfDraft70(){
+ const id=V.path.company,selected=id&&M.byId.get(id);
+ const draft=PV.pf70||(PV.pf70={weights:new Map(),code:'',weight:'',message:'',owner:null});
+ const weights=draft.weights;
+ if(draft.owner!==id){
+  draft.owner=id;draft.code=selected?codeOf(selected):'';
+  draft.weight=weights.has(id)?String(weights.get(id)/100):'';draft.message='';
+ }
+ const pct=n=>(n/100).toFixed(2).replace(/\.?0+$/,'')+'%';
+ const all=[...weights].map(([key,w])=>({r:M.byId.get(key),w})).filter(x=>x.r).sort((a,b)=>b.w-a.w);
+ const sum=xs=>xs.reduce((n,x)=>n+x.w,0),total=sum(all);
+ const status=ram(draft.message),choices=h('div',{class:'sc-row'});
+ const field=(key,name,label)=>{const f=h('input',{type:'text',inputmode:key==='code'?'text':'decimal',autocomplete:'off',
+  maxlength:'80',dataset:{k:'pf-'+key},'aria-label':name,placeholder:label});
+  f.value=draft[key];return f;};
+ const code=field('code','기업명 또는 코드','기업명·코드'),weight=field('weight','가정 비중 (%)','0.01 ~ 100');
+ const say=text=>{draft.message=text;status.textContent=text;};
+ function edit(r){
+  code.value=draft.code=codeOf(r);
+  weight.value=draft.weight=weights.has(r.company_id)?String(weights.get(r.company_id)/100):'';
+  choices.replaceChildren();say(r.display_name+' · '+(weights.has(r.company_id)?'비중 수정':'신규 추가'));weight.focus();
+ }
+ code.oninput=()=>{
+  draft.code=code.value;draft.weight=weight.value='';say('');
+  const hits=searchHits(draft.code)||[];
+  choices.replaceChildren(...hits.slice(0,4).map((r,i)=>btn('pf-pick-'+i,ram(codeOf(r)+' · '+shortName(r)),()=>edit(r))));
+ };
+ weight.oninput=()=>{draft.weight=weight.value;say('');};
+ function applyWeight(){
+  const q=code.value.trim().toLowerCase(),byCode=M.rows.filter(r=>codeOf(r).toLowerCase()===q);
+  const matched=byCode.length?byCode:M.rows.filter(r=>String(r.display_name).toLowerCase()===q||shortName(r).toLowerCase()===q);
+  if(!q||matched.length!==1){say('목록에서 기업을 선택하거나 정확한 코드를 입력하세요.');return;}
+  const r=matched[0],key=r.company_id,raw=weight.value.trim().replace(',','.'),w=Math.round(Number(raw)*100);
+  if(!/^\d{1,3}(?:\.\d{1,2})?$/.test(raw)||w<1||w>10000){say('0.01~100% 사이로 소수점 두 자리까지 입력하세요.');return;}
+  const limit=10000-total+(weights.get(key)||0);
+  if(w>limit){say('전체 비중은 100%까지입니다. 이 종목은 최대 '+pct(limit)+'까지 가능합니다.');return;}
+  weights.set(key,w);draft.code=draft.weight='';draft.message=codeOf(r)+' · '+pct(w)+' 반영';render();
+ }
+ weight.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();applyWeight();}};
+ const editor=h('div',{class:'sc-value-box'},
+  h('div',{class:'sc-value-inputs'},h('label',null,'기업명·코드',code),h('label',null,'가정 비중 (%)',weight)),
+  choices,btn('pf-apply','추가 · 수정',applyWeight),h('div',{role:'status'},status));
+ const keys=['total','q','g','v'];
+ const line=(label,value)=>h('div',{class:'sc-pf-source'},h('dt',null,ram(label)),h('dd',null,ram(value)));
+ const stats=keys.map(key=>{
+  const valid=all.filter(({r})=>r[key]!=null&&r[key]!==''&&Number.isFinite(Number(r[key]))),base=sum(valid);
+  return {value:base?fx(valid.reduce((v,x)=>v+Number(x.r[key])*x.w,0)/base,1):'—',base};
+ });
+ const scoreTable=h('table',{class:'sc-stats'},
+  h('thead',null,h('tr',null,...['점수','종합','Q','G','V'].map(x=>h('th',{scope:'col'},x)))),
+  h('tbody',null,h('tr',null,h('th',{scope:'row'},'가중평균'),...stats.map(x=>h('td',null,ram(x.value)))),
+   h('tr',null,h('th',{scope:'row'},'반영 비중'),...stats.map(x=>h('td',null,ram(pct(x.base)))))));
+ const sc=scope(),members=new Set(rowsOf(sc).map(r=>r.company_id));
+ const local=selected?weights.get(id)||0:sum(all.filter(x=>members.has(x.r.company_id)));
+ const split=(key,groups,label)=>{
+  const pieces=new Map();
+  for(const {r,w} of all){const k=r[key];pieces.set(k,(pieces.get(k)||0)+w);}
+  return h('details',null,h('summary',null,label+'별 비중'),h('dl',null,...[...pieces].sort((a,b)=>b[1]-a[1]).map(([k,w])=>line(groups.get(k)?.name||'분류 미제공',pct(w)))));
+ };
+ const list=all.map(({r,w},i)=>h('li',null,
+  h('strong',null,ram(codeOf(r)+' · '+shortName(r)+'　'+pct(w))),
+  h('small',null,ram(['종합','Q','G','V'].map((label,j)=>label+' '+(num(r[keys[j]])??'—')).join(' · '))),
+  h('div',{class:'sc-row'},btn('pf-edit-'+i,'수정',()=>edit(r)),btn('pf-remove-'+i,'제거',()=>{
+   weights.delete(r.company_id);draft.message=codeOf(r)+' 제거';draft.weight=draft.code='';render();
+  }))));
+ return h('div',null,h('h3',null,'직접 입력 · 전체 비중 분석'),
+  reason('계정 장부와 분리된 개인 가정입니다. 자료 다시 읽기·새로고침·로그아웃 시 삭제됩니다.'),
+  editor,h('dl',null,selected?line(codeOf(selected)+' 입력 비중',pct(local)):sc.kind==='market'?null:line('현재 범위 비중',pct(local)),line('입력 '+all.length+'종목',pct(total)),line('미배정',pct(10000-total)),
+   line(all.length>=3?'상위 3종목':'최대 종목',all.length?pct(sum(all.slice(0,all.length>=3?3:1))):'—')),
+  all.length?[split('sector_id',M.sectors,'섹터'),split('industry_id',M.industries,'산업'),
+   h('div',{class:'scroll'},scoreTable),reason('공통 점수 · 기준일 '+M.population.evaluation_day+' · 각 점수가 있는 종목의 비중 합으로 나눕니다. 미산출은 —로 표시합니다.'),
+   h('ul',{class:'sc-fin-guide'},...list)]:null);
+}
 function portfolioReadiness(){
  const P=privSignedIn();
  const sources=[['holdings','계정 장부'],['quotes','평가용 종가'],['operating_pack','공식 평가판'],['peer_comparisons','비교 자료']];
@@ -3062,8 +3332,8 @@ function portfolioReadiness(){
   return h('div',{class:'sc-pf-source'},h('dt',null,label),h('dd',null,status));
  });
  return card('portfolio',{label:'포트폴리오'},privHead('포트폴리오','소유자 전용'),
-  h('p',{class:'pending'},'평가 비중 산출 전입니다 · 보유가 없다는 뜻이 아닙니다'),
-  h('dl',{class:'sc-pf-sources'},...rows),reason('장부와 평가 자료의 연결 상태입니다. 종목 식별과 통화 환산이 검증되기 전에는 비중과 가중 점수를 표시하지 않습니다.'));
+  h('p',{class:'pending'},'계정 평가 비중은 산출 전입니다 · 보유가 없다는 뜻이 아닙니다'),
+  pfDraft70(),h('details',null,h('summary',null,'계정 장부 연결 상태'),h('dl',{class:'sc-pf-sources'},...rows),reason('종목 식별과 통화 환산이 검증되기 전에는 계정 비중과 가중 점수를 표시하지 않습니다.')));
 }
 function placeholder(tabId){
  if(tabId==='portfolio'&&M.live&&privOnly()&&privSignedIn())return portfolioReadiness();
@@ -3386,7 +3656,7 @@ function render(){
   }
   if(AUTH.mode==='live'&&V.tab==='leaderboard'&&V.path.company!==null&&M.byId.has(V.path.company))for(const[k]of CO_KINDS)askCompany(k,M.byId.get(V.path.company));
  }
- if(newsLive()){askNews();if(opLive())askOperating();}
+ if(newsLive()){askNews();if(opLive())askOperating();askMonthly();askEconomy();if(typeof S.live.loadLights==='function')askLights();}
  if(macroLive()){askMacro();askLights();}
  // Company home on the real data: the two one-line summaries (each file once per visit).
  if(M&&M.live&&(V.zone==='public'||privSignedIn())&&V.tab==='leaderboard'&&V.path.company!==null&&S.live){if(typeof S.live.loadLights==='function')askLights();askAxes();if(!privOnly())askFin();if(typeof S.live.loadNews==='function')askNews();if(opLive())askOperating();}
