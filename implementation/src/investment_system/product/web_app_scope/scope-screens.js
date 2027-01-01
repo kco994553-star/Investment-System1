@@ -1083,22 +1083,33 @@ function finChips(k,list,cur,set){return h('div',{class:'sc-row sc-fin-chips',ro
 function finTrend(r){
  const f=finOf(r);if(!f.x)return[h('p',{class:'pending sc-cc-wait'},'\u2014')];
  const s=f.x.trends;if(s.status!=='READY')return[h('p',{class:'pending sc-cc-wait'},'준비 중 · '+finWhy(s.reason))];
- const m=V.finTrend||'revenue',rows=s.rows.filter(x=>x.metric===m&&x.frequency==='FY').sort((a,b)=>a.fiscal_period.end<b.fiscal_period.end?-1:1);
+ const m=V.finTrend||'revenue',all=s.rows.filter(x=>x.metric===m).sort((a,b)=>a.fiscal_period.end.localeCompare(b.fiscal_period.end));
+ const quarters=all.filter(x=>x.frequency==='FQ'),annual=all.filter(x=>x.frequency==='FY');
+ const fq=quarters.length>0&&(V.finPeriod==='FQ'||!annual.length),rows=fq?quarters:annual;
+ const mode=fq?'분기':'연간';
+ const period=(key,label)=>chip('fin-period-'+key,label,key===(fq?'FQ':'FY'),()=>{V.finPeriod=key;render();});
  // One column per fiscal period, in order, so two periods ending in the same calendar year (52/53-week years) both stay
  // (Codex #805). A missing year between two periods gets an empty column of its own: the line breaks, never 0, never bridged.
  const fyOf=(x)=>Number(x.fiscal_period.end.slice(0,4)),years=[],pts=[];
  rows.forEach((x,i)=>{
   if(i){const p=rows[i-1],gap=(Date.parse(x.fiscal_period.start)-Date.parse(p.fiscal_period.end))/864e5;
-   for(let k=1;gap>40&&k<=Math.max(1,Math.round(gap/365));k++){years.push('FY'+String(fyOf(p)+k).slice(2));pts.push(null);}}
+   for(let k=1;gap>40&&k<=Math.max(1,Math.round(gap/(fq?91.31:365)));k++){years.push(fq?'':'FY'+String(fyOf(p)+k).slice(2));pts.push(null);}}
+  if(fq){years.push(x.fiscal_period.end.slice(2,7).replace('-','.'));pts.push(x.value);return;}
   const lab='FY'+String(fyOf(x)).slice(2);years.push(years.includes(lab)?x.fiscal_period.end.slice(2,7).replace('-','.'):lab);pts.push(x.value);
  });
- const pic=rows.length?finChart(FIN_KO[m]+' 연간 추이 · 값은 아래 줄에 있습니다',years,[{name:FIN_KO[m],pts,main:true}]):null;
+ if(fq&&years.length>5){
+  const stride=Math.ceil((years.length-1)/4);
+  years.forEach((_,i)=>{if(i&&i!==years.length-1&&(i%stride||years.length-1-i<stride))years[i]='';});
+ }
+ const pic=rows.length?finChart(FIN_KO[m]+' '+mode+' 추이 · 값은 아래 줄에 있습니다',years,[{name:FIN_KO[m],pts,main:true}]):null;
  const fixed=rows.some(x=>x.restated===true);
  return[finChips('fin-t',FIN_TREND,m,(x)=>{V.finTrend=x;}),
-  pic||h('p',{class:'pending',dataset:{finEmpty:''}},'이 지표의 연간 값이 없습니다'),
-  rows.length?h('p',{class:'reason sc-fin-vals',dataset:{finValues:m}},rows.map(x=>'FY'+x.fiscal_period.end.slice(0,4)+' '+(x.value===null?finWhy(x.reason):finVal(x.value,x.unit,x.currency))+(x.period_basis==='TTM'?' (최근 4분기)':'')+(x.restated===true?' (정정됨)':'')).join(' · ')):null,
+  quarters.length&&annual.length?h('div',{class:'sc-row',role:'group','aria-label':'추세 기간'},period('FY','연간'),period('FQ','분기')):annual.length?reason('분기 자료가 없어 연간만 표시합니다.'):null,
+  fq?h('p',{class:'reason'},'회계분기 말 기준 · '+rows.length+'개 분기 · '+rows[0].fiscal_period.end+' ~ '+rows[rows.length-1].fiscal_period.end):null,
+  pic||h('p',{class:'pending',dataset:{finEmpty:''}},'이 지표의 '+mode+' 값이 없습니다'),
+  rows.length?h('p',{class:'reason sc-fin-vals',dataset:{finValues:m}},rows.map(x=>(fq?x.fiscal_period.end.slice(0,7):'FY'+x.fiscal_period.end.slice(0,4))+' '+(x.value===null?finWhy(x.reason):finVal(x.value,x.unit,x.currency))+(x.period_basis==='TTM'?' (최근 4분기)':'')+(x.restated===true?' (정정됨)':'')).join(' · ')):null,
   fixed?h('p',{class:'reason',dataset:{finRestated:''}},'정정됨 · 나중 공시로 고친 값이며, 최신 값을 씁니다'):null,
-  h('p',{class:'reason'},'SEC 연간 보고 · 자료 기준 '+f.x.as_of.slice(0,10))];
+  h('p',{class:'reason'},'SEC '+mode+' 자료 · 기준 '+f.x.as_of.slice(0,10))];
 }
 function finGrowth(r){
  const f=finOf(r);if(!f.x)return[h('p',{class:'pending sc-cc-wait'},'\u2014')];

@@ -2303,6 +2303,11 @@ async function finWalk(browser, server) {
   await v2.home(a); await v2.page.locator('[data-fin-values]').waitFor();
   same(await v2.page.$eval('[data-fin-values]', (e) => e.textContent), 'FY2023 $800 · FY2024 $905 (정정됨) · FY2025 $1,000', 'financial charts v2: revenue as reported, the restated year marked');
   same(await v2.page.$$eval('[data-fin-restated]', (l) => l.length), 1, 'financial charts v2: the 「정정됨」 note is said once');
+  await v2.page.click('[data-k=fin-period-FQ]');
+  same(await v2.page.locator('[data-core-chart=fund] polyline').first().evaluate(e=>e.getAttribute('points').split(' ').length),7,'all seven reported quarters remain on the axis');
+  await v2.page.click('[data-k=fin-t-diluted_eps]');
+  same(await v2.page.locator('[data-core-chart=fund] polyline').count(),2,'unreported quarterly EPS breaks the line');
+  await v2.page.click('[data-k=fin-period-FY]');
   await v2.page.locator('[data-k="fin-t-roic"]').click(); await v2.page.waitForFunction(() => (document.querySelector('[data-fin-values]') || {}).dataset?.finValues === 'roic');
   same([await v2.page.$eval('[data-fin-values]', (e) => e.textContent), await v2.page.$$eval('[data-fin-restated]', (l) => l.length)],
     ['FY2023 값 없음 (INVESTED_CAPITAL_UNAVAILABLE) · FY2024 22.5% · FY2025 25.0%', 0], 'financial charts v2: a ratio reads as a percent, a null year says 값 없음, no restated note where nothing was restated');
