@@ -1157,7 +1157,7 @@ function valueBox70(){
   if(privSignedIn()&&priceHeld(x)&&priceStands(P,x)&&x.value&&x.value.currency==='USD'){
    const bars=x.value.bars||[],b=bars[bars.length-1],close=b&&Number(b.close);
    if(b&&close>0&&Number.isFinite(close)&&b.day===x.value.price_day){
-    lines.push(b.day+' 종가 '+money(close));
+    lines.push(b.day+' 종가 '+money(close)+baselineBeside());
     if(x.state==='STALE')lines.push('갱신 지연 · 안전마진 계산 보류');
     else lines.push('안전마진 '+finNum((1-close/fair)*100,1)+'%');
    }else lines.push('가격 기준일의 유효한 종가 없음 · 계산 보류');
@@ -1165,7 +1165,7 @@ function valueBox70(){
   result.textContent=lines.join('\n');
  }
  update();
- return h('div',{class:'sc-value-box'},reason('개인 가정 · QGV 제외 · 새로고침 또는 연결 종료 시 삭제'),
+ return h('div',{class:'sc-value-box'},reason('개인 가정 · QGV 제외 · 자료 다시 읽기·새로고침·연결 종료 시 삭제'),
   h('div',{class:'sc-value-inputs'},input('fair','주당 내재가치 ($)'),input('target','목표 안전마진 (%)')),
   h('div',{role:'status'},result),reason('안전마진 = (1 − 종가 ÷ 주당 내재가치) × 100%. 재검토 가격은 내재가치에서 목표 비율을 뺀 값입니다.'));
 }
@@ -1184,13 +1184,14 @@ function revenue70(r,f){
  });
  const base=samples.find(s=>s.price>0&&s.rev>0);
  const same=rows.every((v,i)=>v.scope===rows[0].scope&&v.currency===rows[0].currency&&v.unit===rows[0].unit&&(!i||v.fiscal_period.start>rows[i-1].fiscal_period.end));
- const usable=base&&same&&samples.filter(s=>s.price!==null&&s.rev!==null).length>=2;
+ const data=base?samples.slice(samples.indexOf(base)):[];
+ const usable=same&&data.filter(s=>Number.isFinite(s.price)&&s.rev!==null&&Number.isFinite(Number(s.rev))).length>=2;
  const text=ram(!same?'매출 단위·범위 불일치 또는 기간 중복 · 지수 비교 보류':!usable?'매출과 종가가 함께 있는 분기가 2개 이상 필요합니다.':
   base.end+' = 100 · 실선 매출 / 점선 종가'+(x.state==='STALE'?' · 가격 갱신 지연':''));
  const values=ram(samples.map(s=>s.end+' · '+(s.rev===null?finWhy(s.row.reason):finVal(s.rev,s.row.unit,s.row.currency))+' / '+(s.price===null?'종가 없음':finNum(s.price,2)+' '+x.value.currency)).join('\n'));
  const g=cv.getContext('2d');
  if(g&&usable){
-  const data=samples.slice(samples.indexOf(base)),style=W.getComputedStyle(root),ink=style.getPropertyValue('--ink').trim(),accent=style.getPropertyValue('--q').trim();
+  const style=W.getComputedStyle(root),ink=style.getPropertyValue('--ink').trim(),accent=style.getPropertyValue('--q').trim();
   const a=data.map(s=>s.rev===null?null:s.rev/base.rev*100),b=data.map(s=>s.price===null?null:s.price/base.price*100);
   const points=a.concat(b).filter(Number.isFinite),lo=Math.min(...points),hi=Math.max(...points);
   const time=data.map(s=>Date.parse(s.end)),X=i=>64+518*(time[i]-time[0])/(time[time.length-1]-time[0]||1),Y=v=>hi===lo?110:202-175*(v-lo)/(hi-lo);
@@ -1210,7 +1211,7 @@ function revenue70(r,f){
  }else if(g)canvasNote(g,640,260,'비교 자료 확인 전');
  return h('div',{class:'sc-rev70'},h('h3',{class:'sc-fc-title'},'매출·주가 추이'),text,cv,
   h('details',null,h('summary',null,'분기 마감일별 매출 / 종가'),values),
-  reason('분기 말까지 7일 이내 마지막 관측 종가 · 주식 분할 등의 영향 가능 · 매출은 해당 분기의 사후 공시값'));
+  reason('분기 말까지 7일 이내 마지막 관측 종가 · 주식 분할 등의 영향 가능 · 매출은 해당 분기의 사후 공시값'+baselineBeside()));
 }
 function coreCharts(company){
  const item=(k,no,title,q,body)=>h('div',{class:'sc-fc sc-cc',dataset:{coreChart:k}},h('h3',{class:'sc-fc-title'},no+' '+title),h('p',{class:'sc-fc-line'},q),...body);
@@ -1651,7 +1652,7 @@ function drawRadar(c){
   // one valid axis is still seen
   for(let i=0;i<6;i++){const a=l.axes[i];if(a.value===null)continue;const[x,y]=at(i,a.value);
    if(!k){g.beginPath();g.arc(x,y,3.5,0,Math.PI*2);g.fill();}
-   else if(l.axes[(i+5)%6].value===null&&l.axes[(i+1)%6].value===null){g.lineWidth=1.5;g.beginPath();g.arc(x,y,4,0,Math.PI*2);g.stroke();}}});
+   else if(l.axes[(i+5)%6].value===null&&l.axes[(i+1)%6].value===null){g.save();g.strokeStyle=ink;g.lineWidth=2;g.beginPath();g.arc(x,y,4,0,Math.PI*2);g.stroke();g.restore();}}});
  g.setLineDash([]);g.lineWidth=1;
 }
 /* ---------- 주식시장 위치 · 순환매 (private zone, 매크로 tab; spec decisions 105 and 105-1: a value that changes) ----------
@@ -2057,7 +2058,7 @@ function groupSpark70(sc){
  const breadth=last&&Number.isInteger(last.up)&&Number.isInteger(last.evaluable)&&last.evaluable>0?
   '상승 '+last.up+' / '+last.evaluable+'곳':'상승 수 미제공';
  groupSeries70.set(canvas,days);
- return h('span',{class:'sc-spark-block'},canvas,ram(last?last.day+' · '+ret+'\n'+breadth+' · '+days.length+'거래일'+(s.late?' · 갱신 지연':''):'지수 확인 전'));
+ return h('span',{class:'sc-spark-block'},canvas,ram(last?last.day+' · '+ret+'\n'+breadth+' · '+days.length+'거래일'+(s.late?' · 갱신 지연':'')+baselineBeside():'지수 확인 전'));
 }
 function opIndexText(P,sc,canvas){
  const s=privSection(P,'operating_pack','운영 기업 묶음 준비 중');if(s.wait)return s.wait;
@@ -2159,7 +2160,7 @@ function techCard(r){
  return card('tech',{label:title},privHead(title,'KIS 일봉'),
   h('div',{class:'sc-tech-fixed',dataset:{techFixed:''}},
    h('canvas',{class:'sc-priv-chart sc-tech-chart',width:'720',height:'392',dataset:{techChart:''},role:'img','aria-label':'비공개 일봉 차트 · 값은 아래 문장과 줄에 있습니다'}),
-   h('p',{class:'reason sc-tech-head'},ram(why?headline:headline+' · '+techWindow(m))),
+   h('p',{class:'reason sc-tech-head'},ram(headline)),h('p',{class:'reason'},ram(why?'':techWindow(m))),
    seg('차트 기간','sc-tech-ranges',...TECH_RANGES.map(([k,,ko])=>segBtn('tech-range-'+k,ko,V.techRange===k,()=>{V.techRange=k;render();})))),
   h('div',{class:'sc-tech-tools'},
    seg('가격 표시',null,segBtn('tech-candle','일봉',!V.techClose,()=>{V.techClose=false;render();}),segBtn('tech-close','종가선',V.techClose,()=>{V.techClose=true;render();})),
@@ -2274,7 +2275,7 @@ function keepTabInView(){
  if(b.left<a.left||b.right>a.right)row.scrollLeft+=b.left-a.left-(a.width-b.width)/2;
 }
 // Draws every private chart on the page from RAM (after each render; a canvas holds pixels, not document text or attributes).
-W.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(privSignedIn())drawPrivateCharts();});
+W.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(root.querySelector('.sc-wave70,.sc-rev70'))render();else if(privSignedIn())drawPrivateCharts();});
 function drawPrivateCharts(){
  for(const c of root.querySelectorAll('canvas[data-tech-chart]'))drawTechChart(c);
  for(const c of root.querySelectorAll('canvas[data-radar-chart]'))drawRadar(c);
