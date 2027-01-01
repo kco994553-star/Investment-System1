@@ -2303,6 +2303,11 @@ async function finWalk(browser, server) {
   await v2.home(a); await v2.page.locator('[data-fin-values]').waitFor();
   same(await v2.page.$eval('[data-fin-values]', (e) => e.textContent), 'FY2023 $800 · FY2024 $905 (정정됨) · FY2025 $1,000', 'financial charts v2: revenue as reported, the restated year marked');
   same(await v2.page.$$eval('[data-fin-restated]', (l) => l.length), 1, 'financial charts v2: the 「정정됨」 note is said once');
+  await v2.page.click('[data-k=fin-period-FQ]');
+  same(await v2.page.locator('[data-core-chart=fund] polyline').first().evaluate(e=>e.getAttribute('points').split(' ').length),7,'all seven reported quarters remain on the axis');
+  await v2.page.click('[data-k=fin-t-diluted_eps]');
+  same(await v2.page.locator('[data-core-chart=fund] polyline').count(),2,'unreported quarterly EPS breaks the line');
+  await v2.page.click('[data-k=fin-period-FY]');
   await v2.page.locator('[data-k="fin-t-roic"]').click(); await v2.page.waitForFunction(() => (document.querySelector('[data-fin-values]') || {}).dataset?.finValues === 'roic');
   same([await v2.page.$eval('[data-fin-values]', (e) => e.textContent), await v2.page.$$eval('[data-fin-restated]', (l) => l.length)],
     ['FY2023 값 없음 (INVESTED_CAPITAL_UNAVAILABLE) · FY2024 22.5% · FY2025 25.0%', 0], 'financial charts v2: a ratio reads as a percent, a null year says 값 없음, no restated note where nothing was restated');
@@ -3452,6 +3457,10 @@ async function e2eWalk(browser, server, width) {
   // The operating filing list knows every operating company; the 19-company news set does not know this one.
   const OPKEYS = Object.keys(O.PUB.rows).filter((k) => !k.startsWith('TARGET:')).sort((a, b) => (b === KEY) - (a === KEY) || (a < b ? -1 : 1)), OPDOC = OP_FIX.payload(OPKEYS);
   // Exercise the signed-in failure and retry on mobile. Other widths start with a successful read.
+  // Two distinct securities of the same issuer. Keep its first set of filings.
+  const sibling = OPDOC.securities[2][0];
+  OPDOC.issuers = OPDOC.issuers.filter(row => row[0] !== OPDOC.securities[2][1]);
+  OPDOC.securities[2][1] = OPDOC.securities[0][1];
   let failList = width === 390;
   await context.route('**/' + OP_FIX.FILE + '*', (r) => failList ? r.fulfill({ status: 404, body: '' })
     : r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(OPDOC) }));
@@ -3466,9 +3475,31 @@ async function e2eWalk(browser, server, width) {
   const band = await page.$eval('[data-band]', (e) => e.textContent);
   ok(/2026-11-11 기준본 · KIS 공식 판 준비 중/.test(band) && band.includes('최신 가격 기준일과 다름') && band.includes(DAY), L('signed in: the official edition, its day and the 11/11 baseline source — ' + band.slice(0, 120)));
   ok(await page.$('[data-rank-table]') !== null, L('the official leaderboard is up'));
+  // Real reader with local, synthetic responses. Keep the previous gate and end-of-session checks.
+  await page.emulateMedia({colorScheme: 'dark'});
+  await page.fill('[data-k=search]', 'a');
+  await page.locator('[data-k=q-more]').click();
+  ok(await page.locator('[data-hit]').count() > 8, L('additional search results are reachable'));
+  await page.keyboard.press('Escape');
+  ok(await page.locator('#sc-qres').isHidden(), L('one Escape closes the results'));
+  await page.click('[data-k=tab-prompts]');
+  const query = page.locator('[data-k=pr-search]');
+  await query.fill('zzzz-not-a-prompt');
+  await page.locator('[data-prompt-empty]').waitFor();
+  await query.fill('');
+  await page.locator('[data-prompt-list]').waitFor();
+  const domain = page.locator('[data-k^=pr-d-]:not([data-k=pr-d-all])').first();
+  await domain.click();
+  await domain.click();
+  same(await page.locator('[data-k=pr-d-all]').getAttribute('aria-pressed'), 'true', L('domain tap twice resets'));
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), L('dark prompt layout fits'));
+  await page.click('[data-k=tab-leaderboard]');
+  await page.locator('main[data-tab=leaderboard]').waitFor();
+  await page.emulateMedia({colorScheme: 'light'});
   await page.fill('[data-k=search]', 'ABNB'); await page.locator(`[data-hit="${KEY}"]`).waitFor(); await page.click(`[data-hit="${KEY}"]`);
   await page.locator('[data-fin-values]').waitFor();
   same(await page.$eval('[data-fin-values]', (e) => e.textContent), 'FY2023 $800 · FY2024 $905 (정정됨) · FY2025 $1,000', L('company home: ① from the charts route through the reader'));
+  await page.click('[data-k=compare-pin]');
   if (failList) {
     await page.locator('[data-ev-failed]').waitFor();
     const brief = page.locator('[data-analysis=news]');
@@ -3494,6 +3525,9 @@ async function e2eWalk(browser, server, width) {
   await page.waitForFunction(() => !/ABNB/.test([...document.querySelectorAll('.sc-crumbs li')].pop()?.textContent || 'ABNB'));
   await page.waitForFunction(() => document.querySelectorAll('[data-co-route]').length === 3 && [...document.querySelectorAll('[data-co-route]')].every((x) => x.textContent !== '읽는 중'));
   same(await page.$$eval('[data-fin-values]', (l) => l.length), 0, L('another company: no chart of the first one'));
+  ok(await page.locator('[data-pair-grid] td').evaluateAll(nodes => nodes.some(td => /[0-9]/.test(td.textContent))), L('numeric scores in the comparison'));
+  await page.locator('[data-k=compare-clear]').click();
+  same(await page.locator('[data-k=compare-clear]').count(), 0, L('company comparison closes'));
   const asked = worker.filter((p) => p.startsWith('/private/'));
   same([asked.filter((p) => p === '/private/qgv').length, asked.filter((p) => p === '/private/charts?company=ABNB').length], [1, 1], L('the edition and ABNB\'s charts asked once each — ' + asked.join(' ')));
   const off = seen.filter((u) => !u.startsWith(server.origin + '/') && !u.startsWith(WORKER) && !u.startsWith('https://accounts.google.com/'));
@@ -3519,6 +3553,55 @@ async function e2eWalk(browser, server, width) {
   if (width >= 1024) { await page.click('.sc-crumbs li:first-child button'); await page.locator('[data-k=f-holdings]').waitFor(); ok(/연결 전/.test(await page.$eval('[data-k=f-holdings]', (e) => e.textContent)) && !/예시 자료/.test(await page.$eval('[data-filter=side]', (e) => e.textContent)), L('the filter does not call a signed-in list an example')); }
   if (width < 1024) same(edge[0], edge[1], L('no zone switch: the search starts at the edge the tabs start at'));
   same(await page.$eval('[data-k=priv-logout]', (e) => e.textContent), '로그아웃', L('the sign-out button has one name'));
+  if (width === 360 || width === 1440) {
+    await page.click('[data-k=tab-portfolio]');
+    const field = k => page.locator('[data-k="' + k + '"]');
+    await field('pf-code').fill(KEY.split(':')[1]);
+    await field('pf-weight').fill('60');
+    await field('pf-apply').click();
+    await field('pf-code').fill(sibling.split(':')[1]);
+    await field('pf-weight').fill('41');
+    await field('pf-apply').click();
+    same(await page.locator('[data-k^=pf-remove-]').count(), 1, L('allocation over 100% refused'));
+    await field('pf-remove-0').click();
+    same(await page.locator('[data-k^=pf-remove-]').count(), 0, L('remove assumed weight'));
+    await page.click('[data-k=tab-leaderboard]');
+    await page.locator('main[data-tab=leaderboard]').waitFor();
+  }
+  // Visit both share classes, including the non-representative one. Check the actual return destination.
+  for (const id of [KEY, sibling]) {
+    const ticker = id.split(':')[1];
+    await page.fill('[data-k=search]', ticker);
+    await page.locator(`[data-hit="${id}"]`).click();
+    await page.locator('.sc-crumbs li:last-child').filter({ hasText: ticker }).waitFor();
+    await page.click('[data-k=tab-news]');
+    const back = page.locator('[data-op-list] [data-k^=op-co-]').first();
+    await back.waitFor();
+    same(await back.getAttribute('data-k'), 'op-co-' + id, L('filing opens the selected security'));
+    await back.click();
+    await page.click('[data-k=tab-leaderboard]');
+    await page.locator('[data-analysis=news]').waitFor();
+    ok((await page.locator('.sc-crumbs li:last-child').textContent()).includes(ticker), L('back to the same share class'));
+  }
+  if (width === 360) {
+    await page.click('[data-more=margin] summary');
+    const target = page.locator('[data-k=assume-target]');
+    await page.click('[data-k=assume-pick-20]');
+    same(await target.inputValue(), '20', L('margin preset'));
+    await page.click('[data-k=assume-pick-20]');
+    same(await target.inputValue(), '', L('same preset clears'));
+    await page.click('[data-k=tab-macro]');
+    await page.locator('[data-k=rows-phase]').click();
+    await page.click('[data-k=rot-back-3]');
+    same(await page.getAttribute('[data-k=rot-back-3]', 'aria-pressed'), 'true', L('change rotation month'));
+    await page.click('[data-k=ec-v-direction]');
+    ok(await page.locator('.sc-wave70').isVisible(), L('market wave mode'));
+    await page.click('[data-k=tab-news]');
+    const fold = page.locator('[data-card=news] details').first();
+    await fold.locator('summary').first().click();
+    ok(await fold.locator('.sc-wave70').isVisible(), L('expand the macro summary in news'));
+    ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), L('no horizontal overflow'));
+  }
   // Sign-out: the page drops everything and starts at the sign-in card again.
   const out = await page.$('[data-k=priv-logout]');
   if (out) { await page.click('[data-k=priv-logout]'); await page.locator('[data-gate]').waitFor({ timeout: 10000 }); same(await page.$$eval('[data-ram-price], [data-rank-table], [data-fin-values]', (l) => l.length), 0, L('signed out: nothing of the session left')); }
