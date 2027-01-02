@@ -4566,6 +4566,7 @@ function askLoad(force){
 // Leaving a signed-in session: nothing of it is left on the page, then the page loads again (every reply and every cache of
 // the session goes with the old page; the new one starts at the sign-in card).
 function endLive(){
+ V.q=''; // Drop the search draft even if the browser refuses to reload.
  M=null;privReset();CO=Object.create(null);
  root.replaceChildren(h('p',{class:'pending',role:'status',dataset:{ended:''}},'로그인이 끝나 화면의 자료를 지웠습니다'));
  try{W.location.reload();}catch(_){/* the page stays empty */}
