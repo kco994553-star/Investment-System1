@@ -409,7 +409,7 @@ function hist(values,axis=values){
  const lo=Math.min(...axis),hi=Math.max(...axis),bins=10,span=hi-lo||1,c=new Array(bins).fill(0);
  for(const v of values)c[Math.min(bins-1,Math.floor((v-lo)/span*bins))]++;
  const max=Math.max(...c),w=200,hh=48,bw=w/bins;
- return h('svg:svg',{class:'sc-hist',viewBox:'0 0 '+w+' '+hh,width:'100%',height:String(hh),role:'img','aria-label':'분포 막대 · '+values.length+'개 · '+num(String(lo))+'~'+num(String(hi))},
+ return h('svg:svg',{class:'sc-hist',preserveAspectRatio:'none',viewBox:'0 0 '+w+' '+hh,width:'100%',height:String(hh),role:'img','aria-label':'분포 막대 · '+values.length+'개 · '+num(String(lo))+'~'+num(String(hi))},
   ...c.map((n,i)=>h('svg:rect',{x:String(i*bw+1),y:String(hh-(n/max)*(hh-4)),width:String(bw-2),height:String((n/max)*(hh-4))})));
 }
 // Reference selections never change the screening population or the condition's comparison group.
@@ -1726,7 +1726,7 @@ function valueBox70(){
     h('thead',null,h('tr',null,...['항목','이전','이후','증감'].map(t=>h('th',{scope:'col'},t)))),
     h('tbody',null,metric('주당 가치',cents),metric('목표 마진',goal,true),metric('재검토가',threshold))),
     ...pair.map((v,i)=>h('div',{class:'sc-judgment-note'},h('b',null,i?'변경 후':'변경 전'),
-     ram([v.source||'직접 입력',...Object.keys(labels).filter(k=>v[k]).map(k=>labels[k]+' · '+v[k])].join('\n')))));
+     ram([rows[i?to.value:from.value].at,v.source||'직접 입력',...Object.keys(labels).filter(k=>v[k]).map(k=>labels[k]+' · '+v[k])].join('\n')))));
   }
   comparison.append(h('section',{class:'sc-judgment70'},h('strong',null,'내 판단 비교'),
    h('div',{class:'sc-value-inputs'},h('label',null,'이전',from),h('label',null,'이후',to)),
@@ -1735,6 +1735,7 @@ function valueBox70(){
  }
  function history(){
   describeChanges();compareJudgments();
+  const price=reviewClose70(P,id);
   entries.replaceChildren(...draft.history.map(({at,values:v},i)=>{
    const lines=['가치 '+(v.fair?money(number(v.fair)):'미입력')+' · 목표 '+(v.target?v.target+'%':'미입력'),v.source||'직접 입력'];
    for(const k of Object.keys(labels))if(v[k])lines.push(labels[k]+' · '+v[k]);
@@ -2029,7 +2030,7 @@ function relSvg(company,view,size){
   const at={x1:x1.toFixed(1),y1:y1.toFixed(1),x2:x2.toFixed(1),y2:y2.toFixed(1)};
   lines.push(h('svg:line',{class:'sc-rel-e'+(se===e.id?' on':'')+(any&&!hot?' dimd':''),dataset:{relFrom:e.from,relTo:e.to},'stroke-width':String(t.w),...(t.dash?{'stroke-dasharray':t.dash}:{}),...at,...(t.arrow?{'marker-end':'url(#sc-rel-ah-'+size+')'}:{})}));
   if(big)lines.push(h('svg:line',{class:'sc-rel-hit',dataset:{relEdge:e.id,relFrom:e.from,relTo:e.to},...at,onclick:()=>{V.rel.edge=V.rel.edge===e.id?null:e.id;V.rel.sel=null;render();}}));
-  if(big&&hot)labels.push(h('svg:text',{class:'sc-rel-elab',x:((x1+x2)/2).toFixed(1),y:((y1+y2)/2-5).toFixed(1),'text-anchor':'middle'},REL_KIND.get(e.kind)[1]));
+  if(big&&hot)labels.push(h('svg:text',{class:'sc-rel-elab',x:((x1+x2)/2).toFixed(1),y:(Math.abs(y1-y2)<65?Math.max(14,Math.min(y1,y2)-15):(y1+y2)/2-5).toFixed(1),'text-anchor':'middle'},REL_KIND.get(e.kind)[1]));
  }
  const slot=new Map(view.nodes.map((n,i)=>[n.id,i]));
  for(const n of [...view.nodes].sort((a,b)=>b.d-a.d)){
@@ -3069,7 +3070,7 @@ function momentumPanel70(sc){
  const m=PV.positiveMonths;
  if(!m||!privSignedIn())return null;
  const rule=PV.momRule||'positive';
- return card('mom-results',{label:'모멘텀 충족 기업'},head(m+'개월 모멘텀 · '+momRules70.find(([k])=>k===rule)[1]),
+ return card('mom-results',{label:'모멘텀 충족 기업'},privHead(m+'개월 모멘텀 · '+momRules70.find(([k])=>k===rule)[1],'일일 지표'),
   h('div',{class:'sc-row'},...[3,6,12].map(n=>chip('mom-length-'+n,n+'개월',m===n,()=>{PV.positiveMonths=n;render();}))),
   h('div',{class:'sc-row'},...momRules70.map(([k,title])=>chip('mom-rule-'+k,title,k===rule,()=>{PV.momRule=k;render();}))),
   reason('분포는 현재 범위 기준 · 아래 목록은 QGV·분류 조건도 함께 적용 · 순위표는 그대로 유지'),

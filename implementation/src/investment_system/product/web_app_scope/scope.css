@@ -906,3 +906,4 @@ button.sc-ch-row{cursor:pointer}
 .sc-ref-line small,.sc-ref-line span{font-size:12px;font-variant-numeric:tabular-nums}
 .sc-ref-line .sc-hist{height:34px}
 .sc-judgment-note span{white-space:pre-wrap;overflow-wrap:anywhere}
+[data-card=mom-results]{scroll-margin-top:calc(115px + env(safe-area-inset-top,0px))}
