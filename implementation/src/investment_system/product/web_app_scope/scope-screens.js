@@ -404,13 +404,48 @@ function toggleList(kind,key,value,extra={}){
  render();
 }
 const has=(kind,key,value)=>{const c=V.conditions.find(x=>x.kind===kind);return!!c&&c[key].includes(value);};
-function hist(values){
+function hist(values,axis=values){
  if(!values.length)return null;
- const lo=Math.min(...values),hi=Math.max(...values),bins=10,span=hi-lo||1,c=new Array(bins).fill(0);
+ const lo=Math.min(...axis),hi=Math.max(...axis),bins=10,span=hi-lo||1,c=new Array(bins).fill(0);
  for(const v of values)c[Math.min(bins-1,Math.floor((v-lo)/span*bins))]++;
  const max=Math.max(...c),w=200,hh=48,bw=w/bins;
  return h('svg:svg',{class:'sc-hist',viewBox:'0 0 '+w+' '+hh,width:'100%',height:String(hh),role:'img','aria-label':'분포 막대 · '+values.length+'개 · '+num(String(lo))+'~'+num(String(hi))},
   ...c.map((n,i)=>h('svg:rect',{x:String(i*bw+1),y:String(hh-(n/max)*(hh-4)),width:String(bw-2),height:String((n/max)*(hh-4))})));
+}
+// Reference selections never change the screening population or the condition's comparison group.
+function distribution70(sc,d){
+ if(!A.statsAllowed(sc))return null;
+ const company=V.path.company===null?null:M.byId.get(V.path.company);
+ const key=JSON.stringify([sc.kind,sc.sector,sc.industry,V.path.company]);
+ if(d.refKey!==key){
+  d.refKey=key;d.refSector=company?company.sector_id:sc.sector;d.refIndustry=company?company.industry_id:sc.industry;
+ }
+ const sector=M.sectors.get(d.refSector),industries=sector?sector.industries:[];
+ const industry=industries.find(i=>i.id===d.refIndustry);
+ const choose=(label,k,list,current,change)=>{
+  const select=h('select',{'aria-label':'분포 참고 '+label,dataset:{k:'ref-'+k},disabled:!list.length,
+   onchange:()=>{change(list[select.selectedIndex-1]?.id);render();}},
+   h('option',null,label+' 선택'),...list.map(item=>h('option',null,item.name)));
+  select.selectedIndex=list.findIndex(item=>item.id===current)+1;
+  return select;
+ };
+ const values=rows=>rows.filter(r=>r[d.metric]!=null).map(r=>Number(r[d.metric])).filter(Number.isFinite);
+ const market=values(M.rows);
+ const line=(label,item,rows)=>{
+  if(!rows)return reason(label+(company?' 미분류':' 선택 전'));
+  const x=values(rows),med=A.stats(rows,d.metric).median;
+  const summary=x.length?x.length+'곳 · 최소 '+num(Math.min(...x))+' · 중앙 '+num(med)+' · 최대 '+num(Math.max(...x)):'유효한 값 없음';
+  return h('div',{class:'sc-ref-line'},h('b',null,label+(item?' · '+item.name:'')),
+   privOnly()&&M.live?ram(summary):[hist(x,market),h('small',null,summary)]);
+ };
+ return h('div',{class:'sc-ref70'},h('strong',null,'분포 비교 · '+METRIC.get(d.metric).ko),
+  company?null:h('div',{class:'sc-ref-pick'},
+   choose('섹터','sector',[...M.sectors.values()],d.refSector,id=>{d.refSector=id;d.refIndustry=null;}),
+   choose('산업','industry',industries,d.refIndustry,id=>{d.refIndustry=id;})),
+  line('전체 시장',null,M.rows),
+  line('섹터',sector,sector&&rowsOf({kind:'sector',sector:sector.id})),
+  line('산업',industry,industry&&rowsOf({kind:'industry',sector:sector.id,industry:industry.id})),
+  reason('참고용 · 선택해도 필터 조건과 비교 집단은 유지됩니다.'));
 }
 function qgvBuilder(){
  const sc=scope(),rows=rowsOf(sc),d=V.draft,m=METRIC.get(d.metric),st=A.stats(rows,d.metric);
@@ -442,7 +477,7 @@ function qgvBuilder(){
    :h('p',{class:'pending',dataset:{unusable:'decile'}},why(usableDecile));
  }else{
   const values=rows.filter(r=>r[d.metric]!==null).map(r=>Number(r[d.metric]));
-  body=values.length?h('div',{class:'sc-mode-body'},hist(values),
+  body=values.length?h('div',{class:'sc-mode-body'},sc.kind==='other'&&!M.live?hist(values):null,
    h('div',{class:'sc-row'},
     h('label',{class:'sc-field'},'최소 ',h('input',{type:'text',inputmode:'decimal',value:d.min,dataset:{k:'f-min'},'aria-label':m.ko+' 최소',oninput:typed('min')})),
     h('label',{class:'sc-field'},'최대 ',h('input',{type:'text',inputmode:'decimal',value:d.max,dataset:{k:'f-max'},'aria-label':m.ko+' 최대',oninput:typed('max')}))),
@@ -468,7 +503,7 @@ function qgvBuilder(){
   seg('조건 방식',null,...modes.map(([k,ko])=>segBtn('f-mode-'+k,ko,d.mode===k,()=>{d.mode=k;render();}))),
   d.mode==='range'?null:groupPick,
   body,
-  h('button',{type:'button',class:'btn solid sc-btn',dataset:{k:'f-add'},disabled:!ready(),onclick:add},index()>=0?'조건 해제':'조건 걸기'));
+  h('button',{type:'button',class:'btn solid sc-btn',dataset:{k:'f-add'},disabled:!ready(),onclick:add},index()>=0?'조건 해제':'조건 걸기'),distribution70(sc,d));
 }
 function classGroup(){
  const sc=scope(),rows=rowsOf(sc);
@@ -1527,9 +1562,9 @@ function valueBox70(){
   fields.target.value=draft.target;status.textContent='기록 전 변경 있음';update();
  }));
  function worksheet(){
-  const options=h('select',{'aria-label':'평가 방식',dataset:{k:'model-kind'},onchange:()=>{draft.model=options.value;draft.manual=true;form();}},
+  const options=h('select',{'aria-label':'평가 방식',dataset:{k:'model-kind'},onchange:()=>{draft.model=options.value;draft.manual=true;form();describeChanges();}},
    ...Object.entries(MODELS70).map(([k,[name]])=>h('option',{value:k},name)));
-  const hint=reason(''),again=btn('model-auto','산업 기준으로 되돌리기',()=>{draft.manual=false;draft.model=suggestion.method||'dcf';form();});
+  const hint=reason(''),again=btn('model-auto','산업 기준으로 되돌리기',()=>{draft.manual=false;draft.model=suggestion.method||'dcf';form();describeChanges();});
   const controls=h('div',{class:'sc-value-inputs'}),out=h('div',{class:'sc-cases70','aria-live':'polite'});
   function form(){
    options.value=draft.model;
@@ -1550,7 +1585,7 @@ function valueBox70(){
      autocomplete:'off',spellcheck:'false',dataset:{k:'model-'+key},oninput:()=>{
       draft.manual=true;again.hidden=!suggestion.method;
       if(inferred){delete draft.auto[key];info.textContent='직접 입력';}
-      draft.assume[key]=check?(el.checked?'1':''):el.value;compare();
+      draft.assume[key]=check?(el.checked?'1':''):el.value;describeChanges();compare();
      }});
     if(check)el.checked=draft.assume[key]==='1';else el.value=draft.assume[key]||'';
     return h('label',{class:list||check?'sc-wide70':null},FIELDS70[key],el,info);
@@ -1586,7 +1621,7 @@ function valueBox70(){
  }
  const model=worksheet();
  function update(){
-  model.compare();
+  describeChanges();model.compare();
   const short=root.querySelector('[data-k=value-open] [data-ram-price]');
   if(short&&V.path.company===id)short.textContent=fairSummary70();
   const x=PRICES[id],fair=number(draft.fair),target=number(draft.target),valid=goalOK(draft.target);
@@ -1614,6 +1649,26 @@ function valueBox70(){
   result.textContent=lines.join('\n');
  }
  const labels={business:'기업',note:'안전마진',tech:'기술',why:'판단 근거'};
+ // Keep the selected stance visible in the editable reason and in existing personal files.
+ const stances=['기록만','관망','추가 검토','유지','축소 검토'];
+ const prefix=s=>'['+s+']';
+ const stance=()=>stances.find(s=>draft.why===prefix(s)||draft.why.startsWith(prefix(s)+'\n'));
+ const changes=ram('');
+ const decisions=stances.map((s,i)=>chip('stance-'+i,s,false,()=>{
+  const before=stance(),note=before?draft.why.slice(prefix(before).length+1):draft.why;
+  const next=(s===stances[0]?'':prefix(s)+(note?'\n':''))+note;
+  if(next.length>400){status.textContent='판단과 변경 이유를 합쳐 400자까지 기록할 수 있습니다.';return;}
+  draft.why=fields.why.value=next;status.textContent='기록 전 변경 있음';update();
+ }));
+ function describeChanges(){
+  const active=stance()||stances[0];
+  decisions.forEach((el,i)=>el.setAttribute('aria-pressed',String(stances[i]===active)));
+  const prev=draft.history[0]?.values;
+  const names={fair:'주당 가치',target:'목표 마진',per:'PER',source:'평가 출처',...labels};
+  const diff=Object.keys(names).filter(k=>draft[k].trim()!==(prev?.[k]||'')).map(k=>names[k]);
+  if((prev&&prev.model!==draft.model)||JSON.stringify(draft.assume)!==JSON.stringify(prev?.assume||{}))diff.push('모형 가정');
+  changes.textContent=diff.length?(prev?'변경 항목 · ':'첫 기록 · ')+diff.join(' · '):prev?'최근 기록과 같은 입력입니다.':'기록할 항목을 입력하세요.';
+ }
  function written(records=draft.history){
   return records.map(({at,values:v})=>({at,note:v.note,business:v.business,tech:v.tech,why:v.why,target:v.target,
    fair:v.source&&v.source!=='개인 파일에서 불러옴'?'':v.fair,per:v.per})).filter(x=>x.fair||x.per||x.target||x.note||x.business||x.tech||x.why);
@@ -1633,11 +1688,60 @@ function valueBox70(){
   if(!canKeepNotes([...draft.history,...add]))return '기록 한도(500건·1MB)를 초과해 추가하지 않았습니다.';
   draft.history.push(...add);history();return add.length+'건 추가 · 이력에서 불러올 가정을 선택하세요.';
  }
+ const comparison=h('div',null);
+ function compareJudgments(){
+  const rows=draft.history;
+  comparison.replaceChildren();
+  if(rows.length<2){
+   if(rows.length)comparison.append(reason('두 번째 판단을 기록하면 가정과 메모의 변화를 비교할 수 있습니다.'));
+   return;
+  }
+  // Imported timestamps are free text. Compare in the chosen order, never parse or assume chronology.
+  const pick=(key,index)=>{
+   const el=h('select',{dataset:{k:'judgment-'+key},onchange:paint},
+    ...rows.map(({at},i)=>h('option',{value:String(i)},'#'+(i+1)+' · '+at)));
+   el.value=String(index);return el;
+  };
+  const from=pick('from',1),to=pick('to',0),out=h('div',{'aria-live':'polite'});
+  function paint(){
+   if(!privSignedIn()||PV.assumptions!==saved||id!==V.path.company)return;
+   if(from.value===to.value){out.replaceChildren(reason('서로 다른 두 기록을 선택하세요.'));return;}
+   const pair=[rows[from.value].values,rows[to.value].values];
+   const metric=(label,read,percent=false)=>{
+    const [a,b]=pair.map(read);
+    const fmt=(n,delta=false)=>n===null?'—':(delta&&n>0?'+':n<0?'−':'')+
+     (percent?finNum(Math.abs(n)/10,1)+(delta?'%p':'%'):money(Math.abs(n)/100));
+    return h('tr',null,h('th',{scope:'row'},label),...[
+     fmt(a),fmt(b),fmt(a===null||b===null?null:b-a,true)].map(x=>h('td',null,ram(x))));
+   };
+   const cents=v=>fairOK(v.fair)?Math.round(number(v.fair)*100):null;
+   const goal=v=>goalOK(v.target)?Math.round(number(v.target)*10):null;
+   const threshold=v=>{
+    if(cents(v)===null||goal(v)===null)return null;
+    return Math.floor(cents(v)*(1000-goal(v))/1000)||null;
+   };
+   out.replaceChildren(h('table',{'aria-label':'내 판단 전후 비교'},
+    h('thead',null,h('tr',null,...['항목','이전','이후','증감'].map(t=>h('th',{scope:'col'},t)))),
+    h('tbody',null,metric('주당 가치',cents),metric('목표 마진',goal,true),metric('재검토가',threshold))),
+    ...pair.map((v,i)=>h('div',{class:'sc-judgment-note'},h('b',null,i?'변경 후':'변경 전'),
+     ram([v.source||'직접 입력',...Object.keys(labels).filter(k=>v[k]).map(k=>labels[k]+' · '+v[k])].join('\n')))));
+  }
+  comparison.append(h('section',{class:'sc-judgment70'},h('strong',null,'내 판단 비교'),
+   h('div',{class:'sc-value-inputs'},h('label',null,'이전',from),h('label',null,'이후',to)),
+   reason('선택한 순서로 비교합니다. 파일에서 빠진 자동 산출값은 —로 표시합니다.'),out));
+  paint();
+ }
  function history(){
+  describeChanges();compareJudgments();
   entries.replaceChildren(...draft.history.map(({at,values:v},i)=>{
    const lines=['가치 '+(v.fair?money(number(v.fair)):'미입력')+' · 목표 '+(v.target?v.target+'%':'미입력'),v.source||'직접 입력'];
    for(const k of Object.keys(labels))if(v[k])lines.push(labels[k]+' · '+v[k]);
-   return h('details',null,h('summary',null,(i===0?'최근 · ':'')+at),ram(lines.join('\n')),
+   if(fairOK(v.fair)&&goalOK(v.target)){
+    const limit=Math.floor(Math.round(number(v.fair)*100)*(1000-Math.round(number(v.target)*10))/1000)/100;
+    const usable=limit>0&&Number.isFinite(price);
+    lines.push(limit>0?'재검토가 '+money(limit)+' · '+(usable?PRICES[id].value.price_day+' 종가 기준 '+(price<=limit?'도달':'미도달'):'현재 판정 보류'):'재검토가 1센트 미만');
+   }
+   return h('details',null,h('summary',null,'#'+(i+1)+' · '+at),ram(lines.join('\n')),
     btn('assume-use-'+i,'이 가정 불러오기',()=>restore(v,'기록을 불러왔습니다. 현재 종가로 다시 계산합니다.')));
   }));
   if(!draft.history.length)entries.append(reason('이 종목에 기록한 판단이 없습니다.'));
@@ -1681,10 +1785,11 @@ function valueBox70(){
    reason('안전마진 = (1 − 종가 ÷ 주당 내재가치) × 100%. 재검토 가격 = 내재가치 × (1 − 목표 비율). 센트 미만은 버립니다.'),
    reason('실적 안정성, 부채 부담, 경기 민감도와 추정 오차를 확인해 목표를 선택하세요. 종가 도달 여부는 이 화면에서만 확인합니다.')),
   h('details',{class:'sc-memo70',ontoggle:e=>{draft.open=e.target.open;},open:!!draft.open},h('summary',null,'통합 메모 · 판단 이력'),
+   h('div',{class:'sc-row',role:'group','aria-label':'내 판단'},decisions),changes,
    input('note','안전마진 근거',true),input('business','기업 분석',true),input('tech','기술적 분석',true),input('why','변경 이유와 재검토 조건',true),
    h('div',{class:'sc-row'},btn('assume-save','판단 기록',record),btn('assume-undo','되돌리기',()=>restore(draft.history[0]?.values||blank(),'마지막 기록으로 되돌렸습니다.'))),
    personalFile70('judgment',id,written,noteRows70,mergeNotes),
-   h('strong',{class:'sc-history70',tabindex:'-1'},'이전 판단'),entries,
+   h('strong',{class:'sc-history70',tabindex:'-1'},'이전 판단'),h('div',null,comparison,entries),
    h('details',null,h('summary',null,'이 종목의 가정과 이력 삭제'),btn('assume-delete','모두 삭제 확인',e=>{
     draft.history.length=0;restore(blank(),'이 종목의 기록을 삭제했습니다.');history();e.currentTarget.closest('details').open=false;
    }))),
@@ -1913,7 +2018,7 @@ const relRad=(n)=>n.d===0?17:n.d===2?7:11;
 const relNodeCls=(n)=>n.kind==='issuer'?'':String(n.kind).indexOf('manager')>=0?' mgr':' ext';
 function relSvg(company,view,size){
  const big=size==='big',w=340,hh=big?(V.rel.depth===2?520:380):240,key=company.company_id+'|'+size+'|'+(big?V.rel.depth:1)+'|'+(big?[...V.rel.off].sort().join(','):''),P=relLayout(view,w,hh,key);
- const z=big?V.rel.zoom:1,vw=w/z,vh=hh/z,sel=big?V.rel.sel:null,se=big?V.rel.edge:null,any=!!(sel||se);
+ const sel=big?V.rel.sel:null,se=big?V.rel.edge:null,any=!!(sel||se);
  const near=(id)=>!any||id===sel||(sel&&view.edges.some(e=>(e.from===sel&&e.to===id)||(e.to===sel&&e.from===id)))||(se&&view.edges.some(e=>e.id===se&&(e.from===id||e.to===id)));
  const lines=[],labels=[],dots=[];
  for(const e of view.edges){
@@ -1936,12 +2041,78 @@ function relSvg(company,view,size){
   relDrag(g,n.id,P,w,hh,pick);
   dots.push(g);
  }
- const vb=((w-vw)/2).toFixed(1)+' '+((hh-vh)/2).toFixed(1)+' '+vw.toFixed(1)+' '+vh.toFixed(1);
+ const vb='0 0 '+w+' '+hh;
  const svg=h('svg:svg',{class:'sc-rel-g',dataset:{relSvg:size},viewBox:vb,role:'group','aria-label':company.display_name+' 관계 그림'},
   h('svg:defs',null,h('svg:marker',{id:'sc-rel-ah-'+size,viewBox:'0 0 10 10',refX:'9',refY:'5',markerWidth:'7',markerHeight:'7',markerUnits:'userSpaceOnUse',orient:'auto'},h('svg:path',{class:'sc-rel-ah',d:'M0 0L10 5L0 10z'}))),
   ...lines,...labels,...dots);
- const zoom=(k,label,f)=>h('button',{type:'button',dataset:{k:'relzoom-'+k},'aria-label':label,onclick:()=>{V.rel.zoom=f(V.rel.zoom);render();}},k==='in'?'+':k==='out'?'−':'⤢');
- return h('div',{class:'sc-rel-stage'},svg,big?h('div',{class:'sc-rel-zoom'},zoom('in','확대',z=>Math.min(3,z*1.25)),zoom('out','축소',z=>Math.max(0.6,z/1.25)),zoom('fit','전체 보기',()=>1)):null);
+ if(big)relNavigate70(svg,w,hh,any);
+ const zoom=(k,label,f)=>h('button',{type:'button',dataset:{k:'relzoom-'+k},'aria-label':label,onclick:()=>{V.rel.zoom=f(V.rel.zoom);if(k==='fit')V.rel.pan=null;render();}},k==='in'?'+':k==='out'?'−':'⤢');
+ return h('div',{class:'sc-rel-stage'},svg,big?h('div',{class:'sc-rel-zoom'},zoom('in','확대',z=>Math.min(3,z*1.25)),zoom('out','축소',z=>Math.max(0.6,z/1.25)),zoom('fit','전체 보기',()=>1)):null,big?reason('배경 드래그 · 두 손가락 또는 휠로 확대 · 방향키로 이동'):null);
+}
+// Keep the camera separate from individual dot positions. Only the full graph navigates.
+function relNavigate70(svg,w,hh,selected){
+ const state=V.rel,points=new Map(),center=state.pan||(state.pan={x:w/2,y:hh/2});
+ const paint=()=>{
+  const dx=w/state.zoom,dy=hh/state.zoom;
+  center.x=Math.max(0,Math.min(w,center.x));center.y=Math.max(0,Math.min(hh,center.y));
+  svg.setAttribute('viewBox',[center.x-dx/2,center.y-dy/2,dx,dy].map(n=>n.toFixed(1)).join(' '));
+ };
+ paint();
+ const zoomAt=(factor,x,y)=>{
+  const p=svg.createSVGPoint();p.x=x;p.y=y;
+  const m=svg.getScreenCTM();if(!m)return;
+  const q=p.matrixTransform(m.inverse()),old=state.zoom;
+  state.zoom=Math.max(.6,Math.min(3,old*factor));
+  center.x+=(q.x-center.x)*(1-old/state.zoom);center.y+=(q.y-center.y)*(1-old/state.zoom);
+  paint();
+ };
+ svg.addEventListener('wheel',e=>{
+  if(e.ctrlKey||!e.deltaY)return;
+  e.preventDefault();zoomAt(e.deltaY<0?1.1:1/1.1,e.clientX,e.clientY);
+ },{passive:false});
+ svg.setAttribute('tabindex','0');
+ svg.addEventListener('keydown',e=>{
+  const dx=Number(e.key==='ArrowRight')-Number(e.key==='ArrowLeft'),dy=Number(e.key==='ArrowDown')-Number(e.key==='ArrowUp');
+  if(!dx&&!dy)return;
+  e.preventDefault();center.x+=32*dx/state.zoom;center.y+=32*dy/state.zoom;paint();
+ });
+ let moved=false;
+ svg.addEventListener('pointerdown',e=>{
+  if(e.button!==0||points.size>=2||e.target.closest('[data-rel-node],[data-rel-edge]'))return;
+  points.set(e.pointerId,e);moved=points.size>1;
+  try{svg.setPointerCapture(e.pointerId);}catch(_){}
+ });
+ svg.addEventListener('pointermove',e=>{
+  const prev=points.get(e.pointerId);if(!prev)return;
+  const dx=e.clientX-prev.clientX,dy=e.clientY-prev.clientY;
+  if(!moved&&Math.hypot(dx,dy)<5)return;
+  moved=true;points.set(e.pointerId,e);
+  if(points.size===2){
+   const other=[...points.values()].find(pt=>pt.pointerId!==e.pointerId);
+   const dist=pt=>Math.hypot(pt.clientX-other.clientX,pt.clientY-other.clientY);
+   if(dist(prev)>1)zoomAt(dist(e)/dist(prev),(e.clientX+other.clientX)/2,(e.clientY+other.clientY)/2);
+  }else{
+   const m=svg.getScreenCTM();if(!m||!m.a)return;
+   center.x-=dx/m.a;center.y-=dy/m.a;paint();
+  }
+ });
+ const end=e=>{
+  if(!points.delete(e.pointerId))return;
+  if(e.type==='pointerup'&&!moved&&selected){state.sel=null;state.edge=null;render();}
+ };
+ for(const kind of ['pointerup','pointercancel','lostpointercapture'])svg.addEventListener(kind,end);
+ if(!selected)for(const g of svg.querySelectorAll('[data-rel-node]')){
+  g.addEventListener('pointerenter',e=>{
+   if(e.pointerType!=='mouse'||e.buttons)return;
+   const id=g.dataset.relNode,adj=new Set([id]);
+   for(const line of svg.querySelectorAll('.sc-rel-e')){
+    const {relFrom:a,relTo:b}=line.dataset;
+    if(a===id||b===id){adj.add(a);adj.add(b);}else line.classList.add('dimd');
+   }
+   for(const node of svg.querySelectorAll('[data-rel-node]'))if(!adj.has(node.dataset.relNode))node.classList.add('dimd');
+  });
+  g.addEventListener('pointerleave',()=>{for(const el of svg.querySelectorAll('.dimd'))el.classList.remove('dimd');});
+ }
 }
 // Drag moves that dot only (its lines follow); a press that hardly moved counts as a tap.
 function relDrag(g,id,P,w,hh,tap){
@@ -2002,7 +2173,7 @@ function relMini(company){
 }
 // 뉴스·공시 tab with a company: the big picture.
 function relCard(company){
- if(V.rel.co!==company.company_id){V.rel.co=company.company_id;V.rel.sel=null;V.rel.edge=null;V.rel.zoom=1;}
+ if(V.rel.co!==company.company_id){V.rel.co=company.company_id;V.rel.sel=null;V.rel.edge=null;V.rel.zoom=1;V.rel.pan=null;}
  const r=relOf(company,V.rel.depth);
  if(!r.g)return card('rel',{label:'관계망',cls:'sc-rel'},head('관계망 · '+company.display_name),h('p',{class:'pending',dataset:{relWhy:''}},r.why),reason(pz(REL_NOTE_Z,REL_NOTE_P)));
  const view=relView(r.g,V.rel.off);
@@ -2010,8 +2181,8 @@ function relCard(company){
  return card('rel',{label:'관계망',cls:'sc-rel'},head('관계망 · '+company.display_name,h('span',{class:'sub',dataset:{relCount:''}},'관계 '+view.edges.length+'건')),
   h('div',{class:'sc-row'},
    h('div',{class:'sc-seg',role:'group','aria-label':'보기'},seg('relv-graph','그림',V.rel.view==='graph',()=>{V.rel.view='graph';render();}),seg('relv-list','목록',V.rel.view==='list',()=>{V.rel.view='list';render();})),
-   h('div',{class:'sc-seg',role:'group','aria-label':'범위'},seg('reld-1','1단계',V.rel.depth===1,()=>{V.rel.depth=1;V.rel.sel=null;V.rel.edge=null;render();}),seg('reld-2','2단계',V.rel.depth===2,()=>{V.rel.depth=2;V.rel.sel=null;V.rel.edge=null;render();}))),
-  h('div',{class:'sc-row sc-rel-kinds',role:'group','aria-label':'관계 종류'},REL_KINDS.map(k=>chip('relk-'+k[0],[relIcon(k[0]),k[1]],!V.rel.off.has(k[0]),()=>{V.rel.off.has(k[0])?V.rel.off.delete(k[0]):V.rel.off.add(k[0]);V.rel.sel=null;V.rel.edge=null;render();},{title:k[3]}))),
+   h('div',{class:'sc-seg',role:'group','aria-label':'범위'},seg('reld-1','1단계',V.rel.depth===1,()=>{V.rel.depth=1;V.rel.pan=null;V.rel.zoom=1;V.rel.sel=null;V.rel.edge=null;render();}),seg('reld-2','2단계',V.rel.depth===2,()=>{V.rel.depth=2;V.rel.pan=null;V.rel.zoom=1;V.rel.sel=null;V.rel.edge=null;render();}))),
+  h('div',{class:'sc-row sc-rel-kinds',role:'group','aria-label':'관계 종류'},REL_KINDS.map(k=>chip('relk-'+k[0],[relIcon(k[0]),k[1],h('small',{'aria-label':'직접 관계 건수'},String(r.g.edges.filter(e=>e.kind===k[0]&&(e.from===view.me||e.to===view.me)).length))],!V.rel.off.has(k[0]),()=>{V.rel.off.has(k[0])?V.rel.off.delete(k[0]):V.rel.off.add(k[0]);V.rel.sel=null;V.rel.edge=null;render();},{title:k[3]}))),
   relEmpty(r.g,view),
   view.edges.length?(V.rel.view==='list'?relList(view):h('div',{class:'sc-rel-grid'},relSvg(company,view,'big'),relInfo(view))):null,
   relCutNote(r.g),reason(pz(REL_NOTE_Z,REL_NOTE_P)));
