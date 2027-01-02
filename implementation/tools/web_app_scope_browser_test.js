@@ -681,6 +681,12 @@ async function privateDetail(browser, server) {
         await f.page.click('[data-k=clear-mom]');
         same(await f.page.locator('[data-card=mom-results]').count(),0,L('remove momentum condition'));
         await f.page.click('[data-k=tab-technical]');
+        // The hash change commits the selected tab asynchronously. Wait for both the new screen and its result.
+        await f.page.locator('main[data-tab=technical] [data-card=patf]').waitFor();
+        await f.page.waitForFunction(() => {
+          const output = document.querySelector('[data-card=patf] [data-patf-out] [data-ram-price]');
+          return !!output && !!output.textContent.trim() && !output.textContent.includes('읽는 중');
+        });
         const out = () => f.page.$eval('[data-card=patf]', (c) => ({ text: c.querySelector('[data-patf-out]').textContent, ram: c.querySelector('[data-patf-out]').textContent === c.querySelector('[data-patf-out] [data-ram-price]').textContent,
           shape: [...c.querySelectorAll('*')].map((e) => e.tagName + ' ' + [...e.attributes].filter((a) => a.name !== 'aria-pressed' && a.name !== 'class').map((a) => a.name + '=' + a.value).sort().join(' ')) }));
         const names = await f.page.evaluate((ks) => ks.map((k) => { const b = document.querySelector('[data-k="row-' + k + '"] .sc-name-t'); return b ? b.textContent : null; }), keys), dayP = hookupCopy().pack.sections.pattern_rows.asOf;
