@@ -3618,10 +3618,19 @@ async function e2eWalk(browser, server, width) {
   // Real reader with local, synthetic responses. Keep the previous gate and end-of-session checks.
   await page.emulateMedia({colorScheme: 'dark'});
   await page.fill('[data-k=search]', 'a');
+  same(await page.locator('[data-hit]').count(),7,L('V70 first seven search results'));
+  ok(await page.locator('#sc-qres').evaluate(e=>e.clientWidth>=e.scrollWidth&&e.getBoundingClientRect().left>=0&&e.getBoundingClientRect().right<=innerWidth),L('search fits viewport'));
   await page.locator('[data-k=q-more]').click();
+  same(await page.evaluate(()=>document.activeElement.dataset.k),'q-hit-7',L('focus first added result'));
   ok(await page.locator('[data-hit]').count() > 8, L('additional search results are reachable'));
   await page.keyboard.press('Escape');
   ok(await page.locator('#sc-qres').isHidden(), L('one Escape closes the results'));
+  await page.fill('[data-k=search]','zzzz-no-such-issuer');
+  same(await page.locator('.sc-hit-count [role=status]').innerText(),'검색 결과 0곳',L('empty result status'));
+  await page.click('[data-k=q-close]');
+  same(await page.locator('#sc-qres').isHidden(),true,L('close empty results'));
+  await page.fill('[data-k=search]','');
+  await page.keyboard.press('Escape');
   await page.click('[data-k=tab-prompts]');
   const query = page.locator('[data-k=pr-search]');
   await query.fill('zzzz-not-a-prompt');

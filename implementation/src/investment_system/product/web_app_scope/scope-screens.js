@@ -196,32 +196,40 @@ function deviceList(){
  out.push(h('p',{class:'sc-qnote',dataset:{deviceNote:''}},V.deviceNote||(deviceStore()?'이 기기에만 남습니다 · 기업 이름표만 저장':'이번 방문에만 기억합니다')));
  return out;
 }
+// V70 keeps the edition order within a match tier. Ticker and name use the same tier.
 function searchHits(q){
  const t=q.trim().toLowerCase();if(!t)return null;
- const hits=M.rows.filter(r=>String(r.display_name).toLowerCase().includes(t)||codeOf(r).toLowerCase().includes(t));
- const exact=(r)=>codeOf(r).toLowerCase()===t||String(r.display_name).toLowerCase()===t?0:1;
- return hits.sort((a,b)=>exact(a)-exact(b)||String(a.display_name).localeCompare(String(b.display_name),'ko')||(a.company_id<b.company_id?-1:1));
+ const tiers=[[],[],[]];
+ for(const r of M.rows){
+  const name=String(r.display_name).toLowerCase(),code=codeOf(r).toLowerCase();
+  if(code===t||name===t)tiers[0].push(r);
+  else if(code.startsWith(t)||name.startsWith(t))tiers[1].push(r);
+  else if(code.includes(t)||name.includes(t))tiers[2].push(r);
+ }
+ return tiers.flat();
 }
 function searchList(q,limit,more,close){
- // Signed in, the private zone is the same screens: search works there too.
  if(V.zone!=='public'&&!privSignedIn())return[h('p',{dataset:{searchNone:''}},'비공개 구역은 로그인 필요')];
  const hits=searchHits(q);if(hits===null)return deviceList();
- if(!hits.length)return[h('p',{dataset:{searchNone:''}},'찾는 기업이 없습니다')];
  const list=hits.slice(0,limit).map((r,i)=>{
-  const group=[M.sectors.get(r.sector_id)?.name,M.industries.get(r.industry_id)?.name].filter(Boolean).join(' › ');
+  const sector=M.sectors.get(r.sector_id)?.name,industry=M.industries.get(r.industry_id)?.name;
+  const group=sector?sector+' › '+(industry||'산업 미분류'):ST.OTHER_NAME;
   return h('button',{type:'button',dataset:{k:'q-hit-'+i,hit:r.company_id},onclick:e=>{remember(e,r.company_id);V.q='';leaveSearch();openCompany(r.company_id);}},
-   h('span',{class:'sc-hit-label'},h('b',null,r.display_name),group?h('small',null,group):null),h('small',null,codeOf(r)));
+   h('span',{class:'sc-hit-label'},h('span',null,h('b',null,r.display_name),' ',h('small',{class:'sc-hit-code'},codeOf(r))),h('small',null,group)),
+   h('span',null,V.favs.has(r.company_id)?h('span',{'aria-label':'즐겨찾기',role:'img'},'★ '):null,h('span',{'aria-hidden':'true'},'›')));
  });
- return [h('div',{class:'sc-hit-count'},h('span',{role:'status'},list.length+' / '+hits.length+'개 기업'),btn('q-close','닫기',close)),
-  ...list,hits.length>limit?btn('q-more','다음 '+Math.min(10,hits.length-limit)+'개 더 보기',more):null].filter(Boolean);
+ const count='검색 결과 '+hits.length+'곳'+(hits.length>limit?' · '+limit+'곳 표시':'');
+ return [h('div',{class:'sc-hit-count'},h('span',{role:'status'},count),btn('q-close','닫기',close)),
+  ...list,!hits.length?h('p',{dataset:{searchNone:''}},'일치하는 기업이 없습니다. 기업명이나 코드를 확인하세요.'):null,
+  hits.length>limit?btn('q-more','다음 '+Math.min(10,hits.length-limit)+'곳 더 보기',more):null].filter(Boolean);
 }
 function search(){
  const res=h('div',{class:'sc-qres',id:'sc-qres',dataset:{searchResults:''},hidden:true});
  const close=()=>{input.focus({preventScroll:true});res.hidden=true;};
- const show=(q,limit=8)=>{
+ const show=(q,limit=7)=>{
   const more=()=>{show(q,limit+10);res.querySelector('[data-k=q-hit-'+limit+']')?.focus();};
   const kids=searchList(q,limit,more,close);res.replaceChildren(...kids);res.hidden=!kids.length;
-  if(limit===8)res.scrollTop=0;
+  if(limit===7)res.scrollTop=0;
  };
  const input=h('input',{type:'search',id:'sc-q',placeholder:'기업명·코드 검색',autocomplete:'off',enterkeyhint:'search',value:V.q,
   dataset:{k:'search'},'aria-controls':'sc-qres',oninput:e=>{V.q=e.target.value;show(V.q);},

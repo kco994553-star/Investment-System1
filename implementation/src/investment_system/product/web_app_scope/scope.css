@@ -665,10 +665,20 @@ button.sc-ch-row{cursor:pointer}
 }
 .sc-title,.sc-tab{font-weight:700;letter-spacing:-.025em}
 .sc-card,.sc-login,.sc-small,.sc-top,.sc-fabbar,.sc-qres,.sc-pr-set{border-width:1px;border-color:var(--edge)}
-.sc-qres{overflow-y:auto;max-height:min(55dvh,440px);overscroll-behavior:contain;scroll-padding-top:50px}
+.sc-qres{overflow-y:auto;max-height:62dvh;overscroll-behavior:contain;scroll-padding-top:50px}
 .sc-qres .sc-hit-count{display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;background:var(--soft);font-size:13px;padding-left:12px;flex-wrap:wrap}
 .sc-hit-count button{width:auto;color:var(--q)}
-.sc-hit-label{display:grid;min-width:0;text-align:left}
+.sc-hit-label{display:grid;min-width:0;text-align:left;overflow-wrap:anywhere}
+.sc-qres .sc-hit-label b{white-space:normal}
+.sc-qres .sc-hit-code{font-weight:600;color:var(--q);margin-left:5px}
+.sc-qres .sc-hit-label>small{margin-top:3px}
+.sc-qres button[data-k^="q-hit-"]{font-size:14px;padding-block:9px}
+.sc-qres button[data-k^="q-hit-"]>span:last-child{flex:none}
+.sc-qres [data-k=q-more]{justify-content:center;color:var(--q);font-size:14px}
+.sc-qres button:focus-visible{outline-offset:-3px}
+.sc-qres button:hover{background:var(--soft)}
+@media(min-width:760px) and (max-width:1023px){.sc-zone-label70{min-width:6.55rem;text-align:center}}
+@media(max-width:759px){.sc-qres{width:min(calc(100vw - 2 * var(--gut)),360px);left:auto;right:0}}
 .sc-hit-label small{white-space:normal;word-break:keep-all;overflow-wrap:anywhere}
 .sc-welcome{display:flex;justify-content:space-between;align-items:center;width:100%;font-size:21px;letter-spacing:-.04em}
 .sc-login[data-gate]{margin:clamp(20px,8vh,88px) auto;width:min(100%,490px);background:var(--panel);border-style:solid;padding:clamp(14px,4vw,28px);gap:14px}
