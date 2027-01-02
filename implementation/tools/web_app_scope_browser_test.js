@@ -665,6 +665,28 @@ async function privateDetail(browser, server) {
         same(await f.page.$$eval('[data-card=patf]', (l) => l.length), 0, L('패턴 필터 공개: no card'));
         await f.page.click('[data-k=zone-private]'); await f.page.locator('[data-card=patf]').waitFor();
         await f.page.waitForFunction(() => !document.querySelector('[data-patf-out]').textContent.includes('읽는 중'));
+        await f.page.click('[data-k=gopt-ma0]');
+        same(await f.page.locator('[data-card=tech-scope] .sc-idx-key70 span').allTextContents(),['5일','20일'],L('market averages switch'));
+        await f.page.click('[data-k=gopt-ma]');
+        same(await f.page.locator('[data-card=tech-scope] .sc-idx-key70 span').count(),0,L('hide averages'));
+        await f.page.click('[data-k=gopt-rsi]');
+        await f.page.click('[data-k=gopt-rsi2]');
+        same(await f.page.locator('.sc-gopt canvas').count(),0,L('preset independent of display'));
+        await f.page.click('[data-k=gopt-rsi]');
+        same(await f.page.locator('.sc-gopt canvas').count(),1,L('restore RSI'));
+        await f.page.click('[data-k=gopt-positive]');
+        await f.page.click('[data-k=tab-leaderboard]');
+        const hits=await f.page.locator('[data-card=mom-results] [data-ram-price]').innerText();
+        ok(hits.includes('판정 가능') && hits.includes('ABNB'),L('momentum list from daily table'));
+        await f.page.click('[data-k=clear-mom]');
+        same(await f.page.locator('[data-card=mom-results]').count(),0,L('remove momentum condition'));
+        await f.page.click('[data-k=tab-technical]');
+        // The hash change commits the selected tab asynchronously. Wait for both the new screen and its result.
+        await f.page.locator('main[data-tab=technical] [data-card=patf]').waitFor();
+        await f.page.waitForFunction(() => {
+          const output = document.querySelector('[data-card=patf] [data-patf-out] [data-ram-price]');
+          return !!output && !!output.textContent.trim() && !output.textContent.includes('읽는 중');
+        });
         const out = () => f.page.$eval('[data-card=patf]', (c) => ({ text: c.querySelector('[data-patf-out]').textContent, ram: c.querySelector('[data-patf-out]').textContent === c.querySelector('[data-patf-out] [data-ram-price]').textContent,
           shape: [...c.querySelectorAll('*')].map((e) => e.tagName + ' ' + [...e.attributes].filter((a) => a.name !== 'aria-pressed' && a.name !== 'class').map((a) => a.name + '=' + a.value).sort().join(' ')) }));
         const names = await f.page.evaluate((ks) => ks.map((k) => { const b = document.querySelector('[data-k="row-' + k + '"] .sc-name-t'); return b ? b.textContent : null; }), keys), dayP = hookupCopy().pack.sections.pattern_rows.asOf;
@@ -1764,6 +1786,16 @@ async function privOnlyWalk(browser, server) {
     await a.page.locator('[data-fin-values]').waitFor();
     same([await a.page.$eval('[data-fin-values]', (e) => e.textContent), await a.page.$$eval('[data-fin-restated]', (l) => l.length), a.seen.filter((u) => u.includes(FIN_FIX.FILE)).length],
       ['FY2023 $800 · FY2024 $905 (정정됨) · FY2025 $1,000', 1, 0], L('① reads the charts document: the restated year marked, the public financial file never asked'));
+    const quarter = a.page.locator('[data-core-chart=comp] select');
+    same(await quarter.locator('option').count(), 7, L('quarter comparison uses only reported quarterly rows'));
+    ok((await a.page.innerText('[data-core-chart=comp]')).includes('전년 동기 대비 3.7%'), L('same quarter last year, not annual CAGR'));
+    await quarter.selectOption('0');
+    ok((await a.page.innerText('[data-core-chart=comp] .sc-guide-pair')).includes('100.0'), L('first positive quarter = 100'));
+    await a.page.click('[data-k=growth-line-company]');
+    same(await a.page.locator('[data-core-chart=comp] svg').count(),0,L('exclude the only valid line, no synthetic peers'));
+    await a.page.click('[data-k=growth-line-company]');
+    same(await a.page.locator('[data-core-chart=comp] svg').count(),1,L('restore company line'));
+    same((await a.page.evaluate(() => window.__co)).length,3,L('quarter comparison makes no extra requests'));
     ok((await a.page.$eval('[data-card=company] [data-v-source]', (e) => e.textContent)).startsWith('V 출처: 비공개 공식 판 · 2026-11-11 기준본 · KIS 공식 판 준비 중 · 가격 기준일 ' + DAY + ' · 공식 평가 가격 기준일 ' + DAY + ' · 최신 가격 기준일과 다름'), L('the company V line names the source and the baseline price day (D-1220-4)'));
     await a.page.click('[data-k=tab-qgv]'); await a.page.click('[data-k=tab-leaderboard]'); await a.page.locator('[data-co-routes]').waitFor();
     same((await a.page.evaluate(() => window.__co)).length, 3, L('opened again: nothing asked again'));
@@ -2329,6 +2361,24 @@ async function finWalk(browser, server) {
   same(v2.errors, [], 'financial charts v2: no console or page error');
   await v2.context.close();
   // A fiscal year with no row is an empty column: the line breaks there, nothing is drawn as 0.
+  const guides = FIN_FIX.payload([O.PUB.rows[a].cik, O.PUB.rows[b].cik]);
+  const ref = guides.issuers[0].guidance.rows[0];
+  guides.issuers[0].guidance.rows = [
+    { ...ref, guidance_id: 'one', fiscal_period: {start:'2026-01-01',end:'2026-03-31'} },
+    { ...ref, guidance_id: 'two', fiscal_period: {start:'2026-04-01',end:'2026-06-30'}, actual: 1800, match_status:'WITHIN' },
+    { ...ref, guidance_id: 'other', currency:'EUR', fiscal_period: {start:'2025-10-01',end:'2025-12-31'} },
+  ];
+  const guide = await open(JSON.stringify(guides), 200);
+  await guide.home(a);
+  const guideSelect = guide.page.locator('[data-core-chart=guide] select');
+  await guideSelect.waitFor({timeout:5000});
+  same(await guideSelect.locator('option').count(),2,'guidance never mixes currencies');
+  ok((await guide.page.innerText('[data-core-chart=guide] .sc-rev70')).includes('범위 내'),'upper endpoint is inside guidance');
+  await guideSelect.selectOption('0');
+  ok((await guide.page.innerText('[data-core-chart=guide] .sc-rev70')).includes('상한 대비 +2.78%'),'guidance compared to actual boundary, not midpoint');
+  await invariants(guide.page,'quarterly guidance');
+  same(guide.errors,[],'guidance: no console or page errors');
+  await guide.context.close();
   const gap = await open(JSON.stringify(FIN_FIX.payloadGap([O.PUB.rows[a].cik, O.PUB.rows[b].cik], 2024)), 200);
   await gap.home(a); await gap.page.locator('[data-fin-values]').waitFor();
   same(await gap.page.$eval('[data-core-chart=fund]', (e) => [e.querySelectorAll('polyline').length, e.querySelectorAll('circle').length, e.querySelectorAll('.sc-fin-year').length]),
@@ -3460,6 +3510,24 @@ async function e2eWalk(browser, server, width) {
     worker.push(u.pathname + u.search);
     const kind = u.pathname.split('/').pop(), co = u.searchParams.get('company');
     if (u.pathname === '/private/qgv') return ok200(r, { schema: PRIV + 'qgv/1', edition_day: DAY, price_source: 'BASELINE_20261111', price_source_since: null, publication: O.PUB });
+    if (u.pathname === '/private/macro' && [360, 1440].includes(width)) {
+      const evidence = JSON.parse(MACRO_TEXT);
+      // A deliberately missing exact month between two available observations.
+      const series = evidence.series[evidence.indicators[0].series[0]];
+      series.obs = series.obs.filter(([ym]) => ym !== '2026-06');
+      return ok200(r, {schema: PRIV + 'macro/1', edition_day: DAY, evidence, lights: {}});
+    }
+    // Synthetic industry supplied only at 412px. The same real join validates the full population and edition.
+    if(width===412&&kind==='classification'){
+      const rows=Object.keys(O.PUB.rows).filter(code=>!code.startsWith('TARGET:')).map(code=>code===KEY?
+        [code,'INFORMATION_TECHNOLOGY','chips_components','assigned',null,null,null,false]:
+        [code,null,null,'unclassified',null,null,null,false]);
+      return ok200(r,{schema:PRIV+'classification/1',edition_day:DAY,classification:{
+        schema:'screen-public-classification/1',data_kind:'OPERATING',publication_id:O.PUB.publication_id,
+        evaluation_day:DAY,population_id:'operating',population_version:O.PUB.population.version,
+        classification_version:'common-subindustry/3',country_dictionary_version:'edgar-countries/2',
+        companies:{columns:['company_id','sector_id','industry_id','classification_status','incorporation_code','headquarters_code','reporting_form','country_tags_available'],rows}}});
+    }
     if (kind === 'charts' && co === 'ABNB') return ok200(r, { schema: PRIV + 'charts/1', edition_day: DAY, key: 'ABNB', charts: FIN_FIX.payloadV2One(O.PUB.rows[KEY].cik) });
     if (kind === 'charts' && co) return err(r, 404, 'PRIVATE_COMPANY_NOT_FOUND');
     if (u.pathname.startsWith('/private/')) return err(r, 404, 'PRIVATE_NOT_READY');
@@ -3512,6 +3580,33 @@ async function e2eWalk(browser, server, width) {
   await page.fill('[data-k=search]', 'ABNB'); await page.locator(`[data-hit="${KEY}"]`).waitFor(); await page.click(`[data-hit="${KEY}"]`);
   await page.locator('[data-fin-values]').waitFor();
   same(await page.$eval('[data-fin-values]', (e) => e.textContent), 'FY2023 $800 · FY2024 $905 (정정됨) · FY2025 $1,000', L('company home: ① from the charts route through the reader'));
+  if(width===412){
+    await page.click('[data-k=value-open]');
+    await page.click('[data-k=model-open]');
+    const kind=page.locator('[data-k=model-kind]');
+    same(await kind.inputValue(),'cycle',L('synthetic assigned semiconductor starts normalized DCF'));
+    await kind.selectOption('bank');
+    same(await kind.inputValue(),'bank',L('industry default never blocks manual selection'));
+    await page.click('[data-k=model-auto]');
+    same(await kind.inputValue(),'cycle',L('back to industry selection'));
+    await page.click('[data-k=model-open]');
+    await page.locator('[data-more=margin] > summary').click();
+  }
+  if(width===390){
+    await page.click('[data-k=value-open]');
+    await page.click('[data-k=model-open]');
+    ok((await page.innerText('.sc-model70')).includes('자동 선택 보류'),L('no classification makes no automatic model claim'));
+    const kind=page.locator('[data-k=model-kind]');
+    await kind.selectOption('cycle');
+    same(await page.inputValue('[data-k=model-rev]'),'0.001',L('FY revenue USD converted to millions'));
+    await kind.selectOption('per');
+    same(await page.inputValue('[data-k=model-eps]'),'1.5',L('positive split-adjusted issuer FY EPS'));
+    await page.fill('[data-k=model-eps]','2.25');
+    await kind.selectOption('peer');
+    same(await page.inputValue('[data-k=model-eps]'),'2.25',L('manual EPS survives worksheet switch'));
+    await page.click('[data-k=model-open]');
+    await page.locator('[data-more=margin] > summary').click();
+  }
   await page.click('[data-k=compare-pin]');
   if (failList) {
     await page.locator('[data-ev-failed]').waitFor();
@@ -3529,6 +3624,22 @@ async function e2eWalk(browser, server, width) {
   for (const t of ['qgv', 'technical', 'macro', 'news']) {
     await page.click(`[data-k=tab-${t}]`);
     await page.waitForFunction((k) => (document.querySelector('.sc-tab-on') || {}).dataset?.k === 'tab-' + k, t);
+    if (t === 'macro' && [360, 1440].includes(width)) {
+      const status = page.locator('[data-obs-value]');
+      await status.waitFor();
+      ok((await status.innerText()).includes('2026-09') && (await status.innerText()).includes('-0.1'), L('monthly Treasury spread'));
+      ok((await page.innerText('[data-card=obs-months]')).includes('경고 후보 · 역전 시작'),L('latest evidence only'));
+      await page.click('[data-k=obs-back-3]');
+      ok(!(await page.innerText('[data-card=obs-months]')).includes('경고 후보 · 역전 시작'),L('no backfill of present candidate'));
+      ok((await status.innerText()).includes('2026-06') && (await status.innerText()).includes('관측 없음'), L('missing month stays empty'));
+      await page.click('[data-k=obs-back-12]');
+      ok((await status.innerText()).includes('2025-09'), L('exact prior-year month'));
+      await page.selectOption('[data-k=obs-series]', '1');
+      ok((await status.innerText()).includes('2026-08') && (await status.innerText()).includes('4.9'), L('independent series dates'));
+      same(await page.locator('[data-card=obs-months] tbody tr').count(), 24, L('calendar table'));
+      same(worker.filter(p=>p==='/private/macro').length, 1, L('no added requests when changing monthly series'));
+      same(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,L('monthly observations fit'));
+    }
   }
   for (let i = 0; i < 4; i++) await page.goBack();
   await page.waitForFunction(() => (document.querySelector('.sc-tab-on') || {}).dataset?.k === 'tab-leaderboard');
@@ -3576,6 +3687,22 @@ async function e2eWalk(browser, server, width) {
     await field('pf-weight').fill('41');
     await field('pf-apply').click();
     same(await page.locator('[data-k^=pf-remove-]').count(), 1, L('allocation over 100% refused'));
+    await field('allocation-files').click();
+    const json = data => ({name:'user.txt',mimeType:'text/plain',buffer:Buffer.from(JSON.stringify(data))});
+    const doc = {schema:'personal-allocation/1',subject:null,rows:[[sibling,4001]]};
+    await field('allocation-read').setInputFiles(json(doc));
+    await field('allocation-import').click();
+    same(await page.locator('[data-k^=pf-remove-]').count(),1,L('import respects total weight'));
+    const [download]=await Promise.all([page.waitForEvent('download'),field('allocation-export').click()]);
+    const storedWeights=JSON.parse(fs.readFileSync(await download.path(),'utf8'));
+    same(storedWeights,{...doc,rows:[[KEY,6000]]},L('weight file only has personal basis points'));
+    await field('allocation-read').setInputFiles(json({...doc,rows:[[sibling,1000],[sibling,500]]}));
+    await page.getByText(/가져올 수 없습니다. 파일 종류/).waitFor();
+    same(await field('allocation-import').count(),0,L('duplicate import refused'));
+    await field('allocation-read').setInputFiles(json({...doc,rows:[[sibling,4000]]}));
+    await field('allocation-import').click();
+    same(await page.locator('[data-k^=pf-remove-]').count(),2,L('apply compatible weight with confirmation'));
+    await field('pf-remove-1').click();
     await field('pf-remove-0').click();
     same(await page.locator('[data-k^=pf-remove-]').count(), 0, L('remove assumed weight'));
     await page.click('[data-k=tab-leaderboard]');
@@ -3611,6 +3738,27 @@ async function e2eWalk(browser, server, width) {
     same(await page.inputValue('[data-k=assume-target]'),'25',L('two model risk flags'));
     ok((await page.innerText('[data-k=value-open]')).includes('$100'),L('saved value in company summary'));
     await page.click('[data-k=assume-save]');
+    await page.click('[data-k=judgment-files]');
+    const [noteFile]=await Promise.all([page.waitForEvent('download'),page.click('[data-k=judgment-export]')]);
+    const exported=JSON.parse(fs.readFileSync(await noteFile.path(),'utf8'));
+    same([exported.rows[0].fair,exported.rows[0].target,exported.rows[0].assume,exported.rows[0].source],['','25',undefined,undefined],L('no automatic valuation or feed in personal notes'));
+    const upload = obj => page.locator('[data-k=judgment-read]').setInputFiles({name:'notes.txt',mimeType:'text/plain',buffer:Buffer.from(JSON.stringify(obj))});
+    await upload({...exported,subject:'wrong'});
+    await page.getByText(/가져올 수 없습니다. 파일 종류/).waitFor();
+    same(await page.locator('[data-k=judgment-import]').count(),0,L('other security file denied'));
+    exported.rows[0].note='TEST-ONE';
+    await upload(exported);
+    await page.click('[data-k=judgment-import]');
+    same(await page.locator('.sc-history70 + div details').count(),2,L('note appended'));
+    await upload(exported);await page.click('[data-k=judgment-import]');
+    same(await page.locator('.sc-history70 + div details').count(),2,L('same note not duplicated'));
+    await page.click('[data-k=judgment-files]');
+    await page.click('[data-k=judgment-files]');
+    await upload({...exported,rows:Array.from({length:500},(_,i)=>({...exported.rows[0],note:'TEST-LIMIT-'+i}))});
+    await page.click('[data-k=judgment-import]');
+    same(await page.locator('.sc-history70 + div details').count(),2,L('atomic cumulative limit'));
+    await page.click('[data-k=judgment-files]');
+
     await put('g',9);
     same(await page.locator('[data-k=case-1]').count(),0,L('reject discount equal to terminal growth'));
     await page.selectOption('[data-k=model-kind]','cycle');
@@ -3621,7 +3769,7 @@ async function e2eWalk(browser, server, width) {
     same(await page.locator('[data-k=case-0]').count(),0,L('35 months held'));
     await put('months',Array(36).fill(10).join(','));
     ok((await page.innerText('[data-k=case-0]')).includes('$20'),L('36 months comparable'));
-    await page.click('.sc-history70 + div details summary');
+    await page.click('.sc-history70 + div details:first-child summary');
     await page.click('[data-k=assume-use-0]');
     same(await page.inputValue('[data-k=model-kind]'),'dcf',L('restore earlier valuation method'));
     same(await page.inputValue('[data-k=model-g]'),'0',L('restore earlier terminal growth'));

@@ -1155,7 +1155,9 @@ function finTrend(r){
  const s=f.x.trends;if(s.status!=='READY')return[h('p',{class:'pending sc-cc-wait'},'준비 중 · '+finWhy(s.reason))];
  const m=V.finTrend||'revenue',all=s.rows.filter(x=>x.metric===m).sort((a,b)=>a.fiscal_period.end.localeCompare(b.fiscal_period.end));
  const quarters=all.filter(x=>x.frequency==='FQ'),annual=all.filter(x=>x.frequency==='FY');
- const fq=quarters.length>0&&(V.finPeriod==='FQ'||!annual.length),rows=fq?quarters:annual;
+ const fq=quarters.length>0&&(V.finPeriod==='FQ'||!annual.length||(!V.finPeriod&&quarters.length>=8));
+ const windows=[8,20,32].filter(n=>n<quarters.length).concat(quarters.length);
+ const span=windows.includes(V.finWindow)?V.finWindow:windows[0],rows=fq?quarters.slice(-span):annual;
  const mode=fq?'분기':'연간';
  const period=(key,label)=>chip('fin-period-'+key,label,key===(fq?'FQ':'FY'),()=>{V.finPeriod=key;render();});
  // One column per fiscal period, in order, so two periods ending in the same calendar year (52/53-week years) both stay
@@ -1175,13 +1177,175 @@ function finTrend(r){
  const fixed=rows.some(x=>x.restated===true);
  return[finChips('fin-t',FIN_TREND,m,(x)=>{V.finTrend=x;}),
   quarters.length&&annual.length?h('div',{class:'sc-row',role:'group','aria-label':'추세 기간'},period('FY','연간'),period('FQ','분기')):annual.length?reason('분기 자료가 없어 연간만 표시합니다.'):null,
+  fq&&windows.length>1?h('div',{class:'sc-row',role:'group','aria-label':'추세 표시 분기 수'},...windows.map(n=>chip('trend-window-'+n,(n===quarters.length?'전체 ':'')+n+'분기',span===n,()=>{V.finWindow=n;render();}))):null,
   fq?h('p',{class:'reason'},'회계분기 말 기준 · '+rows.length+'개 분기 · '+rows[0].fiscal_period.end+' ~ '+rows[rows.length-1].fiscal_period.end):null,
   pic||h('p',{class:'pending',dataset:{finEmpty:''}},'이 지표의 '+mode+' 값이 없습니다'),
   rows.length?h('p',{class:'reason sc-fin-vals',dataset:{finValues:m}},rows.map(x=>(fq?x.fiscal_period.end.slice(0,7):'FY'+x.fiscal_period.end.slice(0,4))+' '+(x.value===null?finWhy(x.reason):finVal(x.value,x.unit,x.currency))+(x.period_basis==='TTM'?' (최근 4분기)':'')+(x.restated===true?' (정정됨)':'')).join(' · ')):null,
   fixed?h('p',{class:'reason',dataset:{finRestated:''}},'정정됨 · 나중 공시로 고친 값이며, 최신 값을 씁니다'):null,
   h('p',{class:'reason'},'SEC '+mode+' 자료 · 기준 '+f.x.as_of.slice(0,10))];
 }
+// Quarter windows count calendar-quarter slots, including a gap in the series.
+// Matching is by closing month. A second close in one month or a period overlap is ambiguous.
+const finMonth70=x=>x.fiscal_period.end.slice(0,7);
+const finQuarter70=x=>{
+ const days=(Date.parse(x.fiscal_period.end)-Date.parse(x.fiscal_period.start))/86400000+1;
+ return days>=77&&days<=105;
+};
+function finAxis70(rows){
+ const out=[];
+ for(const [i,x] of rows.entries()){
+  if(i){
+   const gap=(Date.parse(x.fiscal_period.start)-Date.parse(rows[i-1].fiscal_period.end))/86400000;
+   // Keep the gap, but never allocate thousands of labels for malformed dates.
+   if(gap>40)out.push(...Array(Math.min(32,Math.max(1,Math.round(gap/91.31)))).fill(null));
+  }
+  out.push(x);
+ }
+ return out;
+}
+function finWindow70(key,rows,build){
+ const target=h('div',{class:'sc-rev70'}),ranges=[8,20,32].filter(n=>n<rows.length).concat(rows.length);
+ const buttons=ranges.map((n,i)=>chip(key+'-'+n,(i===ranges.length-1?'전체 ':'')+n+'분기',i===0,()=>paint(n)));
+ function paint(n){
+  buttons.forEach((b,j)=>{b.classList.toggle('on',ranges[j]===n);b.setAttribute('aria-pressed',String(ranges[j]===n));});
+  target.replaceChildren(...build(rows.slice(-n)).filter(Boolean));
+ }
+ paint(ranges[0]);
+ return h('div',null,ranges.length>1?h('div',{class:'sc-row',role:'group','aria-label':'표시 분기 수'},...buttons):null,target);
+}
+function finSelect70(label,rows,series,read){
+ const names=rows.map((x,i)=>x&&(!i||i===rows.length-1||(i%Math.ceil(rows.length/4)===0&&i<rows.length-2))?finMonth70(x).slice(2).replace('-','.'):''),pic=finChart(label,names,series);
+ const sel=h('select',{'aria-label':label+' 조회 분기'},...rows.map((x,i)=>x?h('option',{value:i},x.fiscal_period.end):null));
+ const output=h('div',{'aria-live':'polite',class:'sc-guide-pair'});
+ function choose(i){if(!rows[i])return;sel.value=String(i);output.replaceChildren(...read(rows[i],i));}
+ sel.onchange=()=>choose(Number(sel.value));
+ if(pic){
+  const locate=e=>{
+   const matrix=pic.getScreenCTM();if(!matrix||matrix.a<=0)return;
+   const x=(e.clientX-matrix.e)/matrix.a;
+   if(x>=0&&x<=242)choose(Math.min(rows.length-1,Math.max(0,Math.round((x-8)*(rows.length-1)/226))));
+  };
+  pic.addEventListener('pointerdown',locate);
+  pic.addEventListener('pointermove',e=>{if(e.pointerType==='mouse')locate(e);});
+ }
+ choose(rows.length-1);
+ return [pic, h('div',{class:'sc-read70'},sel),output];
+}
+function finSample70(r,f,m,rows){
+ const first=rows[0];
+ if(!first||rows.some((x,i)=>!finQuarter70(x)||x.scope!==first.scope||x.currency!==first.currency||x.unit!==first.unit||
+  (m==='diluted_eps'&&x.share_basis!=='SPLIT_ADJUSTED')||(i&&x.fiscal_period.start<=rows[i-1].fiscal_period.end)))return null;
+ // This is a session sample, never the producer's market universe. Only the already
+ // accepted company route is consulted; no fetch, no price and no second issuer share class.
+ const seen=new Set([f.cik]),peers=[];
+ if(privOnly()&&privSignedIn())for(const company of M.rows){
+  const peer=finPriv(company);
+  if(!peer.x||seen.has(peer.cik)||peer.x.as_of!==f.x.as_of||!f.doc.roster_sha256||peer.doc.roster_sha256!==f.doc.roster_sha256)continue;
+  const q=peer.x.trends.rows.filter(x=>x.metric===m&&x.frequency==='FQ').sort((a,b)=>a.fiscal_period.end.localeCompare(b.fiscal_period.end));
+  if(!q.length||q.some((x,i)=>!finQuarter70(x)||(i&&x.fiscal_period.start<=q[i-1].fiscal_period.end)))continue;
+  const eligible=q.filter(x=>x.scope===first.scope&&x.currency===first.currency&&x.unit===first.unit&&(m!=='diluted_eps'||x.share_basis==='SPLIT_ADJUSTED'));
+  if(!eligible.length)continue;
+  seen.add(peer.cik);
+  peers.push({company,byMonth:new Map(eligible.map(x=>[finMonth70(x),x.value]))});
+ }
+ return peers;
+}
+function finQuarterGrowth70(r,f,m,rows){
+ const peers=finSample70(r,f,m,rows);
+ if(!peers)return reason('마감 기간 중복, 단위·범위 변경 또는 주식분할 기준 미확인으로 분기 비교를 보류합니다.');
+ const scopes=['company','subindustry','sector','market'];
+ const label={company:'이 기업',subindustry:'같은 산업',sector:'같은 섹터',market:'열람 전체'};
+ return finWindow70('growth-window',finAxis70(rows),windowRows=>{
+  const base=windowRows.find(x=>x&&x.value>0);
+  if(!base)return [reason('표시 기간에 양수인 시작값이 없어 지수 계산을 보류합니다.')];
+  const month=finMonth70(base),start=windowRows.indexOf(base);
+  const idx=(v,b)=>Number.isFinite(v)&&b>0&&Number.isFinite(100*v/b)?100*v/b:null;
+  const groups=scopes.map(scope=>{
+   const group=peers.filter(({company:c,byMonth:a})=>a.get(month)>0&&(
+    scope==='market'||scope==='sector'&&r.sector_id&&c.sector_id===r.sector_id||
+    scope==='subindustry'&&r.industry_id&&c.industry_id===r.industry_id&&c.sector_id===r.sector_id));
+   const points=windowRows.map((x,i)=>{
+    if(!x||i<start)return {v:null,n:0};
+    if(scope==='company')return {v:idx(x.value,base.value),n:1};
+    const list=group.map(({byMonth:a})=>idx(a.get(finMonth70(x)),a.get(month))).filter(Number.isFinite).sort((a,b)=>a-b);
+    const n=list.length;
+    return {v:n<5?null:list[(n-1)>>1]/2+list[n>>1]/2,n};
+   });
+   return {name:label[scope],scope,points,pts:points.map(x=>x.v),main:scope==='company',dash:FIN_DASH[scope]};
+  });
+  const y=windowRows.at(-1),prev=rows.filter(x=>Math.abs((Date.parse(y.fiscal_period.end)-Date.parse(x.fiscal_period.end))/86400000-365)<=18);
+  const yoy=prev.length===1&&prev[0].value>0&&Number.isFinite(y.value)?(y.value/prev[0].value-1)*100:null;
+  const chart=h('div',{class:'sc-rev70'}),off=new Set();
+  const buttons=groups.map(g=>chip('growth-line-'+g.scope,g.name,true,()=>{
+   if(off.has(g.scope))off.delete(g.scope);else off.add(g.scope);draw();
+  }));
+  function draw(){
+   const active=groups.filter(g=>!off.has(g.scope));
+   buttons.forEach((b,j)=>{const on=!off.has(groups[j].scope);b.setAttribute('aria-pressed',String(on));b.classList.toggle('on',on);});
+   chart.replaceChildren(...(active.length?finSelect70('분기별 성장 지수',windowRows,active,(_,i)=>active.map(g=>{
+    const p=g.points[i];return h('span',null,g.name,g.main?'':' · '+p.n+'곳',h('strong',null,p.v===null?'—':finNum(p.v,1)));
+   })): [reason('위에서 표시할 선을 선택하세요.')]).filter(Boolean));
+  }
+  draw();
+  return [reason(month+' = 100 · '+finMonth70(y)+' 전년 동기 대비 '+(Number.isFinite(yoy)?finNum(yoy,1)+'%':'비교 보류')),
+   h('div',{class:'sc-row',role:'group','aria-label':'성장 비교선'},...buttons),chart,
+   reason('이번 접속에 열어 본 다른 발행사만 집계합니다. 같은 자료 판·마감월·범위·통화·단위의 개별 지수 중앙값이며 매 분기 5곳 미만은 —로 표시합니다. 시장 대표값으로 사용할 수 없습니다.')];
+ });
+}
+function finGuideDelta70(x){
+ if(!Number.isFinite(x.actual))return null;
+ const point=x.point!==null;
+ if(!point&&x.match_status==='WITHIN')return '하한과 상한 사이 · 범위 내';
+ const ref=point?x.point:x.match_status==='ABOVE'?x.high:x.low;
+ if(!(ref>0))return '비율 계산 보류 · 비교 기준이 양수가 아닙니다.';
+ const delta=(x.actual/ref-1)*100;
+ if(!Number.isFinite(delta))return null;
+ return (point?'전망':x.match_status==='ABOVE'?'상한':'하한')+' 대비 '+(delta>0?'+':'')+finNum(delta,2)+'%';
+}
+function finQuarterGuide70(all){
+ // The feed has period bounds but no frequency field. Keep the exact dates visible,
+ // and compare only quarter-length intervals sharing identical accounting terms.
+ const source=all.filter(x=>x.metric==='revenue'&&finQuarter70(x));
+ if(!source.length)return null;
+ const end=source.slice().sort((a,b)=>b.fiscal_period.end.localeCompare(a.fiscal_period.end)||Date.parse(b.issued_at)-Date.parse(a.issued_at))[0];
+ const seen=new Map();
+ for(const x of source){
+  if(['basis','scope','currency','unit'].some(k=>x[k]!==end[k]))continue;
+  const key=finMonth70(x),prev=seen.get(key);
+  if(prev===null)continue;
+  if(prev&&(prev.fiscal_period.start!==x.fiscal_period.start||prev.fiscal_period.end!==x.fiscal_period.end||Date.parse(prev.issued_at)===Date.parse(x.issued_at)))seen.set(key,null);
+  else if(!prev||Date.parse(prev.issued_at)<Date.parse(x.issued_at))seen.set(key,x);
+ }
+ const rows=[...seen.values()].filter(Boolean).sort((a,b)=>a.fiscal_period.end.localeCompare(b.fiscal_period.end));
+ if(!rows.length||rows.some((x,i)=>i&&x.fiscal_period.start<=rows[i-1].fiscal_period.end))return reason('전망 대상 기간이 겹쳐 차트 비교를 보류합니다.');
+ return finWindow70('guide-window',finAxis70(rows),values=>{
+  const series=[['actual','실제',''],['point','전망','6 3'],['low','하한','2 3'],['high','상한','10 4']].map(([key,name,dash])=>({
+   name,dash,main:key==='actual',pts:values.map(x=>x?.[key]??null)}));
+  const meta=h('p',{class:'reason'});
+  const show=x=>finVal(x,end.unit,end.currency);
+  return [reason('매출 · '+end.basis+' · '+end.scope+' · '+end.currency+' · 분기 길이(77~105일)의 같은 기준만 표시합니다. 같은 기간은 최근 전망을 씁니다.'),
+   ...finSelect70('회사 전망과 실제 매출',values,series,x=>{
+    meta.textContent=x.fiscal_period.start+' ~ '+x.fiscal_period.end+' · 전망 발표 '+x.issued_at.slice(0,10)+' · '+(finGuideDelta70(x)||FIN_MATCH[x.match_status]);
+    return [h('span',null,'회사 전망',h('strong',null,x.point!==null?show(x.point):show(x.low)+' ~ '+show(x.high))),
+     h('span',null,'실제 매출',h('strong',null,x.actual!==null?show(x.actual):'—'))];
+   }),meta,[...seen.values()].includes(null)?reason('기간 또는 발표 시각이 충돌하는 달은 제외했습니다.'):null];
+ });
+}
 function finGrowth(r){
+ const f=finOf(r);
+ if(!f.x||!privOnly()||!privSignedIn())return annualFinGrowth70(r);
+ const m=V.finComp||'revenue',g=f.x.growth;
+ const rows=f.x.trends.rows.filter(x=>x.metric===m&&x.frequency==='FQ').sort((a,b)=>a.fiscal_period.end.localeCompare(b.fiscal_period.end));
+ const controls=finChips('fin-c',FIN_GROWTH,m,(x)=>{V.finComp=x;});
+ const quarterly=rows.length&&V.finGrowthPeriod!=='FY';
+ const period=(k,title)=>chip('growth-period-'+k,title,k===(quarterly?'FQ':'FY'),()=>{V.finGrowthPeriod=k;render();});
+ const hasAnnual=g.status==='READY';
+ return [controls,rows.length&&hasAnnual?h('div',{class:'sc-row',role:'group','aria-label':'성장 비교 기간'},period('FQ','분기 지수'),period('FY','연간 비교')):null,
+  !rows.length?reason('이 지표의 단독 분기 원자료가 없습니다.'):null,
+  ...(quarterly||!hasAnnual?[rows.length?finQuarterGrowth70(r,f,m,rows):null,!hasAnnual?reason('연간 집단 비교 대기 · '+finWhy(g.reason)):null]:annualFinGrowth70(r).slice(1))];
+}
+
+function annualFinGrowth70(r){
  const f=finOf(r);if(!f.x)return[h('p',{class:'pending sc-cc-wait'},'\u2014')];
  const g=f.x.growth;if(g.status!=='READY')return[h('p',{class:'pending sc-cc-wait'},'준비 중 · '+finWhy(g.reason))];
  const m=V.finComp||'revenue',api=W.IS2ScopeParts.companyFinancialCharts,annual=api.annualGrowth(f.doc,f.cik),row=(annual.rows||[]).find(x=>x.metric===m),cagr=g.rows.find(x=>x.metric===m);
@@ -1203,14 +1367,18 @@ function finGuide(r){
  const f=finOf(r);if(!f.x)return[h('p',{class:'pending sc-cc-wait'},'\u2014')];
  const s=f.x.guidance;if(s.status!=='READY')return[h('p',{class:'pending sc-cc-wait'},'준비 중 · '+finWhy(s.reason))];
  if(!s.rows.length)return[h('p',{class:'pending',dataset:{finEmpty:''}},'이 기업이 밝힌 전망이 없습니다')];
- const rows=s.rows.slice().sort((a,b)=>a.issued_at<b.issued_at?1:a.issued_at>b.issued_at?-1:0).slice(0,6);
- return[h('ul',{class:'sc-fin-guide',dataset:{finGuide:''}},...rows.map(x=>h('li',{dataset:{finMatch:x.match_status}},
+ const rows=s.rows.slice().sort((a,b)=>Date.parse(b.issued_at)-Date.parse(a.issued_at));
+ const item=x=>h('li',{dataset:{finMatch:x.match_status}},
   h('b',null,(FIN_KO[x.metric]||x.metric)+' · '+x.fiscal_period.end.slice(0,7)+' 마감'),' ',
   h('div',{class:'sc-guide-pair'},
    h('span',null,'회사 전망 ',h('strong',null,x.point!==null?finVal(x.point,x.unit,x.currency):finVal(x.low,x.unit,x.currency)+' ~ '+finVal(x.high,x.unit,x.currency))),
    h('span',null,'실제 ',h('strong',null,x.actual!==null?finVal(x.actual,x.unit,x.currency):x.match_status==='NOT_COMPARABLE'?'기준이 달라 비교하지 않음':'발표 전'))),
+  h('small',null,x.fiscal_period.start+' ~ '+x.fiscal_period.end+' · '+x.basis+' · '+x.scope),
+  finGuideDelta70(x)?h('strong',null,finGuideDelta70(x)):null,
   h('div',null,h('span',{class:'pill'},FIN_MATCH[x.match_status]||x.match_status),
-   h('small',null,(x.revision_of?'수정 전망 ':'전망 발표 ')+x.issued_at.slice(0,10)+(x.actual_published_at?' · 실제 발표 '+x.actual_published_at.slice(0,10):'')))))),
+   h('small',null,(x.revision_of?'수정 전망 ':'전망 발표 ')+x.issued_at.slice(0,10)+(x.actual_published_at?' · 실제 발표 '+x.actual_published_at.slice(0,10):''))));
+ return[finQuarterGuide70(rows),h('ul',{class:'sc-fin-guide',dataset:{finGuide:''}},...rows.slice(0,6).map(item)),
+  rows.length>6?h('details',null,h('summary',null,'이전 전망 '+(rows.length-6)+'건'),h('ul',{class:'sc-fin-guide'},...rows.slice(6).map(item))):null,
   h('p',{class:'reason'},'회사가 밝힌 전망과 같은 기준의 실제치 · 원인을 단정하지 않습니다')];
 }
 
@@ -1274,26 +1442,71 @@ function reviewClose70(P,id){
  const b=x.value.bars?.at(-1),price=Number(b?.close);
  return b&&b.day===x.value.price_day&&Number.isFinite(price)&&price>0?price:NaN;
 }
+// V70 sets a starting worksheet only. Industry IDs come from the joined common-subindustry/3
+// dictionary. A sector, ticker or company name alone never establishes the method.
+function valuationRoute70(r,industry,axis,eps,version){
+ const hold=why=>({method:null,why});
+ if(r.classification_status!=='assigned'||!industry||industry.sector!==r.sector_id)
+  return hold(({conflict:'분류 충돌',sector_only:'하위 산업 미배정',outside:'분류 대상 밖',unpublished:'분류 자료 미연결'})[r.classification_status]||'하위 산업 미확인');
+ if(version!=='common-subindustry/3')return hold('하위 산업 분류판 확인 필요');
+ const group=r.industry_id,validAxis=axis&&!axis.stale&&!axis.reasons.includes('SOURCE_UNAVAILABLE');
+ const reit=validAxis&&axis.tags.includes('reit_asset_review');
+ if(reit&&group!=='property_income')return hold('리츠 표시와 하위 산업 대조 필요');
+ if(group==='financial_transactions')return hold('결제·증권사 구분 필요');
+ if(group==='property_income'&&!reit)return hold('리츠 여부 확인 필요');
+ if(group==='therapeutics'&&eps==null)return hold('제약·바이오 양의 연간 희석 EPS 및 임상 근거 확인 필요');
+ if(['consumer_products','physical_materials'].includes(group)&&!(validAxis&&axis.cycle==='cyclical'))
+  return hold('혼합 산업 · 경기 민감 여부 확인 필요');
+ const methods={
+  bank:['bank_credit','risk_insurance'],div:['utility_supply'],reit:['property_income'],
+  cycle:['chips_components','fuel_chain','chemical_inputs','physical_materials','consumer_products','production_equipment','transport_equipment','freight_mobility'],
+  dcf:['consumer_distribution','dining_leisure','media_content','staple_manufacturing','staple_supply','therapeutics','clinical_equipment','care_delivery','business_operations','it_hardware','software_information','network_access']
+ };
+ const method=Object.keys(methods).find(k=>methods[k].includes(group));
+ return method?{method,why:industry.name}:hold('모형 대응이 없는 산업');
+}
+// Only the latest annual period in the already validated chart. OCF minus CapEx does
+// not establish FCFF, so no automatic DCF cash flow, debt, rates or shares.
+function valuationFacts70(data,ciks,id){
+ const no=why=>({eps:null,rev:null,why});
+ if(!data.x||data.x.trends.status!=='READY')return no(data.why||'공시 추세 미제공');
+ if(!data.cik||data.cik!==ciks[id])return no('공시 발행사 불일치');
+ const annual=data.x.trends.rows.filter(r=>r.frequency==='FY');
+ const end=annual.reduce((d,r)=>r.fiscal_period.end>d?r.fiscal_period.end:d,'');
+ if(!end)return no('연간 공시 미제공');
+ const rows=annual.filter(r=>r.fiscal_period.end===end);
+ const fact=metric=>{
+  const hits=rows.filter(r=>r.metric===metric),v=hits[0];
+  if(hits.length!==1||v.period_basis!=='FY'||v.scope!=='consolidated'||v.currency!=='USD'||!Number.isFinite(v.value)||v.value<=0||v.reason!==null||!v.evidence_refs?.length)return null;
+  if(metric==='diluted_eps')return v.unit==='USD/shares'&&v.share_basis==='SPLIT_ADJUSTED'?v:null;
+  return ['USD','million'].includes(v.unit)?v:null;
+ };
+ const multi=Object.values(ciks).filter(v=>v===data.cik).length!==1;
+ const eps=multi?null:fact('diluted_eps'),rev=fact('revenue');
+ const entry=(r,n)=>r&&/^\d+(?:\.\d+)?$/.test(String(n))&&String(n).length<=16?
+  {text:String(n),source:end+' 연간 연결 '+(r.metric==='revenue'?'매출 (백만 $)':'희석 EPS ($) · 해당 연도 주식 기준')+(r.restated?' · 정정':'')+' · 공시판 '+data.x.as_of.slice(0,10)}:null;
+ return {eps:entry(eps,eps?.value),rev:entry(rev,rev?.value/(rev?.unit==='USD'?1e6:1)),why:null,
+  epsWhy:multi?'동일 발행사에 여러 증권 · 주당 기준 확인 필요':'최근 연간 희석 EPS의 양수·통화·주식 기준 확인 필요'};
+}
 function valueBox70(){
  const P=privSignedIn(),id=V.path.company;
  if(!P||id===null)return reason(pz('가격을 쓰는 값이라 비공개 구역에만 나옵니다.','가격을 쓰는 값이라 로그인 뒤 사용할 수 있습니다.'));
  // Session RAM only. A draft stays with its security, even for issuers with several share classes.
  const saved=PV.assumptions||(PV.assumptions=new Map());
  const blank=()=>({fair:'',target:'',per:'',source:'',note:'',business:'',tech:'',why:''});
- if(!saved.has(id))saved.set(id,{...blank(),history:[],model:'dcf',assume:{}});
+ const security=M.byId.get(id),data=finOf(security),facts=valuationFacts70(data,M.data.ciks||{},id);
+ const suggestion=valuationRoute70(security,M.industries.get(security.industry_id),AX.state==='ready'?AX.api.get(id):null,
+  facts.eps,M.population.classification_version);
+ if(!saved.has(id))saved.set(id,{...blank(),history:[],model:null,assume:{},auto:{}});
+
  const draft=saved.get(id),fields={},result=ram(''),estimate=ram(''),status=ram(''),entries=h('div',null);
  const number=v=>/^\d+(?:\.\d+)?$/.test(v.trim())?Number(v):NaN;
  const money=v=>'$'+finNum(v,2);
  const fairOK=v=>/^\d{1,9}(?:\.\d{1,2})?$/.test(v.trim())&&number(v)>=0.1;
  const goalOK=v=>/^\d{1,2}(?:\.\d)?$/.test(v.trim())&&number(v)<100;
- const data=finOf(M.byId.get(id));
- const fiscal=data.x&&data.x.trends.status==='READY'?data.x.trends.rows.filter(row=>row.frequency==='FY'&&row.metric==='diluted_eps')
-  .sort((a,b)=>b.fiscal_period.end.localeCompare(a.fiscal_period.end)):[];
- const latest=fiscal[0];
- // Only a disclosed, split-adjusted USD annual EPS. Never fall back to an older profitable year.
- const eps=latest&&latest.currency==='USD'&&latest.unit==='USD/shares'&&latest.share_basis==='SPLIT_ADJUSTED'&&
-  (!fiscal[1]||fiscal[1].fiscal_period.end!==latest.fiscal_period.end)&&Number.isFinite(latest.value)&&latest.value>0?latest.value:null;
- const source=()=>eps===null?'':latest.fiscal_period.end+' 연간 희석 EPS '+finNum(eps,4)+'달러 × 내 PER '+draft.per+'배';
+ if(!draft.manual)draft.model=suggestion.method||'dcf';
+ const eps=facts.eps?Number(facts.eps.text):null;
+ const source=()=>eps===null?'':facts.eps.source+' · '+facts.eps.text+'달러 × 내 PER '+draft.per+'배';
  const implied=()=>{
   const v=eps*number(draft.per);
   return eps!==null&&Number.isFinite(v)&&v>=0.1&&v<1e9&&fairOK(v.toFixed(2))?v.toFixed(2):null;
@@ -1314,22 +1527,33 @@ function valueBox70(){
   fields.target.value=draft.target;status.textContent='기록 전 변경 있음';update();
  }));
  function worksheet(){
-  const options=h('select',{'aria-label':'평가 방식',dataset:{k:'model-kind'},onchange:()=>{draft.model=options.value;form();}},
+  const options=h('select',{'aria-label':'평가 방식',dataset:{k:'model-kind'},onchange:()=>{draft.model=options.value;draft.manual=true;form();}},
    ...Object.entries(MODELS70).map(([k,[name]])=>h('option',{value:k},name)));
+  const hint=reason(''),again=btn('model-auto','산업 기준으로 되돌리기',()=>{draft.manual=false;draft.model=suggestion.method||'dcf';form();});
   const controls=h('div',{class:'sc-value-inputs'}),out=h('div',{class:'sc-cases70','aria-live':'polite'});
   function form(){
    options.value=draft.model;
    const k=draft.model;
+   hint.textContent=(suggestion.method?suggestion.why+' · 산업 기준 '+MODELS70[suggestion.method][0]:'자동 선택 보류 · '+suggestion.why)+(draft.manual?' · 직접 선택 중':suggestion.method?'':' · 기본 입력 양식');
+   again.hidden=!draft.manual||!suggestion.method;
    const keys=MODELS70[k].slice(1);
    if(!['per','peer','reit'].includes(k))keys.push('stability',k==='bank'?'buffer':'leverage');
    controls.replaceChildren(...keys.map(key=>{
     const check=['verified','payout','capital','cycleOK'].includes(key),list=['ffos','months','peers','margins'].includes(key);
+    const inferred=key==='eps'||key==='rev',fact=inferred?facts[key]:null;
+    const info=inferred?reason(''):null;
+    if(inferred){
+     if(!Object.hasOwn(draft.assume,key)&&fact){draft.assume[key]=fact.text;draft.auto[key]=fact.source;}
+     info.textContent=draft.auto[key]|| (Object.hasOwn(draft.assume,key)?'직접 입력':facts.why||(key==='eps'?facts.epsWhy:'최근 연간 매출의 양수·통화·단위 확인 필요'));
+    }
     const el=h(list?'textarea':'input',{...(list?{rows:2}:{type:check?'checkbox':'text'}),maxlength:list?2500:16,
      autocomplete:'off',spellcheck:'false',dataset:{k:'model-'+key},oninput:()=>{
+      draft.manual=true;again.hidden=!suggestion.method;
+      if(inferred){delete draft.auto[key];info.textContent='직접 입력';}
       draft.assume[key]=check?(el.checked?'1':''):el.value;compare();
      }});
     if(check)el.checked=draft.assume[key]==='1';else el.value=draft.assume[key]||'';
-    return h('label',{class:list||check?'sc-wide70':null},FIELDS70[key],el);
+    return h('label',{class:list||check?'sc-wide70':null},FIELDS70[key],el,info);
    }));
    compare();
   }
@@ -1344,7 +1568,7 @@ function valueBox70(){
     const limit=target===null?null:Math.floor(Math.round(v*100)*(1000-Math.round(target*10))/1000)/100;
     return h('button',{type:'button',dataset:{k:'case-'+i},onclick:()=>{
      draft.fair=fields.fair.value=v.toFixed(2);
-     draft.source=MODELS70[k][0]+' · '+name+' · 직접 입력 · '+MODELS70[k].slice(1).map(key=>FIELDS70[key]+' '+draft.assume[key]).join(' / ');
+     draft.source=MODELS70[k][0]+' · '+name+' · '+MODELS70[k].slice(1).map(key=>FIELDS70[key]+' '+draft.assume[key]+(draft.auto[key]?' ('+draft.auto[key]+')':'')).join(' / ');
      status.textContent=name+' 가정을 적용했습니다.';update();
     }},row(name,money(v),close>0&&Number.isFinite(close)?finNum((1-close/v)*100,1)+'%':'—',limit>0?money(limit):'—'));
    });
@@ -1357,8 +1581,8 @@ function valueBox70(){
   }
   form();
   return {form,compare,node:h('details',{class:'sc-model70'},h('summary',{dataset:{k:'model-open'}},'내재가치 추정 · 가정별 비교'),
-   reason('개인 가정 · 직접 입력한 자료로 계산합니다. 배수와 이익률은 쉼표로 구분하세요. 동종 자료는 같은 기준일의 서로 다른 발행사만 입력하세요.'),
-   options,controls,out,h('details',null,h('summary',null,'모형 가정과 기준'),reason('5년 현금흐름과 잔존가치를 할인하고 순부채를 차감합니다. 정상화 모형은 영업이익률 중앙값을 사용합니다. 보수·낙관은 할인율 ±1%p, 성장률 ∓2%p, 초과이익 모형은 ROE ∓1.5%p를 적용합니다. 배당 모형은 할인율만 조정합니다. 실적 변동 25% 초과, 부채 3배 초과(금융은 자본 여유 3%p 미만), 경기 정상화 방식, 추정 폭 50% 초과에 각각 5%p를 더합니다.')))};
+   reason('개인 가정 · 공시로 채운 값은 출처를 표시합니다. 보통주 여부와 단위를 확인하세요. 배수와 이익률은 쉼표로 구분하세요. 동종 자료는 같은 기준일의 서로 다른 발행사만 입력하세요.'),
+   hint,options,again,controls,out,h('details',null,h('summary',null,'모형 가정과 기준'),reason('5년 현금흐름과 잔존가치를 할인하고 순부채를 차감합니다. 정상화 모형은 영업이익률 중앙값을 사용합니다. 보수·낙관은 할인율 ±1%p, 성장률 ∓2%p, 초과이익 모형은 ROE ∓1.5%p를 적용합니다. 배당 모형은 할인율만 조정합니다. 실적 변동 25% 초과, 부채 3배 초과(금융은 자본 여유 3%p 미만), 경기 정상화 방식, 추정 폭 50% 초과에 각각 5%p를 더합니다.')))};
  }
  const model=worksheet();
  function update(){
@@ -1367,9 +1591,8 @@ function valueBox70(){
   if(short&&V.path.company===id)short.textContent=fairSummary70();
   const x=PRICES[id],fair=number(draft.fair),target=number(draft.target),valid=goalOK(draft.target);
   picks.forEach((el,i)=>el.setAttribute('aria-pressed',String(valid&&target===(i+1)*10)));
-  estimate.textContent=eps===null?'상대가치 보류 · '+(data.why||'최근 연간 희석 EPS가 양수이고 주식분할을 반영한 달러 자료여야 합니다.'):
-   latest.fiscal_period.end+' 연간 희석 EPS '+finNum(eps,4)+'달러'+(latest.restated?' (정정됨)':'')+' · 공시 자료 기준 '+data.x.as_of.slice(0,10)+'\n'+
-   (implied()?'상대가치 '+money(Number(implied())):'적용할 양수 PER을 입력하세요.');
+  estimate.textContent=eps===null?'상대가치 보류 · '+(facts.why||facts.epsWhy):
+   facts.eps.source+' · '+facts.eps.text+'달러\n'+(implied()?'상대가치 '+money(Number(implied())):'적용할 양수 PER을 입력하세요.');
   const lines=[];
   if(!fairOK(draft.fair)){result.textContent='주당 내재가치 추정액을 0보다 큰 숫자로 입력하세요. 최소 0.10달러 · 소수 둘째 자리까지';return;}
   if(draft.source)lines.push('적용 가정 · '+draft.source);
@@ -1391,6 +1614,25 @@ function valueBox70(){
   result.textContent=lines.join('\n');
  }
  const labels={business:'기업',note:'안전마진',tech:'기술',why:'판단 근거'};
+ function written(records=draft.history){
+  return records.map(({at,values:v})=>({at,note:v.note,business:v.business,tech:v.tech,why:v.why,target:v.target,
+   fair:v.source&&v.source!=='개인 파일에서 불러옴'?'':v.fair,per:v.per})).filter(x=>x.fair||x.per||x.target||x.note||x.business||x.tech||x.why);
+ }
+ function canKeepNotes(next){
+  const rows=written(next);
+  return next.length<=500&&noteRows70(rows)&&new Blob([JSON.stringify({schema:'personal-judgment/1',subject:id,rows})]).size<=1024*1024;
+ }
+ function mergeNotes(list){
+  const before=new Set(written().map(v=>JSON.stringify(v)));
+  const add=[];
+  for(const item of list){
+   const v=item.values,key=JSON.stringify({at:item.at,note:v.note,business:v.business,tech:v.tech,why:v.why,target:v.target,fair:v.fair,per:v.per});
+   if(before.has(key))continue;
+   add.push(item);before.add(key);
+  }
+  if(!canKeepNotes([...draft.history,...add]))return '기록 한도(500건·1MB)를 초과해 추가하지 않았습니다.';
+  draft.history.push(...add);history();return add.length+'건 추가 · 이력에서 불러올 가정을 선택하세요.';
+ }
  function history(){
   entries.replaceChildren(...draft.history.map(({at,values:v},i)=>{
    const lines=['가치 '+(v.fair?money(number(v.fair)):'미입력')+' · 목표 '+(v.target?v.target+'%':'미입력'),v.source||'직접 입력'];
@@ -1401,7 +1643,7 @@ function valueBox70(){
   if(!draft.history.length)entries.append(reason('이 종목에 기록한 판단이 없습니다.'));
  }
  function restore(values,message){
-  Object.assign(draft,values,{model:values.model||'dcf',assume:{...values.assume}});model.form();
+  Object.assign(draft,values,{manual:!!values.model,model:values.model||suggestion.method||'dcf',assume:{...values.assume},auto:{...values.auto}});model.form();
   for(const [k,el] of Object.entries(fields))el.value=draft[k];
   status.textContent=message;update();
  }
@@ -1415,10 +1657,12 @@ function valueBox70(){
   if(!values.fair&&!values.target&&!Object.keys(labels).some(k=>values[k])&&!Object.values(draft.assume).some(Boolean)){
    status.textContent='가정이나 메모를 먼저 입력하세요.';return;
   }
-  values.model=draft.model;values.assume={...draft.assume};
+  values.model=draft.model;values.assume={...draft.assume};values.auto={...draft.auto};
   const prev=draft.history[0];
   if(prev&&Object.keys(values).every(k=>JSON.stringify(prev.values[k])===JSON.stringify(values[k]))){status.textContent='최근 판단과 같습니다.';return;}
-  draft.history.unshift({values,at:new Date().toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})+' KST'});
+  const next={values,at:new Date().toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})+' KST'};
+  if(!canKeepNotes([next,...draft.history])){status.textContent='기록 한도(500건·1MB)와 PER 입력을 확인하세요.';return;}
+  draft.history.unshift(next);
   history();status.textContent='이번 접속에만 기록했습니다 · '+draft.history.length+'건';
  }
  update();history();
@@ -1439,6 +1683,7 @@ function valueBox70(){
   h('details',{class:'sc-memo70',ontoggle:e=>{draft.open=e.target.open;},open:!!draft.open},h('summary',null,'통합 메모 · 판단 이력'),
    input('note','안전마진 근거',true),input('business','기업 분석',true),input('tech','기술적 분석',true),input('why','변경 이유와 재검토 조건',true),
    h('div',{class:'sc-row'},btn('assume-save','판단 기록',record),btn('assume-undo','되돌리기',()=>restore(draft.history[0]?.values||blank(),'마지막 기록으로 되돌렸습니다.'))),
+   personalFile70('judgment',id,written,noteRows70,mergeNotes),
    h('strong',{class:'sc-history70',tabindex:'-1'},'이전 판단'),entries,
    h('details',null,h('summary',null,'이 종목의 가정과 이력 삭제'),btn('assume-delete','모두 삭제 확인',e=>{
     draft.history.length=0;restore(blank(),'이 종목의 기록을 삭제했습니다.');history();e.currentTarget.closest('details').open=false;
@@ -1466,7 +1711,7 @@ function revenue70(r,f){
   base.end+' = 100 · 실선 매출 / 점선 종가'+(x.state==='STALE'?' · 가격 갱신 지연':''));
  const values=ram(samples.map(s=>s.end+' · '+(s.rev===null?finWhy(s.row.reason):finVal(s.rev,s.row.unit,s.row.currency))+' / '+(s.price===null?'종가 없음':finNum(s.price,2)+' '+x.value.currency)).join('\n'));
  const select=h('select',{'aria-label':'매출과 주가 조회 분기'},...rows.map((v,i)=>h('option',{value:String(i)},v.fiscal_period.end.slice(0,7))));
- const ranges=[8,20].filter(n=>samples.length>n).concat(samples.length);
+ const ranges=[8,20,32].filter(n=>samples.length>n).concat(samples.length);
  let chosen=samples.length-1,period=ranges[0],xs=[];
  const buttons=ranges.map(n=>chip('rev-range-'+n,(n===samples.length?'전체 ':'')+n+'분기',n===period,()=>{period=n;inspect(Math.max(chosen,samples.length-n));}));
  const read=[ram(''),ram('')],g=cv.getContext('2d');
@@ -1566,7 +1811,7 @@ function coreCharts(company){
   f.x?null:h('p',{class:'pending',dataset:{finWhy:''}},'① · ② · ④ '+f.why),
   h('div',{class:'sc-five'},
    item('fund','①','펀더멘털 추세','실적이 길게 좋아지고 있는가 · 매출, EPS, 영업이익률, FCF 마진, ROIC',finTrend(company)),
-   item('comp','②','경쟁 성장 비교','경쟁자보다 빠르게 성장하는가 · 최근 3년 연평균 성장률',finGrowth(company)),
+   item('comp','②','경쟁 성장 비교',privOnly()&&M.live?'분기 지수와 연간 성장률을 구분해 비교합니다.':'경쟁자보다 빠르게 성장하는가 · 최근 3년 연평균 성장률',finGrowth(company)),
    eventsBlock(),
    item('guide','④','실적 기대','회사 전망 대비 실제',finGuide(company))));
 }
@@ -2106,7 +2351,82 @@ function judgeCard(){
     btn('judge-del-'+e.seq,'지우기',(ev)=>judgeRemove(ev,e.seq),{class:'btn sc-btn sc-judge-del','aria-label':String(e.saved_at||'').slice(0,10)+' 기록 지우기'}))))):null,
   reason('내 판단은 공식 판정이 아닙니다 · 점수와 순위에 들어가지 않습니다 · 이 기기 밖으로 보내지 않습니다(기기 백업 파일을 직접 만들 때만 함께 담김)'));
 }
-const macroCards=()=>privSignedIn()?[economyCard(),phaseCard(),macroLive()?(MW.state==='ready'?monthlyCard():lightsCard()):null,
+// The existing owner evidence contains observations, not historical gate decisions.
+// Never infer a phase, fill a missing calendar month or treat a revised value as vintage.
+function macroObservations70(){
+ const p=MACRO.payload;
+ if(!privOnly()||!privSignedIn()||MACRO.state!=='ready'||!p||p.state==='NOT_AVAILABLE'||EC.state==='ready')return null;
+ const all=[];
+ for(const ind of p.indicators){
+  if(!ind.cycles.includes('economy'))continue;
+  for(const id of ind.series){
+   const row=p.series[id];
+   if(row.frequency!=='M'||row.state!=='LIVE'||!row.obs.length)continue;
+   const obs=new Map();
+   for(const [month,value] of row.obs){
+    if(!/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month)||obs.has(month)||!Number.isFinite(value)){obs.clear();break;}
+    obs.set(month,value);
+   }
+   if(obs.size)all.push({ind,id,row,obs});
+  }
+ }
+ if(!all.length)return null;
+ const area=h('div',{class:'sc-month-body70'});
+ const choice=h('select',{'aria-label':'미국 경기 월별 지표',dataset:{k:'obs-series'},onchange:()=>{V.obsSeries70=choice.selectedIndex;V.obsBack70=0;paint();}},
+  all.map(({ind,id},i)=>h('option',{value:i},ind.name+(ind.series.length>1?' · '+id:''))));
+ choice.selectedIndex=all[V.obsSeries70]?V.obsSeries70:0;
+ function paint(){
+  const {ind,id,row,obs}=all[choice.selectedIndex],tail=[...obs.keys()].sort().at(-1);
+  const end=Number(tail.slice(0,4))*12+Number(tail.slice(5))-1;
+  const month=back=>String(Math.floor((end-back)/12)).padStart(4,'0')+'-'+String((end-back)%12+1).padStart(2,'0');
+  const back=V.obsBack70||0,at=month(back),unit=typeof ind.unit==='string'?ind.unit:'';
+  const fmt=x=>Number.isFinite(x)?x.toLocaleString('ko-KR',{maximumFractionDigits:5})+' '+unit:'관측 없음';
+  const release=p.releases.filter(r=>r.series===id&&r.period===at).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at))[0];
+  const source=typeof ind.source.source==='string'?ind.source.source:id;
+  const notes=(Array.isArray(p.attributions)?p.attributions:[]).filter(a=>a&&Array.isArray(a.series)&&a.series.includes(id)&&typeof a.text==='string');
+  // 'current' is one condition from the checked evidence. Never backfill earlier months.
+  const cur=row.current,edge=back===0&&!row.delayed&&cur?.latest===tail&&['up','down'].includes(cur.state)?ind.edges[cur.state]:null;
+  const candidate=edge?.candidate==='WARNING'?'경고 후보':edge?.candidate==='IMPROVING'?'개선 후보':null;
+  const badge=h('span',{class:'sc-badge'},'탐색 전용 · 미검증');
+  if(candidate)badge.append(' · '+candidate+' · '+edge.label);
+  const canvas=h('canvas',{width:960,height:324,role:'img','aria-label':'월별 관측 그래프 · 아래 월별 표에 동일한 수치가 있습니다'});
+  const points=Array.from({length:24},(_,i)=>obs.get(month(23-i)));
+  const data=points.filter(Number.isFinite),hi=Math.max(...data),lo=Math.min(...data);
+  const g=canvas.getContext('2d'),css=W.getComputedStyle(root);
+  if(g){
+   const x=i=>10+i*300/23,y=v=>hi===lo?45:77-(v-lo)/(hi-lo)*64;
+   g.scale(3,3);g.strokeStyle=css.getPropertyValue('--edge');g.lineWidth=1;
+   g.beginPath();for(const t of [13,45,77]){g.moveTo(10,t);g.lineTo(310,t);}g.stroke();
+   g.strokeStyle=css.getPropertyValue('--q');g.setLineDash([3,3]);
+   g.beginPath();g.moveTo(x(23-back),4);g.lineTo(x(23-back),84);g.stroke();g.setLineDash([]);
+   g.fillStyle=g.strokeStyle=css.getPropertyValue('--ink');g.lineWidth=1.35;
+   points.forEach((v,i)=>{
+    if(!Number.isFinite(v))return;
+    if(Number.isFinite(points[i-1])){g.beginPath();g.moveTo(x(i-1),y(points[i-1]));g.lineTo(x(i),y(v));g.stroke();}
+    g.beginPath();g.arc(x(i),y(v),i===23-back?3.5:1.6,0,Math.PI*2);g.fill();
+   });
+   g.fillStyle=css.getPropertyValue('--muted');g.font='11px sans-serif';
+   g.fillText(month(23),6,101);g.textAlign='center';g.fillText(month(12),x(11),101);g.textAlign='right';g.fillText(tail,314,101);
+  }
+  const choose=n=>{V.obsBack70=n;paint();focusKey('obs-back-'+n);};
+  area.replaceChildren(
+   h('div',{class:'sc-row',role:'group','aria-label':'마지막 관측월과 비교'},
+    [0,3,6,12].map(n=>chip('obs-back-'+n,n?n+'개월 전':'최근',back===n,()=>choose(n)))),
+   h('p',{'aria-live':'polite',dataset:{obsValue:''}},ram(at+'　'+fmt(obs.get(at))+(back?' · 최근 '+tail+'　'+fmt(obs.get(tail)):'')+(row.delayed?' · 갱신 지연':''))),
+   badge,canvas,
+   h('p',{class:'reason'},ram('최근 24개월 중 '+data.length+'개월 · 최저 '+fmt(lo)+' · 최고 '+fmt(hi))),
+   h('details',null,h('summary',null,'월별 표와 출처'),
+    h('p',null,ram(source)),
+    h('p',null,ram(release?(release.kind==='REVISION'?'수정':'최초')+' 기록 '+new Date(release.at).toISOString().slice(0,16).replace('T',' ')+' UTC · '+(release.basis==='COLLECTION_TIME'?'수집 시각 기준':'제공처 기록 기준'):'선택 월의 공표 기록 없음')),
+    h('table',{class:'sc-stats'},h('thead',null,h('tr',null,h('th',{scope:'col'},'관측월'),h('th',{scope:'col'},'값'))),
+     h('tbody',null,points.slice().reverse().map((v,i)=>h('tr',null,h('th',{scope:'row'},ram(month(i))),h('td',null,ram(fmt(v)))))))),
+   ...notes.map(a=>h('p',{class:'reason',lang:'en'},a.text)));
+ }
+ paint();
+ return card('obs-months',{label:'미국 경기 월별 관측',cls:'sc-obs70'},privHead('미국 경기 · 월별 관측','근거선'),
+  reason('수정 반영 · '+macroBasis()+' · 경기 국면과 월별 경고등은 별도 자료가 필요합니다.'),choice,area);
+}
+const macroCards=()=>privSignedIn()?[economyCard(),phaseCard(),macroObservations70(),macroLive()?(MW.state==='ready'?monthlyCard():lightsCard()):null,
  cycleCard(),sectorCycleCard(),chainCard(),sensCard(),macroLive()?macroCard():placeholder(V.tab),judgeCard()]:[economyCard(),cycleCard(),sectorCycleCard(),chainCard(),sensCard(),phaseCard(),...(macroLive()?[MW.state==='ready'?monthlyCard():lightsCard(),macroCard()]:[placeholder(V.tab)]),judgeCard()].filter(Boolean);
 // Compare only archived observations at the calendar's own month ends.
 // No reconstruction with today's roster, no substitutions for missing months.
@@ -2521,7 +2841,91 @@ function drawGroupRatio70(c){
  g.clearRect(0,0,c.width,c.height);
  if(m.ratio!==null){g.fillStyle=W.getComputedStyle(root).getPropertyValue(m.accent).trim()||'#4984b8';g.fillRect(0,0,c.width*m.ratio,c.height);}
 }
-function opIndexText(P,sc,canvas){
+// A window must end at the displayed session. Never compress holes in the series.
+function groupMetric70(series,i,n,kind){
+ const count=n+(kind==='ma'?0:1);
+ if(i+1<count)return null;
+ const a=series.slice(i-count+1,i+1);
+ if(a.some(v=>!Number.isFinite(v)||v<=0))return null;
+ const sum=xs=>xs.reduce((acc,v)=>acc+v,0);
+ if(kind==='ma')return sum(a)/n;
+ if(kind==='mom')return (a[n]/a[0]-1)*100;
+ const changes=a.slice(1).map((v,j)=>v-a[j]);
+ if(kind==='rsi'){
+  const movement=sum(changes.map(Math.abs));
+  return movement?100*sum(changes.filter(v=>v>0))/movement:50;
+ }
+ const ret=changes.map((v,j)=>100*v/a[j]),mean=sum(ret)/n;
+ return Math.sqrt(sum(ret.map(v=>(v-mean)**2))/(n-1));
+}
+const indexOptions70=new WeakMap();
+// Keep derived membership in one session-only text node, independent of table geometry and URLs.
+function momentumMatches70(sc,months){
+ const section=privSection(privSignedIn(),'technical_indicators','일일 지표 준비 중');
+ if(section.wait)return section.wait;
+ const t=section.value,cols=t.columns.filter(c=>c.component_id==='value'&&c.unit==='PERCENT'&&c.indicator_id===['momentum',months+'m'].join('_'));
+ if(cols.length!==1)return '이 기간의 모멘텀 자료가 없습니다.';
+ const rows=rowsOf(sc),byId=new Map(t.rows.map(r=>[r.company_id,r]));
+ let n=0;
+ const hits=[];
+ for(const r of rows){
+  const item=byId.get(r.company_id),cell=item?.cells[cols[0].key];
+  if(!item||item.reason||!cell||cell.reason||!Number.isFinite(cell.value))continue;
+  n++;
+  if(cell.value>0)hits.push([codeOf(r),cell.value]);
+ }
+ hits.sort((a,b)=>b[1]-a[1]);
+ return [t.evaluation_day+(section.late?' · 갱신 지연':''),
+  '충족 '+hits.length+' / 판정 가능 '+n+' / 전체 '+rows.length,
+  n?'자료가 없는 기업 제외 · 수익률순':'판정할 수 있는 기업이 없습니다.',
+  ...hits.map(([code,v])=>code+'　'+dailyValue('PERCENT',v))].join('\n');
+}
+function momentumPanel70(sc){
+ const m=PV.positiveMonths;
+ if(!m||!privSignedIn())return null;
+ return card('mom-results',{label:'모멘텀 충족 기업'},head(m+'개월 모멘텀 > 0%'),
+  reason('현재 범위 · 아래 순위표의 다른 조건과 별도 집계'),
+  btn('clear-mom','모멘텀 조건 해제',()=>{delete PV.positiveMonths;render();}),
+  h('p',{class:'sc-tech-val sc-positive70'},ram(momentumMatches70(sc,m))));
+}
+function scopeIndicators70(canvas,days,sc){
+ const settings=PV.groupSettings||(PV.groupSettings=new Map());
+ const parent=sc.kind==='market'?'market':'sector:'+sc.sector,key=sc.kind==='industry'?'industry:'+sc.industry:parent;
+ const from=settings.get(key)||settings.get(parent)||settings.get('market')||{ma:2,rsi:1,mom:1,vol:1,hidden:{}};
+ const prefs={...from,hidden:{...from.hidden}};
+ const levels=days.map(d=>opNum(d.level)),end=levels.length-1;
+ const query=(k,n,i=end)=>groupMetric70(levels,i,n,k);
+ const tail=(k,n)=>levels.slice(-60).map((_,i,a)=>query(k,n,end-a.length+1+i));
+ const pair=[[5,20],[10,40],[20,60]][prefs.ma],rsi=[[9,65,35],[14,70,30],[21,75,25]][prefs.rsi];
+ const avg=pair.map(n=>tail('ma',n));
+ indexOptions70.set(canvas,{ma:prefs.hidden.ma?[]:pair,averages:prefs.hidden.ma?[]:avg});
+ const num=(x,suffix='')=>Number.isFinite(x)?fx(x,2)+suffix:'—';
+ const row=(k,title,detail,choices)=>{
+  const off=!!prefs.hidden[k],keyBtn='gopt-'+k;
+  const select=(id,fn)=>{fn();settings.set(key,prefs);render();root.querySelector('[data-k="'+id+'"]')?.focus({preventScroll:true});};
+  return h('div',{class:'sc-gopt-row'},
+   chip(keyBtn,title,!off,()=>select(keyBtn,()=>{prefs.hidden[k]=!off;}),{'aria-label':title+' 표시'}),
+   h('div',{class:'sc-gopt-choices',role:'group','aria-label':title+' 계산 조건'},...choices.map((name,i)=>chip(keyBtn+i,name,prefs[k]===i,()=>select(keyBtn+i,()=>{prefs[k]=i;})))),
+   off?null:h('div',{class:'sc-gopt-detail'},ram(detail)));
+ };
+ const windows=[63,126,252],mom=windows[prefs.mom],vol=windows[prefs.vol];
+ const rsiCanvas=h('canvas',{class:'sc-priv-chart sc-gidx-chart',width:'720',height:'128',dataset:{gidxChart:''},role:'img','aria-label':'RSI 0~100 · 상하 기준선과 최근 최대 60일'});
+ groupSeries70.set(rsiCanvas,tail('rsi',rsi[0]).map(level=>({level})));
+ indexOptions70.set(rsiCanvas,{averages:[],bounds:rsi.slice(1)});
+ return h('div',{class:'sc-gopt'},
+  h('div',{class:'sc-comparerow70'},h('strong',null,'지표 설정'),settings.has(key)?btn('gopt-reset','설정 초기화',()=>{settings.delete(key);render();}):h('small',null,sc.kind==='market'?'기본 설정':'상위 설정 적용')),
+  row('ma','이동평균',pair.map(n=>n+'일 '+num(query('ma',n))).join('  /  '),['5·20일','10·40일','20·60일']),
+  row('rsi','RSI',rsi[0]+'일 '+num(query('rsi',rsi[0]))+' · 기준 '+rsi[1]+' / '+rsi[2],['9일','14일','21일']),
+  prefs.hidden.rsi?null:rsiCanvas,
+  row('mom','모멘텀',mom+'거래일 수익률 '+num(query('mom',mom),'%'),['3개월','6개월','12개월']),
+  row('vol','변동성',vol+'거래일 · 일간 표준편차 '+num(query('vol',vol),'%'),['63일','126일','252일']),
+  h('small',null,'지표명으로 켜고 끄기 · 민감 → 보통 → 완만 · — 는 연속 자료 부족'),
+  chip('gopt-positive',([3,6,12][prefs.mom])+'개월 모멘텀 > 0% · '+(PV.positiveMonths===[3,6,12][prefs.mom]?'조건 해제':'리더보드에 표시'),PV.positiveMonths===[3,6,12][prefs.mom],()=>{
+   const m=[3,6,12][prefs.mom];
+   PV.positiveMonths=PV.positiveMonths===m?null:m;render();
+  }));
+}
+function opIndexText(P,sc,canvas,history){
  const s=privSection(P,'operating_pack','운영 기업 묶음 준비 중');if(s.wait)return s.wait;
  const api=OPV();if(!api)return'운영 묶음을 읽는 부품이 없습니다';
  const kind=sc.kind==='industry'?'industry':sc.kind==='sector'?'sector':'market',id=kind==='industry'?sc.industry:kind==='sector'?sc.sector:null;
@@ -2532,19 +2936,22 @@ function opIndexText(P,sc,canvas){
  // by an earlier session's reading.
  const ok=(d)=>opNum(d.level)!==null&&Number.isFinite(opNum(d.level)),days=x.days.filter(ok);
  if(!x.days.length||!days.length)return'그룹 지수 값이 없습니다';
+ if(history)history.days=x.days;
  groupSeries70.set(canvas,x.days.slice(-60));
  const last=x.days[x.days.length-1],prev=days[days.length-1],chg=opNum(last.change),num=(v)=>v===null||v===undefined?'값 없음':v;
  return[(ok(last)?'지수 '+fx(opNum(last.level),1):'지수 값 없음 · 마지막 값 '+fx(opNum(prev.level),1)+' ('+prev.day+')')+' (첫날 '+days[0].day+' = 100) · 오늘 '+(chg===null||!Number.isFinite(chg)?'값 없음':(chg>0?'+':chg<0?'−':'')+fx(Math.abs(chg),2)+'%'),
   '상승 '+num(last.up)+' / 평가 가능 '+num(last.evaluable)+' · 구성 '+last.members+'곳 · 기준일 '+last.day+(s.late?' · 갱신 지연':''),
   (x.label||'')+' · 값 있는 날 '+days.length+'일'].join('\n');
 }
-function opIndexBlock(sc){
+function opIndexBlock(sc,technical=false){
  const canvas=h('canvas',{class:'sc-priv-chart sc-gidx-chart',width:'720',height:'200',dataset:{gidxChart:''},role:'img','aria-label':'비공개 그룹 지수와 이동평균 · 지수 값은 위 문장에 있습니다'});
- const P=privSignedIn(),text=opIndexText(P,sc,canvas);
+ const history={},P=privSignedIn(),text=opIndexText(P,sc,canvas,history);
+ const controls=technical?scopeIndicators70(canvas,history.days||[],sc):null;
+ const ma=technical?indexOptions70.get(canvas).ma:[5,20];
  return h('div',{class:'sc-gidx',dataset:{gidx:''}},h('p',{class:'sc-sub-title'},'그룹 지수 · 비공개 · KIS 기준'),
   h('p',{class:'sc-tech-val'},ram(text)),
   h('div',{class:'sc-idx-pair70'},groupChanges70(canvas),
-   h('div',null,h('div',{class:'sc-idx-key70'},h('b',null,'지수'),h('span',null,'5일'),h('span',null,'20일'),'최대 60일'),canvas)));
+   h('div',null,h('div',{class:'sc-idx-key70'},h('b',null,'지수'),...ma.map(n=>h('span',null,n+'일')),'최대 60일'),canvas)),controls);
 }
 function groupChanges70(series){
  const cv=h('canvas',{class:'sc-priv-chart sc-changes70',width:'720',height:'200',role:'img','aria-label':'최근 최대 30거래일 등락률 · 위는 상승, 아래는 하락'});
@@ -2575,14 +2982,15 @@ function drawGroupIndex(c){
  // A single session is a valid reading too (Codex #770): one dot in the middle; an empty or all-missing series draws nothing.
  const d=groupSeries70.get(c)||[];if(!d.length){if(!c.classList.contains('sc-spark70'))canvasNote(g,Wd,Ht,'차트 없음 · 설명 참고');return;}
  const v=d.map(x=>{const n=opNum(x.level);return n!==null&&Number.isFinite(n)?n:null;}),have=v.filter(y=>y!==null);if(!have.length){if(!c.classList.contains('sc-spark70'))canvasNote(g,Wd,Ht,'차트 없음 · 설명 참고');return;}
- const averages=c.classList.contains('sc-spark70')?[]:['ma5','ma20'].map(k=>d.map((x,i)=>v[i]===null?null:opNum(x[k])));
- const all=have.concat(...averages).filter(Number.isFinite);
+ const opt=indexOptions70.get(c),averages=opt?opt.averages:c.classList.contains('sc-spark70')?[]:['ma5','ma20'].map(k=>d.map((x,i)=>v[i]===null?null:opNum(x[k])));
+ const all=opt?.bounds?[0,100]:have.concat(...averages).filter(Number.isFinite);
  const lo=Math.min(...all),hi=Math.max(...all),X=i=>d.length<2?Wd/2:12+(Wd-24)*i/(d.length-1),Y=y=>Ht-20-(Ht-36)*(hi===lo?.5:(y-lo)/(hi-lo));
  const plot=(values,color,dash)=>{
  g.strokeStyle=g.fillStyle=css.getPropertyValue(color).trim()||ink;g.lineWidth=1.8;g.lineJoin='round';g.setLineDash(dash);
  let run=[];const flush=()=>{if(run.length===1){g.beginPath();g.arc(X(run[0]),Y(values[run[0]]),2.5,0,7);g.fill();}else if(run.length>1){g.beginPath();run.forEach((i,k)=>k?g.lineTo(X(i),Y(values[i])):g.moveTo(X(i),Y(values[i])));g.stroke();}run=[];};
  values.forEach((y,i)=>{if(!Number.isFinite(y))flush();else run.push(i);});flush();
  };
+ if(opt?.bounds)opt.bounds.forEach(n=>plot(v.map(()=>n),'--muted',[5,6]));
  averages.forEach((line,i)=>plot(line,i?'--g':'--v-ink',i?[9,5]:[]));
  plot(v,'--tech-price',[]);
 }
@@ -2763,7 +3171,7 @@ function keepTabInView(){
  if(b.left<a.left||b.right>a.right)row.scrollLeft+=b.left-a.left-(a.width-b.width)/2;
 }
 // Draws every private chart on the page from RAM (after each render; a canvas holds pixels, not document text or attributes).
-W.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(root.querySelector('.sc-wave70,.sc-rev70,.sc-ring70'))render();else if(privSignedIn())drawPrivateCharts();});
+W.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(root.querySelector('.sc-wave70,.sc-rev70,.sc-ring70,.sc-obs70'))render();else if(privSignedIn())drawPrivateCharts();});
 function drawPrivateCharts(){
  for(const c of root.querySelectorAll('canvas[data-tech-chart]'))drawTechChart(c);
  for(const c of root.querySelectorAll('canvas[data-radar-chart]'))drawRadar(c);
@@ -3581,6 +3989,65 @@ function askCard(company){
 }
 // Session-only allocation worksheet. No inferred holdings, prices, FX or external writes.
 // Weights are integer hundredths of a percentage point. Scores come from the signed-in edition.
+// Explicitly selected personal fields only. Never serialize the screen, a data pack or a valuation model.
+function personalFile70(kind,id,read,preview,apply){
+ if(!privOnly()||!M.live||!privSignedIn())return null;
+ const owner=PV,sig=AUTH.sig,edition=M;
+ const status=ram(''),slot=h('div',{class:'sc-row'}),weights=kind==='allocation';
+ const name=weights?'비중':'판단 기록';
+ let pending=null,request=0;
+ const same=()=>box.isConnected&&M===edition&&PV===owner&&sig!==null&&sig===sigNow()&&AUTH.mode==='live'&&privSignedIn()&&V.path.company===id;
+ const file=h('input',{type:'file',accept:'.txt,text/plain','aria-label':name+' 파일 선택',dataset:{k:kind+'-read'}});
+ const schema='personal-'+kind+'/1',maxBytes=1024*1024;
+ const subject=weights?null:id;
+ const say=t=>{status.textContent=t;};
+ function save(e){
+  if(!same())return;
+  try{
+   W.IS2.action.run(e,'WRITE',()=>{
+    const rows=read();
+    if(!weights&&rows.length&&!noteRows70(rows)){say('저장할 수 없습니다. 기록 수(최대 500개)와 입력한 PER을 확인하세요.');return;}
+    if(!rows.length){say('저장할 '+name+'이 없습니다. 먼저 입력을 반영하세요.');return;}
+    const blob=new Blob([JSON.stringify({schema,subject,rows})],{type:'text/plain'});
+    if(blob.size>maxBytes){say('파일이 1MB를 넘어 저장할 수 없습니다.');return;}
+    const url=URL.createObjectURL(blob);
+    try{const link=h('a',{href:url,download:'investment-'+kind+'.txt'});link.click();say('파일 저장을 요청했습니다. 다운로드 목록을 확인하세요.');}
+    finally{W.setTimeout(()=>URL.revokeObjectURL(url),15000);}
+   });
+  }catch(_){say('파일 저장을 시작할 수 없습니다. 브라우저 설정을 확인하세요.');}
+ }
+ file.onchange=async()=>{
+  const f=file.files?.[0],seq=++request;
+  pending=null;slot.replaceChildren();file.value='';
+  if(!f||!same())return;
+  say('파일 확인 중');
+  try{
+   if(f.size>maxBytes||!f.size)throw Error();
+   const doc=JSON.parse(await f.text());
+   if(seq!==request||!same())return;
+   if(!doc||doc.schema!==schema||doc.subject!==subject||Object.keys(doc).length!==3||!Array.isArray(doc.rows)||!doc.rows.length)throw Error();
+   const parsed=preview(doc.rows);
+   if(!parsed)throw Error();
+   pending=parsed;
+   say(name+' '+doc.rows.length+'건 확인 · '+(weights?'기존 입력을 유지하고 겹치지 않는 종목만 추가합니다.':'현재 입력은 그대로 두고 이력에 추가합니다.'));
+   slot.replaceChildren(btn(kind+'-import','확인 후 추가',e=>{
+    if(!e.isTrusted||!same()||!pending)return;
+    const next=pending;pending=null;slot.replaceChildren();say(apply(next));
+   }),btn(kind+'-cancel','취소',()=>{pending=null;slot.replaceChildren();say('가져오기를 취소했습니다.');}));
+  }catch(_){if(seq===request&&same())say('가져올 수 없습니다. 파일 종류·종목·항목과 1MB 제한을 확인하세요.');}
+ };
+ const box=h('details',{class:'sc-file70'},h('summary',{dataset:{k:kind+'-files'}},name+' 파일 저장·불러오기'),
+  reason((weights?'직접 입력한 종목 코드와 비중만':'기록한 종목 코드, 메모, 목표, 직접 입력한 주당 가치와 PER만')+' 텍스트 파일(.txt)으로 저장합니다. 공용 기기에서는 저장하지 마세요. 비공개 시세·계정 정보는 메모에 적지 마세요.'),
+  btn(kind+'-export',name+' 파일 저장',save),h('label',null,'이 기기에서 불러오기',file),h('div',{role:'status'},status),slot);
+ return box;
+}
+function noteRows70(rows){
+ const keys=['at','note','business','tech','why','target','fair','per'];
+ if(rows.length>500||!rows.every(v=>v&&Object.keys(v).length===keys.length&&keys.every(k=>typeof v[k]==='string'&&v[k].length<=400)&&
+  v.at.length>0&&v.at.length<=64&&(!v.target||/^\d{1,2}(?:\.\d)?$/.test(v.target))&&
+  (!v.fair||(/^\d{1,9}(?:\.\d{1,2})?$/.test(v.fair)&&Number(v.fair)>=.1))&&(!v.per||/^\d{1,12}(?:\.\d+)?$/.test(v.per)&&v.per.length<=15)))return null;
+ return rows.map(({at,...v})=>({at,values:{...v,model:'dcf',assume:{},source:'개인 파일에서 불러옴'}}));
+}
 function pfDraft70(){
  const id=V.path.company,selected=id&&M.byId.get(id);
  const draft=PV.pf70||(PV.pf70={weights:new Map(),code:'',weight:'',message:'',owner:null});
@@ -3625,34 +4092,65 @@ function pfDraft70(){
   choices,btn('pf-apply','추가 · 수정',applyWeight),h('div',{role:'status'},status));
  const keys=['total','q','g','v'];
  const line=(label,value)=>h('div',{class:'sc-pf-source'},h('dt',null,ram(label)),h('dd',null,ram(value)));
+ const sc=scope(),members=new Set(rowsOf(sc).map(r=>r.company_id));
+ const inside=all.filter(({r})=>selected?r.company_id===id:members.has(r.company_id));
+ const canNarrow=!!selected||sc.kind!=='market',narrow=canNarrow&&!!draft.narrow;
+ const shown=narrow?inside:all,shownTotal=sum(shown),highest=shown[0]?.w||1;
+ const pick=(key,label,v)=>chip(key,label,narrow===v,()=>{draft.narrow=v;render();});
  const stats=keys.map(key=>{
-  const valid=all.filter(({r})=>r[key]!=null&&r[key]!==''&&Number.isFinite(Number(r[key]))),base=sum(valid);
+  const valid=shown.filter(({r})=>r[key]!=null&&r[key]!==''&&Number.isFinite(Number(r[key]))),base=sum(valid);
   return {value:base?fx(valid.reduce((v,x)=>v+Number(x.r[key])*x.w,0)/base,1):'—',base};
  });
  const scoreTable=h('table',{class:'sc-stats'},
   h('thead',null,h('tr',null,...['점수','종합','Q','G','V'].map(x=>h('th',{scope:'col'},x)))),
   h('tbody',null,h('tr',null,h('th',{scope:'row'},'가중평균'),...stats.map(x=>h('td',null,ram(x.value)))),
    h('tr',null,h('th',{scope:'row'},'반영 비중'),...stats.map(x=>h('td',null,ram(pct(x.base)))))));
- const sc=scope(),members=new Set(rowsOf(sc).map(r=>r.company_id));
- const local=selected?weights.get(id)||0:sum(all.filter(x=>members.has(x.r.company_id)));
+ const meter=(w,max)=>h('span',{class:'sc-weight-track','aria-hidden':'true'},h('i',{style:{width:(100*w/max)+'%'}}));
  const split=(key,groups,label)=>{
   const pieces=new Map();
-  for(const {r,w} of all){const k=r[key];pieces.set(k,(pieces.get(k)||0)+w);}
-  return h('details',null,h('summary',null,label+'별 비중'),h('dl',null,...[...pieces].sort((a,b)=>b[1]-a[1]).map(([k,w])=>line(groups.get(k)?.name||'분류 미제공',pct(w)))));
+  for(const {r,w} of shown){const k=r[key];pieces.set(k,(pieces.get(k)||0)+w);}
+  return h('details',null,h('summary',null,label+'별 비중 · '+pieces.size+'개'),
+   ...[...pieces].sort((a,b)=>b[1]-a[1]).map(([k,w])=>h('div',{class:'sc-weight-line'},ram(groups.get(k)?.name||'분류 미제공'),meter(w,10000),ram(pct(w)))));
  };
- const list=all.map(({r,w},i)=>h('li',null,
-  h('strong',null,ram(codeOf(r)+' · '+shortName(r)+'　'+pct(w))),
-  h('small',null,ram(['종합','Q','G','V'].map((label,j)=>label+' '+(num(r[keys[j]])??'—')).join(' · '))),
+ const rows=shown.map(({r,w},i)=>h('tr',null,
+  h('th',{scope:'row'},btn('pf-home-'+i,ram(codeOf(r)),()=>{V.tab='leaderboard';openCompany(r.company_id);})),
+  h('td',null,ram(pct(w)),meter(w,highest)),...keys.map(k=>h('td',null,ram(r[k]==null||r[k]===''?'—':num(r[k])??'—')))));
+ const list=shown.map(({r,w},i)=>h('li',null,
+  h('strong',null,ram(shortName(r)+'　'+pct(w))),
   h('div',{class:'sc-row'},btn('pf-edit-'+i,'수정',()=>edit(r)),btn('pf-remove-'+i,'제거',()=>{
    weights.delete(r.company_id);draft.message=codeOf(r)+' 제거';draft.weight=draft.code='';render();
   }))));
- return h('div',null,h('h3',null,'직접 입력 · 전체 비중 분석'),
-  reason('계정 장부와 분리된 개인 가정입니다. 자료 다시 읽기·새로고침·로그아웃 시 삭제됩니다.'),
-  editor,h('dl',null,selected?line(codeOf(selected)+' 입력 비중',pct(local)):sc.kind==='market'?null:line('현재 범위 비중',pct(local)),line('입력 '+all.length+'종목',pct(total)),line('미배정',pct(10000-total)),
-   line(all.length>=3?'상위 3종목':'최대 종목',all.length?pct(sum(all.slice(0,all.length>=3?3:1))):'—')),
-  all.length?[split('sector_id',M.sectors,'섹터'),split('industry_id',M.industries,'산업'),
-   h('div',{class:'scroll'},scoreTable),reason('공통 점수 · 기준일 '+M.population.evaluation_day+' · 각 점수가 있는 종목의 비중 합으로 나눕니다. 미산출은 —로 표시합니다.'),
-   h('ul',{class:'sc-fin-guide'},...list)]:null);
+ function parseWeights(rows){
+  if(rows.length>M.rows.length)return null;
+  const map=new Map();let subtotal=0;
+  for(const row of rows){
+   if(!Array.isArray(row)||row.length!==2||!M.byId.has(row[0])||map.has(row[0])||!Number.isInteger(row[1])||row[1]<1)return null;
+   map.set(row[0],row[1]);subtotal+=row[1];
+  }
+  return subtotal<=10000?map:null;
+ }
+ function addWeights(map){
+  const incoming=[...map].filter(([key])=>!weights.has(key));
+  if(!incoming.length)return '이미 입력한 종목입니다. 기존 비중은 유지했습니다.';
+  if(total+incoming.reduce((a,[,v])=>a+v,0)>10000)return '전체 비중이 100%를 넘어 가져오지 않았습니다.';
+  for(const [key,v] of incoming)weights.set(key,v);
+  draft.message=incoming.length+'종목 추가 · 기존 비중 유지';draft.narrow=false;render();
+  return draft.message;
+ }
+ const metric=(label,value)=>h('div',null,h('small',null,label),h('b',null,ram(value)));
+ return h('div',{class:'sc-weights70'},h('h3',null,'내 포트폴리오 · 직접 입력'),
+  reason('계정 장부와 분리된 개인 가정입니다. 다시 읽기·새로고침·로그아웃 전에 파일로 저장하세요.'),
+  canNarrow?h('div',{class:'sc-row'},pick('pf-all','전체',false),pick('pf-scope',selected?codeOf(selected):'현재 범위',true)):null,
+  h('div',{class:'sc-pf-stats70'},metric('입력 종목',shown.length+'개'),metric('전체 대비',pct(shownTotal)),
+   metric(shown.length>=3?'상위 3종목':'최대 종목',shown.length?pct(sum(shown.slice(0,shown.length>=3?3:1))):'—')),
+  shown.length?[split('sector_id',M.sectors,'섹터'),split('industry_id',M.industries,'산업'),
+   h('div',{class:'scroll'},scoreTable),reason('공통 점수 · '+M.population.evaluation_day+' · 점수가 있는 종목의 비중 합으로 나눕니다.'),
+   h('div',{class:'scroll sc-pf-table70',tabindex:'0',role:'region','aria-label':'종목별 비중과 점수'},
+    h('table',{class:'sc-stats'},h('thead',null,h('tr',null,...['기업','비중','종합','Q','G','V'].map(k=>h('th',{scope:'col'},k)))),h('tbody',null,...rows))),
+   reason('기업 코드를 누르면 기업 홈으로 이동합니다. 종목 막대는 목록 내 최대 비중이 기준입니다.')]:reason(narrow?'선택한 범위에 입력한 종목이 없습니다.':'기업과 비중을 입력하면 점수와 집중도가 표시됩니다.'),
+  h('dl',null,line('전체 미배정',pct(10000-total))),editor,
+  personalFile70('allocation',id,()=>[...weights],parseWeights,addWeights),
+  h('ul',{class:'sc-fin-guide'},...list));
 }
 function portfolioReadiness(){
  const P=privSignedIn();
@@ -3664,8 +4162,7 @@ function portfolioReadiness(){
   return h('div',{class:'sc-pf-source'},h('dt',null,label),h('dd',null,status));
  });
  return card('portfolio',{label:'포트폴리오'},privHead('포트폴리오','소유자 전용'),
-  h('p',{class:'pending'},'계정 평가 비중은 산출 전입니다 · 보유가 없다는 뜻이 아닙니다'),
-  pfDraft70(),h('details',null,h('summary',null,'계정 장부 연결 상태'),h('dl',{class:'sc-pf-sources'},...rows),reason('종목 식별과 통화 환산이 검증되기 전에는 계정 비중과 가중 점수를 표시하지 않습니다.')));
+  pfDraft70(),h('p',{class:'pending'},'계정 평가 비중은 산출 전입니다 · 보유가 없다는 뜻이 아닙니다'),h('details',null,h('summary',null,'계정 장부 연결 상태'),h('dl',{class:'sc-pf-sources'},...rows),reason('종목 식별과 통화 환산이 검증되기 전에는 계정 비중과 가중 점수를 표시하지 않습니다.')));
 }
 function placeholder(tabId){
  if(tabId==='portfolio'&&M.live&&privOnly()&&privSignedIn())return portfolioReadiness();
@@ -3943,14 +4440,14 @@ function publicScreen(){
   const rows=rowsOf(sc);
   // Private-only: the edition itself is the owner's (V from KIS closes), so its own table with the filter and 내 설정 is the table.
  const prt=privSignedIn()&&!privOnly()?privRankTable(rows,sc):null;
-  return layout([bigCard(),PC.matches?null:smallCards(false),prt||rankTable({rows,sc})],PC.matches?smallCards(true):null,[filterPanel(false),previewCard()]);
+  return layout([momentumPanel70(sc),bigCard(),PC.matches?null:smallCards(false),prt||rankTable({rows,sc})],PC.matches?smallCards(true):null,[filterPanel(false),previewCard()]);
  }
  if(V.tab==='qgv'){
   if(sc.kind==='other')return layout([card('qgv',{label:'QGV 설정'},head('QGV 설정 · '+ST.OTHER_NAME),h('p',{class:'pending'},'「그 밖 (분류 전)」 묶음은 따로 설정하지 않습니다'))],smallCards(true),[]);
   return layout([qgvCard(),cmpCard(),personalCard(null)],smallCards(true),[]);
  }
  if(V.tab==='technical'&&privSignedIn()){
-  const group=sc.kind==='other'?null:card('tech-scope',{label:ST.title(M,V.path)},head(ST.title(M,V.path)),opIndexBlock(sc));
+  const group=sc.kind==='other'?null:card('tech-scope',{label:ST.title(M,V.path)},head(ST.title(M,V.path)),opIndexBlock(sc,true));
   return layout([group,PC.matches?null:smallCards(false),patFilterCard()],PC.matches?smallCards(true):null,[]);
  }
  return layout(promptTab()?[promptCard()]:newsLive()?[newsCard(),relSummaryCard(),opLive()?operatingCard():null].filter(Boolean):V.tab==='news'?[placeholder(V.tab),relSummaryCard()].filter(Boolean):V.tab==='macro'?macroCards():[placeholder(V.tab)],smallCards(true),[]);
