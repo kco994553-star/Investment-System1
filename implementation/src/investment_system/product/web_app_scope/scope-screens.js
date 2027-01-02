@@ -160,8 +160,8 @@ function band(){
    ' · 공개 V ',h('span',{dataset:{vStatus:v.stale?'stale':'fresh'}},v.label),
    connected()?(classified()?'':' · 섹터·하위 산업은 공개 분류 게시 전'):newsLive()?' · 뉴스·공시는 수집 범위 기업만':macroLive()?(MW.state==='ready'?' · 매크로는 월말 경고등 '+MW.doc.indicators.length+'개('+MW.doc.as_of_month+')와 근거선':' · 매크로는 공개 경고등 3개와 근거선'):promptTab()?' · 프롬프트는 고정본 (기업 자료와 무관)':V.tab==='technical'&&privSignedIn()?' · 기술적 분석은 로그인한 비공개 가격':' · 이 탭은 아직 연결 전 (예시 자료)');
  }
- return h('p',{class:'sc-band',role:'note',dataset:{band:'example'}},h('b',null,'예시 자료'),' · 실제 기업과 숫자가 아님 · ',p.name,' · 예시 기준일 ',p.evaluation_day,
-  privOnly()?[' · ',btn('gate-back','로그인 화면으로',()=>{M=null;AUTH.mode='gate';V.preview=null;V.sheet=false;render();focusKey('gate-login');})]
+ return h('p',{class:'sc-band',role:'note',dataset:{band:'example'}},h('b',null,'예시 자료'),h('span',null,' · 실제 기업과 숫자가 아님 · ',p.name,' · 예시 기준일 ',p.evaluation_day),
+  privOnly()?[btn('gate-back','로그인 화면으로',()=>{M=null;AUTH.mode='gate';V.preview=null;V.sheet=false;render();focusKey('gate-login');})]
    :LOAD.state==='failed'?h('span',{dataset:{liveFailed:LOAD.reason}},' · 공식 게시본을 읽지 못함 ('+LOAD.reason+')'):null);
 }
 function seg(label,cls,...buttons){return h('div',{class:'sc-seg'+(cls?' '+cls:''),role:'group','aria-label':label},...buttons);}
@@ -247,9 +247,34 @@ function search(){
  box.addEventListener('focusout',e=>{if(!box.contains(e.relatedTarget))res.hidden=true;});
  return box;
 }
+// The compact menu uses the same tab and path transitions as the scrolling tab strip.
+function menu70(){
+ const paths={
+  leaderboard:'M3 19h18 M5 15v-3h3v3 M11 15V5h3v10 M17 15V9h3v6',
+  qgv:'M3 6h8m5 0h5M3 12h2m5 0h11M3 18h9m5 0h4 M11 4h5v4h-5z M5 10h5v4H5z M12 16h5v4h-5z',
+  technical:'M4 4v16h16 M7 14l4-5 3 2 6-7',macro:'M2 12h5l3-8 5 16 3-8h4',
+  news:'M3 20V4h15v16H3ZM18 9h3v11M6 8h9M6 12h4M6 16h4M13 12h2v4h-2z',
+  portfolio:'M3 7h18v13H3zM8 7V4h8v3M3 12h18M11 12v2h2v-2',
+  prompts:'M3 4h18v14H9l-5 3v-3H3zM7 9h10M7 13h6'
+ };
+ const icon=d=>h('svg:svg',{width:18,height:18,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':1.8,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'},h('svg:path',{d}));
+ const trigger=h('button',{type:'button','aria-label':'전체 메뉴','aria-expanded':'false','aria-controls':'scope-links',dataset:{k:'all-menu'},onclick:()=>toggle(panel.hidden)},
+  h('span',{'aria-hidden':'true'}),h('b',null,'투자시스템'));
+ const panel=h('nav',{id:'scope-links',hidden:true,'aria-label':'화면 이동'},h('div',null,'화면 이동'),
+  ...ST.TABS.map(t=>h('button',{type:'button',dataset:{k:'jump-'+t.id},'aria-current':V.tab===t.id?'page':null,onclick:()=>{toggle(false);tab(t.id);}},icon(paths[t.id]),t.ko)),
+  h('button',{type:'button',dataset:{k:'jump-market'},onclick:()=>{toggle(false);go(ST.EMPTY);}},'전체 시장으로 이동'));
+ function toggle(open){
+  panel.hidden=!open;trigger.setAttribute('aria-expanded',String(open));
+  if(open)panel.querySelector('button').focus({preventScroll:true});
+  else trigger.focus({preventScroll:true});
+ }
+ return h('div',{class:'sc-menu70',onkeydown:e=>{if(e.key==='Escape'&&!panel.hidden){e.preventDefault();toggle(false);}},
+  onfocusout:e=>{if(!e.currentTarget.contains(e.relatedTarget)){panel.hidden=true;trigger.setAttribute('aria-expanded','false');}}},trigger,panel);
+}
 function top(){
  return h('header',{class:'sc-top'+(privOnly()?' sc-top-nozone':'')},
-  privOnly()?null:seg('구역','sc-zone',segBtn('zone-public','공개',V.zone==='public',()=>zone('public')),segBtn('zone-private','비공개',V.zone==='private',()=>zone('private'))),
+  menu70(),
+  privOnly()?h('span',{class:'sc-zone-label70'},M.live?'비공개':'예시 자료'):seg('구역','sc-zone',segBtn('zone-public','공개',V.zone==='public',()=>zone('public')),segBtn('zone-private','비공개',V.zone==='private',()=>zone('private'))),
   search(),
   h('nav',{class:'sc-tabs','aria-label':'탭'},h('div',{class:'sc-tabs-row',role:'tablist'},
    ...ST.TABS.map(t=>h('button',{type:'button',role:'tab',class:'sc-tab'+(t.id===V.tab?' sc-tab-on':''),'aria-selected':String(t.id===V.tab),
@@ -305,9 +330,8 @@ function bigCard(){
    reason('분류가 정해지지 않은 묶음이라 평균, 중앙값, 분위와 지수를 내지 않습니다. 순위는 전체 시장 순위'+(sc.sector?'와 섹터 안 순위':'')+'를 그대로 보입니다.'));
  }
  return card('big',{label:ST.title(M,V.path)},head(ST.title(M,V.path),single?h('span',{class:'pill sc-tag',dataset:{singleTag:''}},single):null),
-  criterion(),
   privSignedIn()?opIndexBlock(sc):reason(pz('그룹 지수·차트: 비공개 구역 전용 (가격 값)','그룹 지수·차트: 로그인 뒤 비공개 자료에서 봅니다 (가격 값)')),
-  groupStats(rows));
+  criterion(),groupStats(rows));
 }
 
 /* ---------- leaderboard: small cards ---------- */
@@ -320,13 +344,17 @@ function smallCards(pc){
  // Real data before the public classification file: no sector card is made up and none is borrowed from another classification.
  if(!list.length&&M.live&&V.path.company===null)return h('p',{class:'pending sc-left-none',dataset:{noClassification:''}},pz('섹터·하위 산업 카드는 공개 분류 파일이 게시된 뒤 열립니다 · 지금은 전체 시장 순위표만 있습니다','섹터·하위 산업 카드는 분류가 게시된 뒤 열립니다 · 지금은 전체 시장 순위표만 있습니다'));
  if(!list.length)return pc?h('p',{class:'reason sc-left-none'},'아래 범위가 없습니다 · 기업은 가운데 순위표에 있습니다'):null;
- return h('div',{class:'sc-smalls'+(pc?' sc-smalls-pc':''),dataset:{smalls:''}},...list.map((c,i)=>{
+ const technical=V.tab==='technical',withIndex=!!privSignedIn()&&(technical||V.tab==='leaderboard');
+ return h('div',{class:'sc-smalls'+(pc?' sc-smalls-pc':''),dataset:{smalls:''}},
+  h('div',{class:'sc-compare-head70'},h('b',null,V.path.sector===null?'섹터별 비교':'산업별 비교'),withIndex?h('span',null,'지수 · 최근 최대 40거래일 · 평가 가능한 기업 기준'):null),
+  ...list.map((c,i)=>{
   const rows=rowsOf(c.scope),st=c.other?null:A.stats(rows,'total'),key='small-'+i,open=!pc&&V.expanded===key;
-  const nums=h('span',{class:'sc-small-nums'},h('b',{class:'sc-small-name'},c.name),
-   h('span',null,'기업 '+rows.length),st?h('span',null,'종합 중앙값 ',st.median===null||st.median===undefined?h('span',{class:'na',title:'산출 가능 0'},'NA'):num(st.median)):null,
-   c.single?h('span',{class:'sc-small-tag'},c.single):null);
+  const nums=h('span',{class:'sc-small-nums'},
+   h('span',{class:'sc-comparerow70'},h('b',{class:'sc-small-name'},c.name),h('span',{class:'sc-small-tag'},rows.length+'곳')),
+   c.single?h('span',{class:'sc-small-tag'},c.single):null,
+   withIndex&&!c.other?groupSpark70(c.scope,rows,technical):null,
+   st&&!(withIndex&&technical)?h('span',{class:'sc-comparerow70 sc-score70'},'QGV 중앙값 ',h('b',null,st.median===null||st.median===undefined?h('span',{class:'na',title:'산출 가능 0'},'NA'):fx(Number(st.median),1))):null);
   const enter=()=>go(c.path);
-  if(!c.other&&privSignedIn()&&V.tab==='leaderboard')nums.appendChild(groupSpark70(c.scope));
   return h('div',{class:'sk sc-card sc-small'+(c.other?' sc-other':'')+(open?' sc-open':''),dataset:{card:'small',small:c.name}},
    h('button',{type:'button',class:'sc-small-btn',dataset:{k:key},'aria-expanded':pc?null:String(open),onclick:pc?enter:()=>{V.expanded=open?null:key;render();}},nums),ex(),
    open?h('div',{class:'sc-small-more'},
@@ -614,13 +642,55 @@ function summary(r){
    h('dt',null,'전체'),h('dd',{dataset:{rank:'market'}},rank('rank_market','종합 없음'),of('rank_market',nMarket))),
   r.total===null&&r.qg_reference_order!==null?h('p',{class:'reason',dataset:{qgRef:''}},'V 미산출 · 공식 QG 참고 순서 '+r.qg_reference_order):null];
 }
+// Owner dashboard, two scores from the same operating snapshot. Do not mix release dates.
+function ownerSummary70(r,P){
+ const s=privSection(P,'operating_pack','운영 기업 묶음 준비 중');
+ let x=null;
+ try{if(s.value)x=OPV().company(s.value,r.company_id);}catch(_){x=null;}
+ const price=PRICES[r.company_id],v=priceHeld(price)&&priceStands(P,price)&&price.value,bar=v&&v.bars?.at(-1);
+ const quote=bar&&bar.day===v.price_day&&Number.isFinite(Number(bar.close))&&Number(bar.close)>0?
+  (v.currency==='USD'?'$'+finNum(Number(bar.close),2):finNum(Number(bar.close),2)+' '+v.currency)+' · '+bar.day+(price.state==='STALE'?' · 지연':''):'종가 확인 전';
+ const aligned=x&&x.day===M.population.evaluation_day;
+ const pair=(title,a,b)=>h('tr',null,h('th',{scope:'row'},title),h('td',null,ram(a)),h('td',null,ram(b)));
+ return h('section',{class:'sc-owner70',dataset:{coScores:''}},
+  h('div',{class:'sc-quote70'},h('b',null,ram(quote)),ram(x?'당일 '+opPct(x.returns.today)+' · 6개월 '+opPct(x.returns.m6):'수익률 확인 전')),
+  h('table',{class:'sc-stats sc-co-scores'},
+   h('thead',null,h('tr',null,...['운영 비교','공통 기준','섹터별 기준'].map(t=>h('th',{scope:'col'},t)))),
+   h('tbody',null,...['total','q','g','v'].map((k,i)=>pair(['QGV 종합','Q 품질','G 성장','V 가치'][i],r[k]==null?'—':num(r[k]),aligned?opScore(x.sectorModel[k]):'—')),
+    pair('기준별 순위',aligned?opRank(x.ranks.market):'—',aligned?opRank(x.ranks.sectorModel):'—'))),
+  h('p',{class:'reason'},ram(x?'수익률 기준 '+x.day+(aligned?'':' · 기준일 차이로 운영 비교 보류')+(s.late?' · 갱신 지연':'')+baselineBeside():s.wait||'운영 비교 자료 없음')));
+}
+function fairSummary70(){
+ const id=V.path.company,d=PV.assumptions?.get(id),fair=Number(d?.fair);
+ if(!(fair>=.1&&fair<1e9&&/^\d{1,9}(?:\.\d{1,2})?$/.test(d.fair.trim())))return '내재가치 · 안전마진 계산 ↓';
+ const close=reviewClose70(privSignedIn(),id);
+ return '내재가치 $'+finNum(fair,2)+'　내 안전마진 '+(close>0?finNum((1-close/fair)*100,1)+'%':'—')+' ↓';
+}
+function companyShortcuts70(){
+ function jump(kind){
+  const panel=root.querySelector('[data-more="margin"]');
+  if(!panel)return;
+  panel.open=true;
+  const memo=panel.querySelector('.sc-memo70');
+  if(memo&&kind!=='value')memo.open=true;
+  const target=kind==='memo'?panel.querySelector('[data-k=assume-note]'):kind==='history'?panel.querySelector('.sc-history70'):panel.querySelector('summary');
+  if(target){target.focus({preventScroll:true});target.scrollIntoView({block:'center'});}
+ }
+ return h('div',{class:'sc-short70'},h('div',null,
+  btn('co-charts','핵심 차트',()=>{const t=root.querySelector('[data-card=core] .sc-title');if(t){t.tabIndex=-1;t.focus({preventScroll:true});t.scrollIntoView({block:'center'});}}),
+  btn('co-history','판단 이력',()=>jump('history')),btn('co-memo','메모',()=>jump('memo'))),
+  btn('value-open',ram(fairSummary70()),()=>jump('value')));
+}
 function companyCard(r){
- return card('company',{label:r.display_name},h('div',{class:'sc-card-head sc-co-head'},h('h2',{class:'sc-title'},r.display_name),ex(),favButton(r)),...(s=>[s[0],...axesBlock(r),slot('one-line','한 줄 사업 설명'),...s.slice(1)])(summary(r)),
-  privSignedIn()?btn('value-open','내재가치 · 안전마진 계산 ↓',()=>{
-   const panel=root.querySelector('[data-more="margin"]');if(!panel)return;
-   panel.open=true;panel.querySelector('summary').focus({preventScroll:true});panel.scrollIntoView({block:'center'});
-  }):null,
-  privSignedIn()?opCompanyBlock(r):reason(pz('가격, 등락과 차트는 비공개 구역에만 있습니다.','가격, 등락과 차트는 로그인 뒤 비공개 자료에서 봅니다.')),
+ const P=privSignedIn(),owner=!!(P&&privOnly()&&M.live),s=summary(r);
+ return card('company',{label:r.display_name,cls:owner?'sc-owner-home70':''},
+  h('div',{class:'sc-card-head sc-co-head'},h('h2',{class:'sc-title'},r.display_name),ex(),favButton(r)),
+  owner?h('details',{class:'sc-business70'},h('summary',null,'사업 구조와 핵심 지표'),s[0],...axesBlock(r),slot('one-line','한 줄 사업 설명')):[s[0],...axesBlock(r),slot('one-line','한 줄 사업 설명')],
+  ...(owner?[ownerSummary70(r,P),companyShortcuts70(),revenue70(r,finOf(r)),
+   h('div',{class:'sc-actions70'},btn('co-tech','기술 지표',()=>tab('technical')),btn('co-pf','포트폴리오',()=>tab('portfolio')),btn('co-qgv','QGV 상세',()=>tab('qgv'))),
+   h('details',null,h('summary',null,'순위와 운영 기준'),...s.slice(3),opCompanyBlock(r))]:s.slice(1)),
+  P&&!owner?companyShortcuts70():null,
+  owner?null:P?opCompanyBlock(r):reason(pz('가격, 등락과 차트는 비공개 구역에만 있습니다.','가격, 등락과 차트는 로그인 뒤 비공개 자료에서 봅니다.')),
   h('p',{class:'reason',dataset:{vSource:''}},M.live&&privOnly()?'V 출처: 비공개 공식 판 · '+vSource()+' · 가격 기준일 '+M.population.evaluation_day+baselineNote():M.live?'V 출처: 공식 게시본 · '+M.data.v_status.label+' · 가격 기준일 '+M.population.evaluation_day:'V 출처: 예시 자료'));
 }
 /* 기업 성격 두 축 · 꼬리표 (owner decisions 107 · 112–115 · 119; 위임 판단 4 · 7). The published part IS2ScopeParts.displayAxes reads
@@ -1145,13 +1215,72 @@ function finGuide(r){
 }
 
 // Only a personal assumption. Never derive fair value from a score, persist it, or reuse another issuer's quote.
+// V70 owner worksheet. No simulated companies, inferred cash flows or default rates.
+const MODELS70={
+ dcf:['현금흐름 할인','cf','net','shares','wacc','growth','g'],
+ cycle:['경기 정상화 DCF','rev','margins','tax','reinvest','net','shares','wacc','growth','g'],
+ bank:['초과이익','bv','roe','ke','g','capital'],
+ div:['배당 할인','div','ke','g','payout'],
+ reit:['동종 P/FFO','ffo','ffos','verified'],
+ per:['과거 PER','eps','months'],peer:['동종 PER','eps','peers']
+};
+const FIELDS70={
+ cf:'연간 기업 잉여현금흐름 (백만 $)',net:'순부채 (백만 $)',shares:'주식 수 (백만 주)',wacc:'가중평균자본비용 (%)',growth:'5년간 연 성장률 (%)',g:'영구 성장률 (%)',
+ rev:'매출 (백만 $)',margins:'연도별 영업이익률 (%) · 7년 이상',tax:'세율 (%)',reinvest:'재투자 (백만 $)',bv:'주당 순자산 ($)',roe:'정상 ROE (%)',ke:'자기자본비용 (%)',
+ capital:'규제자본 요건 확인',payout:'배당 지속 가능성 확인',verified:'보통주 귀속·조정 FFO 확인',
+ div:'연간 주당 배당 ($)',ffo:'주당 FFO ($)',ffos:'동종 리츠 P/FFO · 본인 제외 5개사 이상',eps:'주당 희석이익 ($)',
+ months:'월말 PER · 양수 36개월 이상',peers:'동종 PER · 본인 제외 발행사별 1개, 5개사 이상',
+ stability:'실적 변동 (%)',leverage:'순부채 / EBITDA (배)',buffer:'규제자본 여유 (%p)'
+};
+function scenarios70(k,raw){
+ const num=s=>/^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(s.trim())?Number(s):NaN;
+ const x={},missing=[];
+ for(const key of MODELS70[k].slice(1)){
+  const s=raw[key]||'',n={margins:7,ffos:5,months:36,peers:5}[key];
+  if(n){
+   const a=s.trim().split(/[,\s]+/).map(num).sort((a,b)=>a-b);
+   if(a.length<n||a.some(v=>!Number.isFinite(v)||(key!=='margins'&&v<=0)))missing.push(key);
+   x[key]=(a[(a.length-1)>>1]+a[a.length>>1])/2;
+  }else{
+   x[key]=num(s);
+   if(!Number.isFinite(x[key])||(!['net','growth','tax','g','reinvest'].includes(key)&&x[key]<=0))missing.push(key);
+  }
+ }
+ if(missing.length)return {why:'입력 확인 · '+missing.map(i=>FIELDS70[i]).join(' / ')};
+ const rel=['reit','peer','per'].includes(k),g=x.g/100;
+ if(k==='cycle'&&(x.tax<0||x.tax>100))return {why:'세율은 0~100% 범위로 입력하세요.'};
+ function value(z){
+  if(rel)return k==='reit'?x.ffo*x.ffos:x.eps*(k==='peer'?x.peers:x.months);
+  const r=((x.ke??x.wacc)-z)/100;
+  if(!(r>g&&g>=0))return NaN;
+  if(k==='div')return x.div*(1+g)/(r-g);
+  if(k==='bank'){const roe=(x.roe+z*1.5)/100;return roe>g?x.bv*(roe-g)/(r-g):NaN;}
+  let cf=k==='cycle'?x.rev*x.margins/100*(1-x.tax/100)-x.reinvest:x.cf;
+  const growth=(x.growth+z*2)/100;
+  if(!(cf>0&&growth> -1))return NaN;
+  let pv=0;
+  for(let i=1;i<=5;i++){cf*=1+growth;pv+=cf/(1+r)**i;}
+  return (pv+cf*(1+g)/(r-g)/(1+r)**5-x.net)/x.shares;
+ }
+ const values=(rel?[0]:[-1,0,1]).map(value);
+ if(values.some(v=>!Number.isFinite(v)||v<.1||v>=1e9))return {why:'산출 보류 · 모든 가정에서 할인율(초과이익 모형은 ROE도)은 영구 성장률보다 높아야 합니다. 현금흐름과 주당 가치 범위도 확인하세요.'};
+ const a=num(raw.stability||''),b=num(raw[k==='bank'?'buffer':'leverage']||'');
+ const risk=!rel&&Number.isFinite(a)&&a>=0&&Number.isFinite(b)?[a>25,k==='bank'?b<3:b>3,k==='cycle',(values[2]-values[0])/values[1]>.5]:null;
+ return {values,rel,risk};
+}
+function reviewClose70(P,id){
+ const x=PRICES[id];
+ if(!P||!privSignedIn()||!priceHeld(x)||!priceStands(P,x)||x.state==='STALE'||x.value?.currency!=='USD')return NaN;
+ const b=x.value.bars?.at(-1),price=Number(b?.close);
+ return b&&b.day===x.value.price_day&&Number.isFinite(price)&&price>0?price:NaN;
+}
 function valueBox70(){
  const P=privSignedIn(),id=V.path.company;
  if(!P||id===null)return reason(pz('가격을 쓰는 값이라 비공개 구역에만 나옵니다.','가격을 쓰는 값이라 로그인 뒤 사용할 수 있습니다.'));
  // Session RAM only. A draft stays with its security, even for issuers with several share classes.
  const saved=PV.assumptions||(PV.assumptions=new Map());
  const blank=()=>({fair:'',target:'',per:'',source:'',note:'',business:'',tech:'',why:''});
- if(!saved.has(id))saved.set(id,{...blank(),history:[]});
+ if(!saved.has(id))saved.set(id,{...blank(),history:[],model:'dcf',assume:{}});
  const draft=saved.get(id),fields={},result=ram(''),estimate=ram(''),status=ram(''),entries=h('div',null);
  const number=v=>/^\d+(?:\.\d+)?$/.test(v.trim())?Number(v):NaN;
  const money=v=>'$'+finNum(v,2);
@@ -1184,7 +1313,58 @@ function valueBox70(){
   draft.target=number(draft.target)===n?'':String(n);
   fields.target.value=draft.target;status.textContent='기록 전 변경 있음';update();
  }));
+ function worksheet(){
+  const options=h('select',{'aria-label':'평가 방식',dataset:{k:'model-kind'},onchange:()=>{draft.model=options.value;form();}},
+   ...Object.entries(MODELS70).map(([k,[name]])=>h('option',{value:k},name)));
+  const controls=h('div',{class:'sc-value-inputs'}),out=h('div',{class:'sc-cases70','aria-live':'polite'});
+  function form(){
+   options.value=draft.model;
+   const k=draft.model;
+   const keys=MODELS70[k].slice(1);
+   if(!['per','peer','reit'].includes(k))keys.push('stability',k==='bank'?'buffer':'leverage');
+   controls.replaceChildren(...keys.map(key=>{
+    const check=['verified','payout','capital'].includes(key),list=['ffos','months','peers','margins'].includes(key);
+    const el=h(list?'textarea':'input',{...(list?{rows:2}:{type:check?'checkbox':'text'}),maxlength:list?2500:16,
+     autocomplete:'off',spellcheck:'false',dataset:{k:'model-'+key},oninput:()=>{
+      draft.assume[key]=check?(el.checked?'1':''):el.value;compare();
+     }});
+    if(check)el.checked=draft.assume[key]==='1';else el.value=draft.assume[key]||'';
+    return h('label',{class:list||check?'sc-wide70':null},FIELDS70[key],el);
+   }));
+   compare();
+  }
+  function compare(){
+   const k=draft.model,{values,why,rel,risk}=scenarios70(k,draft.assume);
+   if(why){out.replaceChildren(reason(why));return;}
+   const close=reviewClose70(P,id);
+   const target=goalOK(draft.target)?number(draft.target):null;
+   const row=(...cells)=>h('div',{class:'sc-case70'},...cells.map(t=>ram(t)));
+   const items=values.map((value,i)=>{
+    const v=Number(value.toFixed(2)),name=rel?'배수':['보수','기준','낙관'][i];
+    const limit=target===null?null:Math.floor(Math.round(v*100)*(1000-Math.round(target*10))/1000)/100;
+    return h('button',{type:'button',dataset:{k:'case-'+i},onclick:()=>{
+     draft.fair=fields.fair.value=v.toFixed(2);
+     draft.source=MODELS70[k][0]+' · '+name+' · 직접 입력 · '+MODELS70[k].slice(1).map(key=>FIELDS70[key]+' '+draft.assume[key]).join(' / ');
+     status.textContent=name+' 가정을 적용했습니다.';update();
+    }},row(name,money(v),close>0&&Number.isFinite(close)?finNum((1-close/v)*100,1)+'%':'—',limit>0?money(limit):'—'));
+   });
+   const n=risk?15+5*risk.filter(Boolean).length:null;
+   out.replaceChildren(h('b',null,rel?'상대가치 비교':'가정별 비교'),row('가정','주당 가치','현재 마진','재검토가'),...items,
+    reason('행을 눌러 주당 가치에 적용하세요. 현재 마진은 유효한 달러 종가, 재검토가는 목표 입력이 필요합니다.'),
+    ...(!rel?(!risk?[reason('목표 제안 보류 · 실적 변동과 '+(k==='bank'?'규제자본 여유':'순부채 배수')+'를 입력하세요.')]:
+    [reason('개인 모형 기준 15% · '+risk.map((v,i)=>['실적 변동',k==='bank'?'자본 여유':'부채','경기 민감도','추정 폭'][i]+(v?' +5%p':' 유지')).join(' · ')),
+     btn('model-goal','목표 '+n+'% 적용',()=>{draft.target=fields.target.value=String(n);status.textContent='모형 목표 적용';update();})]):[]));
+  }
+  form();
+  return {form,compare,node:h('details',{class:'sc-model70'},h('summary',{dataset:{k:'model-open'}},'내재가치 추정 · 가정별 비교'),
+   reason('개인 가정 · 직접 입력한 자료로 계산합니다. 배수와 이익률은 쉼표로 구분하세요. 동종 자료는 같은 기준일의 서로 다른 발행사만 입력하세요.'),
+   options,controls,out,h('details',null,h('summary',null,'모형 가정과 기준'),reason('5년 현금흐름과 잔존가치를 할인하고 순부채를 차감합니다. 정상화 모형은 영업이익률 중앙값을 사용합니다. 보수·낙관은 할인율 ±1%p, 성장률 ∓2%p, 초과이익 모형은 ROE ∓1.5%p를 적용합니다. 배당 모형은 할인율만 조정합니다. 실적 변동 25% 초과, 부채 3배 초과(금융은 자본 여유 3%p 미만), 경기 정상화 방식, 추정 폭 50% 초과에 각각 5%p를 더합니다.')))};
+ }
+ const model=worksheet();
  function update(){
+  model.compare();
+  const short=root.querySelector('[data-k=value-open] [data-ram-price]');
+  if(short&&V.path.company===id)short.textContent=fairSummary70();
   const x=PRICES[id],fair=number(draft.fair),target=number(draft.target),valid=goalOK(draft.target);
   picks.forEach((el,i)=>el.setAttribute('aria-pressed',String(valid&&target===(i+1)*10)));
   estimate.textContent=eps===null?'상대가치 보류 · '+(data.why||'최근 연간 희석 EPS가 양수이고 주식분할을 반영한 달러 자료여야 합니다.'):
@@ -1221,7 +1401,7 @@ function valueBox70(){
   if(!draft.history.length)entries.append(reason('이 종목에 기록한 판단이 없습니다.'));
  }
  function restore(values,message){
-  Object.assign(draft,values);
+  Object.assign(draft,values,{model:values.model||'dcf',assume:{...values.assume}});model.form();
   for(const [k,el] of Object.entries(fields))el.value=draft[k];
   status.textContent=message;update();
  }
@@ -1232,16 +1412,18 @@ function valueBox70(){
   if(values.fair&&!fairOK(values.fair)||values.target&&!goalOK(values.target)){
    status.textContent='주당 가치와 목표 비율의 입력 범위를 확인하세요.';return;
   }
-  if(!values.fair&&!values.target&&!Object.keys(labels).some(k=>values[k])){
+  if(!values.fair&&!values.target&&!Object.keys(labels).some(k=>values[k])&&!Object.values(draft.assume).some(Boolean)){
    status.textContent='가정이나 메모를 먼저 입력하세요.';return;
   }
+  values.model=draft.model;values.assume={...draft.assume};
   const prev=draft.history[0];
-  if(prev&&Object.keys(values).every(k=>prev.values[k]===values[k])){status.textContent='최근 판단과 같습니다.';return;}
+  if(prev&&Object.keys(values).every(k=>JSON.stringify(prev.values[k])===JSON.stringify(values[k]))){status.textContent='최근 판단과 같습니다.';return;}
   draft.history.unshift({values,at:new Date().toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})+' KST'});
   history();status.textContent='이번 접속에만 기록했습니다 · '+draft.history.length+'건';
  }
  update();history();
  return h('div',{class:'sc-value-box'},reason('개인 가정 · QGV 제외 · 자료 다시 읽기·새로고침·연결 종료 시 가정과 이력 삭제'),
+  model.node,
   h('div',{class:'sc-value-inputs'},input('fair','주당 내재가치 ($)'),input('target','목표 안전마진 (%)')),
   h('div',{class:'sc-row',role:'group','aria-label':'목표 안전마진 선택'},...picks),
   h('div',{role:'status'},result),
@@ -1254,10 +1436,10 @@ function valueBox70(){
   h('details',null,h('summary',null,'계산 방법과 위험 점검'),
    reason('안전마진 = (1 − 종가 ÷ 주당 내재가치) × 100%. 재검토 가격 = 내재가치 × (1 − 목표 비율). 센트 미만은 버립니다.'),
    reason('실적 안정성, 부채 부담, 경기 민감도와 추정 오차를 확인해 목표를 선택하세요. 종가 도달 여부는 이 화면에서만 확인합니다.')),
-  h('details',{ontoggle:e=>{draft.open=e.target.open;},open:!!draft.open},h('summary',null,'통합 메모 · 판단 이력'),
+  h('details',{class:'sc-memo70',ontoggle:e=>{draft.open=e.target.open;},open:!!draft.open},h('summary',null,'통합 메모 · 판단 이력'),
    input('note','안전마진 근거',true),input('business','기업 분석',true),input('tech','기술적 분석',true),input('why','변경 이유와 재검토 조건',true),
    h('div',{class:'sc-row'},btn('assume-save','판단 기록',record),btn('assume-undo','되돌리기',()=>restore(draft.history[0]?.values||blank(),'마지막 기록으로 되돌렸습니다.'))),
-   h('strong',null,'이전 판단'),entries,
+   h('strong',{class:'sc-history70',tabindex:'-1'},'이전 판단'),entries,
    h('details',null,h('summary',null,'이 종목의 가정과 이력 삭제'),btn('assume-delete','모두 삭제 확인',e=>{
     draft.history.length=0;restore(blank(),'이 종목의 기록을 삭제했습니다.');history();e.currentTarget.closest('details').open=false;
    }))),
@@ -1273,7 +1455,7 @@ function revenue70(r,f){
  const samples=rows.map(row=>{
   const end=row.fiscal_period.end;
   const bar=bars.findLast(b=>b.day<=end);
-  const price=bar&&Date.parse(end)-Date.parse(bar.day)<=day*6&&Number(bar.close)>0?Number(bar.close):null;
+  const price=bar&&Number.isFinite(Number(bar.close))&&Date.parse(end)-Date.parse(bar.day)<=day*6&&Number(bar.close)>0?Number(bar.close):null;
   return{end,price,rev:row.value,row};
  });
  const base=samples.find(s=>s.price>0&&s.rev>0);
@@ -1283,27 +1465,69 @@ function revenue70(r,f){
  const text=ram(!same?'매출 단위·범위 불일치 또는 기간 중복 · 지수 비교 보류':!usable?'매출과 종가가 함께 있는 분기가 2개 이상 필요합니다.':
   base.end+' = 100 · 실선 매출 / 점선 종가'+(x.state==='STALE'?' · 가격 갱신 지연':''));
  const values=ram(samples.map(s=>s.end+' · '+(s.rev===null?finWhy(s.row.reason):finVal(s.rev,s.row.unit,s.row.currency))+' / '+(s.price===null?'종가 없음':finNum(s.price,2)+' '+x.value.currency)).join('\n'));
- const g=cv.getContext('2d');
- if(g&&usable){
+ const select=h('select',{'aria-label':'매출과 주가 조회 분기'},...rows.map((v,i)=>h('option',{value:String(i)},v.fiscal_period.end.slice(0,7))));
+ const ranges=[8,20].filter(n=>samples.length>n).concat(samples.length);
+ let chosen=samples.length-1,period=ranges[0],xs=[];
+ const buttons=ranges.map(n=>chip('rev-range-'+n,(n===samples.length?'전체 ':'')+n+'분기',n===period,()=>{period=n;inspect(Math.max(chosen,samples.length-n));}));
+ const read=[ram(''),ram('')],g=cv.getContext('2d');
+ const index=(v,b)=>v===null||!b?null:v/b*100;
+ const delta=(a,b)=>a===null||!(b>0)?'—':((a>b?'+':'')+finNum((a/b-1)*100,1)+'%');
+ function inspect(i){
+  if(!Number.isInteger(i)||i<0||i>=samples.length)return;
+  chosen=i;select.value=String(i);
+  if(i<samples.length-period)period=ranges.find(n=>i>=samples.length-n);
+  buttons.forEach((el,j)=>{el.classList.toggle('on',period===ranges[j]);el.setAttribute('aria-pressed',String(period===ranges[j]));});
+  const current=samples[i],prior=(num,key)=>{
+   const d=num===1?91:365;
+   const match=samples.slice(0,i).filter(s=>Math.abs((Date.parse(current.end)-Date.parse(s.end))/day-d)<=18);
+   return match.length===1?match[0][key]:null;
+  };
+  ['rev','price'].forEach((key,j)=>{
+   const now=current[key],idx=usable&&i>=samples.indexOf(base)?index(now,base[key]):null;
+   read[j].textContent=idx===null?'—':finNum(idx,1)+'\n전분기 '+delta(now,prior(1,key))+'\n전년 동기 '+delta(now,prior(4,key));
+  });
+  if(!g)return;
+  g.clearRect(0,0,640,260);
+  if(!usable){canvasNote(g,640,260,'비교 자료 확인 전');return;}
   const style=W.getComputedStyle(root),ink=style.getPropertyValue('--ink').trim(),accent=style.getPropertyValue('--q').trim();
-  const a=data.map(s=>s.rev===null?null:s.rev/base.rev*100),b=data.map(s=>s.price===null?null:s.price/base.price*100);
-  const points=a.concat(b).filter(Number.isFinite),lo=Math.min(...points),hi=Math.max(...points);
-  const time=data.map(s=>Date.parse(s.end)),X=i=>64+518*(time[i]-time[0])/(time[time.length-1]-time[0]||1),Y=v=>hi===lo?110:202-175*(v-lo)/(hi-lo);
-  g.font='22px sans-serif';g.fillStyle=ink;g.fillText(finNum(hi,0),2,25);if(lo!==hi)g.fillText(finNum(lo,0),2,209);
+  const series=samples.slice(-period),time=series.map(s=>Date.parse(s.end));
+  const [a,b]=['rev','price'].map(k=>series.map(s=>s.end<base.end?null:index(s[k],base[k])));
+  const points=a.concat(b).filter(Number.isFinite),lo=Math.min(100,...points),hi=Math.max(100,...points);
+  const X=j=>76+503*(time[j]-time[0])/(time.at(-1)-time[0]||1),Y=v=>hi===lo?110:202-175*(v-lo)/(hi-lo);
+  xs=series.map((_,j)=>X(j));
+  g.save();g.font='22px sans-serif';g.fillStyle=ink;g.strokeStyle=ink;
+  g.globalAlpha=.16;
+  for(const y of new Set([Y(hi),Y(lo),Y(100)]))g.fillRect(76,y,503,2);
+  g.fillRect(X(i-samples.length+period)-2,12,4,205);g.globalAlpha=1;
+  g.fillText(finNum(hi,0),2,Y(hi)+6,68);if(lo!==hi)g.fillText(finNum(lo,0),2,Y(lo)+6,68);
   g.textAlign='center';
-  for(const i of new Set([0,Math.floor((data.length-1)/2),data.length-1]))g.fillText(data[i].end.slice(2,7),X(i),247);
+  let last=-100;
+  xs.forEach((pos,j)=>{
+   if(j===xs.length-1||pos-last>107&&xs.at(-1)-pos>107){g.fillText(series[j].end.slice(2,7),pos,246);last=pos;}
+  });
   for(const [line,color,dash] of [[a,ink,[]],[b,accent,[10,6]]]){
    g.strokeStyle=color;g.fillStyle=color;g.lineWidth=3;g.setLineDash(dash);
-   line.forEach((v,i)=>{
+   line.forEach((v,j)=>{
     if(!Number.isFinite(v))return;
-    if(i&&Number.isFinite(line[i-1])&&time[i]-time[i-1]<130*day){
-     g.beginPath();g.moveTo(X(i-1),Y(line[i-1]));g.lineTo(X(i),Y(v));g.stroke();
+    if(j&&Number.isFinite(line[j-1])&&time[j]-time[j-1]<130*day){
+     g.beginPath();g.moveTo(X(j-1),Y(line[j-1]));g.lineTo(X(j),Y(v));g.stroke();
     }
-    g.fillRect(X(i)-3,Y(v)-3,6,6);
+    const radius=i===j+samples.length-period?7:4;
+    if(line===b)g.fillRect(X(j)-radius,Y(v)-radius,2*radius,2*radius);
+    else{g.beginPath();g.arc(X(j),Y(v),radius,0,Math.PI*2);g.fill();}
    });
   }
- }else if(g)canvasNote(g,640,260,'비교 자료 확인 전');
- return h('div',{class:'sc-rev70'},h('h3',{class:'sc-fc-title'},'매출·주가 추이'),text,cv,
+  g.restore();
+ }
+ cv.addEventListener('click',e=>{
+  if(!xs.length)return;
+  const rect=cv.getBoundingClientRect(),pos=(e.clientX-rect.left)*640/rect.width;
+  inspect(samples.length-period+xs.reduce((best,v,j)=>Math.abs(v-pos)<Math.abs(xs[best]-pos)?j:best,0));
+ });
+ select.addEventListener('change',()=>inspect(Number(select.value)));inspect(chosen);
+ return h('div',{class:'sc-rev70'},h('h3',{class:'sc-fc-title'},'매출·주가 추이'),text,
+  h('div',{class:'sc-row',role:'group','aria-label':'조회 기간'},...buttons),
+  h('div',{class:'sc-read70','aria-live':'polite'},select,...read.map((v,j)=>h('div',null,h('b',null,j?'■ 주가':'● 매출'),v))),cv,
   h('details',null,h('summary',null,'분기 마감일별 매출 / 종가'),values),
   reason('분기 말까지 7일 이내 마지막 관측 종가 · 주식 분할 등의 영향 가능 · 매출은 해당 분기의 사후 공시값'+baselineBeside()));
 }
@@ -1338,7 +1562,7 @@ function coreCharts(company){
  const item=(k,no,title,q,body)=>h('div',{class:'sc-fc sc-cc',dataset:{coreChart:k}},h('h3',{class:'sc-fc-title'},no+' '+title),h('p',{class:'sc-fc-line'},q),...body);
  // A reason that holds for the whole company (no file, outside it, example data) is said once here; the frames show a dash.
  const f=finOf(company);
- return card('core',{label:'핵심 차트'},head('핵심 차트'),reason('실적 → 경쟁력 → 주가 반응 → 실적 기대'),peerQuarter70(company),revenue70(company,f),
+ return card('core',{label:'핵심 차트'},head('핵심 차트'),reason('실적 → 경쟁력 → 주가 반응 → 실적 기대'),peerQuarter70(company),privOnly()&&M.live?null:revenue70(company,f),
   f.x?null:h('p',{class:'pending',dataset:{finWhy:''}},'① · ② · ④ '+f.why),
   h('div',{class:'sc-five'},
    item('fund','①','펀더멘털 추세','실적이 길게 좋아지고 있는가 · 매출, EPS, 영업이익률, FCF 마진, ROIC',finTrend(company)),
@@ -1904,7 +2128,47 @@ function rotationPast70(P,day,back){
  const group=ok&&r.status==='ROTATING'&&Object.hasOwn(CYCLE_GROUP_KO,r.current)?CYCLE_GROUP_KO[r.current]:
   ok&&r.status==='INDISTINCT'&&r.current===null?'뚜렷하지 않음':'자료 없음';
  const market=m&&m.status==='ESTIMATED'&&Object.hasOwn(PHASE_KO,m.phase)&&Number.isFinite(m.distance_from_sma200_pct)?m:null;
- return{text:d+' · 주도 '+group+' · 시장 '+(market?PHASE_KO[market.phase]:'자료 없음'),market,day:d};
+ return{leader:ok&&r.status==='ROTATING'&&Object.hasOwn(CYCLE_GROUP_KO,r.current)?r.current:null,text:d+' · 주도 '+group+' · 시장 '+(market?PHASE_KO[market.phase]:'자료 없음'),market,day:d};
+}
+// Match the four sectors of the V70 ring. Readings affect canvas pixels only.
+// The four accessible choices are fixed. Only a user choice filters the rows.
+function rotationRing70(rot,back,past){
+ const names=Object.keys(CYCLE_GROUP_KO);
+ const select=k=>{V.rotationGroup=V.rotationGroup===k?null:k;render();};
+ const canvas=h('canvas',{class:'sc-ring70',width:'1020',height:'624',role:'img',
+  'aria-label':'순환매 · 위쪽부터 시계 방향으로 초기, 중기, 후기, 방어. 아래 단추로 묶음 선택',
+  onclick:e=>{
+   const b=e.currentTarget.getBoundingClientRect(),x=(e.clientX-b.left)*340/b.width-170,y=(e.clientY-b.top)*208/b.height-104;
+   const r=Math.hypot(x,y);
+   if(r>=40&&r<=86)select(names[(Math.round(Math.atan2(y,x)*2/Math.PI)+5)%4]);
+  }});
+ const ctx=canvas.getContext('2d'),cur=rot?.status==='ROTATING'?rot.current:null,prior=back?past?.leader:rot?.previous;
+ if(ctx){
+  const style=W.getComputedStyle(root),ink=style.getPropertyValue('--ink').trim(),bg=style.getPropertyValue('--bg').trim();
+  ctx.scale(3,3);ctx.translate(170,104);ctx.textAlign='center';ctx.textBaseline='middle';
+  const label=(word,x,y,strong=false,color=ink)=>{
+   ctx.font=(strong?'700 ':'500 ')+'12px sans-serif';ctx.fillStyle=color;ctx.fillText(word,x,y);
+  };
+  const ready=rot&&['ROTATING','INDISTINCT'].includes(rot.status);
+  if(!ready&&!prior)label('순환매 판정 자료 없음',0,0);
+  else{
+   names.forEach((key,i)=>{
+    const a=(i-1)*Math.PI/2,d=42*Math.PI/180,now=key===cur,then=key===prior;
+    ctx.strokeStyle=ink;ctx.lineWidth=key===V.rotationGroup?3.5:2;
+    ctx.setLineDash(then&&!now?[5,4]:[]);ctx.beginPath();
+    ctx.arc(0,0,80,a-d,a+d);ctx.arc(0,0,46,a+d,a-d,true);ctx.closePath();
+    ctx.fillStyle=now?ink:bg;ctx.fill();ctx.stroke();
+    label(CYCLE_GROUP_KO[key],63*Math.cos(a),63*Math.sin(a),true,now?bg:ink);
+    if(now||then)label(now?'지금 주도':back?back+'개월 전':'한 달 전',[0,120,0,-120][i],[ -94,0,94,0 ][i],now);
+   });
+   label('순환매',0,-8,true);
+   label(cur?'진행 중':ready?'뚜렷하지 않음':'현재 자료 없음',0,9);
+  }
+ }
+ return h('div',{class:'sc-ring-wrap70'},canvas,
+  h('div',{class:'sc-row sc-time70',role:'group','aria-label':'순환매 섹터 묶음'},
+   names.map(k=>chip('rot-group-'+k,CYCLE_GROUP_KO[k],V.rotationGroup===k,()=>select(k)))),
+  h('p',{class:'sc-note70',role:'status'},V.rotationGroup?CYCLE_GROUP_KO[V.rotationGroup]+' 묶음 · 다시 누르면 전체 표시':'묶음을 누르면 해당 섹터만 표시합니다.'));
 }
 function phaseCard(){
  const P=privSignedIn();if(!P)return null;
@@ -1931,7 +2195,7 @@ function phaseCard(){
   h('thead',null,h('tr',null,...['섹터','현재','1개월','3개월'].map(t=>h('th',{scope:'col'},t)))),
   h('tbody',null,...PHASE_SECTORS.map(([id,ko,g])=>{
    const x=rot?.sectors?.[id],ok=x?.status==='ESTIMATED';
-   return h('tr',{dataset:{phaseSector:id}},
+   return h('tr',{dataset:{phaseSector:id},hidden:!!V.rotationGroup&&V.rotationGroup!==g},
     h('th',{scope:'row'},ko,h('span',{class:'sr-only'},' · '+CYCLE_GROUP_KO[g]+' 묶음'),
      h('span',{class:'sr-only sc-tech-val'},ram(sector(id)))),
     h('td',null,ram(ok?SECTOR_STATE_KO[x.state]||DASH : DASH)),
@@ -1945,9 +2209,10 @@ function phaseCard(){
   emptyRows('phase','시장 위치와 섹터 '+PHASE_SECTORS.length+'개',wait,
   h('p',{class:'sc-phase-line',dataset:{phaseLine:'market'}},ram(position)),
   h('p',{class:'sc-phase-line',dataset:{phaseLine:'rotation'}},ram(rotation)),
-  h('div',{class:'sc-row',role:'group','aria-label':'순환매 월말 비교'},
+  h('div',{class:'sc-row sc-time70',role:'group','aria-label':'순환매 월말 비교'},
    [0,3,6,12].map(n=>chip('rot-back-'+n,n?n+'개월 전':'지금',n===back,()=>{V.rotationBack=n;render();}))),
   h('p',{class:'sub','aria-live':'polite'},ram(past?past.text:back?DASH:'지난 월말의 주도 묶음과 시장 국면을 비교할 수 있습니다.')),
+  rotationRing70(rot,back,past),
   h('div',{dataset:{phaseSectors:''}},h('h3',{class:'sc-rel-sec'},'최근 거래일 기준 · 시장 대비'),table),
   h('details',{class:'sc-more-item'},h('summary',null,'한 달 전 상태와 미산출 사유'),
    PHASE_SECTORS.map(([id,ko,g])=>h('p',{class:'sc-tech-val'},h('b',null,ko+' · '+CYCLE_GROUP_KO[g]+' 묶음 '),ram(sector(id))))),
@@ -2222,19 +2487,39 @@ function opCompanyBlock(r){
 // The group index of the scope on screen; the drawn line reads the same days from GIDX.
 // Each canvas keeps its own series so a later card cannot replace an earlier line.
 const groupSeries70=new WeakMap();
-function groupSpark70(sc){
+// The ratio is drawn in the canvas, never in style, class, width or an ARIA attribute.
+const groupRatios70=new WeakMap();
+function groupRatio70(label,count,total,accent){
+ const ok=Number.isInteger(count)&&Number.isInteger(total)&&total>0&&count>=0&&count<=total;
+ const cv=h('canvas',{width:'320',height:'10',class:'sc-track70','aria-hidden':'true'});
+ groupRatios70.set(cv,{ratio:ok?count/total:null,accent});
+ return h('span',{class:'sc-ratio70'},h('span',{class:'sc-comparerow70'},label,h('b',null,ram(ok?Math.round(count*100/total)+'%':'—'))),
+  cv,h('span',{class:'sc-count70'},ram(ok?total+'곳 중 '+count+'곳':'자료 없음')));
+}
+function groupSpark70(sc,rows,technical){
  const P=privSignedIn(),k=sc.kind,id=k==='industry'?sc.industry:sc.sector;
- const canvas=h('canvas',{width:'320',height:'96',class:'sc-spark70','aria-hidden':'true'});
+ const canvas=h('canvas',{width:'320',height:'78',class:'sc-spark70','aria-hidden':'true'});
  const s=privSection(P,'operating_pack','지수 확인 전');
- let x=null;
- try{if(s.value&&(k==='industry'||k==='sector'))x=OPV().index(s.value,k,id);}catch(_){x=null;}
+ let x=null,companies=null;
+ if(s.value&&(k==='industry'||k==='sector')){
+  try{x=OPV().index(s.value,k,id);}catch(_){x=null;}
+  if(technical)try{companies=OPV().companies(s.value,rows.map(r=>r.company_id));}catch(_){companies=null;}
+ }
  const days=x&&!x.reason?x.days.slice(-40):[],last=days[days.length-1];
  const n=last?opNum(last.change):null;
- const ret=Number.isFinite(n)?(n>0?'+':'')+fx(n,2)+'%':'등락 미제공';
- const breadth=last&&Number.isInteger(last.up)&&Number.isInteger(last.evaluable)&&last.evaluable>0?
-  '상승 '+last.up+' / '+last.evaluable+'곳':'상승 수 미제공';
+ const ret=Number.isFinite(n)?(n>0?'▲ +':n<0?'▼ −':'')+fx(Math.abs(n),2)+'%':'—';
+ const valid=(companies||[]).map(c=>opNum(c.returns.m6.value)).filter(Number.isFinite);
  groupSeries70.set(canvas,days);
- return h('span',{class:'sc-spark-block'},canvas,ram(last?last.day+' · '+ret+'\n'+breadth+' · '+days.length+'거래일'+(s.late?' · 갱신 지연':'')+baselineBeside():'지수 확인 전'));
+ return h('span',{class:'sc-spark-block'},
+  h('span',{class:'sc-comparerow70'},'전일 대비',h('strong',null,ram(ret))),canvas,
+  groupRatio70('상승 기업',last?.up,last?.evaluable,'--q'),
+  technical?groupRatio70('6개월 수익률 > 0%',valid.filter(a=>a>0).length,valid.length,'--g'):null,
+  h('span',{class:'sc-spark-day70'},ram((last?last.day+' · '+days.length+'일':s.wait||x?.reason||'지수 미제공')+(s.late?' · 갱신 지연':'')+baselineBeside())));
+}
+function drawGroupRatio70(c){
+ const g=c.getContext('2d'),m=groupRatios70.get(c);if(!g||!m)return;
+ g.clearRect(0,0,c.width,c.height);
+ if(m.ratio!==null){g.fillStyle=W.getComputedStyle(root).getPropertyValue(m.accent).trim()||'#4984b8';g.fillRect(0,0,c.width*m.ratio,c.height);}
 }
 function opIndexText(P,sc,canvas){
  const s=privSection(P,'operating_pack','운영 기업 묶음 준비 중');if(s.wait)return s.wait;
@@ -2247,18 +2532,39 @@ function opIndexText(P,sc,canvas){
  // by an earlier session's reading.
  const ok=(d)=>opNum(d.level)!==null&&Number.isFinite(opNum(d.level)),days=x.days.filter(ok);
  if(!x.days.length||!days.length)return'그룹 지수 값이 없습니다';
- groupSeries70.set(canvas,x.days);
+ groupSeries70.set(canvas,x.days.slice(-60));
  const last=x.days[x.days.length-1],prev=days[days.length-1],chg=opNum(last.change),num=(v)=>v===null||v===undefined?'값 없음':v;
  return[(ok(last)?'지수 '+fx(opNum(last.level),1):'지수 값 없음 · 마지막 값 '+fx(opNum(prev.level),1)+' ('+prev.day+')')+' (첫날 '+days[0].day+' = 100) · 오늘 '+(chg===null||!Number.isFinite(chg)?'값 없음':(chg>0?'+':chg<0?'−':'')+fx(Math.abs(chg),2)+'%'),
   '상승 '+num(last.up)+' / 평가 가능 '+num(last.evaluable)+' · 구성 '+last.members+'곳 · 기준일 '+last.day+(s.late?' · 갱신 지연':''),
   (x.label||'')+' · 값 있는 날 '+days.length+'일'].join('\n');
 }
 function opIndexBlock(sc){
- const canvas=h('canvas',{class:'sc-priv-chart sc-gidx-chart',width:'720',height:'200',dataset:{gidxChart:''},role:'img','aria-label':'비공개 그룹 지수 선 · 값은 아래 문장에 있습니다'});
+ const canvas=h('canvas',{class:'sc-priv-chart sc-gidx-chart',width:'720',height:'200',dataset:{gidxChart:''},role:'img','aria-label':'비공개 그룹 지수와 이동평균 · 지수 값은 위 문장에 있습니다'});
  const P=privSignedIn(),text=opIndexText(P,sc,canvas);
  return h('div',{class:'sc-gidx',dataset:{gidx:''}},h('p',{class:'sc-sub-title'},'그룹 지수 · 비공개 · KIS 기준'),
-  canvas,
-  h('p',{class:'sc-tech-val'},ram(text)));
+  h('p',{class:'sc-tech-val'},ram(text)),
+  h('div',{class:'sc-idx-pair70'},groupChanges70(canvas),
+   h('div',null,h('div',{class:'sc-idx-key70'},h('b',null,'지수'),h('span',null,'5일'),h('span',null,'20일'),'최대 60일'),canvas)));
+}
+function groupChanges70(series){
+ const cv=h('canvas',{class:'sc-priv-chart sc-changes70',width:'720',height:'200',role:'img','aria-label':'최근 최대 30거래일 등락률 · 위는 상승, 아래는 하락'});
+ groupSeries70.set(cv,(groupSeries70.get(series)||[]).slice(-30));
+ return h('div',null,h('div',{class:'sc-idx-key70'},'일별 등락률 · 최대 30일'),cv);
+}
+function drawChanges70(c){
+ const g=c.getContext('2d');if(!g)return;
+ const w=c.width,y=c.height/2,css=W.getComputedStyle(root);
+ g.clearRect(0,0,w,c.height);
+ const d=(groupSeries70.get(c)||[]).map(a=>opNum(a.change)),valid=d.filter(Number.isFinite);
+ if(!valid.length){canvasNote(g,w,c.height,'등락률 미제공');return;}
+ const step=(w-24)/d.length,max=Math.max(...valid.map(Math.abs))||1;
+ g.fillStyle=css.getPropertyValue('--dash').trim()||'#999';g.fillRect(12,y-1,w-24,2);
+ d.forEach((v,i)=>{
+  if(!Number.isFinite(v))return;
+  g.fillStyle=css.getPropertyValue(v<0?'--q':v>0?'--prob':'--ink').trim()||'#777';
+  g.fillRect(12+(i+.13)*step,y,step*.74,v===0?2:-(y-12)*v/max);
+ });
+
 }
 function drawGroupIndex(c){
  const g=c.getContext&&c.getContext('2d');if(!g)return;
@@ -2267,12 +2573,18 @@ function drawGroupIndex(c){
  // Every session keeps its place on the axis; a session without a level breaks the line (Codex #770), and a lone value
  // between two gaps is a dot. Nothing is drawn across a missing session.
  // A single session is a valid reading too (Codex #770): one dot in the middle; an empty or all-missing series draws nothing.
- const d=groupSeries70.get(c)||[];if(!d.length){if(!c.classList.contains('sc-spark70'))canvasNote(g,Wd,Ht,'차트 없음 · 아래 문장 참고');return;}
- const v=d.map(x=>{const n=opNum(x.level);return n!==null&&Number.isFinite(n)?n:null;}),have=v.filter(y=>y!==null);if(!have.length){if(!c.classList.contains('sc-spark70'))canvasNote(g,Wd,Ht,'차트 없음 · 아래 문장 참고');return;}
- const lo=Math.min(...have),hi=Math.max(...have),X=i=>d.length<2?Wd/2:12+(Wd-24)*i/(d.length-1),Y=y=>Ht-20-(Ht-36)*(hi===lo?.5:(y-lo)/(hi-lo));
- g.strokeStyle=g.fillStyle=css.getPropertyValue('--tech-price').trim()||ink;g.lineWidth=1.6;g.lineJoin='round';
- let run=[];const flush=()=>{if(run.length===1){g.beginPath();g.arc(X(run[0]),Y(v[run[0]]),2.5,0,7);g.fill();}else if(run.length>1){g.beginPath();run.forEach((i,k)=>k?g.lineTo(X(i),Y(v[i])):g.moveTo(X(i),Y(v[i])));g.stroke();}run=[];};
- v.forEach((y,i)=>{if(y===null)flush();else run.push(i);});flush();
+ const d=groupSeries70.get(c)||[];if(!d.length){if(!c.classList.contains('sc-spark70'))canvasNote(g,Wd,Ht,'차트 없음 · 설명 참고');return;}
+ const v=d.map(x=>{const n=opNum(x.level);return n!==null&&Number.isFinite(n)?n:null;}),have=v.filter(y=>y!==null);if(!have.length){if(!c.classList.contains('sc-spark70'))canvasNote(g,Wd,Ht,'차트 없음 · 설명 참고');return;}
+ const averages=c.classList.contains('sc-spark70')?[]:['ma5','ma20'].map(k=>d.map((x,i)=>v[i]===null?null:opNum(x[k])));
+ const all=have.concat(...averages).filter(Number.isFinite);
+ const lo=Math.min(...all),hi=Math.max(...all),X=i=>d.length<2?Wd/2:12+(Wd-24)*i/(d.length-1),Y=y=>Ht-20-(Ht-36)*(hi===lo?.5:(y-lo)/(hi-lo));
+ const plot=(values,color,dash)=>{
+ g.strokeStyle=g.fillStyle=css.getPropertyValue(color).trim()||ink;g.lineWidth=1.8;g.lineJoin='round';g.setLineDash(dash);
+ let run=[];const flush=()=>{if(run.length===1){g.beginPath();g.arc(X(run[0]),Y(values[run[0]]),2.5,0,7);g.fill();}else if(run.length>1){g.beginPath();run.forEach((i,k)=>k?g.lineTo(X(i),Y(values[i])):g.moveTo(X(i),Y(values[i])));g.stroke();}run=[];};
+ values.forEach((y,i)=>{if(!Number.isFinite(y))flush();else run.push(i);});flush();
+ };
+ averages.forEach((line,i)=>plot(line,i?'--g':'--v-ink',i?[9,5]:[]));
+ plot(v,'--tech-price',[]);
 }
 /* 비공개 순위표 (위임 판단 8; 시안 v47 「V · 비공개 · KIS 기준」). Ordered by the owner's pack through Codex's operatingView:
    the order lives only in memory (PRT.ids). Every row is the same element with the same attributes whatever company it holds;
@@ -2451,10 +2763,12 @@ function keepTabInView(){
  if(b.left<a.left||b.right>a.right)row.scrollLeft+=b.left-a.left-(a.width-b.width)/2;
 }
 // Draws every private chart on the page from RAM (after each render; a canvas holds pixels, not document text or attributes).
-W.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(root.querySelector('.sc-wave70,.sc-rev70'))render();else if(privSignedIn())drawPrivateCharts();});
+W.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(root.querySelector('.sc-wave70,.sc-rev70,.sc-ring70'))render();else if(privSignedIn())drawPrivateCharts();});
 function drawPrivateCharts(){
  for(const c of root.querySelectorAll('canvas[data-tech-chart]'))drawTechChart(c);
  for(const c of root.querySelectorAll('canvas[data-radar-chart]'))drawRadar(c);
+ for(const c of root.querySelectorAll('canvas.sc-track70'))drawGroupRatio70(c);
+ for(const c of root.querySelectorAll('canvas.sc-changes70'))drawChanges70(c);
  for(const c of root.querySelectorAll('canvas[data-gidx-chart],canvas.sc-spark70'))drawGroupIndex(c);
  for(const c of root.querySelectorAll('canvas[data-priv-chart]')){
   const g=c.getContext&&c.getContext('2d');if(!g)continue;
@@ -2880,7 +3194,7 @@ function askEconomy(){
  const done=(r)=>{EC=r&&r.ok&&r.doc?{state:'ready',reason:null,doc:r.doc}:{state:'failed',reason:r&&r.reason?r.reason:'ECONOMY_UNAVAILABLE',doc:null};if(V.tab==='macro'||V.tab==='news')render();};
  S.live.loadEconomyHistory({Part:W.IS2ScopeParts.economyHistoryCard,fetch:W.fetch.bind(W)}).then(done,()=>done(null));
 }
-const ecNum=(x)=>x===null?'–':Number.isInteger(x)?String(x):x.toFixed(1);
+const ecNum=(x)=>!Number.isFinite(x)?'–':Number.isInteger(x)?String(x):x.toFixed(1);
 const ecYm=(m)=>m.slice(2,4)+'.'+String(Number(m.slice(5,7)));
 // How long the confirmed phase of month i has run, counting back; a missing month or the file's start makes it a lower bound.
 function ecRun(rows,i){
@@ -2918,7 +3232,7 @@ function ecChart(rows,pick){
 // A trading-session reading has no backfilled monthly history. Its as-of
 // date must stay next to the market, separate from the economic month.
 function macroMode70(){
- return h('div',{class:'sc-seg',role:'group','aria-label':'차트 보기'},
+ return h('div',{class:'sc-seg sc-mode70',role:'group','aria-label':'차트 보기'},
   [['level','실질 흐름'],['direction','파동']].map(([key,label])=>h('button',{
    type:'button',dataset:{k:'ec-v-'+key},'aria-pressed':String(V.ec.view===key),
    onclick:()=>{V.ec.view=key;render();}},label)));
@@ -2933,47 +3247,59 @@ function macroWave70(rows,pick){
  const pastPoint=prior?.market&&Object.hasOwn(STAGE_KO,prior.market.stage)?prior.market:null;
  const slotOf=m=>['BOTTOMING','RISING','TOPPING','FALLING'].indexOf(m.phase);
  const wavePoint=m=>(slotOf(m)+({EARLY: -1, MIDDLE: 0, LATE: 1}[m.stage]||0)/3+4)%4/4;
- const canvas=h('canvas',{class:'sc-wave70',width:'720',height:'216',role:'img',
+ const canvas=h('canvas',{class:'sc-wave70',width:'960',height:'324',role:'img',
   'aria-label':'주기 내 위치 · 선 높이는 구분용이며 시간이나 수익률을 표시하지 않습니다'});
  const g=canvas.getContext('2d'),last=rows.length-1;
  const current=rows[last],past=rows[pick];
  const economy=r=>r&&r.confirmed?EC_PHASES.indexOf(r.confirmed)/4+0.125:null;
  const a=economy(current),b=economy(past);
+ const mine=P&&V.judge.phase?EC_PHASES.indexOf(judgeWord(V.judge.phase)):-1;
  if(g){
   const css=W.getComputedStyle(root),get=k=>css.getPropertyValue(k).trim();
-  const x=u=>24+672*u,y=(u,s)=>108+(s?42:80)*Math.cos(2*Math.PI*u);
-  g.strokeStyle=get('--hair');g.lineWidth=2;g.beginPath();
-  for(const u of [0.25,0.5,0.75]){g.moveTo(x(u),12);g.lineTo(x(u),204);}
-  g.moveTo(24,108);g.lineTo(696,108);g.stroke();
+  const x=u=>13+294*u,y=(u,s)=>54+(s?18:38)*Math.cos(2*Math.PI*u);
+  g.scale(3,3);g.strokeStyle=get('--muted');g.globalAlpha=.4;g.setLineDash([2,4]);g.beginPath();
+  for(const u of [0.25,0.5,0.75]){g.moveTo(x(u),8);g.lineTo(x(u),100);}
+  g.moveTo(13,54);g.lineTo(307,54);g.stroke();g.globalAlpha=1;g.setLineDash([]);
   const trace=(s,u,previous)=>{
-   const ink=get(s?'--q':'--ink');
-   g.lineWidth=3;g.strokeStyle=ink;g.setLineDash(s?[12,8]:[]);g.beginPath();
+   const ink=get(s?'--q':'--tech-price')||get('--ink');
+   g.lineWidth=1.6;g.strokeStyle=ink;g.setLineDash(s?[5,4]:[]);g.beginPath();
    for(let i=0;i<=120;i++)g.lineTo(x(i/120),y(i/120,s));
    g.stroke();g.setLineDash([]);
    const mark=(at,old)=>{
     if(at===null)return;
     g.save();g.translate(x(at),y(at,s));g.beginPath();
-    if(s){g.rotate(Math.PI/4);const r=old?14:9;g.rect(-r,-r,2*r,2*r);}
-    else g.arc(0,0,old?15:8,0,2*Math.PI);
-    g.fillStyle=old?get('--bg'):ink;g.fill();
+    const r=old?6:4;
+    if(s){g.rotate(Math.PI/4);g.rect(-r,-r,2*r,2*r);}
+    else g.arc(0,0,r,0,2*Math.PI);
+    g.fillStyle=old?get('--bg'):ink;g.fill();g.lineWidth=old?1.7:1;
     g.strokeStyle=old?ink:get('--bg');g.stroke();g.restore();
    };
    mark(previous,true);mark(u,false);
   };
-  if(a!==null||b!==null)trace(false,a,pick===last?null:b);
+  if(a!==null||b!==null||mine>=0)trace(false,a,pick===last?null:b);
   if(valid||pastPoint)trace(true,valid?wavePoint(market):null,pastPoint?wavePoint(pastPoint):null);
-  if(!valid&&!pastPoint&&a===null&&b===null)canvasNote(g,720,216,'표시할 국면 없음');
+  if(mine>=0){
+   const u=mine/4+.125;
+   g.strokeStyle=get('--v-ink');g.setLineDash([2,2]);g.beginPath();
+   g.arc(x(u),y(u,false),10,0,2*Math.PI);g.stroke();g.setLineDash([]);
+  }
+  if(!valid&&!pastPoint&&a===null&&b===null&&mine<0)canvasNote(g,320,108,'표시할 국면 없음');
  }
  const word=r=>r.month+' '+(r.confirmed||'판정 없음');
+ const previous=prior?.market?(pastPoint?'◇ ':'단계 미확인 · ')+prior.day+' '+PHASE_KO[prior.market.phase]+' → ':'해당 월말 자료 없음 → ';
  return h('div',{class:'sc-phase70'},
-  h('div',{class:'sc-key70'},h('span',null,'● 경기 · 실선'),P?h('b',null,'◆ 주식시장 · 점선'):null),
+  h('div',{class:'sc-series70'},h('b',null,h('i'),'● 경기'),
+   h('span',null,current&&pick!==last?'○ '+word(past)+' → ':'',h('strong',null,current?word(current):'경기 월별 국면 자료 미연결'))),
+  P?h('div',{class:'sc-series70 sc-market70'},h('b',null,h('i'),'◆ 주식시장'),
+   h('span',null,ram(back?previous:''),h('strong',null,ram(valid?out.session_day+' '+PHASE_KO[market.phase]+' '+stage+
+    (out.confirmation&&out.confirmation.confirmed?' · 확정':' · 잠정')+(model.late?' · 갱신 지연':''):'시장 국면 미산출')))):null,
   canvas,
-  h('p',{class:'sub'},current?((pick===last?'':'○ '+word(past)+' → ')+'● '+word(current)):'경기 월별 국면 자료 미연결'),
-  P?h('p',{class:'sub'},ram(valid?'◆ '+out.session_day+' '+PHASE_KO[market.phase]+' '+stage+
-   (out.confirmation&&out.confirmation.confirmed?' · 확정':' · 잠정')+(model.late?' · 갱신 지연':''):'◆ 시장 국면 미산출 · 상세 근거 참조')):null,
-  P&&back>0?h('p',{class:'sub'},ram(prior?.market?(pastPoint?'◇ ':'단계 미확인 · ')+prior.day+' '+PHASE_KO[prior.market.phase]+' · '+back+'개월 전 월말':'◇ 해당 월말 시장 국면 자료 없음')):null,
-  reason('가로축은 주기 내 위치입니다. 경기 원은 확정 구간의 중앙에 놓습니다.'+
-   (P?' 선 높이는 구분용입니다. 시장은 최근 거래일 기준이며 빈 표식은 각 자료 기준월에서 같은 개월 수만큼 앞선 시점입니다.':'')+' 예측이 아닙니다.'));
+  h('div',{class:'sc-legend70'},back?(P?'○ ◇ ':'○ ')+back+'개월 전　':'',P?'● ◆ 현재':'● 현재',
+   mine>=0?'　점선 원 · 내 판단 '+EC_PHASES[mine]:''),
+  h('div',{class:'sc-note70'},'가로축은 주기 내 위치입니다.'+(P?' 선 높이는 구분용입니다.':''),
+   h('details',null,h('summary',null,'위치와 시점 읽는 법'),
+    '경기 원은 확정 구간의 중앙에 놓습니다.'+
+    (P?' 시장은 최근 거래일 기준이며 빈 표식은 각 자료 기준월에서 같은 개월 수만큼 앞선 시점입니다.':'')+' 예측이 아닙니다.')));
 }
 function macroMarket70(){
  if(!privSignedIn())return null;
@@ -3018,13 +3344,19 @@ function economyCard(){
    h('dt',null,'지난 40년'),h('dd',null,P[sel].entries+'번 들어섬'))):null;
  return card('econ',{label:'경기와 주식시장의 위치'},h('div',{class:'sc-card-head'},h('h2',{class:'sc-title'},'경기와 주식시장의 위치'),h('span',{class:'sc-ex sc-basis',dataset:{basisChip:'',ecChip:d.as_of_month}},d.as_of_month+' 월말 기준')),
   macroMode70(),
-  h('div',{class:'sc-row',role:'group','aria-label':'비교 시점'},backs.map(([b,label])=>chip('ec-back-'+b,label,V.ec.back===b,()=>selectEconomy70(b)))),
-  head2,V.ec.view==='direction'?[macroWave70(rows,pick),
+  h('div',{class:'sc-row sc-time70',role:'group','aria-label':'비교 시점'},backs.map(([b,label])=>chip('ec-back-'+b,label,V.ec.back===b,()=>selectEconomy70(b)))),
+  V.ec.view==='direction'?macroWave70(rows,pick):null,
+  head2,V.ec.view==='direction'?[
    h('details',null,h('summary',null,'월별 방향 지표 보기'),ecChart(rows,pick))]:
-   [ecChart(rows,pick),h('p',{class:'sub'},'차트를 누르면 해당 월을 선택합니다.'),privSignedIn()?opIndexBlock({kind:'market'}):null],
-  cells,line,box,
+   [ecChart(rows,pick),h('p',{class:'sc-note70','aria-live':'polite'},ecYm(r.month)+' · 경기 수준 '+ecNum(r.level)+' · 방향 '+ecNum(r.direction))],
+  cells,line,
+  privSignedIn()&&V.ec.view==='level'?[h('h3',{class:'sc-ec-now'},'주식시장'),opIndexBlock({kind:'market'})]:null,
+  box,
   privSignedIn()?null:h('p',{class:'sc-ec-stock',dataset:{ecStock:''}},pz('주식시장 위치는 가격이 필요해 로그인한 비공개 구역에서만 봅니다','주식시장 위치는 다음 단계에서 연결합니다 (가격 필요)')),
-  reason('월별 차트의 바탕 띠는 그때의 확정 구간입니다(짙을수록 나쁜 구간). 경기는 월 1회 판정하고 2개월 연속 바뀌면 확정합니다. ◇ 잠정은 그달 점의 위치와 단계입니다. 구간 칸의 너비와 숫자는 그 구간이 보통 이어진 기간(중앙값, 짧은 칸은 글자가 들어갈 만큼은 넓힘)이고 단위는 개월입니다. 평균은 유난히 길었던 한 번에 끌려가므로 중앙값을 기준으로 삼습니다. 지나간 기록일 뿐 이번 사이클의 길이를 뜻하지 않습니다 · 정부 통계만 씁니다'));
+  h('details',{class:'sc-more-item'},h('summary',null,'왜 이 위치인가 · 근거'),
+   h('dl',{class:'sc-qc-dl'},h('dt',null,r.month+' 수준'),h('dd',null,ecNum(r.level)),
+    h('dt',null,'경기 방향'),h('dd',null,ecNum(r.direction))),
+   reason('월별 차트의 바탕 띠는 그때의 확정 구간입니다(짙을수록 나쁜 구간). 경기는 월 1회 판정하고 2개월 연속 바뀌면 확정합니다. ◇ 잠정은 그달 점의 위치와 단계입니다. 구간 칸의 너비와 숫자는 그 구간이 보통 이어진 기간(중앙값, 짧은 칸은 글자가 들어갈 만큼은 넓힘)이고 단위는 개월입니다. 평균은 유난히 길었던 한 번에 끌려가므로 중앙값을 기준으로 삼습니다. 지나간 기록일 뿐 이번 사이클의 길이를 뜻하지 않습니다 · 정부 통계만 씁니다')));
 }
 function lightsCard(){
  // Its own basis chip (the lights' file, not the evidence file's time the tab chip shows).
@@ -3611,13 +3943,17 @@ function publicScreen(){
   const rows=rowsOf(sc);
   // Private-only: the edition itself is the owner's (V from KIS closes), so its own table with the filter and 내 설정 is the table.
  const prt=privSignedIn()&&!privOnly()?privRankTable(rows,sc):null;
-  return layout([bigCard(),PC.matches?null:smallCards(false),prt||rankTable({rows,sc})],smallCards(true),[filterPanel(false),previewCard()]);
+  return layout([bigCard(),PC.matches?null:smallCards(false),prt||rankTable({rows,sc})],PC.matches?smallCards(true):null,[filterPanel(false),previewCard()]);
  }
  if(V.tab==='qgv'){
   if(sc.kind==='other')return layout([card('qgv',{label:'QGV 설정'},head('QGV 설정 · '+ST.OTHER_NAME),h('p',{class:'pending'},'「그 밖 (분류 전)」 묶음은 따로 설정하지 않습니다'))],smallCards(true),[]);
   return layout([qgvCard(),cmpCard(),personalCard(null)],smallCards(true),[]);
  }
- return layout(V.tab==='technical'&&privSignedIn()?[patFilterCard()]:promptTab()?[promptCard()]:newsLive()?[newsCard(),relSummaryCard(),opLive()?operatingCard():null].filter(Boolean):V.tab==='news'?[placeholder(V.tab),relSummaryCard()].filter(Boolean):V.tab==='macro'?macroCards():[placeholder(V.tab)],smallCards(true),[]);
+ if(V.tab==='technical'&&privSignedIn()){
+  const group=sc.kind==='other'?null:card('tech-scope',{label:ST.title(M,V.path)},head(ST.title(M,V.path)),opIndexBlock(sc));
+  return layout([group,PC.matches?null:smallCards(false),patFilterCard()],PC.matches?smallCards(true):null,[]);
+ }
+ return layout(promptTab()?[promptCard()]:newsLive()?[newsCard(),relSummaryCard(),opLive()?operatingCard():null].filter(Boolean):V.tab==='news'?[placeholder(V.tab),relSummaryCard()].filter(Boolean):V.tab==='macro'?macroCards():[placeholder(V.tab)],smallCards(true),[]);
 }
 // Phone: the 필터 button sits in its own bottom bar (owner 12/5: it must not cover card text); the page ends above the bar.
 function fab(){
@@ -3669,9 +4005,9 @@ function render(){
  V.valueOwner=V.path.company;
  const active=document.activeElement&&root.contains(document.activeElement)&&document.activeElement.dataset?document.activeElement.dataset.k:null;
  const sheetBody=root.querySelector('.sc-sheet-body'),sheetTop=sheetBody?sheetBody.scrollTop:0,y=W.scrollY;
- root.replaceChildren(...[h('div',{role:'region','aria-label':'자료 상태',dataset:{bandRegion:''}},band()),top(),h('main',{class:'sc-main',id:'scope-main',dataset:{zone:V.zone,tab:V.tab,scope:scope().kind}},
+ root.replaceChildren(...[top(),h('main',{class:'sc-main',id:'scope-main',dataset:{zone:V.zone,tab:V.tab,scope:scope().kind}},
   // One page heading for screen readers (axe page-has-heading-one); the cards keep their h2.
-  h('h1',{class:'sr-only',dataset:{pageTitle:''}},'투자 시스템 · '+ST.title(M,V.path)),crumbs(),V.notice?h('p',{class:'reason',role:'status'},V.notice):null,screen()),fab(),V.zone==='public'||privSignedIn()?sheet():null].filter(Boolean));
+  h('h1',{class:'sr-only',dataset:{pageTitle:''}},'투자 시스템 · '+ST.title(M,V.path)),crumbs(),h('div',{role:'region','aria-label':'자료 상태',dataset:{bandRegion:''}},band()),V.notice?h('p',{class:'reason',role:'status'},V.notice):null,screen()),fab(),V.zone==='public'||privSignedIn()?sheet():null].filter(Boolean));
  const valuePanel=root.querySelector('[data-more="margin"]');
  if(keepValueOpen&&valuePanel&&privSignedIn())valuePanel.open=true;
  const body=root.querySelector('.sc-sheet-body');if(body)body.scrollTop=sheetTop;

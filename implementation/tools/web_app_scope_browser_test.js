@@ -849,6 +849,10 @@ async function privateDetail(browser, server) {
         // (the card head carries the public data chip of the tab, which appears when the tab's own public file has loaded: left out)
         shape: [c, ...c.querySelectorAll('*')].filter((e) => !e.closest('.sc-card-head')).map((e) => e.tagName + ' ' + [...e.attributes].map((a) => a.name + '=' + a.value).sort().join(' ')) }));
       const c = await macro(null), ph = await look(c.page), day = hookupCopy().pack.sections.market_snapshot.snapshot.session_day;
+      await c.page.click('[data-k=rot-group-MID]');
+      same(await c.page.locator('[data-phase-sector]:visible').count(),3,L('mid sectors'));
+      await c.page.click('[data-k=rot-group-MID]');
+      same(await c.page.locator('[data-phase-sector]:visible').count(),10,L('all sectors'));
       same([Object.keys(ph.lines), Object.keys(ph.sectors).length, ph.ram], [['market', 'rotation', 'history', 'rules'], 10, true], L('phase: four lines and ten sector rows, all RAM text'));
       same([ph.lines.market, ph.lines.rotation, ph.lines.history], ['시장 위치 상승 · 초입 ◇ 잠정 · 1거래일째 · 200일 평균보다 +4.7% · 오른 기업 비율 +16.7%p (5/6, 한 달 전 4/6)', '순환매 진행 중 · 한 달 전 주도 초기 → 지금 중기 ◇ 잠정 · 1거래일 이상', '변화 이력 · 관측을 시작한 뒤 주도 변경 없음'], L('phase: position, rotation and history as the part computes them'));
       ok(ph.lines.rules.includes('시장 위치: 바로 확정 상승 / 10거래일 연속 미확정 / 장기선 ±2% 띠 상승 / 월말 판정 미확정') && ph.lines.rules.includes('주도 묶음: 바로 확정 중기 (' + day + '부터)'), L('phase: the four candidate rules with what each says today — ' + ph.lines.rules));
@@ -1708,6 +1712,15 @@ async function privOnlyWalk(browser, server) {
     // 2. 예시 화면 보기: the bundled example only, with the way back; still nothing read.
     await a.page.click('[data-k=gate-example]');
     await a.page.locator('[data-band=example] [data-k=gate-back]').waitFor();
+    await a.page.click('[data-k=all-menu]');
+    same(await a.page.locator('#scope-links button:visible').count(),8,L('seven tabs and market'));
+    await a.page.keyboard.press('Escape');
+    same(await a.page.evaluate(()=>document.activeElement.dataset.k),'all-menu',L('menu returns focus'));
+    await a.page.click('[data-k=all-menu]');
+    await a.page.click('[data-k=jump-qgv]');
+    await a.page.locator('.sc-tab-on[data-k=tab-qgv]').waitFor();
+    await a.page.click('[data-k=tab-leaderboard]');
+    await a.page.locator('[data-rank-table]').waitFor();
     same([await a.page.$$eval('.sc-zone', (l) => l.length), await a.page.$$eval('[data-rank-table]', (l) => l.length), data(a.seen), await a.page.evaluate(() => window.__loads)], [0, 1, 0, 1], L('예시: the example table, no zone switch, nothing read'));
     ok((await bandText(a.page)).includes('실제 기업과 숫자가 아님'), L('예시: the band says it is not real'));
     await invariants(a.page, L('example'));
@@ -3549,9 +3562,9 @@ async function e2eWalk(browser, server, width) {
   const pf = await page.$eval('#scope-app', (e) => e.textContent);
   ok(!/예시|0단계|뼈대/.test(pf) && pf.includes('보유가 없다는 뜻이 아닙니다'), L('portfolio: a signed-in screen is not called an example, and an empty tab is not 보유 없음'));
   await page.click('[data-k=tab-leaderboard]');
-  const edge = await page.evaluate(() => { const x = (q) => { const e = document.querySelector(q); return e ? Math.round(e.getBoundingClientRect().left) : null; }; return [x('.sc-search'), x('.sc-tabs')]; });
+  const edge = await page.evaluate(() => { const x = (q) => { const e = document.querySelector(q); return e ? Math.round(e.getBoundingClientRect().left) : null; }; return [x('.sc-search'), x('.sc-tabs'),x('.sc-menu70'),x('.sc-zone-label70'),document.querySelectorAll('.sc-zone').length]; });
   if (width >= 1024) { await page.click('.sc-crumbs li:first-child button'); await page.locator('[data-k=f-holdings]').waitFor(); ok(/연결 전/.test(await page.$eval('[data-k=f-holdings]', (e) => e.textContent)) && !/예시 자료/.test(await page.$eval('[data-filter=side]', (e) => e.textContent)), L('the filter does not call a signed-in list an example')); }
-  if (width < 1024) same(edge[0], edge[1], L('no zone switch: the search starts at the edge the tabs start at'));
+  if (width < 1024) same([edge[2]+5,edge[2]<edge[3] && edge[3]<edge[0],edge[4]], [edge[1],true,0], L('V70: menu aligned with tabs, status before search, no zone switch'));
   same(await page.$eval('[data-k=priv-logout]', (e) => e.textContent), '로그아웃', L('the sign-out button has one name'));
   if (width === 360 || width === 1440) {
     await page.click('[data-k=tab-portfolio]');
@@ -3584,7 +3597,33 @@ async function e2eWalk(browser, server, width) {
     ok((await page.locator('.sc-crumbs li:last-child').textContent()).includes(ticker), L('back to the same share class'));
   }
   if (width === 360) {
-    await page.click('[data-more=margin] summary');
+    await page.click('[data-k=co-memo]');
+    same(await page.evaluate(()=>document.activeElement.dataset.k),'assume-note',L('memo focus'));
+    await page.click('[data-k=co-history]');
+    ok(await page.evaluate(()=>document.activeElement.matches('.sc-history70')),L('history focus'));
+    await page.click('[data-k=model-open]');
+    const put = (k,v)=>page.fill('[data-k=model-'+k+']',String(v));
+    for(const [k,v] of Object.entries({cf:100,net:0,shares:10,wacc:10,growth:0,g:0,stability:30,leverage:4}))await put(k,v);
+    ok((await page.innerText('[data-k=case-1]')).includes('$100'),L('perpetual constant CF'));
+    await page.click('[data-k=case-1]');
+    same(await page.inputValue('[data-k=assume-fair]'),'100.00',L('apply base case'));
+    await page.click('[data-k=model-goal]');
+    same(await page.inputValue('[data-k=assume-target]'),'25',L('two model risk flags'));
+    ok((await page.innerText('[data-k=value-open]')).includes('$100'),L('saved value in company summary'));
+    await page.click('[data-k=assume-save]');
+    await put('g',9);
+    same(await page.locator('[data-k=case-1]').count(),0,L('reject discount equal to terminal growth'));
+    await page.selectOption('[data-k=model-kind]','per');
+    await put('eps',2);
+    await put('months',Array(35).fill(10).join(','));
+    same(await page.locator('[data-k=case-0]').count(),0,L('35 months held'));
+    await put('months',Array(36).fill(10).join(','));
+    ok((await page.innerText('[data-k=case-0]')).includes('$20'),L('36 months comparable'));
+    await page.click('.sc-history70 + div details summary');
+    await page.click('[data-k=assume-use-0]');
+    same(await page.inputValue('[data-k=model-kind]'),'dcf',L('restore earlier valuation method'));
+    same(await page.inputValue('[data-k=model-g]'),'0',L('restore earlier terminal growth'));
+    await page.click('[data-k=model-open]');
     const target = page.locator('[data-k=assume-target]');
     await page.click('[data-k=assume-pick-20]');
     same(await target.inputValue(), '20', L('margin preset'));
