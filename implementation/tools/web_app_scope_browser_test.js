@@ -1701,6 +1701,16 @@ function privOpen(browser, server, width, opts = {}) {
           invalidate(kind, key) { (window.__inv = window.__inv || []).push(kind + ' ' + key); return { ok: true }; },
             async loadCompany(kind, key) { window.__co.push(kind + ' ' + key); if (window.__coDelay) await new Promise((r) => setTimeout(r, window.__coDelay)); const a = window.__coAns[kind]; return a ? { ok: false, reason: a } : { ok: true, doc: (window.__coDocs || {})[kind] || { synthetic: true } }; } })); } });
     }, { src, day, ans, loadMode, loadAns });
+    // Location.reload cannot be replaced on the real window. In this fixture only,
+    // observe the draft at the reload boundary, then simulate a navigation failure.
+    if (opts.failReload) await context.route('**/app-scope.js*', async (route) => {
+      const response = await route.fetch();
+      const script = await response.text();
+      const call = 'W.location.reload();';
+      assert.equal(script.split(call).length, 2, 'one reload boundary');
+      await route.fulfill({ response, body: script.replace(call,
+        "W.__emptyAtReload = V.q === ''; throw new Error('synthetic navigation failure');") });
+    });
     // A page loaded again (after a sign-out) starts signed out, as a real reload does.
     const copy = hookupCopy({ signedIn, drop: opts.drop, edit: withPrices(scale) }), later = hookupCopy({ signedIn: false, edit: withPrices(scale) });
     let served = 0;
@@ -1857,11 +1867,16 @@ async function privOnlyWalk(browser, server) {
     same(await zoneWords(), [], L('company home: no zone words'));
     for (const t of ['qgv', 'macro', 'technical', 'leaderboard']) { await a.page.click(`[data-k=tab-${t}]`); await a.page.waitForTimeout(300); same(await zoneWords(), [], L(t + ': no zone words')); }
     // 5. Sign-out from the strip: the page empties and starts at the sign-in card.
+    await a.page.fill('[data-k=search]', 'ABNB');
+    await a.page.locator('[data-hit="NASDAQ:ABNB"]').waitFor();
     await a.page.click('[data-k=priv-logout]');
     await a.page.locator('[data-gate]').waitFor();
     same(await a.page.evaluate(() => [document.querySelectorAll('[data-ram-price], [data-rank-table], [data-band], [data-co-routes]').length, window.__co.length, window.__loads]), [0, 0, 1], L('연결 끊기: a new page at the sign-in card, nothing of the session'));
     same(a.errors, [], L('no console error'));
     same(a.seen.filter((u) => !u.startsWith(server.origin)), [], L('no request leaves the origin'));
+    await a.page.click('[data-k=gate-login]');
+    await a.page.locator('[data-band=private]').waitFor();
+    same(await a.page.inputValue('[data-k=search]'), '', L('fresh sign-in starts with a blank search'));
     await a.context.close();
     // 6. A session that ends elsewhere: the watch empties the page without a press.
     const b = await open(width, { signedIn: true });
@@ -1870,6 +1885,21 @@ async function privOnlyWalk(browser, server) {
     await b.page.locator('[data-gate]').waitFor({ timeout: 5000 });
     same(await b.page.$$eval('[data-ram-price], [data-rank-table], [data-band]', (l) => l.length), 0, L('a session ended elsewhere: back to the sign-in card'));
     await b.context.close();
+    // Both ways of leaving a signed-in page must clear a pending query without relying on navigation.
+    for (const cause of ['logout', 'expiry']) {
+      const f = await open(width, { signedIn: true, failReload: true });
+      await f.page.locator('[data-band=private]').waitFor();
+      await f.page.fill('[data-k=search]', 'ABNB');
+      await f.page.locator('[data-hit="NASDAQ:ABNB"]').waitFor();
+      if (cause === 'expiry') await f.page.evaluate(() => window.__endSession());
+      else await f.page.click('[data-k=priv-logout]');
+      await f.page.locator('[data-ended]').waitFor({ timeout: 5000 });
+      same(await f.page.evaluate(() => [window.__emptyAtReload,
+        document.querySelectorAll('[data-k=search], [data-hit], [data-band], [data-ram-price]').length,
+        document.getElementById('scope-app').textContent.includes('ABNB')]), [true, 0, false], L(cause + ': empty before failed reload'));
+      same(f.errors, [], L(cause + ': handled reload failure'));
+      await f.context.close();
+    }
     // 7. V's price source over three editions (Codex): before the switch, the first private edition, a later one.
     const D1 = '2026-12-18', D2 = '2026-12-21', bands = [];
     for (const [src, day] of [[{ price_source: 'BASELINE_20261111', price_source_since: null }, null], [{ price_source: 'KIS_CLOSE', price_source_since: D1 }, D1], [{ price_source: 'KIS_CLOSE', price_source_since: D1 }, D2]]) {
@@ -3618,10 +3648,19 @@ async function e2eWalk(browser, server, width) {
   // Real reader with local, synthetic responses. Keep the previous gate and end-of-session checks.
   await page.emulateMedia({colorScheme: 'dark'});
   await page.fill('[data-k=search]', 'a');
+  same(await page.locator('[data-hit]').count(),7,L('V70 first seven search results'));
+  ok(await page.locator('#sc-qres').evaluate(e=>e.clientWidth>=e.scrollWidth&&e.getBoundingClientRect().left>=0&&e.getBoundingClientRect().right<=innerWidth),L('search fits viewport'));
   await page.locator('[data-k=q-more]').click();
+  same(await page.evaluate(()=>document.activeElement.dataset.k),'q-hit-7',L('focus first added result'));
   ok(await page.locator('[data-hit]').count() > 8, L('additional search results are reachable'));
   await page.keyboard.press('Escape');
   ok(await page.locator('#sc-qres').isHidden(), L('one Escape closes the results'));
+  await page.fill('[data-k=search]','zzzz-no-such-issuer');
+  same(await page.locator('.sc-hit-count [role=status]').innerText(),'검색 결과 0곳',L('empty result status'));
+  await page.click('[data-k=q-close]');
+  same(await page.locator('#sc-qres').isHidden(),true,L('close empty results'));
+  await page.fill('[data-k=search]','');
+  await page.keyboard.press('Escape');
   await page.click('[data-k=tab-prompts]');
   const query = page.locator('[data-k=pr-search]');
   await query.fill('zzzz-not-a-prompt');
