@@ -890,3 +890,20 @@ button.sc-ch-row{cursor:pointer}
 .sc-gopt .sc-gopt-choices{background:var(--soft);gap:2px;padding:2px;border-radius:8px}
 .sc-gopt .sc-gopt-choices button{font-size:12px;min-width:0;min-height:32px;padding:0 1px;letter-spacing:-.4px;border:none;border-radius:6px;white-space:nowrap}
 .sc-gopt .sc-gopt-choices button{text-align:center}
+.sc-judgment70{display:grid;gap:8px;min-width:0;padding:10px 0}
+.sc-judgment70 select{width:100%;min-width:0;min-height:44px}
+.sc-judgment70 table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:12px}
+.sc-judgment70 :is(th,td){padding:6px 2px;text-align:right;overflow-wrap:anywhere;border-bottom:1px solid var(--line)}
+.sc-judgment70 th:first-child{text-align:left}
+.sc-judgment-note{display:grid;gap:3px;margin-top:8px;padding-inline-start:8px;border-inline-start:2px solid var(--q)}
+.sc-rel-g[data-rel-svg=big]{cursor:grab}
+.sc-rel-g[data-rel-svg=big]:active{cursor:grabbing}
+.sc-rel-kinds small{font-variant-numeric:tabular-nums;font-weight:700}
+.sc-ref70{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-top:12px;font-size:13px;overflow-wrap:anywhere}
+.sc-ref-pick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.sc-ref-pick select{width:100%;min-width:0;min-height:44px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--hair);border-radius:8px}
+.sc-ref-line{display:grid;gap:3px;padding-top:6px;border-top:1px solid var(--hair)}
+.sc-ref-line small,.sc-ref-line span{font-size:12px;font-variant-numeric:tabular-nums}
+.sc-ref-line .sc-hist{height:34px}
+.sc-judgment-note span{white-space:pre-wrap;overflow-wrap:anywhere}
+[data-card=mom-results]{scroll-margin-top:calc(115px + env(safe-area-inset-top,0px))}

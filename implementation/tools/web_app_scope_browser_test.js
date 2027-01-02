@@ -678,6 +678,24 @@ async function privateDetail(browser, server) {
         await f.page.click('[data-k=tab-leaderboard]');
         const hits=await f.page.locator('[data-card=mom-results] [data-ram-price]').innerText();
         ok(hits.includes('판정 가능') && hits.includes('ABNB'),L('momentum list from daily table'));
+        const list70=()=>f.page.locator('[data-card=mom-results] [data-ram-price]').innerText();
+        await f.page.click('[data-k=mom-length-3]');
+        await f.page.click('[data-k=mom-rule-above]');
+        ok((await list70()).includes('충족 3 / 모멘텀 판정 가능 5')&&(await list70()).includes('중앙 +3.0%'),L('median includes ties and excludes missing rows'));
+        await f.page.click('[data-k=mom-rule-below]');
+        ok((await list70()).includes('충족 4 / 모멘텀 판정 가능 5')&&!(await list70()).includes('ABNB'),L('below median includes zero'));
+        await f.page.click('[data-k=mom-rule-top]');
+        ok((await list70()).includes('10곳 이상'),L('small group percentile held'));
+        await f.page.click('[data-k=mom-rule-positive]');
+        await f.page.click('[data-k=mom-length-12]');
+        ok((await list70()).includes('모멘텀 판정 가능 4'),L('period-specific missing value'));
+        const filter70=await openFilter(f.page,width>=1024);
+        await filter70.locator('[data-k=f-mom-2]').click();
+        if(width<1024){
+          same(await filter70.locator('[data-k=sheet-show]').innerText(),'모멘텀 결과 보기',L('sheet points to results'));
+          await filter70.locator('[data-k=sheet-show]').click();
+        }
+        ok((await list70()).includes('모멘텀 판정 가능 5')&&(await list70()).includes('ABNB'),L('filter chooses six months'));
         await f.page.click('[data-k=clear-mom]');
         same(await f.page.locator('[data-card=mom-results]').count(),0,L('remove momentum condition'));
         await f.page.click('[data-k=tab-technical]');
@@ -1236,6 +1254,35 @@ async function relWalk(browser, server) {
     await p.click('[data-k=relzoom-in]'); const vb1 = await p.$eval('[data-rel-svg=big]', (s) => s.getAttribute('viewBox'));
     await p.click('[data-k=relzoom-fit]');
     ok(vb1 !== vb0 && (await p.$eval('[data-rel-svg=big]', (s) => s.getAttribute('viewBox'))) === vb0, L('+ narrows the view box, 전체 보기 restores it'));
+    same(await p.$eval('[data-k=relk-supplier_customer] small', x => x.textContent), '2', L('direct counts exclude second-hop edges'));
+    {
+      const graph = p.locator('[data-rel-svg=big]');
+      const camera = () => graph.evaluate(s => s.getAttribute('viewBox'));
+      await graph.focus();
+      await p.keyboard.press('ArrowRight');
+      ok(await camera() !== vb0, L('arrow keys pan the graph'));
+      await graph.evaluate(s => {
+        const r = s.getBoundingClientRect();
+        s.dispatchEvent(new WheelEvent('wheel', {clientX:r.left + 15,clientY:r.top + 15,deltaY:-80,cancelable:true}));
+      });
+      ok(Number((await camera()).split(' ')[2]) < Number(vb0.split(' ')[2]), L('wheel zoom narrows the graph'));
+      await p.click('[data-k=relzoom-fit]');
+      same(await camera(), vb0, L('fit resets pan and zoom'));
+    }
+
+    {
+      const cameraTest = await p.$eval('[data-rel-svg=big]',s=>{
+        const b=s.getBoundingClientRect(), emit=(type,id,x,y)=>s.dispatchEvent(new PointerEvent('pointer'+type,{pointerType:'touch',pointerId:id,clientX:b.left+x,clientY:b.top+y,bubbles:true}));
+        const box=()=>[s.viewBox.baseVal.x,s.viewBox.baseVal.width];
+        const start=box();
+        emit('down',11,50,50);emit('move',11,70,60);const pan=box();
+        emit('down',12,90,60);emit('move',12,110,60);const pinch=box();
+        emit('up',12,110,60);emit('up',11,70,60);
+        return [pan[0]<start[0],pinch[1]<pan[1]];
+      });
+      same(cameraTest,[true,true],L('pan and pinch'));
+      await p.click('[data-k=relzoom-fit]');
+    }
     // Drag moves that dot only and keeps it there after the next drawing.
     const t0 = await p.$eval('[data-rel-svg=big] [data-rel-node=S]', (g) => g.getAttribute('transform'));
     const box = await p.$eval('[data-rel-svg=big] [data-rel-node=S] circle', (c) => { const r = c.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
@@ -2511,6 +2558,18 @@ async function walk(browser, server, width, height) {
   phase = L('QGV filter');
   const panel = await openFilter(page, pc);
   const sideCounts = pc ? '[data-filter=side] [data-counts]' : '[data-sheet-counts]';
+  {
+    const lines=panel.locator('.sc-ref-line');
+    same(await lines.count(),3,L('market, sector and industry references'));
+    ok((await lines.nth(0).innerText()).includes('중앙 48')&&(await lines.nth(1).innerText()).includes('중앙 59'),L('independent reference medians'));
+    const refs=panel.locator('[data-k=ref-sector]');
+    const current=await refs.evaluate(el=>el.selectedIndex);
+    await refs.selectOption({index:0});
+    same([await lines.count(),await panel.locator('[data-k=ref-industry]').isDisabled()],[1,true],L('clearing sector clears industry'));
+    await refs.selectOption({index:current});
+    await panel.locator('[data-k=ref-industry]').selectOption({index:1});
+    same(await lines.count(),3,L('restore reference without filtering'));
+  }
   // Comparison group (decision 102): 시장 · 섹터 · 하위 산업; the scope's own level is the default and names no group.
   {
     const here = (await tableRows(page)).map((r) => Number(r[2])), n = (lo) => here.filter((v) => v >= lo).length;
@@ -3737,7 +3796,12 @@ async function e2eWalk(browser, server, width) {
     await page.click('[data-k=model-goal]');
     same(await page.inputValue('[data-k=assume-target]'),'25',L('two model risk flags'));
     ok((await page.innerText('[data-k=value-open]')).includes('$100'),L('saved value in company summary'));
+    await page.fill('[data-k=assume-why]','원문 유지');
+    await page.click('[data-k=stance-1]');
+    await page.click('[data-k=stance-2]');
+    same(await page.inputValue('[data-k=assume-why]'),'[추가 검토]\n원문 유지',L('stance preserves free text'));
     await page.click('[data-k=assume-save]');
+    ok((await page.locator('.sc-history70 + div details').first().textContent()).includes('재검토가 $75.00'),L('saved threshold'));
     await page.click('[data-k=judgment-files]');
     const [noteFile]=await Promise.all([page.waitForEvent('download'),page.click('[data-k=judgment-export]')]);
     const exported=JSON.parse(fs.readFileSync(await noteFile.path(),'utf8'));
@@ -3750,6 +3814,15 @@ async function e2eWalk(browser, server, width) {
     await upload(exported);
     await page.click('[data-k=judgment-import]');
     same(await page.locator('.sc-history70 + div details').count(),2,L('note appended'));
+    const comparison70=page.locator('.sc-judgment70 table');
+    same(await comparison70.locator('tbody tr').nth(0).locator('td').allTextContents(),['—','$100.00','—'],L('no invented valuation for imported notes'));
+    same(await comparison70.locator('tbody tr').nth(2).locator('td').nth(1).textContent(),'$75.00',L('review threshold from recorded inputs'));
+    await page.selectOption('[data-k=judgment-from]','0');
+    same(await comparison70.count(),0,L('same judgment cannot be compared'));
+    await page.selectOption('[data-k=judgment-to]','1');
+    same(await comparison70.locator('tbody tr').nth(1).locator('td').last().textContent(),'0.0%p',L('target margin in percentage points'));
+    same(await page.inputValue('[data-k=assume-fair]'),'100.00',L('comparison leaves draft intact'));
+
     await upload(exported);await page.click('[data-k=judgment-import]');
     same(await page.locator('.sc-history70 + div details').count(),2,L('same note not duplicated'));
     await page.click('[data-k=judgment-files]');
