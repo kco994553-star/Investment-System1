@@ -3613,6 +3613,8 @@ async function e2eWalk(browser, server, width) {
     await page.click('[data-k=assume-save]');
     await put('g',9);
     same(await page.locator('[data-k=case-1]').count(),0,L('reject discount equal to terminal growth'));
+    await page.selectOption('[data-k=model-kind]','cycle');
+    ok((await page.innerText('.sc-cases70')).includes('한 경기 주기 전체 포함 확인'),L('cyclic valuation needs full business cycle'));
     await page.selectOption('[data-k=model-kind]','per');
     await put('eps',2);
     await put('months',Array(35).fill(10).join(','));

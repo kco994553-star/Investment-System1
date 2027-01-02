@@ -727,6 +727,21 @@ button.sc-ch-row{cursor:pointer}
  .sc-menu70{margin-inline:0 6px}
  :root{--gut:20px}
 }
+@media(max-width:380px){
+ #scope-app .sc-top{row-gap:2px;column-gap:5px}
+ #scope-app .sc-search input{font-size:12px;padding-left:29px}
+ .sc-main .sc-card{padding:11px}
+}
+@media(min-width:760px) and (max-width:1023px){
+ :root{--gut:16px}
+ #scope-app .sc-top{row-gap:6px}
+}
+@media(min-width:1024px){
+ #scope-app .sc-top{grid-template-columns:auto auto minmax(0,1fr) clamp(185px,17vw,250px);gap:16px;padding-block:10px}
+}
+@media(min-width:1024px) and (max-width:1149px){.sc-menu70>button b{display:none}}
+@media(min-width:1150px){#scope-app .sc-tab{font-size:14px}}
+@media(min-width:1200px){:root{--gut:28px}}
 
 .sc-model70 summary{cursor:pointer;font-weight:700;padding-block:12px}
 .sc-model70 select,.sc-model70 textarea{background:var(--panel);border:1px solid var(--edge);font-size:16px;padding:7px 9px;border-radius:10px;width:100%;color:var(--ink);min-height:44px;margin-block:6px}

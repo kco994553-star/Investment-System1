@@ -1218,7 +1218,7 @@ function finGuide(r){
 // V70 owner worksheet. No simulated companies, inferred cash flows or default rates.
 const MODELS70={
  dcf:['현금흐름 할인','cf','net','shares','wacc','growth','g'],
- cycle:['경기 정상화 DCF','rev','margins','tax','reinvest','net','shares','wacc','growth','g'],
+ cycle:['경기 정상화 DCF','cycleOK','rev','margins','tax','reinvest','net','shares','wacc','growth','g'],
  bank:['초과이익','bv','roe','ke','g','capital'],
  div:['배당 할인','div','ke','g','payout'],
  reit:['동종 P/FFO','ffo','ffos','verified'],
@@ -1226,7 +1226,7 @@ const MODELS70={
 };
 const FIELDS70={
  cf:'연간 기업 잉여현금흐름 (백만 $)',net:'순부채 (백만 $)',shares:'주식 수 (백만 주)',wacc:'가중평균자본비용 (%)',growth:'5년간 연 성장률 (%)',g:'영구 성장률 (%)',
- rev:'매출 (백만 $)',margins:'연도별 영업이익률 (%) · 7년 이상',tax:'세율 (%)',reinvest:'재투자 (백만 $)',bv:'주당 순자산 ($)',roe:'정상 ROE (%)',ke:'자기자본비용 (%)',
+ cycleOK:'한 경기 주기 전체 포함 확인',rev:'매출 (백만 $)',margins:'연도별 영업이익률 (%) · 7년 이상',tax:'세율 (%)',reinvest:'재투자 (백만 $)',bv:'주당 순자산 ($)',roe:'정상 ROE (%)',ke:'자기자본비용 (%)',
  capital:'규제자본 요건 확인',payout:'배당 지속 가능성 확인',verified:'보통주 귀속·조정 FFO 확인',
  div:'연간 주당 배당 ($)',ffo:'주당 FFO ($)',ffos:'동종 리츠 P/FFO · 본인 제외 5개사 이상',eps:'주당 희석이익 ($)',
  months:'월말 PER · 양수 36개월 이상',peers:'동종 PER · 본인 제외 발행사별 1개, 5개사 이상',
@@ -1323,7 +1323,7 @@ function valueBox70(){
    const keys=MODELS70[k].slice(1);
    if(!['per','peer','reit'].includes(k))keys.push('stability',k==='bank'?'buffer':'leverage');
    controls.replaceChildren(...keys.map(key=>{
-    const check=['verified','payout','capital'].includes(key),list=['ffos','months','peers','margins'].includes(key);
+    const check=['verified','payout','capital','cycleOK'].includes(key),list=['ffos','months','peers','margins'].includes(key);
     const el=h(list?'textarea':'input',{...(list?{rows:2}:{type:check?'checkbox':'text'}),maxlength:list?2500:16,
      autocomplete:'off',spellcheck:'false',dataset:{k:'model-'+key},oninput:()=>{
       draft.assume[key]=check?(el.checked?'1':''):el.value;compare();
