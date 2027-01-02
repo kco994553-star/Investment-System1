@@ -678,6 +678,24 @@ async function privateDetail(browser, server) {
         await f.page.click('[data-k=tab-leaderboard]');
         const hits=await f.page.locator('[data-card=mom-results] [data-ram-price]').innerText();
         ok(hits.includes('판정 가능') && hits.includes('ABNB'),L('momentum list from daily table'));
+        const list70=()=>f.page.locator('[data-card=mom-results] [data-ram-price]').innerText();
+        await f.page.click('[data-k=mom-length-3]');
+        await f.page.click('[data-k=mom-rule-above]');
+        ok((await list70()).includes('충족 3 / 모멘텀 판정 가능 5')&&(await list70()).includes('중앙 +3.0%'),L('median includes ties and excludes missing rows'));
+        await f.page.click('[data-k=mom-rule-below]');
+        ok((await list70()).includes('충족 4 / 모멘텀 판정 가능 5')&&!(await list70()).includes('ABNB'),L('below median includes zero'));
+        await f.page.click('[data-k=mom-rule-top]');
+        ok((await list70()).includes('10곳 이상'),L('small group percentile held'));
+        await f.page.click('[data-k=mom-rule-positive]');
+        await f.page.click('[data-k=mom-length-12]');
+        ok((await list70()).includes('모멘텀 판정 가능 4'),L('period-specific missing value'));
+        const filter70=await openFilter(f.page,width>=1024);
+        await filter70.locator('[data-k=f-mom-2]').click();
+        if(width<1024){
+          same(await filter70.locator('[data-k=sheet-show]').innerText(),'모멘텀 결과 보기',L('sheet points to results'));
+          await filter70.locator('[data-k=sheet-show]').click();
+        }
+        ok((await list70()).includes('모멘텀 판정 가능 5')&&(await list70()).includes('ABNB'),L('filter chooses six months'));
         await f.page.click('[data-k=clear-mom]');
         same(await f.page.locator('[data-card=mom-results]').count(),0,L('remove momentum condition'));
         await f.page.click('[data-k=tab-technical]');

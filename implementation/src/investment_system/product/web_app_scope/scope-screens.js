@@ -534,11 +534,13 @@ function filterPanel(inSheet){
   inSheet?null:h('h2',{class:'sc-title'},'필터'),
   h('div',{class:'sc-f2'},qgvBuilder(),
    h('fieldset',{class:'sc-group',dataset:{group:'technical'}},h('legend',null,'기술적 분석'),
-    h('p',{class:'pending',dataset:{unusable:'technical'}},privSignedIn()?'기술적 분석 조건은 아직 연결 전입니다 · 운영 기업 전체의 일일 지표가 비공개 자료에 실리면 켭니다 · 한 기업의 값은 기술적 분석 탭':pz('기술적 분석 조건은 비공개 구역 전용입니다 (가격에서 나온 값)','기술적 분석 조건은 로그인 뒤 비공개 자료에서 봅니다 (가격에서 나온 값)')),
+    h('p',{class:'pending',dataset:{unusable:'technical'}},privSignedIn()?'모멘텀을 선택하면 리더보드 위에서 조건과 결과를 확인합니다. 나머지 조건은 연결 전입니다.':pz('기술적 분석 조건은 비공개 구역 전용입니다 (가격에서 나온 값)','기술적 분석 조건은 로그인 뒤 비공개 자료에서 봅니다 (가격에서 나온 값)')),
     // 시안 (owner 12/6): the technical column is split into 지표 | 패턴; in the public zone both lists are shown locked.
     seg('기술적 분석 종류',null,segBtn('f-tech-ind','지표',V.techSub!=='pat',()=>{V.techSub='ind';render();}),segBtn('f-tech-pat','패턴',V.techSub==='pat',()=>{V.techSub='pat';render();})),
     ...(V.techSub==='pat'?TECH_PAT:TECH_IND).map(([title,items],gi)=>h('div',{class:'sc-sub',dataset:{techLocked:V.techSub==='pat'?'pat':'ind'}},h('p',{class:'sc-sub-title'},title),
-     h('div',{class:'sc-row'},...items.map((x,i)=>off('f-tech-'+(V.techSub==='pat'?'p':'i')+'-'+gi+'-'+i,x,privSignedIn()?'연결 전 · 일일 지표 게시 전':pz('비공개 구역 전용입니다 (가격에서 나온 값)','로그인 뒤 비공개 자료에서 봅니다 (가격에서 나온 값)')))))))),
+     h('div',{class:'sc-row'},...items.map((x,i)=>privSignedIn()&&V.techSub!=='pat'&&gi===1&&i>=1&&i<=3?
+      chip('f-mom-'+i,x,PV.positiveMonths===[3,6,12][i-1],()=>toggleMomentum70([3,6,12][i-1])):
+      off('f-tech-'+(V.techSub==='pat'?'p':'i')+'-'+gi+'-'+i,x,privSignedIn()?'연결 전 · 일일 지표 게시 전':pz('비공개 구역 전용입니다 (가격에서 나온 값)','로그인 뒤 비공개 자료에서 봅니다 (가격에서 나온 값)')))))))),
   classGroup(),
   h('p',{class:'sc-counts',role:'status',dataset:{counts:''}},counts(f)),
   condChips());
@@ -552,7 +554,7 @@ function sheet(){
    h('div',{class:'sc-sheet-head'},h('h2',{class:'sc-title'},'필터'),btn('sheet-close','닫기',close)),
    h('div',{class:'sc-sheet-body'},filterPanel(true)),
    h('div',{class:'sc-sheet-foot'},h('span',{dataset:{sheetCounts:''}},counts(f)),
-    btn('sheet-show',(V.conditions.length?f.counts.met:f.counts.members)+'개 기업 보기',()=>{V.sheet=false;render();const t=document.querySelector('[data-rank-table]');if(t)t.scrollIntoView({block:'start'});},{class:'btn solid sc-btn'}))));
+    btn('sheet-show',privSignedIn()&&PV.positiveMonths?'모멘텀 결과 보기':(V.conditions.length?f.counts.met:f.counts.members)+'개 기업 보기',()=>{V.sheet=false;render();const t=document.querySelector('[data-card=mom-results]')||document.querySelector('[data-rank-table]');if(t)t.scrollIntoView({block:'start'});},{class:'btn solid sc-btn'}))));
  return node;
 }
 
@@ -581,7 +583,7 @@ function rankTable({rows,sc,focus=null,title=null}){
  if(!focus&&sig!==V.pageSig){V.pageSig=sig;V.page=1;V.more=PAGE;}
  const pages=Math.max(1,Math.ceil(sorted.length/PAGE));if(!focus)V.page=Math.min(Math.max(1,V.page),pages);
  const from=focus?0:(V.page-1)*PAGE,visible=focus?sorted:sorted.slice(from,from+V.more),to=from+visible.length;
- const go=(n)=>()=>{V.page=n;V.more=PAGE;render();const t=document.querySelector('[data-rank-table]');if(t)t.scrollIntoView({block:'start'});};
+ const go=(n)=>()=>{V.page=n;V.more=PAGE;render();const t=document.querySelector('[data-card=mom-results]')||document.querySelector('[data-rank-table]');if(t)t.scrollIntoView({block:'start'});};
  const pageBtn=(n)=>h('button',{type:'button',dataset:{k:'page-'+n},'aria-current':n===V.page?'page':null,'aria-label':n+'쪽',onclick:go(n)},h('span',null,String(n)));
  const pager=()=>{
   // One row that never wraps and stays inside the card: ‹, page numbers, ›, each a 44px target. As many numbers as the row's
@@ -3031,32 +3033,47 @@ function groupMetric70(series,i,n,kind){
 }
 const indexOptions70=new WeakMap();
 // Keep derived membership in one session-only text node, independent of table geometry and URLs.
+const momRules70=[['positive','0% 초과'],['above','중앙값 이상'],['below','중앙값 이하'],['top','상위 30%']];
+function toggleMomentum70(months){
+ PV.positiveMonths=PV.positiveMonths===months?null:months;
+ PV.momRule='positive';render();
+}
 function momentumMatches70(sc,months){
  const section=privSection(privSignedIn(),'technical_indicators','일일 지표 준비 중');
  if(section.wait)return section.wait;
  const t=section.value,cols=t.columns.filter(c=>c.component_id==='value'&&c.unit==='PERCENT'&&c.indicator_id===['momentum',months+'m'].join('_'));
  if(cols.length!==1)return '이 기간의 모멘텀 자료가 없습니다.';
  const rows=rowsOf(sc),byId=new Map(t.rows.map(r=>[r.company_id,r]));
- let n=0;
- const hits=[];
+ const valid=[];
  for(const r of rows){
   const item=byId.get(r.company_id),cell=item?.cells[cols[0].key];
   if(!item||item.reason||!cell||cell.reason||!Number.isFinite(cell.value))continue;
-  n++;
-  if(cell.value>0)hits.push([codeOf(r),cell.value]);
+  valid.push([r,cell.value]);
  }
- hits.sort((a,b)=>b[1]-a[1]);
- return [t.evaluation_day+(section.late?' · 갱신 지연':''),
-  '충족 '+hits.length+' / 판정 가능 '+n+' / 전체 '+rows.length,
-  n?'자료가 없는 기업 제외 · 수익률순':'판정할 수 있는 기업이 없습니다.',
-  ...hits.map(([code,v])=>code+'　'+dailyValue('PERCENT',v))].join('\n');
+ valid.sort((a,b)=>b[1]-a[1]);
+ const n=valid.length,day=t.evaluation_day+(section.late?' · 갱신 지연':'');
+ if(!n)return day+' · 판정할 수 있는 기업이 없습니다.';
+ const rule=PV.momRule||'positive',median=(valid[Math.floor(n/2)][1]+valid[Math.floor((n-1)/2)][1])/2;
+ if(rule!=='positive'&&!A.statsAllowed(sc))return day+' · 분류 전 범위에서는 중앙값과 상위 비율을 비교하지 않습니다.';
+ if(rule==='top'&&n<10)return day+' · 상위 30%는 유효한 기업이 10곳 이상일 때 비교합니다.';
+ const limit=rule==='top'?valid[Math.ceil(n*3/10)-1][1]:median;
+ const allowed=new Set(result().f.met);
+ const hits=valid.filter(([r,v])=>allowed.has(r.company_id)&&(rule==='positive'?v>0:rule==='below'?v<=limit:v>=limit));
+ const fmt=v=>dailyValue('PERCENT',v);
+ return [day,'충족 '+hits.length+' / 모멘텀 판정 가능 '+n+' / 전체 '+rows.length,
+  A.statsAllowed(sc)?'최소 '+fmt(valid[n-1][1])+' · 중앙 '+fmt(median)+' · 최대 '+fmt(valid[0][1]):'분류 전 · 분포 제외',
+  rule==='top'?'경계 '+fmt(limit)+' · 동점 포함':'자료가 없는 기업 제외 · 수익률순',
+  ...hits.map(([r,v])=>codeOf(r)+'　'+fmt(v))].join('\n');
 }
 function momentumPanel70(sc){
  const m=PV.positiveMonths;
  if(!m||!privSignedIn())return null;
- return card('mom-results',{label:'모멘텀 충족 기업'},head(m+'개월 모멘텀 > 0%'),
-  reason('현재 범위 · 아래 순위표의 다른 조건과 별도 집계'),
-  btn('clear-mom','모멘텀 조건 해제',()=>{delete PV.positiveMonths;render();}),
+ const rule=PV.momRule||'positive';
+ return card('mom-results',{label:'모멘텀 충족 기업'},head(m+'개월 모멘텀 · '+momRules70.find(([k])=>k===rule)[1]),
+  h('div',{class:'sc-row'},...[3,6,12].map(n=>chip('mom-length-'+n,n+'개월',m===n,()=>{PV.positiveMonths=n;render();}))),
+  h('div',{class:'sc-row'},...momRules70.map(([k,title])=>chip('mom-rule-'+k,title,k===rule,()=>{PV.momRule=k;render();}))),
+  reason('분포는 현재 범위 기준 · 아래 목록은 QGV·분류 조건도 함께 적용 · 순위표는 그대로 유지'),
+  btn('clear-mom','모멘텀 조건 해제',()=>{delete PV.positiveMonths;delete PV.momRule;render();}),
   h('p',{class:'sc-tech-val sc-positive70'},ram(momentumMatches70(sc,m))));
 }
 function scopeIndicators70(canvas,days,sc){
@@ -3091,9 +3108,9 @@ function scopeIndicators70(canvas,days,sc){
   row('mom','모멘텀',mom+'거래일 수익률 '+num(query('mom',mom),'%'),['3개월','6개월','12개월']),
   row('vol','변동성',vol+'거래일 · 일간 표준편차 '+num(query('vol',vol),'%'),['63일','126일','252일']),
   h('small',null,'지표명으로 켜고 끄기 · 민감 → 보통 → 완만 · — 는 연속 자료 부족'),
-  chip('gopt-positive',([3,6,12][prefs.mom])+'개월 모멘텀 > 0% · '+(PV.positiveMonths===[3,6,12][prefs.mom]?'조건 해제':'리더보드에 표시'),PV.positiveMonths===[3,6,12][prefs.mom],()=>{
+  chip('gopt-positive',([3,6,12][prefs.mom])+'개월 모멘텀 · '+(PV.positiveMonths===[3,6,12][prefs.mom]?'조건 해제':'리더보드에 표시'),PV.positiveMonths===[3,6,12][prefs.mom],()=>{
    const m=[3,6,12][prefs.mom];
-   PV.positiveMonths=PV.positiveMonths===m?null:m;render();
+   toggleMomentum70(m);
   }));
 }
 function opIndexText(P,sc,canvas,history){
